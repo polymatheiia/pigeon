@@ -37,6 +37,10 @@ type Network struct {
 	fetchTimes   []time.Time
 	ended        map[string]bool
 	held         map[string]chan struct{}
+	connects     int
+	sendErr      error
+	fetchErr     error
+	onConnect    *status.BridgeState
 }
 
 var _ bridgev2.NetworkConnector = (*Network)(nil)
@@ -100,6 +104,34 @@ func (n *Network) TimeoutSends(timeout bool) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.timeoutSends = timeout
+}
+
+// FailSendsWith makes sends fail with a given error.
+func (n *Network) FailSendsWith(err error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.sendErr = err
+}
+
+// FailFetches makes history requests fail with a given error.
+func (n *Network) FailFetches(err error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.fetchErr = err
+}
+
+// SetStateOnConnect reports a state each time the login connects.
+func (n *Network) SetStateOnConnect(state status.BridgeState) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.onConnect = &state
+}
+
+// Connects returns how many times the engine connected the login.
+func (n *Network) Connects() int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.connects
 }
 
 // EndHistory makes the next page of a chat its last one.
@@ -184,15 +216,25 @@ func (n *Network) CreateLogin(context.Context, *bridgev2.User, string) (bridgev2
 }
 
 func (n *Network) LoadUserLogin(_ context.Context, login *bridgev2.UserLogin) error {
-	login.Client = &client{n: n}
+	login.Client = &client{n: n, login: login}
 	return nil
 }
 
 type client struct {
-	n *Network
+	n     *Network
+	login *bridgev2.UserLogin
 }
 
-func (c *client) Connect(context.Context)      {}
+func (c *client) Connect(context.Context) {
+	c.n.mu.Lock()
+	c.n.connects++
+	state := c.n.onConnect
+	c.n.mu.Unlock()
+	if state != nil {
+		c.login.BridgeState.Send(*state)
+	}
+}
+
 func (c *client) Disconnect()                  {}
 func (c *client) IsLoggedIn() bool             { return true }
 func (c *client) LogoutRemote(context.Context) {}
@@ -218,7 +260,9 @@ func (c *client) GetCapabilities(context.Context, *bridgev2.Portal) *event.RoomF
 func (c *client) HandleMatrixMessage(_ context.Context, msg *bridgev2.MatrixMessage) (*bridgev2.MatrixMessageResponse, error) {
 	c.n.mu.Lock()
 	defer c.n.mu.Unlock()
-	if c.n.failSends {
+	if c.n.sendErr != nil {
+		return nil, bridgev2.WrapErrorInStatus(c.n.sendErr).WithIsCertain(true)
+	} else if c.n.failSends {
 		return nil, bridgev2.WrapErrorInStatus(errors.New("fake send failure")).
 			WithStatus(event.MessageStatusFail).WithIsCertain(true)
 	} else if c.n.timeoutSends {
@@ -246,10 +290,13 @@ func (c *client) FetchMessages(_ context.Context, params bridgev2.FetchMessagesP
 	c.n.fetches[chatID]++
 	page := c.n.fetches[chatID]
 	c.n.fetchTimes = append(c.n.fetchTimes, time.Now())
-	ended, held := c.n.ended[chatID], c.n.held[chatID]
+	ended, held, fetchErr := c.n.ended[chatID], c.n.held[chatID], c.n.fetchErr
 	c.n.mu.Unlock()
 	if held != nil {
 		<-held
+	}
+	if fetchErr != nil {
+		return nil, fetchErr
 	}
 	before := time.Now()
 	if params.AnchorMessage != nil {

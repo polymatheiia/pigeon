@@ -1,6 +1,8 @@
 package core
 
 import (
+	"bytes"
+	"encoding/json"
 	"io"
 	stdlog "log"
 	"path/filepath"
@@ -17,9 +19,18 @@ type logFile struct {
 	mu     sync.Mutex
 	out    io.WriteCloser
 	closed bool
+	// onError gets the error field of every line that has one.
+	onError func(string)
 }
 
 func (f *logFile) Write(p []byte) (int, error) {
+	// Before taking the lock: reacting to an error logs more.
+	var line struct {
+		Error string `json:"error"`
+	}
+	if bytes.Contains(p, []byte(`"error":`)) && json.Unmarshal(p, &line) == nil && line.Error != "" {
+		f.onError(line.Error)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.closed {
@@ -38,8 +49,8 @@ func (f *logFile) Close() error {
 // openLog sends every logger in the process to DataDir/engine.log. Nothing goes
 // to stderr, which ends up in logcat. The level is fixed: debug logs carry
 // message text.
-func openLog(dataDir string) (zerolog.Logger, func() error) {
-	file := &logFile{out: &lumberjack.Logger{
+func openLog(dataDir string, onError func(string)) (zerolog.Logger, func() error) {
+	file := &logFile{onError: onError, out: &lumberjack.Logger{
 		Filename:   filepath.Join(dataDir, "engine.log"),
 		MaxSize:    1, // megabyte
 		MaxBackups: 1,

@@ -2,7 +2,6 @@
 package core
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -14,6 +13,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rs/zerolog"
+	"go.mau.fi/util/dbutil"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/bridgeconfig"
 	"maunium.net/go/mautrix/bridgev2/commands"
@@ -43,9 +44,18 @@ type Config struct {
 }
 
 type Engine struct {
-	br    *bridgev2.Bridge
-	st    *store.Store
-	sink  func(localmatrix.Event)
+	cfg  Config
+	log  zerolog.Logger
+	db   *dbutil.Database
+	st   *store.Store
+	sink func(localmatrix.Event)
+
+	mu         sync.Mutex // guards br, haltCode and stopBridge
+	br         *bridgev2.Bridge
+	haltCode   string
+	stopBridge func()
+	starting   sync.Mutex // held while a bridge starts or stops
+
 	close func()
 
 	historyDelay time.Duration
@@ -81,19 +91,36 @@ func bridgeConfig(historyDelaySeconds int) *bridgeconfig.BridgeConfig {
 	}
 }
 
-// Open starts the engine on the data in cfg.DataDir.
+// Open starts the engine on the data in cfg.DataDir. A halted engine opens too,
+// but does not connect.
 func Open(ctx context.Context, cfg Config) (e *Engine, err error) {
 	if err = os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return nil, fmt.Errorf("create data directory: %w", err)
 	}
-	log, closeLog := openLog(cfg.DataDir)
-	db, err := store.OpenDB(filepath.Join(cfg.DataDir, "um.db"), cfg.Key)
-	if err != nil {
+	if cfg.HistoryDelaySeconds == 0 {
+		cfg.HistoryDelaySeconds = 5
+	}
+	e = &Engine{
+		cfg:          cfg,
+		sink:         cfg.Sink,
+		stopBridge:   func() {},
+		historyDelay: time.Duration(cfg.HistoryDelaySeconds) * time.Second,
+		historySlot:  make(chan struct{}, 1),
+	}
+	if e.sink == nil {
+		e.sink = func(localmatrix.Event) {}
+	}
+	if e.haltCode, err = readHalt(cfg.DataDir); err != nil {
+		return nil, err
+	}
+	log, closeLog := openLog(cfg.DataDir, e.haltIfAccountLog)
+	e.log = log
+	if e.db, err = store.OpenDB(filepath.Join(cfg.DataDir, "um.db"), cfg.Key); err != nil {
 		closeLog()
 		return nil, err
 	}
 	closeAll := func() {
-		if err := db.Close(); err != nil {
+		if err := e.db.Close(); err != nil {
 			log.Err(err).Msg("Failed to close database")
 		}
 		closeLog()
@@ -103,37 +130,40 @@ func Open(ctx context.Context, cfg Config) (e *Engine, err error) {
 			closeAll()
 		}
 	}()
-	st, err := store.Open(ctx, db)
-	if err != nil {
+	if e.st, err = store.Open(ctx, e.db); err != nil {
 		return nil, err
 	}
-	sink := cfg.Sink
-	if sink == nil {
-		sink = func(localmatrix.Event) {}
+	if e.br, err = e.newBridge(ctx); err != nil {
+		return nil, err
 	}
-	matrix := localmatrix.New(st, owner, sink)
-	delay := cmp.Or(cfg.HistoryDelaySeconds, 5)
-	br := bridgev2.NewBridge("um", db, log, bridgeConfig(delay), matrix, cfg.Network, commands.NewProcessor)
+	stopAndClose := func() {
+		e.mu.Lock()
+		stop := e.stopBridge
+		e.mu.Unlock()
+		stop()
+		closeAll()
+	}
+	if e.haltCode == "" {
+		if err = e.start(ctx); err != nil {
+			e.stopBridge()
+			return nil, err
+		}
+	}
+	e.close = sync.OnceFunc(stopAndClose)
+	return e, nil
+}
+
+// newBridge builds a bridge on the open database without starting it.
+func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, error) {
+	matrix := localmatrix.New(e.st, owner, e.onEvent)
+	matrix.OnSendError = e.haltIfAccountError
+	br := bridgev2.NewBridge("um", e.db, e.log, bridgeConfig(e.cfg.HistoryDelaySeconds), matrix, e.cfg.Network, commands.NewProcessor)
 	// Otherwise stopping the bridge would close the database under the app.
 	br.ExternallyManagedDB = true
-	if err = br.DB.Upgrade(ctx); err != nil {
+	if err := br.DB.Upgrade(ctx); err != nil {
 		return nil, fmt.Errorf("upgrade bridge database: %w", err)
 	}
-	if err = br.Start(ctx); err != nil {
-		br.Stop()
-		return nil, fmt.Errorf("start bridge: %w", err)
-	}
-	return &Engine{
-		br:           br,
-		st:           st,
-		sink:         sink,
-		historyDelay: time.Duration(delay) * time.Second,
-		historySlot:  make(chan struct{}, 1),
-		close: sync.OnceFunc(func() {
-			br.Stop()
-			closeAll()
-		}),
-	}, nil
+	return br, nil
 }
 
 func (e *Engine) Close() {
@@ -155,7 +185,11 @@ func (e *Engine) Messages(ctx context.Context, chatID string, beforeMS int64) ([
 }
 
 func (e *Engine) portal(ctx context.Context, chatID string) (*bridgev2.Portal, error) {
-	portal, err := e.br.GetPortalByMXID(ctx, id.RoomID(chatID))
+	br, err := e.bridge()
+	if err != nil {
+		return nil, err
+	}
+	portal, err := br.GetPortalByMXID(ctx, id.RoomID(chatID))
 	if err != nil {
 		return nil, fmt.Errorf("find chat: %w", err)
 	} else if portal == nil {
@@ -167,12 +201,13 @@ func (e *Engine) portal(ctx context.Context, chatID string) (*bridgev2.Portal, e
 // Send sends a text once. The stored message shows how it went: "sent",
 // "failed" or "unknown". It is never sent again by itself.
 func (e *Engine) Send(ctx context.Context, chatID, text string) (string, error) {
-	if _, err := e.portal(ctx, chatID); err != nil {
+	portal, err := e.portal(ctx, chatID)
+	if err != nil {
 		return "", err
 	}
 	eventID := id.EventID("$" + rand.Text())
 	now := time.Now().UnixMilli()
-	err := e.st.UpsertMessage(ctx, store.Message{
+	err = e.st.UpsertMessage(ctx, store.Message{
 		ID:          string(eventID),
 		ChatID:      chatID,
 		SenderID:    string(owner),
@@ -185,7 +220,7 @@ func (e *Engine) Send(ctx context.Context, chatID, text string) (string, error) 
 		return "", fmt.Errorf("store message: %w", err)
 	}
 	e.sink(localmatrix.Event{Type: "message", ChatID: chatID, MessageID: string(eventID)})
-	e.br.QueueMatrixEvent(ctx, &event.Event{
+	portal.Bridge.QueueMatrixEvent(ctx, &event.Event{
 		ID:        eventID,
 		Type:      event.EventMessage,
 		Sender:    owner,
@@ -199,7 +234,8 @@ func (e *Engine) Send(ctx context.Context, chatID, text string) (string, error) 
 // MarkRead tells the network that the chat was read up to its newest incoming
 // message.
 func (e *Engine) MarkRead(ctx context.Context, chatID string) error {
-	if _, err := e.portal(ctx, chatID); err != nil {
+	portal, err := e.portal(ctx, chatID)
+	if err != nil {
 		return err
 	}
 	messages, err := e.Messages(ctx, chatID, 0)
@@ -210,7 +246,7 @@ func (e *Engine) MarkRead(ctx context.Context, chatID string) error {
 		if m.FromMe {
 			continue
 		}
-		e.br.QueueMatrixEvent(ctx, &event.Event{
+		portal.Bridge.QueueMatrixEvent(ctx, &event.Event{
 			Type:   event.EphemeralEventReceipt,
 			RoomID: id.RoomID(chatID),
 			Content: event.Content{Parsed: &event.ReceiptEventContent{

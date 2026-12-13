@@ -52,6 +52,9 @@ type Connector struct {
 	me   id.UserID
 	sink func(Event)
 	log  zerolog.Logger
+	// OnSendError gets the error of everything that could not be delivered to
+	// the network. Set it before the bridge starts.
+	OnSendError func(error)
 }
 
 func New(st *store.Store, me id.UserID, sink func(Event)) *Connector {
@@ -147,6 +150,10 @@ func (c *Connector) SendBridgeStatus(_ context.Context, state *status.BridgeStat
 }
 
 func (c *Connector) SendMessageStatus(ctx context.Context, ms *bridgev2.MessageStatus, evt *bridgev2.MessageStatusEventInfo) {
+	if ms.InternalError != nil && c.OnSendError != nil {
+		// Deferred, so that the message is marked before the engine reacts.
+		defer c.OnSendError(ms.InternalError)
+	}
 	if evt.EventType != event.EventMessage || ms.Status == event.MessageStatusPending {
 		return
 	}
@@ -156,7 +163,8 @@ func (c *Connector) SendMessageStatus(ctx context.Context, ms *bridgev2.MessageS
 	} else if ms.IsCertain {
 		result = "failed"
 	}
-	if err := c.st.SetStatus(ctx, string(evt.SourceEventID), result); err != nil {
+	// A halt stops the bridge while the status is on its way.
+	if err := c.st.SetStatus(context.WithoutCancel(ctx), string(evt.SourceEventID), result); err != nil {
 		c.log.Err(err).Msg("Failed to store send status")
 		return
 	}
