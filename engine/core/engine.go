@@ -28,6 +28,8 @@ import (
 const (
 	owner    = id.UserID("@me:local")
 	pageSize = 50
+	// Longer than the database's busy timeout.
+	releaseTimeout = 15 * time.Second
 )
 
 // ErrUnknownChat means there is no chat with that ID.
@@ -124,6 +126,15 @@ func Open(ctx context.Context, cfg Config) (e *Engine, err error) {
 	closeAll := func() {
 		if err := e.db.Close(); err != nil {
 			log.Err(err).Msg("Failed to close database")
+		}
+		// The bridge does not wait for all its goroutines. A connection that
+		// one of them is using closes only when its query ends.
+		for deadline := time.Now().Add(releaseTimeout); e.db.RawDB.Stats().OpenConnections > 0; {
+			if time.Now().After(deadline) {
+				log.Warn().Msg("Database is still in use after closing")
+				break
+			}
+			time.Sleep(time.Millisecond)
 		}
 		closeLog()
 	}

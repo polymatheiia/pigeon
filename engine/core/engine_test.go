@@ -210,3 +210,12 @@ func TestNothingWrittenAfterClose(t *testing.T) {
 	e.br.Log.Error().Msg("late")
 	require.NoDirExists(t, dir)
 }
+
+// The bridge leaves goroutines behind that may still be in a query.
+func TestCloseReleasesTheDatabase(t *testing.T) {
+	for range 20 {
+		e, _, _ := loggedIn(t)
+		e.Close()
+		require.Zero(t, e.db.RawDB.Stats().OpenConnections)
+	}
+}
