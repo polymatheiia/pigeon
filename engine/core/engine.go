@@ -58,6 +58,8 @@ type Engine struct {
 
 	close func()
 
+	login loginState
+
 	historyDelay time.Duration
 	historySlot  chan struct{} // held during a history request
 	historyDone  time.Time     // end of the last one, guarded by historySlot

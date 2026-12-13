@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"go.mau.fi/mautrix-meta/pkg/metaid"
 	"go.mau.fi/util/configupgrade"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/database"
@@ -41,6 +42,7 @@ type Network struct {
 	sendErr      error
 	fetchErr     error
 	onConnect    *status.BridgeState
+	login        loginScript
 }
 
 var _ bridgev2.NetworkConnector = (*Network)(nil)
@@ -201,7 +203,9 @@ func (n *Network) GetName() bridgev2.BridgeName {
 	return bridgev2.BridgeName{DisplayName: "Fake", NetworkID: "fake", BeeperBridgeType: "fake"}
 }
 
-func (n *Network) GetDBMetaTypes() database.MetaTypes { return database.MetaTypes{} }
+func (n *Network) GetDBMetaTypes() database.MetaTypes {
+	return database.MetaTypes{UserLogin: func() any { return &metaid.UserLoginMetadata{} }}
+}
 
 func (n *Network) GetCapabilities() *bridgev2.NetworkGeneralCapabilities {
 	return &bridgev2.NetworkGeneralCapabilities{}
@@ -210,10 +214,6 @@ func (n *Network) GetCapabilities() *bridgev2.NetworkGeneralCapabilities {
 func (n *Network) GetConfig() (string, any, configupgrade.Upgrader) { return "", nil, nil }
 func (n *Network) GetBridgeInfoVersion() (int, int)                 { return 1, 1 }
 func (n *Network) GetLoginFlows() []bridgev2.LoginFlow              { return nil }
-
-func (n *Network) CreateLogin(context.Context, *bridgev2.User, string) (bridgev2.LoginProcess, error) {
-	return nil, errors.New("fake login is not implemented yet")
-}
 
 func (n *Network) LoadUserLogin(_ context.Context, login *bridgev2.UserLogin) error {
 	login.Client = &client{n: n, login: login}
