@@ -21,7 +21,8 @@ func (e *Engine) LoadOlder(ctx context.Context, chatID string) (atStart bool, er
 	if err != nil {
 		return false, err
 	}
-	user, err := e.br.GetUserByMXID(ctx, owner)
+	br := portal.Bridge
+	user, err := br.GetUserByMXID(ctx, owner)
 	if err != nil {
 		return false, fmt.Errorf("find user: %w", err)
 	}
@@ -35,7 +36,7 @@ func (e *Engine) LoadOlder(ctx context.Context, chatID string) (atStart bool, er
 	case <-ctx.Done():
 		return false, ctx.Err()
 	}
-	task, err := e.br.DB.BackfillTask.GetNextForPortal(ctx, portal.PortalKey, true)
+	task, err := br.DB.BackfillTask.GetNextForPortal(ctx, portal.PortalKey, true)
 	if err != nil {
 		return false, fmt.Errorf("read history state: %w", err)
 	} else if task != nil && task.IsDone {
@@ -45,6 +46,10 @@ func (e *Engine) LoadOlder(ctx context.Context, chatID string) (atStart bool, er
 	case <-time.After(time.Until(e.historyDone.Add(e.historyDelay))):
 	case <-ctx.Done():
 		return false, ctx.Err()
+	}
+	// The request before this one may have brought a warning.
+	if _, err = e.bridge(); err != nil {
+		return false, err
 	}
 	defer func() { e.historyDone = time.Now() }()
 	ctx, cancel := context.WithTimeout(ctx, historyTimeout)
@@ -56,7 +61,7 @@ func (e *Engine) LoadOlder(ctx context.Context, chatID string) (atStart bool, er
 		default:
 		}
 	}
-	e.br.WakeupBackfillQueue(&bridgev2.ManualBackfill{
+	br.WakeupBackfillQueue(&bridgev2.ManualBackfill{
 		Source: login,
 		Portal: portal,
 		// An abandoned request must not fetch later.
@@ -75,6 +80,7 @@ func (e *Engine) LoadOlder(ctx context.Context, chatID string) (atStart bool, er
 	select {
 	case err = <-done:
 		if err != nil {
+			e.haltIfAccountError(err)
 			return false, fmt.Errorf("load history: %w", err)
 		}
 		return false, nil
@@ -87,7 +93,8 @@ func (e *Engine) LoadOlder(ctx context.Context, chatID string) (atStart bool, er
 // of -1 is under the limit of 0. Without a task the request would never be
 // answered.
 func (e *Engine) armHistoryTask(ctx context.Context, portal *bridgev2.Portal, login *bridgev2.UserLogin) error {
-	task, err := e.br.DB.BackfillTask.GetNextForPortal(ctx, portal.PortalKey, true)
+	tasks := portal.Bridge.DB.BackfillTask
+	task, err := tasks.GetNextForPortal(ctx, portal.PortalKey, true)
 	if err != nil {
 		return fmt.Errorf("read history state: %w", err)
 	}
@@ -100,7 +107,7 @@ func (e *Engine) armHistoryTask(ctx context.Context, portal *bridgev2.Portal, lo
 	task.BatchCount = -1
 	// Keeps the queue from taking the row on its own.
 	task.NextDispatchMinTS = database.BackfillNextDispatchNever
-	if err = e.br.DB.BackfillTask.Upsert(ctx, task); err != nil {
+	if err = tasks.Upsert(ctx, task); err != nil {
 		return fmt.Errorf("prepare history request: %w", err)
 	}
 	return nil

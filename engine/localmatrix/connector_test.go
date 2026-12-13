@@ -348,3 +348,14 @@ func TestUploadStoresNothing(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, uri, streamed)
 }
+
+// Stopping the bridge cancels the context the status arrives with.
+func TestSendStatusStoredAfterCancel(t *testing.T) {
+	f := setup(t)
+	require.NoError(t, f.st.UpsertMessage(context.Background(), store.Message{ID: "e1", ChatID: "r1", Status: "pending"}))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	f.c.SendMessageStatus(ctx, &bridgev2.MessageStatus{Status: event.MessageStatusFail, IsCertain: true},
+		&bridgev2.MessageStatusEventInfo{RoomID: "r1", SourceEventID: "e1", EventType: event.EventMessage})
+	require.Equal(t, "failed", f.messages(t, "r1")[0].Status)
+}
