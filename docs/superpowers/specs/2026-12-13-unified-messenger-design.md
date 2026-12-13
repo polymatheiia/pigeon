@@ -82,8 +82,9 @@ covers only what has been loaded.
 ## Telegram scope (owner)
 
 Channels, bots, forum topics, archive, voice transcription and news, on top of the must
-features. "News" is read here as news channels **(assumed)**. Channels get their own inbox
-filter so they do not bury people **(assumed)**. Showing channels requires sponsored-message
+features. "News" is Telegram's News feed, shown in its own section; the inbox itself still
+has no feed **(owner)**. Channels get their own inbox filter so they do not bury people
+**(owner)**. Showing channels requires sponsored-message
 support under Telegram's terms.
 
 ## Testing on real accounts
