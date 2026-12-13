@@ -1,0 +1,309 @@
+// Package localmatrix stands in for a Matrix homeserver: it keeps what bridgev2
+// sends in the local store.
+package localmatrix
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"embed"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/rs/zerolog"
+	"go.mau.fi/util/dbutil"
+	"maunium.net/go/mautrix"
+	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/database"
+	"maunium.net/go/mautrix/bridgev2/networkid"
+	"maunium.net/go/mautrix/bridgev2/status"
+	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/id"
+
+	"unifiedmessenger/engine/store"
+)
+
+const (
+	serverName  = "local"
+	ghostPrefix = "@um_"
+	botMXID     = id.UserID("@umbot:" + serverName)
+	// Milestone 1 is text only, so media is never fetched or kept.
+	placeholderURI = id.ContentURIString("mxc://" + serverName + "/none")
+)
+
+// Event tells the app that something changed. It never carries message text.
+type Event struct {
+	Type, ChatID, MessageID, Status, Detail string // Type: chat|message|send_status|state
+}
+
+//go:embed *.sql
+var upgradeFiles embed.FS
+
+var upgrades = dbutil.BuildUpgradeTable().WithFS(upgradeFiles).Finish()
+
+// Connector is a bridgev2.MatrixConnector. A chat's ID is its room ID.
+type Connector struct {
+	st   *store.Store
+	db   *dbutil.Database
+	me   id.UserID
+	sink func(Event)
+	log  zerolog.Logger
+}
+
+func New(st *store.Store, me id.UserID, sink func(Event)) *Connector {
+	if sink == nil {
+		sink = func(Event) {}
+	}
+	return &Connector{st: st, me: me, sink: sink, log: zerolog.Nop()}
+}
+
+func (c *Connector) Init(br *bridgev2.Bridge) {
+	c.log = br.Log.With().Str("component", "localmatrix").Logger()
+}
+
+// Start creates or upgrades the um_mx_ tables.
+func (c *Connector) Start(ctx context.Context) error {
+	c.db = c.st.DB().Child("um_mx_version", upgrades, dbutil.NoopLogger)
+	if err := c.db.Upgrade(ctx); err != nil {
+		return fmt.Errorf("upgrade local matrix tables: %w", err)
+	}
+	return nil
+}
+
+func (c *Connector) PreStop() {}
+func (c *Connector) Stop()    {}
+
+func (c *Connector) ServerName() string { return serverName }
+
+func (c *Connector) GetCapabilities() *bridgev2.MatrixCapabilities {
+	return &bridgev2.MatrixCapabilities{BatchSending: true}
+}
+
+func (c *Connector) BotIntent() bridgev2.MatrixAPI {
+	return &intent{c: c, mxid: botMXID}
+}
+
+func (c *Connector) GhostIntent(userID networkid.UserID) bridgev2.MatrixAPI {
+	return &intent{c: c, mxid: c.FormatGhostMXID(userID)}
+}
+
+func (c *Connector) NewUserIntent(_ context.Context, userID id.UserID, accessToken string) (bridgev2.MatrixAPI, string, error) {
+	return &intent{c: c, mxid: userID, doublePuppet: true}, accessToken, nil
+}
+
+func (c *Connector) FormatGhostMXID(userID networkid.UserID) id.UserID {
+	return id.UserID(ghostPrefix + id.EncodeUserLocalpart(string(userID)) + ":" + serverName)
+}
+
+func (c *Connector) ParseGhostMXID(userID id.UserID) (networkid.UserID, bool) {
+	localpart, ok := strings.CutPrefix(string(userID), ghostPrefix)
+	if !ok {
+		return "", false
+	}
+	localpart, ok = strings.CutSuffix(localpart, ":"+serverName)
+	if !ok {
+		return "", false
+	}
+	decoded, err := id.DecodeUserLocalpart(localpart)
+	return networkid.UserID(decoded), err == nil
+}
+
+func (c *Connector) GenerateDeterministicRoomID(key networkid.PortalKey) id.RoomID {
+	return id.RoomID("!" + hashID(string(key.ID), string(key.Receiver)) + ":" + serverName)
+}
+
+func (c *Connector) GenerateDeterministicEventID(roomID id.RoomID, key networkid.PortalKey, messageID networkid.MessageID, partID networkid.PartID) id.EventID {
+	return id.EventID("$" + hashID(string(roomID), string(key.ID), string(key.Receiver), string(messageID), string(partID)))
+}
+
+func (c *Connector) GenerateReactionEventID(roomID id.RoomID, target *database.Message, sender networkid.UserID, emojiID networkid.EmojiID) id.EventID {
+	var targetID id.EventID
+	if target != nil {
+		targetID = target.MXID
+	}
+	return id.EventID("$" + hashID(string(roomID), string(targetID), string(sender), string(emojiID)))
+}
+
+func hashID(parts ...string) string {
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+func (c *Connector) GenerateContentURI(context.Context, networkid.MediaID) (id.ContentURIString, error) {
+	return placeholderURI, nil
+}
+
+func (c *Connector) ParseContentURI(context.Context, id.ContentURIString) (networkid.MediaID, error) {
+	return nil, errors.New("direct media is not supported")
+}
+
+func (c *Connector) SendBridgeStatus(_ context.Context, state *status.BridgeState) error {
+	c.sink(Event{Type: "state", Status: string(state.StateEvent), Detail: string(state.Error)})
+	return nil
+}
+
+func (c *Connector) SendMessageStatus(ctx context.Context, ms *bridgev2.MessageStatus, evt *bridgev2.MessageStatusEventInfo) {
+	if evt.EventType != event.EventMessage || ms.Status == event.MessageStatusPending {
+		return
+	}
+	result := "unknown"
+	if ms.Status == event.MessageStatusSuccess {
+		result = "sent"
+	} else if ms.IsCertain {
+		result = "failed"
+	}
+	if err := c.st.SetStatus(ctx, string(evt.SourceEventID), result); err != nil {
+		c.log.Err(err).Msg("Failed to store send status")
+		return
+	}
+	c.sink(Event{Type: "send_status", ChatID: string(evt.RoomID), MessageID: string(evt.SourceEventID), Status: result})
+}
+
+// BatchSend stores a page of history.
+func (c *Connector) BatchSend(ctx context.Context, roomID id.RoomID, req *mautrix.ReqBeeperBatchSend, _ []*bridgev2.MatrixSendExtra) (*mautrix.RespBeeperBatchSend, error) {
+	resp := &mautrix.RespBeeperBatchSend{}
+	for _, evt := range req.Events {
+		if evt.Type == event.EventMessage || evt.Type == event.EventSticker {
+			err := c.storeMessage(ctx, roomID, evt.ID, evt.Sender, evt.Content.AsMessage(), evt.Timestamp)
+			if err != nil {
+				return nil, err
+			}
+		}
+		resp.EventIDs = append(resp.EventIDs, evt.ID)
+	}
+	return resp, nil
+}
+
+func (c *Connector) storeMessage(ctx context.Context, roomID id.RoomID, eventID id.EventID, sender id.UserID, content *event.MessageEventContent, timestampMS int64) error {
+	name, err := c.profileName(ctx, sender)
+	if err != nil {
+		return err
+	}
+	if timestampMS == 0 {
+		timestampMS = time.Now().UnixMilli()
+	}
+	err = c.st.UpsertMessage(ctx, store.Message{
+		ID:          string(eventID),
+		ChatID:      string(roomID),
+		SenderID:    string(sender),
+		SenderName:  name,
+		Body:        content.Body,
+		TimestampMS: timestampMS,
+		FromMe:      sender == c.me,
+	})
+	if err != nil {
+		return fmt.Errorf("store message: %w", err)
+	}
+	c.sink(Event{Type: "message", ChatID: string(roomID), MessageID: string(eventID)})
+	return nil
+}
+
+func (c *Connector) profileName(ctx context.Context, userID id.UserID) (name string, err error) {
+	err = c.db.QueryRow(ctx, "SELECT name FROM um_mx_profile WHERE user_id = $1", userID).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return
+}
+
+func (c *Connector) putState(ctx context.Context, roomID id.RoomID, eventType event.Type, stateKey string, content *event.Content) error {
+	data, err := json.Marshal(content)
+	if err != nil {
+		return fmt.Errorf("encode %s state: %w", eventType.Type, err)
+	}
+	_, err = c.db.Exec(ctx, `
+		INSERT INTO um_mx_state (room_id, type, state_key, content) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (room_id, type, state_key) DO UPDATE SET content = excluded.content
+	`, roomID, eventType.Type, stateKey, string(data))
+	return err
+}
+
+// getState decodes a state event into out and reports whether it exists.
+func (c *Connector) getState(ctx context.Context, roomID id.RoomID, eventType event.Type, stateKey string, out any) (bool, error) {
+	var data string
+	err := c.db.QueryRow(ctx, "SELECT content FROM um_mx_state WHERE room_id = $1 AND type = $2 AND state_key = $3",
+		roomID, eventType.Type, stateKey).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	return true, json.Unmarshal([]byte(data), out)
+}
+
+// syncChat copies what the room state says about a chat into the store.
+func (c *Connector) syncChat(ctx context.Context, roomID id.RoomID) error {
+	var isGroup, isSpace bool
+	err := c.db.QueryRow(ctx, "SELECT is_group, is_space FROM um_mx_room WHERE id = $1", roomID).Scan(&isGroup, &isSpace)
+	if errors.Is(err, sql.ErrNoRows) || isSpace {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	var name event.RoomNameEventContent
+	if _, err = c.getState(ctx, roomID, event.StateRoomName, "", &name); err != nil {
+		return err
+	}
+	chat := store.Chat{ID: string(roomID), Name: name.Name, IsGroup: isGroup}
+	var data string
+	err = c.db.QueryRow(ctx, "SELECT content FROM um_mx_state WHERE room_id = $1 AND type = $2 LIMIT 1",
+		roomID, event.StateBridge.Type).Scan(&data)
+	if err == nil {
+		var info event.BridgeEventContent
+		if err = json.Unmarshal([]byte(data), &info); err != nil {
+			return fmt.Errorf("decode bridge info: %w", err)
+		}
+		chat.Network, chat.AccountID = info.Protocol.ID, info.Channel.Receiver
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if err = c.st.UpsertChat(ctx, chat); err != nil {
+		return fmt.Errorf("store chat: %w", err)
+	}
+	c.sink(Event{Type: "chat", ChatID: string(roomID)})
+	return nil
+}
+
+func (c *Connector) GetPowerLevels(ctx context.Context, roomID id.RoomID) (*event.PowerLevelsEventContent, error) {
+	levels := &event.PowerLevelsEventContent{}
+	_, err := c.getState(ctx, roomID, event.StatePowerLevels, "", levels)
+	return levels, err
+}
+
+func (c *Connector) GetMemberInfo(ctx context.Context, roomID id.RoomID, userID id.UserID) (*event.MemberEventContent, error) {
+	member := &event.MemberEventContent{}
+	found, err := c.getState(ctx, roomID, event.StateMember, userID.String(), member)
+	if !found {
+		return nil, err
+	}
+	return member, err
+}
+
+func (c *Connector) GetMembers(ctx context.Context, roomID id.RoomID) (map[id.UserID]*event.MemberEventContent, error) {
+	rows, err := c.db.Query(ctx, "SELECT state_key, content FROM um_mx_state WHERE room_id = $1 AND type = $2",
+		roomID, event.StateMember.Type)
+	type row struct {
+		userID id.UserID
+		data   string
+	}
+	list, err := dbutil.NewRowIterWithError(rows, func(scan dbutil.Scannable) (r row, err error) {
+		err = scan.Scan(&r.userID, &r.data)
+		return
+	}, err).AsList()
+	if err != nil {
+		return nil, err
+	}
+	members := make(map[id.UserID]*event.MemberEventContent, len(list))
+	for _, r := range list {
+		member := &event.MemberEventContent{}
+		if err = json.Unmarshal([]byte(r.data), member); err != nil {
+			return nil, fmt.Errorf("decode member: %w", err)
+		}
+		members[r.userID] = member
+	}
+	return members, nil
+}

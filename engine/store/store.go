@@ -47,6 +47,11 @@ func Open(ctx context.Context, db *dbutil.Database) (*Store, error) {
 	return s, nil
 }
 
+// DB is the handle shared with whoever keeps more tables in the same database.
+func (s *Store) DB() *dbutil.Database {
+	return s.db
+}
+
 // UpsertChat adds or updates a chat. Blank fields and older previews never
 // overwrite what is already stored.
 func (s *Store) UpsertChat(ctx context.Context, c Chat) error {
@@ -126,6 +131,23 @@ func (s *Store) refreshPreview(ctx context.Context, chatID string) error {
 func (s *Store) DeleteMessage(ctx context.Context, id string) error {
 	return s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
 		rows, err := s.db.Query(ctx, "DELETE FROM um_message WHERE id = $1 RETURNING chat_id", id)
+		chatIDs, err := dbutil.NewRowIterWithError(rows, dbutil.ScanSingleColumn[string], err).AsList()
+		if err != nil {
+			return err
+		}
+		for _, chatID := range chatIDs {
+			if err = s.refreshPreview(ctx, chatID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// EditMessage replaces the text of a stored message. Unknown IDs are ignored.
+func (s *Store) EditMessage(ctx context.Context, id, body string) error {
+	return s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
+		rows, err := s.db.Query(ctx, "UPDATE um_message SET body = $2 WHERE id = $1 RETURNING chat_id", id, body)
 		chatIDs, err := dbutil.NewRowIterWithError(rows, dbutil.ScanSingleColumn[string], err).AsList()
 		if err != nil {
 			return err
