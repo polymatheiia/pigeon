@@ -70,11 +70,8 @@ object LoginWeb {
         if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
             WebSettingsCompat.setUserAgentMetadata(web.settings, metadata(JSONObject(hints)))
         }
-        // X-Requested-With would name this app.
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
-            @Suppress("DEPRECATION")
-            WebSettingsCompat.setRequestedWithHeaderOriginAllowList(web.settings, emptySet())
-        }
+        // X-Requested-With still names this app: this web view cannot drop it
+        // (docs/webview-fingerprint.md).
     }
 
     private fun metadata(hints: JSONObject): UserAgentMetadata {
@@ -96,6 +93,8 @@ object LoginWeb {
             .setBitness(hints.getInt("bitness"))
             .setModel(hints.getString("model"))
             .setMobile(hints.getBoolean("mobile"))
+            // Left alone it says "Mobile", whatever the user agent says.
+            .setFormFactors(listOf(if (hints.getBoolean("mobile")) "Mobile" else "Desktop"))
             .setWow64(false)
             .build()
     }
