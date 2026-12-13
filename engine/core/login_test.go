@@ -275,3 +275,22 @@ func TestLoginSecretsAreNotLeaked(t *testing.T) {
 		assert.NotContains(t, text, secret)
 	}
 }
+
+func TestLoggedIn(t *testing.T) {
+	e, _, dir := freshEngine(t)
+	loggedIn := func(e *Engine) bool {
+		t.Helper()
+		in, err := e.LoggedIn(ctx)
+		require.NoError(t, err)
+		return in
+	}
+	require.False(t, loggedIn(e))
+	toRestoreStep(t, e)
+	require.True(t, loggedIn(e))
+
+	// The app has to know this while halted and after a restart.
+	e.halt("checkpoint")
+	require.True(t, loggedIn(e))
+	e.Close()
+	require.True(t, loggedIn(open(t, dir, fakenet.New(), nil)))
+}

@@ -2,11 +2,14 @@ package mobile
 
 import (
 	"encoding/json"
+	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"go.mau.fi/mautrix-meta/pkg/messagix/useragent"
 	"maunium.net/go/mautrix/bridgev2/status"
 
 	"unifiedmessenger/engine/fakenet"
@@ -226,4 +229,39 @@ func TestOpenWithMessenger(t *testing.T) {
 	s, err = Open(dir, key, nil)
 	require.NoError(t, err)
 	s.Close()
+}
+
+func TestLoggedIn(t *testing.T) {
+	s, net, _ := openFake(t)
+	in, err := s.LoggedIn()
+	require.NoError(t, err)
+	require.False(t, in)
+
+	require.NoError(t, net.AddLogin(t.Context()))
+	in, err = s.LoggedIn()
+	require.NoError(t, err)
+	require.True(t, in)
+}
+
+// The web login has to announce itself the way the network's requests do.
+func TestClientHintsMatchTheNetwork(t *testing.T) {
+	hints := decode[object](t, ClientHints(), nil)
+
+	require.Equal(t, useragent.SecCHUserAgent, brands(hints["brands"], "majorVersion"))
+	require.Equal(t, useragent.SecCHFullVersionList, brands(hints["brands"], "fullVersion"))
+	require.Equal(t, useragent.OSName, hints["platform"])
+	require.Equal(t, useragent.OSVersion, hints["platformVersion"])
+	require.Equal(t, useragent.ChromeVersionFull, hints["fullVersion"])
+	require.Equal(t, false, hints["mobile"])
+	require.Equal(t, "", hints["model"])
+}
+
+// brands writes the list the way the header does.
+func brands(list any, version string) string {
+	var parts []string
+	for _, item := range list.([]any) {
+		brand := item.(object)
+		parts = append(parts, fmt.Sprintf(`"%s";v="%s"`, brand["brand"], brand[version]))
+	}
+	return strings.Join(parts, ", ")
 }

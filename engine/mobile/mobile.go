@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"go.mau.fi/mautrix-meta/pkg/messagix/useragent"
 	"maunium.net/go/mautrix/bridgev2"
 
 	"unifiedmessenger/engine/core"
@@ -158,4 +159,38 @@ func (s *Session) Halted() string {
 // Resume starts a halted engine again. See core.Engine.Resume.
 func (s *Session) Resume(confirm string) error {
 	return s.engine.Resume(confirm)
+}
+
+// LoggedIn reports whether there is a login.
+func (s *Session) LoggedIn() (bool, error) {
+	return s.engine.LoggedIn(context.Background())
+}
+
+type brand struct {
+	Brand        string `json:"brand"`
+	MajorVersion string `json:"majorVersion"`
+	FullVersion  string `json:"fullVersion"`
+}
+
+// ClientHints returns, as JSON, the client hints the web login has to send
+// with the step's user agent: the ones the network's own requests carry.
+func ClientHints() string {
+	major, full := useragent.ChromeVersion, useragent.ChromeVersionFull
+	// Strings and structs of strings cannot fail to marshal.
+	payload, _ := json.Marshal(map[string]any{
+		"brands": []brand{
+			{"Not-A.Brand", "99", "99.0.0.0"},
+			{"Google Chrome", major, full},
+			{"Chromium", major, full},
+		},
+		"platform":        useragent.OSName,
+		"platformVersion": useragent.OSVersion,
+		"fullVersion":     full,
+		"mobile":          false,
+		"model":           "",
+		// Upstream names no architecture; these follow its user agent.
+		"architecture": "x86",
+		"bitness":      64,
+	})
+	return string(payload)
 }
