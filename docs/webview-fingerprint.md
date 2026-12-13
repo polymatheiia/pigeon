@@ -75,7 +75,8 @@ other button on the login screen.
 2. Connect the phone by USB, or by its Tailscale address. Other adb-over-TCP is refused: it is
    not encrypted.
 3. **Put the phone online first.** The engine tries the login as soon as the cookies arrive; if it
-   cannot reach Messenger it halts, and only clearing the app's data undoes that.
+   cannot reach Messenger it halts until the app restarts (force-stop it in Android settings), and
+   the cookies have to be sent again. Any other login failure halts until the app's data is cleared.
 4. Close Chromium completely.
 5. In the app: Log in, then "From a computer". A 6-digit code appears. It works for 2 minutes,
    while that screen stays open.
