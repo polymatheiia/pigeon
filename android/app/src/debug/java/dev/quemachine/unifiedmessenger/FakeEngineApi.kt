@@ -1,0 +1,137 @@
+package dev.quemachine.unifiedmessenger
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** An engine with scripted contents, for tests. Debug builds only. */
+class FakeEngineApi : EngineApi {
+    var listener: (String) -> Unit = {}
+
+    var haltedCode = ""
+    var isLoggedIn = true
+    var hasHistory = true
+    var sendFailure: String? = null
+
+    val markedRead = mutableListOf<String>()
+    val sent = mutableListOf<String>()
+    var olderRequests = 0
+        private set
+
+    private val chats = linkedMapOf<String, String>()
+    private val stored = linkedMapOf<String, MutableList<JSONObject>>()
+
+    @Synchronized
+    fun addChat(chatID: String, name: String) {
+        chats[chatID] = name
+        stored.getOrPut(chatID) { mutableListOf() }
+    }
+
+    @Synchronized
+    fun add(chatID: String, id: String, body: String, timestampMS: Long, fromMe: Boolean = false, status: String = "") {
+        stored.getValue(chatID).add(
+            JSONObject()
+                .put("id", id).put("chatID", chatID).put("senderID", if (fromMe) "me" else "bob")
+                .put("senderName", if (fromMe) "" else "Bob").put("body", body).put("status", status)
+                .put("timestampMS", timestampMS).put("fromMe", fromMe),
+        )
+        stored.getValue(chatID).sortBy { it.getLong("timestampMS") }
+    }
+
+    /** A message arriving while the app runs. */
+    fun deliver(chatID: String, id: String, body: String, timestampMS: Long) {
+        add(chatID, id, body, timestampMS)
+        emit("message", chatID)
+    }
+
+    fun halt(code: String) {
+        haltedCode = code
+        emit("state", "")
+    }
+
+    private fun emit(type: String, chatID: String) =
+        listener(JSONObject().put("type", type).put("chatID", chatID).toString())
+
+    private fun checkNotHalted() {
+        check(haltedCode == "") { "stopped after an account warning" }
+    }
+
+    /** What the login calls return, in order. */
+    val loginSteps = ArrayDeque<() -> String>()
+    var loginsStarted = 0
+        private set
+    val loginAnswers = java.util.concurrent.CopyOnWriteArrayList<String>()
+    var loginFlow = ""
+    var loginAgent = ""
+
+    private fun nextStep(): String = synchronized(loginSteps) { loginSteps.removeFirst() }()
+
+    override fun startLogin(flowID: String): String {
+        loginFlow = flowID
+        loginsStarted++
+        return nextStep()
+    }
+
+    override fun submitCookies(payload: String, userAgent: String): String {
+        loginAnswers.add(payload)
+        loginAgent = userAgent
+        return nextStep()
+    }
+
+    override fun submitInput(payload: String): String {
+        loginAnswers.add(payload)
+        return nextStep()
+    }
+
+    override fun loggedIn() = isLoggedIn
+    override fun historySetUp(): Boolean {
+        checkNotHalted()
+        return hasHistory
+    }
+
+    @Synchronized
+    override fun chats(): String = JSONArray(
+        chats.map { (id, name) ->
+            val last = stored.getValue(id).lastOrNull()
+            JSONObject()
+                .put("id", id).put("name", name).put("preview", last?.getString("body") ?: "")
+                .put("lastActivityMS", last?.getLong("timestampMS") ?: 0)
+        },
+    ).toString()
+
+    /** Pages of two, like the engine's pages of fifty. */
+    @Synchronized
+    override fun messages(chatID: String, beforeMS: Long): String = JSONArray(
+        stored[chatID].orEmpty()
+            .filter { beforeMS <= 0 || it.getLong("timestampMS") < beforeMS }
+            .takeLast(2),
+    ).toString()
+
+    override fun send(chatID: String, text: String): String {
+        checkNotHalted()
+        sendFailure?.let { error(it) }
+        val id = synchronized(this) {
+            sent.add(text)
+            val id = "sent-${sent.size}"
+            add(chatID, id, text, System.currentTimeMillis(), fromMe = true, status = "sent")
+            id
+        }
+        emit("message", chatID)
+        return id
+    }
+
+    @Synchronized
+    override fun markRead(chatID: String) {
+        checkNotHalted()
+        markedRead.add(chatID)
+    }
+
+    @Synchronized
+    override fun loadOlder(chatID: String): Boolean {
+        checkNotHalted()
+        olderRequests++
+        return true
+    }
+
+    override fun halted() = haltedCode
+    override fun close() {}
+}
