@@ -130,6 +130,8 @@ class LoginActivity : Screen<Unit>() {
                 text = login.code
                 textSize = 40f
             },
+            // The engine halts for good on a login it cannot try.
+            TextView(this).apply { text = "The phone must be online, or the login stops the app." },
             button("Cancel") { showChoice(step) },
         )
     }

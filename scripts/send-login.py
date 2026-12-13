@@ -100,7 +100,8 @@ def read_cookies(db: Path, keyring_password: Callable[[], bytes]) -> dict[str, s
             version = int(connection.execute("SELECT value FROM meta WHERE key = 'version'").fetchone()[0])
             rows = connection.execute(
                 "SELECT name, encrypted_value, expires_utc FROM cookies "
-                f"WHERE host_key = ? AND name IN ({','.join('?' * len(NAMES))})",
+                # A frame on another site keeps its own, partitioned cookies under the same names.
+                f"WHERE host_key = ? AND top_frame_site_key = '' AND name IN ({','.join('?' * len(NAMES))})",
                 (HOST, *NAMES),
             ).fetchall()
         finally:

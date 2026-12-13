@@ -32,7 +32,8 @@ def make_db(path, rows, *, expires_utc=FUTURE, version=24, prefix=b"v10", passwo
     db.execute("CREATE TABLE meta (key TEXT, value TEXT)")
     db.execute("INSERT INTO meta VALUES ('version', ?)", (str(version),))
     db.execute(
-        "CREATE TABLE cookies (host_key TEXT, name TEXT, value TEXT, encrypted_value BLOB, expires_utc INTEGER)"
+        "CREATE TABLE cookies (host_key TEXT, name TEXT, value TEXT, encrypted_value BLOB, expires_utc INTEGER,"
+        " top_frame_site_key TEXT NOT NULL DEFAULT '')"
     )
     for name, value in rows.items():
         plain = value.encode()
@@ -41,13 +42,24 @@ def make_db(path, rows, *, expires_utc=FUTURE, version=24, prefix=b"v10", passwo
         pad = padding.PKCS7(128).padder()
         enc = Cipher(algorithms.AES(key), modes.CBC(b" " * 16)).encryptor()
         blob = prefix + enc.update(pad.update(plain) + pad.finalize()) + enc.finalize()
-        db.execute("INSERT INTO cookies VALUES ('.facebook.com', ?, '', ?, ?)", (name, blob, expires_utc))
+        db.execute("INSERT INTO cookies VALUES ('.facebook.com', ?, '', ?, ?, '')", (name, blob, expires_utc))
     db.commit()
     db.close()
 
 
 def test_reads_the_three_cookies(tmp_path):
     make_db(tmp_path / "c", {**VALUES, "sb": "other"})
+    assert mod.read_cookies(tmp_path / "c", lambda: b"unused") == VALUES
+
+
+def test_ignores_a_partitioned_cookie(tmp_path):
+    """One a facebook.com frame on another site got. It is not the login's."""
+    make_db(tmp_path / "c", VALUES)
+    db = sqlite3.connect(tmp_path / "c")
+    db.execute("INSERT INTO cookies SELECT host_key, 'datr', value, encrypted_value, expires_utc,"
+               " 'https://other.example' FROM cookies WHERE name = 'xs'")
+    db.commit()
+    db.close()
     assert mod.read_cookies(tmp_path / "c", lambda: b"unused") == VALUES
 
 

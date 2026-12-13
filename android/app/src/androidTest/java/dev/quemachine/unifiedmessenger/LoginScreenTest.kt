@@ -117,6 +117,8 @@ class LoginScreenTest {
                 val code = shownCode()
                 assertTrue(code, Regex("[0-9]{6}").matches(code))
                 shows("On the computer, run scripts/send-login.py and type this code:")
+                // A login that fails for want of a network halts the engine for good.
+                shows("The phone must be online, or the login stops the app.")
                 assertTrue(keepsScreenOn(screen))
                 SystemClock.sleep(1000)
                 assertEquals(emptyList<Any>(), server.requests.toList())
