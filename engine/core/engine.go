@@ -176,6 +176,11 @@ func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, error) {
 	matrix := localmatrix.New(e.st, owner, e.onEvent)
 	matrix.OnSendError = e.haltIfSendWarning
 	br := bridgev2.NewBridge("um", e.db, e.log, bridgeConfig(e.cfg.HistoryDelaySeconds), matrix, e.cfg.Network, commands.NewProcessor)
+	// The network otherwise requests every attachment, and the engine keeps none.
+	// Here, after NewBridge: initializing the network makes a new converter.
+	if network, ok := e.cfg.Network.(bridgev2.DirectMediableNetwork); ok {
+		network.SetUseDirectMedia()
+	}
 	// Otherwise stopping the bridge would close the database under the app.
 	br.ExternallyManagedDB = true
 	if err := br.DB.Upgrade(ctx); err != nil {
