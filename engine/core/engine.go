@@ -2,6 +2,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -36,6 +37,9 @@ type Config struct {
 	Key     []byte // database key, 32 bytes
 	Network bridgev2.NetworkConnector
 	Sink    func(localmatrix.Event)
+	// HistoryDelaySeconds is the least time between two history requests.
+	// Zero means 5.
+	HistoryDelaySeconds int
 }
 
 type Engine struct {
@@ -43,9 +47,13 @@ type Engine struct {
 	st    *store.Store
 	sink  func(localmatrix.Event)
 	close func()
+
+	historyDelay time.Duration
+	historySlot  chan struct{} // held during a history request
+	historyDone  time.Time     // end of the last one, guarded by historySlot
 }
 
-func bridgeConfig() *bridgeconfig.BridgeConfig {
+func bridgeConfig(historyDelaySeconds int) *bridgeconfig.BridgeConfig {
 	return &bridgeconfig.BridgeConfig{
 		// Every outgoing text is checked against this prefix. An empty one
 		// would turn all messages into commands; NUL cannot be typed.
@@ -55,6 +63,21 @@ func bridgeConfig() *bridgeconfig.BridgeConfig {
 		},
 		// Without this, direct chats get no name.
 		PrivateChatPortalMeta: true,
+		// Old history loads only through LoadOlder: no initial fetch, and with
+		// no batches allowed the queue itself fetches nothing. The queue stays
+		// on because it paces the fetches the network asks for.
+		Backfill: bridgeconfig.BackfillConfig{
+			Enabled:            true,
+			MaxInitialMessages: 0,
+			MaxCatchupMessages: 50,
+			Queue: bridgeconfig.BackfillQueueConfig{
+				Enabled:    true,
+				Manual:     true,
+				BatchSize:  30,
+				BatchDelay: historyDelaySeconds,
+				MaxBatches: 0,
+			},
+		},
 	}
 }
 
@@ -89,7 +112,8 @@ func Open(ctx context.Context, cfg Config) (e *Engine, err error) {
 		sink = func(localmatrix.Event) {}
 	}
 	matrix := localmatrix.New(st, owner, sink)
-	br := bridgev2.NewBridge("um", db, log, bridgeConfig(), matrix, cfg.Network, commands.NewProcessor)
+	delay := cmp.Or(cfg.HistoryDelaySeconds, 5)
+	br := bridgev2.NewBridge("um", db, log, bridgeConfig(delay), matrix, cfg.Network, commands.NewProcessor)
 	// Otherwise stopping the bridge would close the database under the app.
 	br.ExternallyManagedDB = true
 	if err = br.DB.Upgrade(ctx); err != nil {
@@ -99,10 +123,17 @@ func Open(ctx context.Context, cfg Config) (e *Engine, err error) {
 		br.Stop()
 		return nil, fmt.Errorf("start bridge: %w", err)
 	}
-	return &Engine{br: br, st: st, sink: sink, close: sync.OnceFunc(func() {
-		br.Stop()
-		closeAll()
-	})}, nil
+	return &Engine{
+		br:           br,
+		st:           st,
+		sink:         sink,
+		historyDelay: time.Duration(delay) * time.Second,
+		historySlot:  make(chan struct{}, 1),
+		close: sync.OnceFunc(func() {
+			br.Stop()
+			closeAll()
+		}),
+	}, nil
 }
 
 func (e *Engine) Close() {

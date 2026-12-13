@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"time"
@@ -32,13 +33,18 @@ type Network struct {
 	timeoutSends bool
 	sent         []string
 	receipts     []string
+	fetches      map[string]int
+	fetchTimes   []time.Time
+	ended        map[string]bool
+	held         map[string]chan struct{}
 }
 
 var _ bridgev2.NetworkConnector = (*Network)(nil)
 var _ bridgev2.ReadReceiptHandlingNetworkAPI = (*client)(nil)
+var _ bridgev2.BackfillingNetworkAPI = (*client)(nil)
 
 func New() *Network {
-	return &Network{}
+	return &Network{fetches: map[string]int{}, ended: map[string]bool{}, held: map[string]chan struct{}{}}
 }
 
 // AddLogin logs the owner in without a login flow.
@@ -94,6 +100,36 @@ func (n *Network) TimeoutSends(timeout bool) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.timeoutSends = timeout
+}
+
+// EndHistory makes the next page of a chat its last one.
+func (n *Network) EndHistory(chatID string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.ended[chatID] = true
+}
+
+// HoldFetches keeps history requests for a chat open until release is called.
+func (n *Network) HoldFetches(chatID string) (release func()) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	held := make(chan struct{})
+	n.held[chatID] = held
+	return sync.OnceFunc(func() { close(held) })
+}
+
+// FetchCount returns how many history requests were made for a chat.
+func (n *Network) FetchCount(chatID string) int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.fetches[chatID]
+}
+
+// FetchTimes returns when each history request arrived.
+func (n *Network) FetchTimes() []time.Time {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return slices.Clone(n.fetchTimes)
 }
 
 // SetState reports a connection state for the login.
@@ -201,4 +237,35 @@ func (c *client) HandleMatrixReadReceipt(_ context.Context, msg *bridgev2.Matrix
 		c.n.receipts = append(c.n.receipts, string(msg.ExactMessage.ID))
 	}
 	return nil
+}
+
+// FetchMessages returns two messages older than the oldest one known.
+func (c *client) FetchMessages(_ context.Context, params bridgev2.FetchMessagesParams) (*bridgev2.FetchMessagesResponse, error) {
+	chatID := string(params.Portal.ID)
+	c.n.mu.Lock()
+	c.n.fetches[chatID]++
+	page := c.n.fetches[chatID]
+	c.n.fetchTimes = append(c.n.fetchTimes, time.Now())
+	ended, held := c.n.ended[chatID], c.n.held[chatID]
+	c.n.mu.Unlock()
+	if held != nil {
+		<-held
+	}
+	before := time.Now()
+	if params.AnchorMessage != nil {
+		before = params.AnchorMessage.Timestamp
+	}
+	resp := &bridgev2.FetchMessagesResponse{HasMore: !ended}
+	for i := 2; i >= 1; i-- {
+		resp.Messages = append(resp.Messages, &bridgev2.BackfillMessage{
+			ConvertedMessage: &bridgev2.ConvertedMessage{Parts: []*bridgev2.ConvertedMessagePart{{
+				Type:    event.EventMessage,
+				Content: &event.MessageEventContent{MsgType: event.MsgText, Body: fmt.Sprintf("old %d.%d", page, i)},
+			}}},
+			Sender:    bridgev2.EventSender{Sender: "bob"},
+			ID:        networkid.MessageID(fmt.Sprintf("%s-%d-%d", chatID, page, i)),
+			Timestamp: before.Add(-time.Duration(i) * time.Second),
+		})
+	}
+	return resp, nil
 }
