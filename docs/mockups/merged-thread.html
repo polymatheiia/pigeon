@@ -1,0 +1,85 @@
+<h2>One thread, several networks: where does the switch live?</h2>
+<p class="subtitle">Ola wrote on Messenger, then on WhatsApp, so your reply defaults to WhatsApp. Click the one you like best.</p>
+
+<style>
+.ph{background:#14161b;color:#e8e8ec;border-radius:22px;padding:10px;font-size:13px;min-height:470px;display:flex;flex-direction:column;text-align:left}
+.hd{font-weight:600;font-size:15px;padding:4px 4px 10px;border-bottom:1px solid #2a2d35}
+.hd small{display:block;font-weight:400;color:#9a9da8;font-size:11px}
+.th{flex:1;display:flex;flex-direction:column;gap:6px;padding:10px 0;justify-content:flex-end}
+.b{max-width:82%;padding:7px 10px;border-radius:14px;background:#262a33;align-self:flex-start}
+.me{align-self:flex-end;background:#3a3f4b}
+.tag{display:block;font-size:10px;margin-top:2px}
+.fb{color:#6ea8ff}.wa{color:#4fd18b}
+.sep{text-align:center;font-size:11px;color:#9a9da8;margin:4px 0}
+.cmp{display:flex;gap:6px;align-items:center}
+.in{flex:1;background:#22252d;border-radius:18px;padding:9px 12px;color:#8d909b}
+.chip{border:1px solid #4fd18b;color:#4fd18b;border-radius:14px;padding:5px 9px;font-size:12px;white-space:nowrap}
+.seg{display:flex;gap:4px;margin-bottom:8px}
+.seg span{flex:1;text-align:center;padding:6px;border-radius:10px;background:#22252d;color:#9a9da8;font-size:12px}
+.seg span.on{background:#1f4a34;color:#7ff0b0}
+.send{width:36px;height:36px;border-radius:50%;background:#2fae6b;color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700}
+.bfb{background:#1d2c46}.bwa{background:#173527}
+.menu{align-self:flex-end;background:#2b2f38;border-radius:12px;padding:6px 10px;font-size:12px;line-height:1.9}
+</style>
+
+<div class="cards">
+
+  <div class="card" data-choice="chip" onclick="toggleSelect(this)">
+    <div class="card-image" style="padding:8px">
+      <div class="ph">
+        <div class="hd">Ola<small>Messenger · WhatsApp</small></div>
+        <div class="th">
+          <div class="b">are we still on for Friday?<span class="tag fb">Messenger · 17:02</span></div>
+          <div class="b me">think so, checking<span class="tag fb">Messenger · 17:05</span></div>
+          <div class="b">here's the place<span class="tag wa">WhatsApp · 18:40</span></div>
+        </div>
+        <div class="cmp"><span class="chip">WhatsApp ▾</span><span class="in">Message</span></div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>1. Chip next to the text box</h3>
+      <p>Tap the chip to switch. Every message carries its network label. Clearest, a bit busier.</p>
+    </div>
+  </div>
+
+  <div class="card" data-choice="tabs" onclick="toggleSelect(this)">
+    <div class="card-image" style="padding:8px">
+      <div class="ph">
+        <div class="hd">Ola<small>Messenger · WhatsApp</small></div>
+        <div class="th">
+          <div class="b bfb">are we still on for Friday?</div>
+          <div class="b me bfb">think so, checking</div>
+          <div class="b bwa">here's the place</div>
+        </div>
+        <div class="seg"><span>Messenger</span><span class="on">WhatsApp</span></div>
+        <div class="cmp"><span class="in">Message</span></div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>2. Always-visible switch bar</h3>
+      <p>One tap to switch, bubbles tinted by network. Takes vertical space and relies on colour.</p>
+    </div>
+  </div>
+
+  <div class="card" data-choice="send" onclick="toggleSelect(this)">
+    <div class="card-image" style="padding:8px">
+      <div class="ph">
+        <div class="hd">Ola<small>Messenger · WhatsApp</small></div>
+        <div class="th">
+          <div class="sep">— via <span class="fb">Messenger</span> —</div>
+          <div class="b">are we still on for Friday?</div>
+          <div class="b me">think so, checking</div>
+          <div class="sep">— via <span class="wa">WhatsApp</span> —</div>
+          <div class="b">here's the place</div>
+          <div class="menu">hold send to switch:<br><span class="wa">● WhatsApp</span><br><span class="fb">○ Messenger</span></div>
+        </div>
+        <div class="cmp"><span class="in">Message on WhatsApp</span><span class="send">WA</span></div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>3. Switch hidden in the send button</h3>
+      <p>Cleanest. A divider appears only when the network changes. Switching is less obvious (menu shown open).</p>
+    </div>
+  </div>
+
+</div>
