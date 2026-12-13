@@ -2,6 +2,8 @@ package core
 
 import (
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -202,6 +204,36 @@ func TestLoginErrorHalts(t *testing.T) {
 			assert.True(t, halted)
 			_, err = reopened.StartLogin(ctx, "messenger")
 			assert.ErrorIs(t, err, ErrHalted)
+		})
+	}
+}
+
+// Being offline says nothing about the account: the next start can log in.
+func TestLoginTransportFailureHaltsUntilRestart(t *testing.T) {
+	for name, cause := range map[string]error{
+		"request":      fmt.Errorf("%w: %w", httpclient.ErrRequestFailed, errors.New("dial tcp: network is unreachable")),
+		"response":     fmt.Errorf("%w: %w", httpclient.ErrResponseReadFailed, io.ErrUnexpectedEOF),
+		"server error": fmt.Errorf("%w %d", httpclient.ErrUnexpectedError, 503),
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, net, dir := freshEngine(t)
+			// The shape mautrix-meta gives a failed page load.
+			net.FailCookies(fmt.Errorf("%w: %w", loginerrors.Unknown.WithInternalError(cause), cause))
+			_, err := e.StartLogin(ctx, "messenger")
+			require.NoError(t, err)
+
+			_, err = e.SubmitCookies(ctx, cookieValues(), fakenet.UserAgent)
+
+			assert.ErrorIs(t, err, ErrHalted)
+			halted, _ := e.Halted()
+			require.True(t, halted)
+			_, err = e.StartLogin(ctx, "messenger")
+			assert.ErrorIs(t, err, ErrHalted)
+			e.Close()
+			net.FailCookies(nil)
+			reopened := open(t, dir, net, nil)
+			notHalted(t, reopened)
+			toRestoreStep(t, reopened)
 		})
 	}
 }

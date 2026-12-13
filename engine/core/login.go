@@ -223,6 +223,11 @@ func (e *Engine) haltLogin(err error) {
 	if errors.As(err, &respErr) {
 		code = respErr.ErrCode
 	}
+	// Being offline says nothing about the account.
+	if isTransportFailure(err.Error()) {
+		e.haltUntilRestart(code)
+		return
+	}
 	e.halt(code)
 }
 
