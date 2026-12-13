@@ -63,3 +63,23 @@ no desktop Chrome was measured for comparison.
 3. **Set the app's language to en-US** in addition to either. It removes one difference.
 
 Recommendation: 2, given that the account was recently suspected of being hacked.
+
+**Chosen (2026-12-13): 2**, over adb. The design is
+`docs/superpowers/specs/2026-12-13-cookie-transfer-design.md`. The web view (1) stays as the
+other button on the login screen.
+
+## Logging in from the computer
+
+1. Log in to Facebook in Chromium on the laptop. **Do not click Log out afterwards:** that ends
+   the session the phone is using.
+2. Connect the phone by USB, or by its Tailscale address. Other adb-over-TCP is refused: it is
+   not encrypted.
+3. Close Chromium completely.
+4. In the app: Log in, then "From a computer". A 6-digit code appears. It works for 2 minutes,
+   while that screen stays open.
+5. On the laptop: `scripts/send-login.py` (add `--serial` if several devices are connected),
+   then type the code.
+
+Checked end to end on the emulator in airplane mode with a made-up profile: the engine got the
+cookies, and no value showed up in logcat or in the app's files. It has not run against a real
+profile or a phone.
