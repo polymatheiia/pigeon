@@ -2,6 +2,8 @@ package dev.quemachine.unifiedmessenger
 
 import android.annotation.SuppressLint
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.webkit.CookieManager
 import android.webkit.ServiceWorkerClient
 import android.webkit.ServiceWorkerController
@@ -49,6 +51,15 @@ object LoginWeb {
         CookieManager.getInstance().flush()
         WebStorage.getInstance().deleteAllData()
         web?.clearCache(true)
+    }
+
+    /**
+     * [wipe] for a web view that was just destroyed. Its requests are cancelled
+     * a moment later, and an answer that arrives before that sets cookies again.
+     */
+    fun wipeAfterDestroy() {
+        wipe(null)
+        Handler(Looper.getMainLooper()).postDelayed({ wipe(null) }, 1000)
     }
 
     /** Makes the web view announce itself as the engine's own requests will. */

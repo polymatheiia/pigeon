@@ -97,9 +97,10 @@ class LoginActivity : Screen<Unit>() {
     private fun closeWeb() {
         val view = web ?: return
         web = null
-        LoginWeb.wipe(view)
+        view.clearCache(true)
         container.removeView(view)
         view.destroy()
+        LoginWeb.wipeAfterDestroy()
     }
 
     private fun showProgress(text: String?) {
