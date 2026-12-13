@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/database"
 	"maunium.net/go/mautrix/bridgev2/networkid"
@@ -22,6 +23,7 @@ func withChats(t *testing.T, names ...string) (*Engine, *fakenet.Network, map[st
 	e, err := Open(ctx, Config{DataDir: t.TempDir(), Key: make([]byte, 32), Network: net, HistoryDelaySeconds: 1})
 	require.NoError(t, err)
 	t.Cleanup(e.Close)
+	<-e.Started()
 	require.NoError(t, net.AddLogin(ctx))
 	for _, name := range names {
 		net.Deliver(name, "m-"+name, "bob", "hi")
@@ -153,4 +155,31 @@ func TestLoadOlderSurvivesQueueOverwrite(t *testing.T) {
 	release()
 	require.NoError(t, <-errs)
 	require.Equal(t, 1, net.FetchCount("c2"))
+}
+
+// emptyChat opens a logged-in engine with one chat that has no message.
+func emptyChat(t *testing.T, threadType table.ThreadType) (*Engine, *fakenet.Network, string) {
+	t.Helper()
+	e, net, _ := withChats(t)
+	net.DeliverEmptyChat("c1", threadType)
+	return e, net, onlyChat(t, e).ID
+}
+
+// Without a stored message the network answers with nothing, and that would
+// mark the history as complete for good.
+func TestEmptyPlainChatIsNotMarkedComplete(t *testing.T) {
+	e, net, chatID := emptyChat(t, table.ONE_TO_ONE)
+	_, err := e.LoadOlder(ctx, chatID)
+	require.ErrorIs(t, err, ErrNothingStored)
+	require.Zero(t, net.FetchCount("c1"))
+
+	net.Deliver("c1", "m1", "bob", "hi")
+	require.False(t, loadOlder(t, e, chatID))
+	require.Equal(t, 1, net.FetchCount("c1"))
+}
+
+func TestEmptyEncryptedChatLoads(t *testing.T) {
+	e, net, chatID := emptyChat(t, table.ENCRYPTED_OVER_WA_ONE_TO_ONE)
+	require.False(t, loadOlder(t, e, chatID))
+	require.Equal(t, 1, net.FetchCount("c1"))
 }

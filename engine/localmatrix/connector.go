@@ -42,6 +42,9 @@ type Event struct {
 	MessageID string `json:"messageID"`
 	Status    string `json:"status"`
 	Detail    string `json:"detail"`
+	// GoError is the error behind a state. It can hold URLs, so the app does
+	// not get it.
+	GoError string `json:"-"`
 }
 
 //go:embed *.sql
@@ -149,7 +152,8 @@ func (c *Connector) ParseContentURI(context.Context, id.ContentURIString) (netwo
 }
 
 func (c *Connector) SendBridgeStatus(_ context.Context, state *status.BridgeState) error {
-	c.sink(Event{Type: "state", Status: string(state.StateEvent), Detail: string(state.Error)})
+	goError, _ := state.Info["go_error"].(string)
+	c.sink(Event{Type: "state", Status: string(state.StateEvent), Detail: string(state.Error), GoError: goError})
 	return nil
 }
 

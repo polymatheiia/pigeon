@@ -63,14 +63,23 @@ class LoginScreenTest {
 
     @Test
     fun walksThroughTheStepsAndKeepsNoCookies() {
-        LocalServer(listOf("Set-Cookie: xs=secret")).use { server ->
-            fake.loginSteps.addAll(listOf({ cookieStep(server.url("/")) }, { choice }, { pin }, { step("complete") }))
+        // Only the page sets the cookie: an answer that arrives after the wipe, as for
+        // the favicon, would set it again. aBusyPageLeavesNoCookie covers that.
+        LocalServer(headersFor = { if (it == "/") listOf("Set-Cookie: xs=secret") else emptyList() }).use { server ->
+            var cookieAtSubmit: String? = "not submitted"
+            val submitCookies = {
+                cookieAtSubmit = CookieManager.getInstance().getCookie("http://127.0.0.1/")
+                choice
+            }
+            fake.loginSteps.addAll(listOf({ cookieStep(server.url("/")) }, submitCookies, { pin }, { step("complete") }))
             useFake(fake)
             launch<LoginActivity>().use { screen ->
                 eventually { onView(withText("Restore")).perform(click()) }
                 assertEquals("facebook", fake.loginFlow)
                 assertEquals("Agent/1.0", fake.loginAgent)
                 assertEquals("secret", JSONObject(fake.loginAnswers[0]).getString("xs"))
+                // The web page is gone before the engine gets the cookies.
+                assertNull(cookieAtSubmit)
                 eventually { assertNull(CookieManager.getInstance().getCookie("http://127.0.0.1/")) }
                 enterPIN()
                 eventually { assertEquals(Lifecycle.State.DESTROYED, screen.state) }

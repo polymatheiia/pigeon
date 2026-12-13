@@ -52,11 +52,13 @@ type Engine struct {
 	st   *store.Store
 	sink func(localmatrix.Event)
 
-	mu         sync.Mutex // guards br, haltCode and stopBridge
-	br         *bridgev2.Bridge
-	haltCode   string
-	stopBridge func()
-	starting   sync.Mutex // held while a bridge starts or stops
+	mu       sync.Mutex // guards br, haltCode, haltInMemory, stopBridge and started
+	br       *bridgev2.Bridge
+	haltCode string
+	// haltInMemory means the halt is not on disk and ends with a restart.
+	haltInMemory bool
+	stopBridge   func()
+	started      <-chan struct{} // closed once the bridge has connected or given up
 
 	close func()
 
@@ -104,7 +106,10 @@ func Open(ctx context.Context, cfg Config) (e *Engine, err error) {
 	if cfg.HistoryDelaySeconds == 0 {
 		cfg.HistoryDelaySeconds = 5
 	}
+	idle := make(chan struct{})
+	close(idle)
 	e = &Engine{
+		started:      idle,
 		cfg:          cfg,
 		sink:         cfg.Sink,
 		stopBridge:   func() {},
@@ -157,7 +162,7 @@ func Open(ctx context.Context, cfg Config) (e *Engine, err error) {
 		closeAll()
 	}
 	if e.haltCode == "" {
-		if err = e.start(ctx); err != nil {
+		if err = e.start(); err != nil {
 			e.stopBridge()
 			return nil, err
 		}
@@ -169,7 +174,7 @@ func Open(ctx context.Context, cfg Config) (e *Engine, err error) {
 // newBridge builds a bridge on the open database without starting it.
 func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, error) {
 	matrix := localmatrix.New(e.st, owner, e.onEvent)
-	matrix.OnSendError = e.haltIfAccountError
+	matrix.OnSendError = e.haltIfSendWarning
 	br := bridgev2.NewBridge("um", e.db, e.log, bridgeConfig(e.cfg.HistoryDelaySeconds), matrix, e.cfg.Network, commands.NewProcessor)
 	// Otherwise stopping the bridge would close the database under the app.
 	br.ExternallyManagedDB = true
@@ -198,7 +203,7 @@ func (e *Engine) Messages(ctx context.Context, chatID string, beforeMS int64) ([
 }
 
 func (e *Engine) portal(ctx context.Context, chatID string) (*bridgev2.Portal, error) {
-	br, err := e.bridge()
+	br, err := e.connected()
 	if err != nil {
 		return nil, err
 	}

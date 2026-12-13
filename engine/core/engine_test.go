@@ -49,6 +49,7 @@ func open(t *testing.T, dir string, net *fakenet.Network, s *sink) *Engine {
 	e, err := Open(ctx, cfg)
 	require.NoError(t, err)
 	t.Cleanup(e.Close)
+	<-e.Started()
 	return e
 }
 

@@ -43,6 +43,7 @@ func openFake(t *testing.T) (*Session, *fakenet.Network, *listener) {
 	s, err := open(t.TempDir(), make([]byte, 32), events, net)
 	require.NoError(t, err)
 	t.Cleanup(s.Close)
+	<-s.engine.Started()
 	return s, net, events
 }
 

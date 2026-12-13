@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
+	"go.mau.fi/mautrix-meta/pkg/metaid"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/database"
 )
@@ -41,6 +42,16 @@ func (e *Engine) LoadOlder(ctx context.Context, chatID string) (atStart bool, er
 		return false, fmt.Errorf("read history state: %w", err)
 	} else if task != nil && task.IsDone {
 		return true, nil
+	}
+	// The encrypted side asks for history without a message to start from.
+	meta, ok := portal.Metadata.(*metaid.PortalMetadata)
+	if ok && !meta.ThreadType.IsWhatsApp() {
+		first, err := br.DB.Message.GetFirstPortalMessage(ctx, portal.PortalKey)
+		if err != nil {
+			return false, fmt.Errorf("find the oldest message: %w", err)
+		} else if first == nil {
+			return false, ErrNothingStored
+		}
 	}
 	select {
 	case <-time.After(time.Until(e.historyDone.Add(e.historyDelay))):
@@ -112,3 +123,6 @@ func (e *Engine) armHistoryTask(ctx context.Context, portal *bridgev2.Portal, lo
 	}
 	return nil
 }
+
+// ErrNothingStored means a chat has no message to load older ones from.
+var ErrNothingStored = errors.New("older messages can load only after a new one arrives")

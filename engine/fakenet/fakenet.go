@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 	"go.mau.fi/mautrix-meta/pkg/metaid"
 	"go.mau.fi/util/configupgrade"
 	"maunium.net/go/mautrix/bridgev2"
@@ -43,6 +44,9 @@ type Network struct {
 	fetchErr     error
 	onConnect    *status.BridgeState
 	login        loginScript
+	hang         chan struct{}
+	hangErr      error
+	cancelled    int
 }
 
 var _ bridgev2.NetworkConnector = (*Network)(nil)
@@ -94,6 +98,29 @@ func (n *Network) deliver(chatID, msgID, text string, sender bridgev2.EventSende
 	})
 }
 
+// DeliverEmptyChat adds a chat of the given type with no message in it.
+func (n *Network) DeliverEmptyChat(chatID string, threadType table.ThreadType) {
+	br := n.bridge()
+	name := chatID
+	br.QueueRemoteEvent(br.GetCachedUserLoginByID(loginID), &simplevent.ChatResync{
+		EventMeta: simplevent.EventMeta{
+			Type:         bridgev2.RemoteEventChatResync,
+			PortalKey:    networkid.PortalKey{ID: networkid.PortalID(chatID), Receiver: loginID},
+			CreatePortal: true,
+		},
+		ChatInfo: &bridgev2.ChatInfo{
+			Name: &name,
+			// Without members the bridge asks GetChatInfo instead.
+			Members:     &bridgev2.ChatMemberList{},
+			CanBackfill: true,
+			ExtraUpdates: func(_ context.Context, portal *bridgev2.Portal) bool {
+				portal.Metadata.(*metaid.PortalMetadata).ThreadType = threadType
+				return true
+			},
+		},
+	})
+}
+
 // FailSends makes sends fail for certain: the message did not leave.
 func (n *Network) FailSends(fail bool) {
 	n.mu.Lock()
@@ -127,6 +154,24 @@ func (n *Network) SetStateOnConnect(state status.BridgeState) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.onConnect = &state
+}
+
+// HangOnConnect makes each later connect log an error, if not nil, and then
+// stay until its context is cancelled or release is called, as a network that
+// keeps retrying does.
+func (n *Network) HangOnConnect(logged error) (release func()) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	hang := make(chan struct{})
+	n.hang, n.hangErr = hang, logged
+	return sync.OnceFunc(func() { close(hang) })
+}
+
+// CancelledConnects returns how many hanging connects were cancelled.
+func (n *Network) CancelledConnects() int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.cancelled
 }
 
 // Connects returns how many times the engine connected the login.
@@ -204,7 +249,10 @@ func (n *Network) GetName() bridgev2.BridgeName {
 }
 
 func (n *Network) GetDBMetaTypes() database.MetaTypes {
-	return database.MetaTypes{UserLogin: func() any { return &metaid.UserLoginMetadata{} }}
+	return database.MetaTypes{
+		Portal:    func() any { return &metaid.PortalMetadata{} },
+		UserLogin: func() any { return &metaid.UserLoginMetadata{} },
+	}
 }
 
 func (n *Network) GetCapabilities() *bridgev2.NetworkGeneralCapabilities {
@@ -225,11 +273,24 @@ type client struct {
 	login *bridgev2.UserLogin
 }
 
-func (c *client) Connect(context.Context) {
+func (c *client) Connect(ctx context.Context) {
 	c.n.mu.Lock()
 	c.n.connects++
-	state := c.n.onConnect
+	state, hang, hangErr := c.n.onConnect, c.n.hang, c.n.hangErr
 	c.n.mu.Unlock()
+	if hang != nil {
+		if hangErr != nil {
+			c.login.Log.Error().Err(hangErr).Msg("Failed to connect")
+		}
+		select {
+		case <-hang:
+		case <-ctx.Done():
+			c.n.mu.Lock()
+			c.n.cancelled++
+			c.n.mu.Unlock()
+		}
+		return
+	}
 	if state != nil {
 		c.login.BridgeState.Send(*state)
 	}

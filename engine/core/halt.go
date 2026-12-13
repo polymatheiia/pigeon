@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"go.mau.fi/mautrix-meta/pkg/connector"
 	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
 	"go.mau.fi/whatsmeow"
 	"maunium.net/go/mautrix/bridgev2"
@@ -27,6 +28,9 @@ const (
 // ErrHalted means the engine stopped because of an account warning. Stored
 // chats stay readable; Resume starts it again.
 var ErrHalted = errors.New("stopped after an account warning")
+
+// ErrStarting means the engine has not finished connecting.
+var ErrStarting = errors.New("still connecting")
 
 // accountErrors are the errors after which nothing more may be sent to Meta.
 var accountErrors = []struct {
@@ -59,12 +63,43 @@ func (e *Engine) bridge() (*bridgev2.Bridge, error) {
 	return e.br, nil
 }
 
+// Started is closed once the engine is no longer connecting.
+func (e *Engine) Started() <-chan struct{} {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.started
+}
+
+// connected is the way to everything that needs the connection.
+func (e *Engine) connected() (*bridgev2.Bridge, error) {
+	br, err := e.bridge()
+	if err != nil {
+		return nil, err
+	}
+	select {
+	case <-e.Started():
+		return br, nil
+	default:
+		return nil, ErrStarting
+	}
+}
+
 func (e *Engine) haltIfAccountError(err error) {
 	for _, account := range accountErrors {
 		if errors.Is(err, account.err) {
 			e.halt(account.code)
 			return
 		}
+	}
+}
+
+// haltIfSendWarning is for errors of outgoing messages. A refusal of a message
+// can be the only sign of a restriction.
+func (e *Engine) haltIfSendWarning(err error) {
+	e.haltIfAccountError(err)
+	if errors.Is(err, connector.ErrServerRejectedMessage.InternalError) || errors.Is(err, whatsmeow.ErrServerReturnedError) {
+		// The account reason above stays, if there was one.
+		e.halt("send-rejected")
 	}
 }
 
@@ -81,22 +116,53 @@ func (e *Engine) haltIfAccountLog(text string) {
 // onEvent passes events on to the app and stops on a broken login.
 func (e *Engine) onEvent(evt localmatrix.Event) {
 	e.sink(evt)
-	if evt.Type == "state" && (evt.Status == string(status.StateBadCredentials) || evt.Status == string(status.StateUnknownError)) {
+	if evt.Type != "state" {
+		return
+	}
+	// The encrypted side's warnings are shown on whatever status the other side
+	// has.
+	encrypted := evt.Detail == string(connector.WAPermanentError) || evt.Detail == string(connector.WACATError)
+	broken := evt.Status == string(status.StateBadCredentials) || evt.Status == string(status.StateUnknownError)
+	switch {
+	case !encrypted && !broken:
+	case evt.Detail == string(connector.MetaConnectError) && isTransportFailure(evt.GoError):
+		e.haltUntilRestart(evt.Detail)
+	default:
 		e.halt(cmp.Or(evt.Detail, evt.Status))
 	}
 }
 
+// isTransportFailure tells a connect error that says nothing about the account,
+// such as being offline, from one that may.
+func isTransportFailure(goError string) bool {
+	return goError == "" ||
+		// Our own stop.
+		strings.Contains(goError, context.Canceled.Error()) ||
+		strings.Contains(goError, httpclient.ErrRequestFailed.Error()) ||
+		strings.Contains(goError, httpclient.ErrResponseReadFailed.Error()) ||
+		strings.Contains(goError, httpclient.ErrUnexpectedError.Error()+" 5")
+}
+
 // halt records the reason on disk before anything else, so that a restart stays
-// stopped. The bridge is stopped in the background: this is called from inside
-// its callbacks.
-func (e *Engine) halt(code string) {
+// stopped.
+func (e *Engine) halt(code string) { e.stopFor(code, true) }
+
+// haltUntilRestart stops without a record.
+func (e *Engine) haltUntilRestart(code string) { e.stopFor(code, false) }
+
+// stopFor stops the bridge in the background: it is called from inside its
+// callbacks. A recorded reason replaces one that is only in memory.
+func (e *Engine) stopFor(code string, record bool) {
 	e.mu.Lock()
-	if e.haltCode != "" {
+	if e.haltCode != "" && !(record && e.haltInMemory) {
 		e.mu.Unlock()
 		return
 	}
-	writeErr := writeHalt(e.cfg.DataDir, code)
-	e.haltCode = code
+	var writeErr error
+	if record {
+		writeErr = writeHalt(e.cfg.DataDir, code)
+	}
+	e.haltCode, e.haltInMemory = code, !record
 	stop := e.stopBridge
 	e.mu.Unlock()
 	if writeErr != nil {
@@ -129,27 +195,43 @@ func (e *Engine) Resume(confirm string) error {
 		return fmt.Errorf("remove halt record: %w", err)
 	}
 	e.mu.Lock()
-	e.br, e.haltCode = br, ""
+	e.br, e.haltCode, e.haltInMemory = br, "", false
 	e.mu.Unlock()
-	return e.start(ctx)
+	return e.start()
 }
 
-// start runs the current bridge. A halt that happens meanwhile stops it only
-// after it has finished starting, so nothing connects after the stop.
-func (e *Engine) start(ctx context.Context) error {
-	e.starting.Lock()
-	defer e.starting.Unlock()
+// start runs the current bridge. It does not wait for the network, which may
+// keep retrying for half an hour: stopBridge cancels that, and stops the bridge
+// only once it has, so nothing connects after the stop.
+func (e *Engine) start() error {
 	e.mu.Lock()
 	br := e.br
+	ctx, cancel := context.WithCancel(br.Log.WithContext(context.Background()))
+	started := make(chan struct{})
+	e.started = started
 	e.stopBridge = sync.OnceFunc(func() {
-		e.starting.Lock()
-		defer e.starting.Unlock()
+		cancel()
+		<-started
 		br.Stop()
 	})
 	e.mu.Unlock()
-	if err := br.Start(ctx); err != nil {
+	// The two halves of br.Start, so that only the connecting is left behind.
+	err := br.StartConnectors(ctx)
+	var users []*bridgev2.User
+	if err == nil {
+		users, err = br.GetUsersToStart(ctx)
+	}
+	if err != nil {
+		close(started)
 		return fmt.Errorf("start bridge: %w", err)
 	}
+	go func() {
+		defer close(started)
+		if ctx.Err() == nil {
+			br.StartLoginsForUsers(ctx, users)
+			go br.PostStart(ctx)
+		}
+	}()
 	return nil
 }
 
