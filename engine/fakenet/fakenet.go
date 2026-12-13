@@ -1,0 +1,204 @@
+// Package fakenet is a scripted network for tests. Nothing leaves the process.
+package fakenet
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"slices"
+	"sync"
+	"time"
+
+	"go.mau.fi/util/configupgrade"
+	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/database"
+	"maunium.net/go/mautrix/bridgev2/networkid"
+	"maunium.net/go/mautrix/bridgev2/simplevent"
+	"maunium.net/go/mautrix/bridgev2/status"
+	"maunium.net/go/mautrix/event"
+)
+
+const (
+	loginID = networkid.UserLoginID("self")
+	selfID  = networkid.UserID("self")
+)
+
+// Network is a bridgev2.NetworkConnector that records what the engine asks of
+// it. It survives an engine restart, so tests can see what was repeated.
+type Network struct {
+	mu           sync.Mutex
+	br           *bridgev2.Bridge
+	failSends    bool
+	timeoutSends bool
+	sent         []string
+	receipts     []string
+}
+
+var _ bridgev2.NetworkConnector = (*Network)(nil)
+var _ bridgev2.ReadReceiptHandlingNetworkAPI = (*client)(nil)
+
+func New() *Network {
+	return &Network{}
+}
+
+// AddLogin logs the owner in without a login flow.
+func (n *Network) AddLogin(ctx context.Context) error {
+	user, err := n.bridge().GetUserByMXID(ctx, "@me:local")
+	if err != nil {
+		return err
+	}
+	_, err = user.NewLogin(ctx, &database.UserLogin{ID: loginID, RemoteName: "fake"}, nil)
+	return err
+}
+
+// Deliver receives a message from someone else.
+func (n *Network) Deliver(chatID, msgID, senderID, text string) {
+	n.deliver(chatID, msgID, text, bridgev2.EventSender{Sender: networkid.UserID(senderID)})
+}
+
+// DeliverOwn receives a message the owner sent from another device.
+func (n *Network) DeliverOwn(chatID, msgID, text string) {
+	n.deliver(chatID, msgID, text, bridgev2.EventSender{IsFromMe: true, Sender: selfID, SenderLogin: loginID})
+}
+
+func (n *Network) deliver(chatID, msgID, text string, sender bridgev2.EventSender) {
+	br := n.bridge()
+	br.QueueRemoteEvent(br.GetCachedUserLoginByID(loginID), &simplevent.Message[string]{
+		EventMeta: simplevent.EventMeta{
+			Type:         bridgev2.RemoteEventMessage,
+			PortalKey:    networkid.PortalKey{ID: networkid.PortalID(chatID), Receiver: loginID},
+			Sender:       sender,
+			CreatePortal: true,
+			Timestamp:    time.Now(),
+		},
+		ID:   networkid.MessageID(msgID),
+		Data: text,
+		ConvertMessageFunc: func(_ context.Context, _ *bridgev2.Portal, _ bridgev2.MatrixAPI, body string) (*bridgev2.ConvertedMessage, error) {
+			return &bridgev2.ConvertedMessage{Parts: []*bridgev2.ConvertedMessagePart{{
+				Type:    event.EventMessage,
+				Content: &event.MessageEventContent{MsgType: event.MsgText, Body: body},
+			}}}, nil
+		},
+	})
+}
+
+// FailSends makes sends fail for certain: the message did not leave.
+func (n *Network) FailSends(fail bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.failSends = fail
+}
+
+// TimeoutSends makes sends end without knowing whether the message arrived.
+func (n *Network) TimeoutSends(timeout bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.timeoutSends = timeout
+}
+
+// SetState reports a connection state for the login.
+func (n *Network) SetState(state status.BridgeState) {
+	n.bridge().GetCachedUserLoginByID(loginID).BridgeState.Send(state)
+}
+
+// Sent returns the texts that reached the network.
+func (n *Network) Sent() []string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return slices.Clone(n.sent)
+}
+
+// ReadReceipts returns the IDs of the messages marked as read.
+func (n *Network) ReadReceipts() []string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return slices.Clone(n.receipts)
+}
+
+func (n *Network) bridge() *bridgev2.Bridge {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.br
+}
+
+func (n *Network) Init(br *bridgev2.Bridge) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.br = br
+}
+
+func (n *Network) Start(context.Context) error { return nil }
+
+func (n *Network) GetName() bridgev2.BridgeName {
+	return bridgev2.BridgeName{DisplayName: "Fake", NetworkID: "fake", BeeperBridgeType: "fake"}
+}
+
+func (n *Network) GetDBMetaTypes() database.MetaTypes { return database.MetaTypes{} }
+
+func (n *Network) GetCapabilities() *bridgev2.NetworkGeneralCapabilities {
+	return &bridgev2.NetworkGeneralCapabilities{}
+}
+
+func (n *Network) GetConfig() (string, any, configupgrade.Upgrader) { return "", nil, nil }
+func (n *Network) GetBridgeInfoVersion() (int, int)                 { return 1, 1 }
+func (n *Network) GetLoginFlows() []bridgev2.LoginFlow              { return nil }
+
+func (n *Network) CreateLogin(context.Context, *bridgev2.User, string) (bridgev2.LoginProcess, error) {
+	return nil, errors.New("fake login is not implemented yet")
+}
+
+func (n *Network) LoadUserLogin(_ context.Context, login *bridgev2.UserLogin) error {
+	login.Client = &client{n: n}
+	return nil
+}
+
+type client struct {
+	n *Network
+}
+
+func (c *client) Connect(context.Context)      {}
+func (c *client) Disconnect()                  {}
+func (c *client) IsLoggedIn() bool             { return true }
+func (c *client) LogoutRemote(context.Context) {}
+
+func (c *client) IsThisUser(_ context.Context, userID networkid.UserID) bool {
+	return userID == selfID
+}
+
+func (c *client) GetChatInfo(_ context.Context, portal *bridgev2.Portal) (*bridgev2.ChatInfo, error) {
+	name := string(portal.ID)
+	return &bridgev2.ChatInfo{Name: &name, CanBackfill: true}, nil
+}
+
+func (c *client) GetUserInfo(_ context.Context, ghost *bridgev2.Ghost) (*bridgev2.UserInfo, error) {
+	name := string(ghost.ID)
+	return &bridgev2.UserInfo{Name: &name}, nil
+}
+
+func (c *client) GetCapabilities(context.Context, *bridgev2.Portal) *event.RoomFeatures {
+	return &event.RoomFeatures{}
+}
+
+func (c *client) HandleMatrixMessage(_ context.Context, msg *bridgev2.MatrixMessage) (*bridgev2.MatrixMessageResponse, error) {
+	c.n.mu.Lock()
+	defer c.n.mu.Unlock()
+	if c.n.failSends {
+		return nil, bridgev2.WrapErrorInStatus(errors.New("fake send failure")).
+			WithStatus(event.MessageStatusFail).WithIsCertain(true)
+	} else if c.n.timeoutSends {
+		return nil, bridgev2.WrapErrorInStatus(context.DeadlineExceeded).WithIsCertain(false)
+	}
+	c.n.sent = append(c.n.sent, msg.Content.Body)
+	return &bridgev2.MatrixMessageResponse{
+		DB: &database.Message{ID: networkid.MessageID(rand.Text()), SenderID: selfID},
+	}, nil
+}
+
+func (c *client) HandleMatrixReadReceipt(_ context.Context, msg *bridgev2.MatrixReadReceipt) error {
+	c.n.mu.Lock()
+	defer c.n.mu.Unlock()
+	if msg.ExactMessage != nil {
+		c.n.receipts = append(c.n.receipts, string(msg.ExactMessage.ID))
+	}
+	return nil
+}
