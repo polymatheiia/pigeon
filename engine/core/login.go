@@ -256,3 +256,16 @@ func convertStep(next *bridgev2.LoginStep) (Step, error) {
 	}
 	return step, nil
 }
+
+// LoggedIn reports whether there is a login. It reads the database only, so it
+// works while halted.
+func (e *Engine) LoggedIn(ctx context.Context) (bool, error) {
+	e.mu.Lock()
+	br := e.br
+	e.mu.Unlock()
+	logins, err := br.DB.UserLogin.GetAllForUser(ctx, owner)
+	if err != nil {
+		return false, fmt.Errorf("read logins: %w", err)
+	}
+	return len(logins) > 0, nil
+}
