@@ -1,0 +1,7 @@
+.superpowers/
+android/app/libs/*.aar
+build/
+local.properties
+*.db*
+.gradle/
+*.jks
