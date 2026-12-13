@@ -107,6 +107,22 @@ No screen shows or edits this yet **(call)**.
 - A muted Telegram group still notifies for mentions and replies to you, as Telegram does
   **(call)**.
 
+### Message requests
+
+Messages from strangers sit in a separate "Requests" section, outside All and Unread
+**(owner)**.
+
+- Opening a request sends no read receipt **(call)**.
+- Requests do not notify **(call)**.
+- Accept moves the chat to All; a reply is offered only after accepting. A request can be
+  deleted **(call)**.
+- The Messenger connector marks requests (the "pending" folder) and can accept them. It drops
+  the spam folder, so spam stays in the official app. Read from the code, not tried.
+- Telegram has no such folder here, so a one-to-one chat is a request when the sender is not
+  in the owner's contacts and the owner has never written to them **(owner)**. Chats and bots
+  the owner started are not requests; groups are unaffected **(call)**. Accept moves the chat
+  to All on this phone.
+
 ### Notifications
 
 - One per chat (per person once linking exists), grouped, updated as messages arrive,
@@ -139,7 +155,7 @@ No screen shows or edits this yet **(call)**.
 ## Testing and passing
 
 - Fake sources on the emulator cover merging, filters, unread, mute, which messages notify,
-  notification reply routing, restart after kill and reboot, the connect limit and the
+  notification reply routing, message requests (kept apart, no receipt, accept), restart after kill and reboot, the connect limit and the
   tap-to-reconnect notification.
 - Database upgrade test on a database made on the emulator with the fake network. The phone's
   database cannot be copied, so this does not prove the real login survives the update.

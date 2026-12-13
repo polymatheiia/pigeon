@@ -18,13 +18,17 @@ apps are needed only for calls and for what this leaves out **(agreed)**.
 - Two WhatsApp accounts, each chat labelled with its account **(agreed)**.
 - Each WhatsApp account is linked on the phone by typing a code into its official app
   **(agreed)**.
+- Instagram message requests go to the "Requests" section defined in step 1 of milestone 2
+  **(owner)**. Its connector marks them, spam included, and can accept them. Not tried.
+- A WhatsApp one-to-one chat goes to Requests when the sender is not in the owner's contacts
+  and the owner has never written to them **(owner)**. Where the contact list comes from is
+  left to the builder.
 - A shared Instagram post or reel shows as a preview that opens in Instagram **(agreed)**.
 
 ## Non-goals
 
 WhatsApp Status, channels and communities; Instagram stories and feed **(agreed)**. SMS,
 moved to future work **(owner)**. Calls (the official apps stay installed for them).
-Message requests, which stay in the official apps **(call)**.
 
 ## Anti-goals
 
