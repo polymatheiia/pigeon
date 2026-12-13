@@ -74,10 +74,12 @@ other button on the login screen.
    the session the phone is using.
 2. Connect the phone by USB, or by its Tailscale address. Other adb-over-TCP is refused: it is
    not encrypted.
-3. Close Chromium completely.
-4. In the app: Log in, then "From a computer". A 6-digit code appears. It works for 2 minutes,
+3. **Put the phone online first.** The engine tries the login as soon as the cookies arrive; if it
+   cannot reach Messenger it halts, and only clearing the app's data undoes that.
+4. Close Chromium completely.
+5. In the app: Log in, then "From a computer". A 6-digit code appears. It works for 2 minutes,
    while that screen stays open.
-5. On the laptop: `scripts/send-login.py` (add `--serial` if several devices are connected),
+6. On the laptop: `scripts/send-login.py` (add `--serial` if several devices are connected),
    then type the code.
 
 Checked end to end on the emulator in airplane mode with a made-up profile: the engine got the
