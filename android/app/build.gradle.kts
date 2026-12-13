@@ -1,0 +1,62 @@
+import java.util.Properties
+
+plugins {
+    id("com.android.application")
+}
+
+// The release signing key stays on this machine: both settings are in
+// local.properties, which is not committed.
+val local = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+
+android {
+    namespace = "dev.quemachine.unifiedmessenger"
+    compileSdk = 37
+
+    defaultConfig {
+        applicationId = "dev.quemachine.unifiedmessenger"
+        minSdk = 29
+        targetSdk = 37
+        versionCode = 1
+        versionName = "0.1"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+    }
+
+    signingConfigs {
+        local.getProperty("releaseStoreFile")?.let { path ->
+            create("release") {
+                storeFile = rootProject.file(path)
+                storePassword = local.getProperty("releaseStorePassword")
+                keyAlias = "release"
+                keyPassword = local.getProperty("releaseStorePassword")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.findByName("release")
+        }
+    }
+
+    buildFeatures { buildConfig = true }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    // Built by engine/build-aar.sh.
+    implementation(files("libs/engine.aar"))
+    implementation("androidx.webkit:webkit:1.18.0")
+
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test:rules:1.7.0")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
+}

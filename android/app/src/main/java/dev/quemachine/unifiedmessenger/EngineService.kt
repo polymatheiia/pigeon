@@ -1,0 +1,112 @@
+package dev.quemachine.unifiedmessenger
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import dev.quemachine.unifiedmessenger.mobile.Listener
+import dev.quemachine.unifiedmessenger.mobile.Mobile
+import java.io.File
+import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+
+fun openRealEngine(dir: File, key: ByteArray, listener: (String) -> Unit): EngineApi =
+    RealEngine(Mobile.open(dir.absolutePath, key, Listener { listener(it) }))
+
+private fun openFromStorage(context: Context, listener: (String) -> Unit): EngineApi {
+    val dir = Engine.dataDir(context).apply { mkdirs() }
+    val key = DatabaseKey.load(File(context.filesDir, "db.key"), File(dir, "um.db"))
+    try {
+        return openRealEngine(dir, key, listener)
+    } finally {
+        key.fill(0)
+    }
+}
+
+/** The one session of the process, and the threads its calls run on. */
+object Engine {
+    /** Tests put a fake here. */
+    var open: (Context, (String) -> Unit) -> EngineApi = ::openFromStorage
+
+    /** The step a login is at, for when its screen was left. */
+    @Volatile
+    var pendingStep: Step? = null
+
+    private var session: Result<EngineApi>? = null
+    private val listeners = CopyOnWriteArraySet<(String) -> Unit>()
+    private val main = Handler(Looper.getMainLooper())
+
+    // One thread for reading, so that a newer state is never overtaken by an
+    // older one. Calls that wait for the network must not hold it up.
+    private val reads = Executors.newSingleThreadExecutor()
+    private val calls = Executors.newCachedThreadPool()
+
+    fun dataDir(context: Context) = File(context.filesDir, "engine")
+
+    fun listen(listener: (String) -> Unit) = listeners.add(listener)
+
+    fun unlisten(listener: (String) -> Unit) = listeners.remove(listener)
+
+    /** A failure to open stays: trying again could not go better. */
+    @Synchronized
+    private fun api(context: Context): EngineApi = (
+        session ?: runCatching {
+            open(context.applicationContext) { payload -> main.post { listeners.forEach { it(payload) } } }
+        }.also { session = it }
+        ).getOrThrow()
+
+    private fun <T> run(on: Executor, context: Context, work: (EngineApi) -> T, done: (Result<T>) -> Unit) {
+        val application = context.applicationContext
+        on.execute {
+            val result = runCatching { work(api(application)) }
+            main.post { done(result) }
+        }
+    }
+
+    /** Runs a read in the background and hands the result to the main thread. */
+    fun <T> read(context: Context, work: (EngineApi) -> T, done: (Result<T>) -> Unit) =
+        run(reads, context, work, done)
+
+    /** The same for a call that may wait for the network. */
+    fun <T> call(context: Context, work: (EngineApi) -> T, done: (Result<T>) -> Unit) =
+        run(calls, context, work, done)
+
+    /** Closes and forgets the session. For tests. */
+    @Synchronized
+    fun reset() {
+        session?.getOrNull()?.close()
+        session = null
+        pendingStep = null
+        listeners.clear()
+    }
+}
+
+/** Keeps the process, and so the connection, alive while the app is not shown. */
+class EngineService : Service() {
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val channel = NotificationChannel("engine", "Connection", NotificationManager.IMPORTANCE_LOW)
+        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        val notification = Notification.Builder(this, channel.id)
+            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setContentTitle("Unified messenger is running")
+            .build()
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(1, notification)
+        }
+        Engine.call(this, {}) {}
+        // Not sticky: after a kill nothing connects until the owner opens the app.
+        return START_NOT_STICKY
+    }
+}
