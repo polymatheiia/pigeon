@@ -37,7 +37,11 @@ const (
 
 // Event tells the app that something changed. It never carries message text.
 type Event struct {
-	Type, ChatID, MessageID, Status, Detail string // Type: chat|message|send_status|state
+	Type      string `json:"type"` // chat|message|send_status|state
+	ChatID    string `json:"chatID"`
+	MessageID string `json:"messageID"`
+	Status    string `json:"status"`
+	Detail    string `json:"detail"`
 }
 
 //go:embed *.sql
