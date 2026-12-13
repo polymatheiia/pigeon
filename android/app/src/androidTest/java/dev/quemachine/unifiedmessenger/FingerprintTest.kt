@@ -2,6 +2,9 @@ package dev.quemachine.unifiedmessenger
 
 import android.util.Log
 import android.webkit.WebView
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.webkit.WebViewFeature
 import dev.quemachine.unifiedmessenger.mobile.Mobile
 import org.json.JSONArray
@@ -84,6 +87,7 @@ class FingerprintTest {
             }
             useFake(fake)
             launch<LoginActivity>().use {
+                eventually { onView(withText("In this app")).perform(click()) }
                 val report = eventually { server.requests.first { it.getValue("path").startsWith("/report?") } }
                 val page = server.requests.first { it["path"] == "/" }
 

@@ -1,6 +1,8 @@
 package dev.quemachine.unifiedmessenger
 
 import android.content.Context
+import android.net.LocalSocket
+import android.net.LocalSocketAddress
 import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
@@ -39,6 +41,25 @@ fun <T> eventually(check: () -> T): T {
 fun shows(text: String): ViewInteraction = eventually { onView(withText(text)).check(matches(isDisplayed())) }
 
 inline fun <reified A : android.app.Activity> launch(): ActivityScenario<A> = ActivityScenario.launch(A::class.java)
+
+/** A connection to the socket a computer sends the login to. */
+fun connectLogin(code: String) = LocalSocket().apply {
+    try {
+        connect(LocalSocketAddress("um-login-$code"))
+    } catch (e: java.io.IOException) {
+        close()
+        throw e
+    }
+}
+
+/** Sends one line there and returns what it answers, up to its end. A reset counts as the end. */
+fun sendLogin(code: String, line: String): String = connectLogin(code).use { socket ->
+    socket.soTimeout = 15_000
+    runCatching { socket.outputStream.write("$line\n".toByteArray()) }
+    val reply = java.io.ByteArrayOutputStream()
+    runCatching { socket.inputStream.copyTo(reply) }
+    reply.toString()
+}
 
 /** A web server on this device that keeps what each request's headers said. */
 class LocalServer(

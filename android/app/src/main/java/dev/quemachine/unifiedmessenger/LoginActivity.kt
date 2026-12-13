@@ -2,11 +2,15 @@ package dev.quemachine.unifiedmessenger
 
 import android.os.Bundle
 import android.view.View
+import android.view.WindowManager
 import android.webkit.WebView
+import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import dev.quemachine.unifiedmessenger.mobile.Mobile
 import org.json.JSONObject
+import java.io.IOException
 
 private const val FLOW = "facebook"
 
@@ -15,7 +19,15 @@ private const val FLOW = "facebook"
  * giving up on a login step halts the engine.
  */
 class LoginActivity : Screen<Unit>() {
+    companion object {
+        /** Who may send a login from a computer. Tests stand in for adb. */
+        var allowSender: (Int) -> Boolean = ::isAdb
+    }
+
     private lateinit var container: FrameLayout
+    /** The socket a computer may send to while its code is on screen, and the step it answers. */
+    private var computer: ComputerLogin? = null
+    private var computerStep: Step? = null
     private var web: WebView? = null
 
     override fun onCreate(state: Bundle?) {
@@ -32,7 +44,14 @@ class LoginActivity : Screen<Unit>() {
         }
     }
 
+    override fun onPause() {
+        val step = computerStep
+        if (step != null) showChoice(step)
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        stopComputer()
         closeWeb()
         super.onDestroy()
     }
@@ -42,6 +61,7 @@ class LoginActivity : Screen<Unit>() {
     override fun show(data: Unit) {
         if (halted == "") return
         Engine.pendingStep = null
+        stopComputer()
         closeWeb()
         container.removeAllViews()
         showProgress(null)
@@ -68,7 +88,8 @@ class LoginActivity : Screen<Unit>() {
     private fun showStep(step: Step) {
         container.removeAllViews()
         when (step.type) {
-            "cookies" -> showWeb(step)
+            // Nothing contacts Meta before the owner chooses how to log in.
+            "cookies" -> showChoice(step)
             "user_input" -> container.addView(
                 stepForm(this, step) { input -> step { it.submitInput(JSONObject(input).toString()) } },
             )
@@ -77,7 +98,82 @@ class LoginActivity : Screen<Unit>() {
         }
     }
 
+    private fun showChoice(step: Step) {
+        stopComputer()
+        show(
+            button("From a computer") { showCode(step) },
+            button("In this app") { showWeb(step) },
+        )
+    }
+
+    private fun showCode(step: Step) {
+        showError(null)
+        lateinit var login: ComputerLogin
+        login = ComputerLogin(step.cookies.filter { it.required }.map { it.id }, allowSender) { result ->
+            // It may arrive after the screen stopped waiting for it.
+            runOnUiThread { if (computer === login) receive(step, result) }
+        }
+        try {
+            login.start()
+        } catch (e: IOException) {
+            login.close()
+            showError(e)
+            return
+        }
+        computer = login
+        computerStep = step
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        show(
+            TextView(this).apply { text = "On the computer, run scripts/send-login.py and type this code:" },
+            TextView(this).apply {
+                id = R.id.login_code
+                text = login.code
+                textSize = 40f
+            },
+            button("Cancel") { showChoice(step) },
+        )
+    }
+
+    private fun receive(step: Step, result: Result<Map<String, String>>) {
+        result.fold(
+            { cookies ->
+                stopComputer()
+                container.removeAllViews()
+                step { it.submitCookies(JSONObject(cookies).toString(), step.userAgent) }
+            },
+            {
+                showChoice(step)
+                showError(it)
+            },
+        )
+    }
+
+    private fun stopComputer() {
+        computer?.close()
+        computer = null
+        computerStep = null
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    private fun show(vararg views: View) {
+        container.removeAllViews()
+        container.addView(
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(32, 32, 32, 32)
+                views.forEach(::addView)
+            },
+        )
+    }
+
+    private fun button(label: String, onClick: () -> Unit) = Button(this).apply {
+        text = label
+        setOnClickListener { onClick() }
+    }
+
     private fun showWeb(step: Step) {
+        showError(null)
+        container.removeAllViews()
         val view = WebView(this)
         web = view
         container.addView(view)

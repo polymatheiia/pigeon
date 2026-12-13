@@ -1,7 +1,5 @@
 package dev.quemachine.unifiedmessenger
 
-import android.net.LocalSocket
-import android.net.LocalSocketAddress
 import android.os.Process
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -28,24 +26,6 @@ class ComputerLoginTest {
     @After
     fun closeAll() = opened.forEach { it.close() }
 
-    private fun connect(code: String) = LocalSocket().apply {
-        try {
-            connect(LocalSocketAddress("um-login-$code"))
-        } catch (e: IOException) {
-            close()
-            throw e
-        }
-    }
-
-    /** What the socket answers, up to its end. A reset counts as the end. */
-    private fun send(code: String, line: String): String = connect(code).use { socket ->
-        socket.soTimeout = 15_000
-        runCatching { socket.outputStream.write("$line\n".toByteArray()) }
-        val reply = java.io.ByteArrayOutputStream()
-        runCatching { socket.inputStream.copyTo(reply) }
-        reply.toString()
-    }
-
     private fun result() = results.poll(15, TimeUnit.SECONDS) ?: error("done was not called")
 
     @Test
@@ -56,17 +36,17 @@ class ComputerLoginTest {
 
         val login = listen(allowed = ::isAdb)
         assertTrue(login.code, Regex("[0-9]{6}").matches(login.code))
-        assertEquals("", send(login.code, good))
-        connect(login.code).close()
+        assertEquals("", sendLogin(login.code, good))
+        connectLogin(login.code).close()
         assertNull(results.poll(500, TimeUnit.MILLISECONDS))
     }
 
     @Test
     fun deliversOneMessage() {
         val login = listen()
-        assertEquals("ok\n", send(login.code, good))
+        assertEquals("ok\n", sendLogin(login.code, good))
         assertEquals(mapOf("c_user" to "1", "xs" to "SECRET", "datr" to "SECRET"), result().getOrThrow())
-        assertThrows(IOException::class.java) { connect(login.code) }
+        assertThrows(IOException::class.java) { connectLogin(login.code) }
     }
 
     @Test
@@ -80,7 +60,7 @@ class ComputerLoginTest {
             """{"c_user":"1","xs":"2","datr":"${"a".repeat(9000)}"}""",
         )) {
             val login = listen()
-            val reply = send(login.code, line)
+            val reply = sendLogin(login.code, line)
             assertTrue("$reply for ${line.take(40)}", reply.startsWith("error:"))
             assertFalse(reply, "SECRET" in reply)
             val failure = result().exceptionOrNull()
@@ -92,7 +72,7 @@ class ComputerLoginTest {
     @Test
     fun aSilentSenderIsGivenUp() {
         val login = listen()
-        connect(login.code).use {
+        connectLogin(login.code).use {
             assertEquals("The computer's message was not understood.", result().exceptionOrNull()?.message)
         }
     }
@@ -101,14 +81,14 @@ class ComputerLoginTest {
     fun givesUpAfterTheTimeout() {
         val login = listen(timeoutMS = 300)
         assertEquals("Nothing came from the computer.", result().exceptionOrNull()?.message)
-        assertThrows(IOException::class.java) { connect(login.code) }
+        assertThrows(IOException::class.java) { connectLogin(login.code) }
     }
 
     @Test
     fun closeStopsListening() {
         val login = listen(timeoutMS = 300)
         login.close()
-        assertThrows(IOException::class.java) { connect(login.code) }
+        assertThrows(IOException::class.java) { connectLogin(login.code) }
         assertNull(results.poll(1, TimeUnit.SECONDS))
     }
 }
