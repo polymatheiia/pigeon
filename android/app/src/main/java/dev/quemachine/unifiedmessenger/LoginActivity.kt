@@ -83,12 +83,10 @@ class LoginActivity : Screen<Unit>() {
         container.addView(view)
         LoginWeb.start(view, step, Mobile.clientHints()) { cookies ->
             view.visibility = View.GONE
-            step { api ->
-                try {
-                    api.submitCookies(JSONObject(cookies).toString(), step.userAgent)
-                } finally {
-                    runOnUiThread { closeWeb() }
-                }
+            // Posted: this runs inside a callback of the view being destroyed.
+            container.post {
+                closeWeb()
+                step { it.submitCookies(JSONObject(cookies).toString(), step.userAgent) }
             }
         }
     }

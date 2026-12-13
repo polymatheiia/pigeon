@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"go.mau.fi/mautrix-meta/pkg/connector"
 	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
 	"go.mau.fi/whatsmeow"
 	"maunium.net/go/mautrix/bridgev2/status"
@@ -79,6 +80,9 @@ func TestSendWarningHalts(t *testing.T) {
 		"logged-out":   httpclient.ErrTokenInvalidated,
 		"rate-limited": httpclient.ErrRateLimited,
 		"wa-limited":   whatsmeow.ErrIQRateOverLimit,
+		// A refusal of a message can be the only sign of a restriction.
+		"send-rejected": fmt.Errorf("%w: blocked", connector.ErrServerRejectedMessage),
+		"wa-rejected":   fmt.Errorf("%w %d", whatsmeow.ErrServerReturnedError, 463),
 	} {
 		t.Run(code, func(t *testing.T) {
 			e, net, dir := loggedIn(t)
@@ -86,8 +90,11 @@ func TestSendWarningHalts(t *testing.T) {
 			m := sendTo(t, e, net, "yo")
 			require.Equal(t, "failed", m.Status)
 			want := code
-			if code == "wa-limited" {
+			switch code {
+			case "wa-limited":
 				want = "rate-limited"
+			case "wa-rejected":
+				want = "send-rejected"
 			}
 			is, got := e.Halted()
 			require.True(t, is)
@@ -157,6 +164,7 @@ func TestResumeNeedsConfirmation(t *testing.T) {
 	net.FailSendsWith(nil)
 	connects := net.Connects()
 	require.NoError(t, e.Resume("I checked the account"))
+	<-e.Started()
 	require.False(t, halted(e))
 	require.Equal(t, connects+1, net.Connects())
 	_, err := e.Send(ctx, chatID, "again")
@@ -185,4 +193,72 @@ func TestLoggedWarningHalts(t *testing.T) {
 	e.br.Log.Error().Err(fmt.Errorf("load page: %w", httpclient.ErrRateLimited)).Msg("Failed to load messages page")
 	require.True(t, halted(e))
 	requireStaysHalted(t, e, net, dir, "rate-limited")
+}
+
+func metaConnectError(goError string) status.BridgeState {
+	state := status.BridgeState{StateEvent: status.StateUnknownError, Error: "meta-connect-error"}
+	if goError != "" {
+		state.Info = map[string]any{"go_error": goError}
+	}
+	return state
+}
+
+func requireHalts(t *testing.T, e *Engine) {
+	t.Helper()
+	require.Eventually(t, func() bool { return halted(e) }, 5*time.Second, 10*time.Millisecond)
+}
+
+// Being offline says nothing about the account: the halt lasts until a restart.
+func TestTransportFailureHaltsUntilRestart(t *testing.T) {
+	for name, goError := range map[string]string{
+		"no detail":    "",
+		"request":      "failed to send request: dial tcp: network is unreachable",
+		"response":     "failed to read response body: unexpected EOF",
+		"server error": "server returned unexpected HTTP status 503",
+		"cancelled":    "failed to load inbox: context canceled",
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, net, dir := loggedIn(t)
+			net.Deliver("c1", "m1", "bob", "hi")
+			chatID := onlyChat(t, e).ID
+			net.SetState(metaConnectError(goError))
+			requireHalts(t, e)
+			requireRefusesEverything(t, e, chatID)
+			e.Close()
+			connects := net.Connects()
+			e = open(t, dir, net, nil)
+			require.False(t, halted(e))
+			require.Equal(t, connects+1, net.Connects())
+		})
+	}
+}
+
+func TestOtherConnectErrorStaysHalted(t *testing.T) {
+	e, net, dir := loggedIn(t)
+	net.SetState(metaConnectError("version ID not found"))
+	requireHalts(t, e)
+	requireStaysHalted(t, e, net, dir, "meta-connect-error")
+}
+
+func TestAccountWarningAfterTransportFailureIsRecorded(t *testing.T) {
+	e, net, dir := loggedIn(t)
+	net.SetState(metaConnectError("failed to send request: timeout"))
+	requireHalts(t, e)
+	e.br.Log.Error().Err(httpclient.ErrCheckpointRequired).Msg("Failed to load")
+	_, code := e.Halted()
+	require.Equal(t, "checkpoint", code)
+	requireStaysHalted(t, e, net, dir, "checkpoint")
+}
+
+// mautrix-meta shows the encrypted side's warnings on a state that otherwise
+// says all is well.
+func TestEncryptedSideWarningHalts(t *testing.T) {
+	for _, code := range []status.BridgeStateErrorCode{connector.WAPermanentError, connector.WACATError} {
+		t.Run(string(code), func(t *testing.T) {
+			e, net, dir := loggedIn(t)
+			net.SetState(status.BridgeState{StateEvent: status.StateConnected, Error: code})
+			requireHalts(t, e)
+			requireStaysHalted(t, e, net, dir, string(code))
+		})
+	}
 }
