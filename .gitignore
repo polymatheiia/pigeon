@@ -1,5 +1,5 @@
 .superpowers/
-android/app/libs/*.aar
+android/app/libs/
 build/
 local.properties
 *.db*

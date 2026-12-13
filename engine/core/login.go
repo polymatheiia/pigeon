@@ -21,22 +21,33 @@ var ErrAlreadyLoggedIn = errors.New("already logged in")
 var ErrLoginBusy = errors.New("the previous login step is still running")
 
 type Cookie struct {
-	ID, Name, Domain string
-	Required         bool
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Domain   string `json:"domain"`
+	Required bool   `json:"required"`
 }
 
 type Field struct {
-	ID, Name, Type, Pattern string
-	Options                 []string
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Type    string   `json:"type"`
+	Pattern string   `json:"pattern"`
+	Options []string `json:"options"`
 }
 
 // Step is what the app has to do next to log in. Type is "cookies",
 // "user_input" or "complete".
 type Step struct {
-	Type, ID, Instructions            string
-	URL, UserAgent, WaitForURLPattern string // cookies steps
-	Cookies                           []Cookie
-	Fields                            []Field // user_input steps
+	Type         string `json:"type"`
+	ID           string `json:"id"`
+	Instructions string `json:"instructions"`
+	// Set on cookies steps.
+	URL               string   `json:"url"`
+	UserAgent         string   `json:"userAgent"`
+	WaitForURLPattern string   `json:"waitForURLPattern"`
+	Cookies           []Cookie `json:"cookies"`
+	// Set on user_input steps.
+	Fields []Field `json:"fields"`
 }
 
 // loginState is the login being done. The network's steps after the cookies

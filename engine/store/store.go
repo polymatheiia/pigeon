@@ -11,16 +11,24 @@ import (
 )
 
 type Chat struct {
-	ID, Name, Preview  string
-	Network, AccountID string
-	IsGroup            bool
-	LastActivityMS     int64
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Preview        string `json:"preview"`
+	Network        string `json:"network"`
+	AccountID      string `json:"accountID"`
+	IsGroup        bool   `json:"isGroup"`
+	LastActivityMS int64  `json:"lastActivityMS"`
 }
 
 type Message struct {
-	ID, ChatID, SenderID, SenderName, Body, Status string
-	TimestampMS                                    int64
-	FromMe                                         bool
+	ID          string `json:"id"`
+	ChatID      string `json:"chatID"`
+	SenderID    string `json:"senderID"`
+	SenderName  string `json:"senderName"`
+	Body        string `json:"body"`
+	Status      string `json:"status"`
+	TimestampMS int64  `json:"timestampMS"`
+	FromMe      bool   `json:"fromMe"`
 }
 
 //go:embed *.sql
