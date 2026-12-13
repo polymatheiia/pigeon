@@ -1,7 +1,11 @@
 package dev.quemachine.unifiedmessenger
 
+import android.os.Process
 import android.os.SystemClock
+import android.view.WindowManager
 import android.webkit.CookieManager
+import android.widget.TextView
+import androidx.test.core.app.ActivityScenario
 import androidx.lifecycle.Lifecycle
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
@@ -14,9 +18,14 @@ import androidx.test.espresso.matcher.ViewMatchers.withText
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import java.io.IOException
 
 /**
  * The login screen against the fake only: its web page is served by this
@@ -61,6 +70,134 @@ class LoginScreenTest {
         onView(withText("Submit PIN")).perform(click())
     }
 
+    private fun tap(text: String) = eventually { onView(withText(text)).perform(click()) }
+
+    private fun shownCode(): String {
+        var code = ""
+        eventually {
+            onView(withId(R.id.login_code)).check { view, missing ->
+                if (missing != null) throw missing
+                code = (view as TextView).text.toString()
+            }
+        }
+        return code
+    }
+
+    private fun refusesToConnect(code: String) =
+        assertThrows(IOException::class.java) { connectLogin(code).close() }
+
+    private fun keepsScreenOn(screen: ActivityScenario<LoginActivity>): Boolean {
+        var flags = 0
+        screen.onActivity { flags = it.window.attributes.flags }
+        return flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0
+    }
+
+    /** Lets this process send in adb's place. */
+    private fun sendingFromHere(test: () -> Unit) {
+        val adbOnly = LoginActivity.allowSender
+        LoginActivity.allowSender = { it == Process.myUid() }
+        try {
+            test()
+        } finally {
+            LoginActivity.allowSender = adbOnly
+        }
+    }
+
+    @Test
+    fun nothingLoadsBeforeTheChoice() {
+        LocalServer().use { server ->
+            fake.loginSteps.add { cookieStep(server.url("/")) }
+            useFake(fake)
+            launch<LoginActivity>().use { screen ->
+                shows("In this app")
+                SystemClock.sleep(1000)
+                assertEquals(emptyList<Any>(), server.requests.toList())
+                assertFalse(keepsScreenOn(screen))
+                tap("From a computer")
+                val code = shownCode()
+                assertTrue(code, Regex("[0-9]{6}").matches(code))
+                shows("On the computer, run scripts/send-login.py and type this code:")
+                assertTrue(keepsScreenOn(screen))
+                SystemClock.sleep(1000)
+                assertEquals(emptyList<Any>(), server.requests.toList())
+            }
+        }
+    }
+
+    @Test
+    fun aLoginFromTheComputerReachesTheEngine() = sendingFromHere {
+        fake.loginSteps.addAll(listOf({ cookieStep("http://127.0.0.1:9/") }, { choice }))
+        useFake(fake)
+        launch<LoginActivity>().use { screen ->
+            tap("From a computer")
+            assertEquals("ok\n", sendLogin(shownCode(), """{"xs":"secret"}"""))
+            shows("Restore")
+            assertEquals("secret", JSONObject(fake.loginAnswers[0]).getString("xs"))
+            assertEquals("Agent/1.0", fake.loginAgent)
+            assertFalse(keepsScreenOn(screen))
+        }
+    }
+
+    @Test
+    fun aBadMessageSaysWhyAndAsksAgain() = sendingFromHere {
+        fake.loginSteps.add { cookieStep("http://127.0.0.1:9/") }
+        useFake(fake)
+        launch<LoginActivity>().use {
+            tap("From a computer")
+            sendLogin(shownCode(), "not json")
+            shows("The computer's message was not understood.")
+            shows("From a computer")
+            shows("In this app")
+            assertEquals(emptyList<String>(), fake.loginAnswers.toList())
+        }
+    }
+
+    @Test
+    fun cancelClosesTheSocket() {
+        fake.loginSteps.add { cookieStep("http://127.0.0.1:9/") }
+        useFake(fake)
+        launch<LoginActivity>().use { screen ->
+            tap("From a computer")
+            val first = shownCode()
+            tap("Cancel")
+            shows("In this app")
+            refusesToConnect(first)
+            assertFalse(keepsScreenOn(screen))
+            tap("From a computer")
+            assertNotEquals(first, shownCode())
+        }
+    }
+
+    @Test
+    fun leavingClosesTheSocket() {
+        fake.loginSteps.add { cookieStep("http://127.0.0.1:9/") }
+        useFake(fake)
+        launch<LoginActivity>().use { screen ->
+            tap("From a computer")
+            val first = shownCode()
+            screen.moveToState(Lifecycle.State.CREATED)
+            refusesToConnect(first)
+            screen.moveToState(Lifecycle.State.RESUMED)
+            tap("From a computer")
+            assertNotEquals(first, shownCode())
+        }
+    }
+
+    @Test
+    fun aHaltClosesTheSocket() {
+        fake.loginSteps.add { cookieStep("http://127.0.0.1:9/") }
+        useFake(fake)
+        launch<LoginActivity>().use { screen ->
+            tap("From a computer")
+            val code = shownCode()
+            fake.halt("checkpoint")
+            shows("Stopped: checkpoint. Nothing more is sent to Messenger.")
+            eventually { onView(withId(R.id.login_code)).check(doesNotExist()) }
+            refusesToConnect(code)
+            assertFalse(keepsScreenOn(screen))
+        }
+    }
+
     @Test
     fun walksThroughTheStepsAndKeepsNoCookies() {
         // Only the page sets the cookie: an answer that arrives after the wipe, as for
@@ -74,7 +211,8 @@ class LoginScreenTest {
             fake.loginSteps.addAll(listOf({ cookieStep(server.url("/")) }, submitCookies, { pin }, { step("complete") }))
             useFake(fake)
             launch<LoginActivity>().use { screen ->
-                eventually { onView(withText("Restore")).perform(click()) }
+                tap("In this app")
+                tap("Restore")
                 assertEquals("facebook", fake.loginFlow)
                 assertEquals("Agent/1.0", fake.loginAgent)
                 assertEquals("secret", JSONObject(fake.loginAnswers[0]).getString("xs"))
@@ -101,6 +239,7 @@ class LoginScreenTest {
             fake.loginSteps.addAll(listOf({ cookieStep(server.url("/"), "/done\$") }, { pin }))
             useFake(fake)
             launch<LoginActivity>().use {
+                tap("In this app")
                 shows("Enter your PIN")
                 // Longer than the second wipe waits.
                 SystemClock.sleep(2000)
