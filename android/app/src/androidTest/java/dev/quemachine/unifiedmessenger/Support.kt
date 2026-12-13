@@ -41,7 +41,12 @@ fun shows(text: String): ViewInteraction = eventually { onView(withText(text)).c
 inline fun <reified A : android.app.Activity> launch(): ActivityScenario<A> = ActivityScenario.launch(A::class.java)
 
 /** A web server on this device that keeps what each request's headers said. */
-class LocalServer(private val replyHeaders: List<String> = emptyList(), private val body: String = "ok") : AutoCloseable {
+class LocalServer(
+    replyHeaders: List<String> = emptyList(),
+    private val body: String = "ok",
+    /** The extra headers for a path; may take its time. */
+    private val headersFor: (String) -> List<String> = { replyHeaders },
+) : AutoCloseable {
     private val socket = java.net.ServerSocket(0, 10, java.net.InetAddress.getByName("127.0.0.1"))
 
     /** Header names are lower case. "path" is the requested path. */
@@ -66,7 +71,7 @@ class LocalServer(private val replyHeaders: List<String> = emptyList(), private 
             headers[line.substringBefore(':').lowercase()] = line.substringAfter(':').trim()
         }
         requests.add(headers)
-        val extra = replyHeaders.joinToString("") { "$it\r\n" }
+        val extra = headersFor(headers.getValue("path")).joinToString("") { "$it\r\n" }
         client.getOutputStream().write(
             ("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: ${body.toByteArray().size}\r\n" +
                 "Connection: close\r\n$extra\r\n$body").toByteArray(),

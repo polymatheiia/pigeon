@@ -1,5 +1,6 @@
 package dev.quemachine.unifiedmessenger
 
+import android.os.SystemClock
 import android.webkit.CookieManager
 import androidx.lifecycle.Lifecycle
 import androidx.test.espresso.Espresso.onView
@@ -42,8 +43,8 @@ class LoginScreenTest {
             )
             .toString()
 
-    private fun cookieStep(url: String) = JSONObject(step("cookies"))
-        .put("url", url).put("userAgent", "Agent/1.0")
+    private fun cookieStep(url: String, done: String = "") = JSONObject(step("cookies"))
+        .put("url", url).put("userAgent", "Agent/1.0").put("waitForURLPattern", done)
         .put(
             "cookies",
             JSONArray().put(
@@ -75,6 +76,26 @@ class LoginScreenTest {
                 eventually { assertEquals(Lifecycle.State.DESTROYED, screen.state) }
                 assertEquals(listOf("""{"history":"restore"}""", """{"pin":"739184"}"""), fake.loginAnswers.drop(1))
                 assertEquals(1, fake.loginsStarted)
+            }
+        }
+    }
+
+    @Test
+    fun aBusyPageLeavesNoCookie() {
+        // The login finishes while answers that set the cookie keep arriving, as on a chat page.
+        val page = "<script>for (let i = 0; i < 6; i++) (function ask() { fetch('/more').then(ask) })(); " +
+            "setTimeout(() => history.pushState({}, '', '/done'), 500)</script>"
+        val server = LocalServer(body = page, headersFor = { path ->
+            if (path == "/more") listOf("Set-Cookie: xs=secret") else emptyList()
+        })
+        server.use {
+            fake.loginSteps.addAll(listOf({ cookieStep(server.url("/"), "/done\$") }, { pin }))
+            useFake(fake)
+            launch<LoginActivity>().use {
+                shows("Enter your PIN")
+                // Longer than the second wipe waits.
+                SystemClock.sleep(2000)
+                assertNull(CookieManager.getInstance().getCookie("http://127.0.0.1/"))
             }
         }
     }
