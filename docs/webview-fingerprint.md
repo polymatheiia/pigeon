@@ -12,9 +12,15 @@ remove. The clearest is that every request carries the app's package name.
 logs what arrives. Emulator: Android 37, x86_64, Android System WebView 145.0.7632.218,
 airplane mode. Nothing was sent to Meta.
 
-The phone was not measured. Its WebView version, screen, processor and graphics chip
-differ. Task 10 step 2 runs this test on the phone; read the record there with
-`adb logcat -d -s Fingerprint:I` before logging in.
+These are the emulator's results. The phone is covered in the next section.
+
+## On the phone (M31, 2026-12-13)
+
+System WebView 148.0.7778.178 reports `USER_AGENT_METADATA` as unsupported, so the app cannot
+override the brand hints there. The user agent is the engine's, but `sec-ch-ua` and
+`navigator.userAgentData` say `Android WebView` 148, mobile, Android. `FingerprintTest` fails on
+the phone for this reason. The "matches" list below holds on the emulator only.
+**Do not use "In this app" on this phone.**
 
 ## What matches the engine
 
