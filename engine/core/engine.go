@@ -43,6 +43,9 @@ type Config struct {
 	// HistoryDelaySeconds is the least time between two history requests.
 	// Zero means 5.
 	HistoryDelaySeconds int
+	// ConnectWindow is the time in which at most three connects happen. Zero
+	// means an hour.
+	ConnectWindow time.Duration
 }
 
 type Engine struct {
@@ -60,6 +63,9 @@ type Engine struct {
 	haltInMemory bool
 	stopBridge   func()
 	started      <-chan struct{} // closed once the bridge has connected or given up
+	waitingUntil time.Time       // zero unless waiting for room to connect
+
+	restarting sync.Mutex // held while a stopped bridge is replaced, and to close
 
 	close func()
 
@@ -106,6 +112,9 @@ func Open(ctx context.Context, cfg Config) (e *Engine, err error) {
 	}
 	if cfg.HistoryDelaySeconds == 0 {
 		cfg.HistoryDelaySeconds = 5
+	}
+	if cfg.ConnectWindow == 0 {
+		cfg.ConnectWindow = time.Hour
 	}
 	idle := make(chan struct{})
 	close(idle)
@@ -156,6 +165,8 @@ func Open(ctx context.Context, cfg Config) (e *Engine, err error) {
 		return nil, err
 	}
 	stopAndClose := func() {
+		e.restarting.Lock()
+		defer e.restarting.Unlock()
 		e.mu.Lock()
 		stop := e.stopBridge
 		e.mu.Unlock()
@@ -163,7 +174,7 @@ func Open(ctx context.Context, cfg Config) (e *Engine, err error) {
 		closeAll()
 	}
 	if e.haltCode == "" {
-		if err = e.start(); err != nil {
+		if err = e.start(); err != nil && !errors.Is(err, ErrHalted) {
 			e.stopBridge()
 			return nil, err
 		}
