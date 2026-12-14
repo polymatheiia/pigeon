@@ -23,13 +23,9 @@ func (e *Engine) LoadOlder(ctx context.Context, chatID string) (atStart bool, er
 		return false, err
 	}
 	br := portal.Bridge
-	user, err := br.GetUserByMXID(ctx, owner)
+	login, err := defaultLogin(ctx, br)
 	if err != nil {
-		return false, fmt.Errorf("find user: %w", err)
-	}
-	login := user.GetDefaultLogin()
-	if login == nil {
-		return false, errors.New("not logged in")
+		return false, err
 	}
 	select {
 	case e.historySlot <- struct{}{}:

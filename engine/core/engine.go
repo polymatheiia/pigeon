@@ -217,6 +217,7 @@ func (e *Engine) matrix() *localmatrix.Connector {
 func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, error) {
 	matrix := localmatrix.New(e.st, owner, e.onEvent)
 	matrix.OnSendError = e.haltIfSendWarning
+	matrix.MediaDir = filepath.Join(e.cfg.DataDir, mediaDir)
 	br := bridgev2.NewBridge("um", e.db, e.log, bridgeConfig(e.cfg.HistoryDelaySeconds), matrix, e.cfg.Network, commands.NewProcessor)
 	// The network otherwise requests every attachment, and the engine keeps none.
 	// Here, after NewBridge: initializing the network makes a new converter.
@@ -242,6 +243,19 @@ func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, error) {
 
 func (e *Engine) Close() {
 	e.close()
+}
+
+// defaultLogin returns the owner's login on the network.
+func defaultLogin(ctx context.Context, br *bridgev2.Bridge) (*bridgev2.UserLogin, error) {
+	user, err := br.GetUserByMXID(ctx, owner)
+	if err != nil {
+		return nil, fmt.Errorf("find user: %w", err)
+	}
+	login := user.GetDefaultLogin()
+	if login == nil {
+		return nil, errors.New("not logged in")
+	}
+	return login, nil
 }
 
 // Chats returns all chats, newest first.
@@ -286,39 +300,105 @@ func (e *Engine) portal(ctx context.Context, chatID string) (*bridgev2.Portal, e
 // Send sends a text once. The stored message shows how it went: "sent",
 // "failed" or "unknown". It is never sent again by itself.
 func (e *Engine) Send(ctx context.Context, chatID, text string) (string, error) {
+	portal, err := e.sendable(ctx, chatID)
+	if err != nil {
+		return "", err
+	}
+	m := outgoing(newMessageID(), chatID, text)
+	if err = e.send(ctx, portal, m); err != nil {
+		return "", err
+	}
+	return m.ID, nil
+}
+
+// ErrNotFailed means there is no failed send to try again.
+var ErrNotFailed = errors.New("only a failed message can be sent again")
+
+// Retry sends a failed message once more, and only when asked to. The new message
+// takes the failed one's place. A message that is "unknown" may have arrived, so
+// it is not sent again.
+func (e *Engine) Retry(ctx context.Context, messageID string) (string, error) {
+	failed, found, err := e.st.Message(ctx, messageID)
+	if err != nil {
+		return "", fmt.Errorf("read message: %w", err)
+	} else if !found || failed.Status != "failed" {
+		return "", ErrNotFailed
+	}
+	portal, err := e.sendable(ctx, failed.ChatID)
+	if err != nil {
+		return "", err
+	}
+	if failed.Media != nil {
+		if _, err = os.Stat(failed.Media.Path); err != nil {
+			return "", ErrMediaGone
+		}
+	}
+	m := outgoing(newMessageID(), failed.ChatID, failed.Body)
+	m.Media = failed.Media
+	// Of two retries only one gets the message, and only that one sends.
+	claimed, err := e.st.ReplaceFailed(ctx, messageID, m.ID, m.TimestampMS)
+	if err != nil {
+		return "", fmt.Errorf("replace the failed message: %w", err)
+	} else if !claimed {
+		return "", ErrNotFailed
+	}
+	e.sink(localmatrix.Event{Type: "message", ChatID: m.ChatID, MessageID: messageID})
+	e.queue(ctx, portal, m)
+	return m.ID, nil
+}
+
+// sendable returns a chat that a message can be sent to now.
+func (e *Engine) sendable(ctx context.Context, chatID string) (*bridgev2.Portal, error) {
 	portal, err := e.portal(ctx, chatID)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if chat, _, err := e.st.Chat(ctx, chatID); err != nil {
-		return "", err
+		return nil, err
 	} else if chat.Request {
-		return "", ErrRequest
+		return nil, ErrRequest
 	}
-	eventID := id.EventID("$" + rand.Text())
-	now := time.Now().UnixMilli()
-	_, err = e.st.UpsertMessage(ctx, store.Message{
-		ID:          string(eventID),
+	return portal, nil
+}
+
+func newMessageID() string {
+	return "$" + rand.Text()
+}
+
+// outgoing is a message of ours that is about to be sent.
+func outgoing(messageID, chatID, body string) store.Message {
+	return store.Message{
+		ID:          messageID,
 		ChatID:      chatID,
 		SenderID:    string(owner),
-		Body:        text,
+		Body:        body,
 		Status:      "pending",
-		TimestampMS: now,
+		TimestampMS: time.Now().UnixMilli(),
 		FromMe:      true,
-	})
-	if err != nil {
-		return "", fmt.Errorf("store message: %w", err)
 	}
-	e.sink(localmatrix.Event{Type: "message", ChatID: chatID, MessageID: string(eventID)})
+}
+
+// send stores an outgoing message and queues it.
+func (e *Engine) send(ctx context.Context, portal *bridgev2.Portal, m store.Message) error {
+	if _, err := e.st.UpsertMessage(ctx, m); err != nil {
+		return fmt.Errorf("store message: %w", err)
+	}
+	e.queue(ctx, portal, m)
+	return nil
+}
+
+// queue hands a stored pending message to the bridge. This is the one place where
+// a message leaves, once per call.
+func (e *Engine) queue(ctx context.Context, portal *bridgev2.Portal, m store.Message) {
+	e.sink(localmatrix.Event{Type: "message", ChatID: m.ChatID, MessageID: m.ID})
 	portal.Bridge.QueueMatrixEvent(ctx, &event.Event{
-		ID:        eventID,
+		ID:        id.EventID(m.ID),
 		Type:      event.EventMessage,
 		Sender:    owner,
-		RoomID:    id.RoomID(chatID),
-		Timestamp: now,
-		Content:   event.Content{Parsed: &event.MessageEventContent{MsgType: event.MsgText, Body: text}},
+		RoomID:    id.RoomID(m.ChatID),
+		Timestamp: m.TimestampMS,
+		Content:   content(m),
 	})
-	return string(eventID), nil
 }
 
 // MarkRead marks the chat read here and tells the network that it was read up to

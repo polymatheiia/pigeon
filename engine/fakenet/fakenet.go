@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"go.mau.fi/mautrix-meta/pkg/connector"
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 	"go.mau.fi/mautrix-meta/pkg/metaid"
 	"go.mau.fi/util/configupgrade"
@@ -53,6 +54,19 @@ type Network struct {
 	hang         chan struct{}
 	hangErr      error
 	cancelled    int
+	attempts     int
+	files        []SentFile
+	heldSends    chan struct{}
+}
+
+// SentFile is a file as it reached the network.
+type SentFile struct {
+	MsgType          event.MessageType
+	Name, Body, MIME string
+	// mautrix-meta tells a voice message by the first in ordinary chats and by
+	// the second in encrypted ones.
+	Voice, EncryptedVoice bool
+	Data                  []byte
 }
 
 var _ bridgev2.NetworkConnector = (*Network)(nil)
@@ -191,6 +205,29 @@ func (n *Network) DeliverReadReceipt(chatID, msgID string) {
 		},
 		LastTarget: networkid.MessageID(msgID),
 	})
+}
+
+// HoldSends keeps messages from leaving until release is called.
+func (n *Network) HoldSends() (release func()) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	held := make(chan struct{})
+	n.heldSends = held
+	return sync.OnceFunc(func() { close(held) })
+}
+
+// Attempts returns how many messages the engine tried to send.
+func (n *Network) Attempts() int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.attempts
+}
+
+// Files returns the files that reached the network.
+func (n *Network) Files() []SentFile {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return slices.Clone(n.files)
 }
 
 // FailRequests makes accepting and deleting fail with a given error.
@@ -338,6 +375,8 @@ func (n *Network) bridge() *bridgev2.Bridge {
 }
 
 func (n *Network) Init(br *bridgev2.Bridge) {
+	// Only the library's own start-up builds its lists of what a chat takes.
+	new(connector.MetaConnector).Init(br)
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.br = br
@@ -427,11 +466,24 @@ func (c *client) GetUserInfo(_ context.Context, ghost *bridgev2.Ghost) (*bridgev
 	return &bridgev2.UserInfo{Name: &name}, nil
 }
 
-func (c *client) GetCapabilities(context.Context, *bridgev2.Portal) *event.RoomFeatures {
-	return &event.RoomFeatures{}
+// GetCapabilities answers as mautrix-meta does, so the library applies its real
+// limits.
+func (c *client) GetCapabilities(ctx context.Context, portal *bridgev2.Portal) *event.RoomFeatures {
+	return new(connector.MetaClient).GetCapabilities(ctx, portal)
 }
 
-func (c *client) HandleMatrixMessage(_ context.Context, msg *bridgev2.MatrixMessage) (*bridgev2.MatrixMessageResponse, error) {
+func (c *client) HandleMatrixMessage(ctx context.Context, msg *bridgev2.MatrixMessage) (*bridgev2.MatrixMessageResponse, error) {
+	c.n.mu.Lock()
+	c.n.attempts++
+	held := c.n.heldSends
+	c.n.mu.Unlock()
+	if held != nil {
+		<-held
+	}
+	file, err := c.readFile(ctx, msg)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", bridgev2.ErrMediaDownloadFailed, err)
+	}
 	c.n.mu.Lock()
 	defer c.n.mu.Unlock()
 	if c.n.sendErr != nil {
@@ -443,9 +495,32 @@ func (c *client) HandleMatrixMessage(_ context.Context, msg *bridgev2.MatrixMess
 		return nil, bridgev2.WrapErrorInStatus(context.DeadlineExceeded).WithIsCertain(false)
 	}
 	c.n.sent = append(c.n.sent, msg.Content.Body)
+	if file != nil {
+		c.n.files = append(c.n.files, *file)
+	}
 	return &bridgev2.MatrixMessageResponse{
 		DB: &database.Message{ID: networkid.MessageID(rand.Text()), SenderID: selfID},
 	}, nil
+}
+
+// readFile reads a message's file the way mautrix-meta does before uploading it.
+// It returns nil for a message without one.
+func (c *client) readFile(ctx context.Context, msg *bridgev2.MatrixMessage) (*SentFile, error) {
+	content := msg.Content
+	if content.URL == "" {
+		return nil, nil
+	}
+	data, err := c.login.Bridge.Bot.DownloadMedia(ctx, content.URL, content.File)
+	if err != nil {
+		return nil, err
+	}
+	_, encryptedVoice := msg.Event.Content.Raw["org.matrix.msc3245.voice"]
+	file := &SentFile{MsgType: content.MsgType, Name: content.FileName, Body: content.Body,
+		Voice: content.MSC3245Voice != nil, EncryptedVoice: encryptedVoice, Data: data}
+	if content.Info != nil {
+		file.MIME = content.Info.MimeType
+	}
+	return file, nil
 }
 
 func (c *client) HandleMatrixReadReceipt(ctx context.Context, msg *bridgev2.MatrixReadReceipt) error {
