@@ -766,3 +766,36 @@ func TestMessengerMediaIDIsNotRebuilt(t *testing.T) {
 	require.NotNil(t, media)
 	require.Equal(t, []byte(mediaID), media.Ref)
 }
+
+// edit changes a message's content, as bridgev2 does for the part it names.
+func (f *fixture) edit(t *testing.T, target id.EventID, partID networkid.PartID, content *event.MessageEventContent) {
+	t.Helper()
+	content.SetEdit(target)
+	send(t, f.c.GhostIntent("42"), f.c.GenerateDeterministicRoomID(portalKey), &event.Content{Parsed: content}, partExtra(partID))
+}
+
+func TestEditDoesNotReplaceReference(t *testing.T) {
+	f := setup(t)
+	roomID := f.room(t)
+	first := send(t, f.c.GhostIntent("42"), roomID, &event.Content{Parsed: f.photoPart(t)}, partExtra(""))
+
+	f.edit(t, first, "", &event.MessageEventContent{MsgType: event.MsgVideo, Body: "b.mp4", URL: f.uri(t, []byte("other"))})
+
+	media := f.messages(t, roomID)[0].Media
+	require.NotNil(t, media)
+	require.Equal(t, "photo", media.Kind)
+	require.Equal(t, []byte(testMediaID), media.Ref)
+}
+
+func TestEditNamesItsOwnPart(t *testing.T) {
+	f := setup(t)
+	roomID := f.room(t)
+	first := send(t, f.c.GhostIntent("42"), roomID, textContent("notice"), partExtra("1"))
+	mediaID := metaid.MakeMediaID(metaid.DirectMediaTypeWhatsAppV2, "1", "mid.1", "")
+
+	f.edit(t, first, "1", &event.MessageEventContent{MsgType: event.MsgImage, Body: "a.jpg", URL: f.uri(t, mediaID)})
+
+	media := f.messages(t, roomID)[0].Media
+	require.NotNil(t, media)
+	require.Equal(t, []byte(metaid.MakeMediaID(metaid.DirectMediaTypeWhatsAppV2, "1", "mid.1", "1")), media.Ref)
+}

@@ -24,6 +24,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2/database"
 	"maunium.net/go/mautrix/bridgev2/networkid"
 	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/id"
 )
 
 // convertAttachment converts a plain-chat message with one file, as the engine's
@@ -215,4 +216,43 @@ func TestEncryptedAlbumPhotosKeepTheirOwnReference(t *testing.T) {
 		assert.Equal(t, fmt.Sprintf("/file%d", i), stored.DirectPath)
 	}
 	assert.NotEqual(t, messages[0].Media.Ref, messages[1].Media.Ref)
+}
+
+// A late-decrypted message arrives as an edit of the notice stored for it.
+func TestLateDecryptedMessageKeepsReference(t *testing.T) {
+	mediaID := metaid.MakeMediaID(metaid.DirectMediaTypeWhatsAppV2, "2", "m1", "")
+	for name, test := range map[string]struct {
+		eventType event.Type
+		content   func(id.ContentURIString) *event.MessageEventContent
+		kind      string
+	}{
+		"image": {event.EventMessage, func(uri id.ContentURIString) *event.MessageEventContent {
+			return &event.MessageEventContent{MsgType: event.MsgImage, Body: "image.jpg", URL: uri}
+		}, "photo"},
+		"encrypted voice": {event.EventMessage, func(uri id.ContentURIString) *event.MessageEventContent {
+			return &event.MessageEventContent{MsgType: event.MsgAudio, Body: "audio.ogg",
+				File: &event.EncryptedFileInfo{URL: uri}, MSC3245Voice: &event.MSC3245Voice{}}
+		}, "voice"},
+		"sticker": {event.EventSticker, func(uri id.ContentURIString) *event.MessageEventContent {
+			return &event.MessageEventContent{Body: "sticker.webp", URL: uri}
+		}, "photo"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, net, _ := loggedIn(t)
+			net.Deliver("c1", "m1", "bob", "Decrypting message failed")
+			uri, err := e.br.Matrix.GenerateContentURI(ctx, mediaID)
+			require.NoError(t, err)
+			content := test.content(uri)
+
+			net.DeliverDecrypted("c1", "m1", "bob", &bridgev2.ConvertedMessagePart{Type: test.eventType, Content: content})
+
+			got := messages(t, e, onlyChat(t, e).ID)
+			require.Len(t, got, 1)
+			assert.Equal(t, content.Body, got[0].Body)
+			require.NotNil(t, got[0].Media)
+			assert.Equal(t, test.kind, got[0].Media.Kind)
+			assert.Equal(t, content.Body, got[0].Media.Name)
+			assert.Equal(t, []byte(mediaID), got[0].Media.Ref)
+		})
+	}
 }

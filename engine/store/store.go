@@ -298,6 +298,17 @@ func (s *Store) writeMedia(ctx context.Context, m Message) error {
 	return err
 }
 
+// AddMedia records the file of a stored message that has none, such as one
+// decrypted after it was stored as a notice. It replaces nothing.
+func (s *Store) AddMedia(ctx context.Context, messageID string, media Media) error {
+	_, err := s.db.Exec(ctx, `
+		INSERT INTO um_media (message_id, kind, name, mime, size, ref, path, used_ms)
+		SELECT id, $2, $3, $4, $5, $6, '', timestamp_ms FROM um_message WHERE id = $1
+		ON CONFLICT (message_id) DO NOTHING
+	`, messageID, media.Kind, media.Name, media.MIME, media.Size, media.Ref)
+	return err
+}
+
 // refreshPreview sets the preview to the newest stored message, so that edited
 // and deleted text does not linger in the chat list.
 func (s *Store) refreshPreview(ctx context.Context, chatID string) error {
