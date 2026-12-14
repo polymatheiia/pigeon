@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
-	"go.mau.fi/mautrix-meta/pkg/metaid"
 	"go.mau.fi/util/dbutil"
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/bridgev2"
@@ -37,6 +36,9 @@ const (
 	// mediaURIPrefix starts the URI of a file on the network: what follows is
 	// its media ID, so the file can be asked for later.
 	mediaURIPrefix = "mxc://" + serverName + "/m"
+	// sharePartPrefix starts the part ID that mautrix-meta gives a shared post
+	// or link. Its media ID does not tell it from an attachment.
+	sharePartPrefix = "xma_attachment_"
 )
 
 // Event tells the app that something changed. It never carries message text.
@@ -194,13 +196,17 @@ func (c *Connector) SendMessageStatus(ctx context.Context, ms *bridgev2.MessageS
 }
 
 // BatchSend stores a page of history.
-func (c *Connector) BatchSend(ctx context.Context, roomID id.RoomID, req *mautrix.ReqBeeperBatchSend, _ []*bridgev2.MatrixSendExtra) (*mautrix.RespBeeperBatchSend, error) {
+func (c *Connector) BatchSend(ctx context.Context, roomID id.RoomID, req *mautrix.ReqBeeperBatchSend, extras []*bridgev2.MatrixSendExtra) (*mautrix.RespBeeperBatchSend, error) {
 	resp := &mautrix.RespBeeperBatchSend{}
 	live := req.Forward && req.SendNotification
 	var last id.EventID
-	for _, evt := range req.Events {
+	for i, evt := range req.Events {
 		if evt.Type == event.EventMessage || evt.Type == event.EventSticker {
-			err := c.storeMessage(ctx, roomID, evt.ID, evt.Sender, evt.Type, evt.Content.AsMessage(), evt.Timestamp, live)
+			var extra *bridgev2.MatrixSendExtra
+			if i < len(extras) {
+				extra = extras[i]
+			}
+			err := c.storeMessage(ctx, roomID, evt.ID, evt.Sender, evt.Type, partID(extra), evt.Content.AsMessage(), evt.Timestamp, live)
 			if err != nil {
 				return nil, err
 			}
@@ -216,9 +222,17 @@ func (c *Connector) BatchSend(ctx context.Context, roomID id.RoomID, req *mautri
 	return resp, nil
 }
 
+// partID returns the network's ID of the message part being sent, or "".
+func partID(extra *bridgev2.MatrixSendExtra) networkid.PartID {
+	if extra == nil || extra.MessageMeta == nil {
+		return ""
+	}
+	return extra.MessageMeta.PartID
+}
+
 // storeMessage stores a message. A live one, as opposed to history, leaves the
 // chat unread and notifies if it is new and from someone else.
-func (c *Connector) storeMessage(ctx context.Context, roomID id.RoomID, eventID id.EventID, sender id.UserID, eventType event.Type, content *event.MessageEventContent, timestampMS int64, live bool) error {
+func (c *Connector) storeMessage(ctx context.Context, roomID id.RoomID, eventID id.EventID, sender id.UserID, eventType event.Type, part networkid.PartID, content *event.MessageEventContent, timestampMS int64, live bool) error {
 	name, err := c.profileName(ctx, sender)
 	if err != nil {
 		return err
@@ -234,7 +248,7 @@ func (c *Connector) storeMessage(ctx context.Context, roomID id.RoomID, eventID 
 		Body:        content.Body,
 		TimestampMS: timestampMS,
 		FromMe:      sender == c.me,
-		Media:       c.mediaOf(ctx, eventType, content),
+		Media:       c.mediaOf(ctx, eventType, part, content),
 	})
 	if err != nil {
 		return fmt.Errorf("store message: %w", err)
@@ -250,15 +264,18 @@ func (c *Connector) storeMessage(ctx context.Context, roomID id.RoomID, eventID 
 }
 
 // mediaOf returns the reference to a message's file, or nil if the message has
-// none that can be fetched. It requests nothing.
-func (c *Connector) mediaOf(ctx context.Context, eventType event.Type, content *event.MessageEventContent) *store.Media {
+// none that can be fetched or is a share, which stays a label. It requests
+// nothing.
+func (c *Connector) mediaOf(ctx context.Context, eventType event.Type, part networkid.PartID, content *event.MessageEventContent) *store.Media {
+	if strings.HasPrefix(string(part), sharePartPrefix) {
+		return nil
+	}
 	uri := content.URL
 	if content.File != nil {
 		uri = content.File.URL
 	}
 	mediaID, err := c.ParseContentURI(ctx, uri)
-	// The network has no download for the XMA kind of share.
-	if err != nil || metaid.DirectMediaType(mediaID[0]) == metaid.DirectMediaTypeMetaXMA {
+	if err != nil {
 		return nil
 	}
 	media := &store.Media{Kind: "file", Name: content.GetFileName(), Ref: mediaID}

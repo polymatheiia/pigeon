@@ -687,12 +687,68 @@ func TestPlaceholderHasNoMedia(t *testing.T) {
 	require.Nil(t, media)
 }
 
-// The network cannot fetch a share's file, so a share stays a label.
-func TestUnfetchableShareHasNoMedia(t *testing.T) {
+// partExtra says which part of a network message an event is, as bridgev2 does.
+func partExtra(partID networkid.PartID) *bridgev2.MatrixSendExtra {
+	return &bridgev2.MatrixSendExtra{MessageMeta: &database.Message{ID: "mid.1", PartID: partID, Room: portalKey}}
+}
+
+// photoPart is a message with a file that the network can fetch: a Messenger
+// share's has the same kind of media ID as an attachment's.
+func (f *fixture) photoPart(t *testing.T) *event.MessageEventContent {
+	t.Helper()
+	return &event.MessageEventContent{MsgType: event.MsgImage, Body: "a.jpg", URL: f.uri(t, testMediaID)}
+}
+
+func TestShareStaysLabel(t *testing.T) {
 	f := setup(t)
-	mediaID := metaid.MakeMediaID(metaid.DirectMediaTypeMetaXMA, "1", "mid.1", "")
+	roomID := f.room(t)
+	ghost := f.c.GhostIntent("42")
+	share := &event.Content{Parsed: f.photoPart(t)}
 
-	media := f.received(t, event.EventMessage, &event.MessageEventContent{MsgType: event.MsgImage, Body: "a.jpg", URL: f.uri(t, mediaID)})
+	first := send(t, ghost, roomID, share, partExtra("xma_attachment_0"))
 
-	require.Nil(t, media)
+	messages := f.messages(t, roomID)
+	require.Len(t, messages, 1)
+	require.Equal(t, "a.jpg", messages[0].Body)
+	require.Nil(t, messages[0].Media)
+
+	send(t, ghost, roomID, share, partExtra("xma_attachment_0"))
+	edit := f.photoPart(t)
+	edit.SetEdit(first)
+	send(t, ghost, roomID, &event.Content{Parsed: edit}, partExtra("xma_attachment_0"))
+
+	messages = f.messages(t, roomID)
+	require.Len(t, messages, 1)
+	require.Nil(t, messages[0].Media)
+}
+
+func TestShareStaysLabelInHistory(t *testing.T) {
+	f := setup(t)
+	roomID := f.room(t)
+	share := f.batch(roomID, 1)
+	share.Events[0].Content = event.Content{Parsed: f.photoPart(t)}
+	attachment := f.batch(roomID, 2)
+	attachment.Events[0].Content = event.Content{Parsed: f.photoPart(t)}
+	page := &mautrix.ReqBeeperBatchSend{Events: append(share.Events, attachment.Events...)}
+	extras := []*bridgev2.MatrixSendExtra{partExtra("xma_attachment_0"), partExtra("blob_attachment_0")}
+
+	// The second time is a redelivery.
+	for range 2 {
+		_, err := f.c.BatchSend(context.Background(), roomID, page, extras)
+		require.NoError(t, err)
+
+		messages := f.messages(t, roomID)
+		require.Len(t, messages, 2)
+		require.Nil(t, messages[0].Media)
+		require.NotNil(t, messages[1].Media)
+	}
+}
+
+func TestAttachmentPartKeepsReference(t *testing.T) {
+	f := setup(t)
+	roomID := f.room(t)
+
+	send(t, f.c.GhostIntent("42"), roomID, &event.Content{Parsed: f.photoPart(t)}, partExtra("blob_attachment_0"))
+
+	require.NotNil(t, f.messages(t, roomID)[0].Media)
 }
