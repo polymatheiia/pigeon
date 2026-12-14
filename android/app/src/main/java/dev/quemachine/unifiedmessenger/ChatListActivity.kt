@@ -12,7 +12,7 @@ import android.widget.Button
 import android.widget.ListView
 import android.widget.TextView
 
-class ChatListState(val chats: List<Chat>, val loggedIn: Boolean, val noHistory: Boolean)
+class ChatListState(val chats: List<Chat>, val failures: List<String>, val loggedIn: Boolean, val noHistory: Boolean)
 
 class ChatListActivity : Screen<ChatListState>() {
     private lateinit var chats: ChatAdapter
@@ -28,7 +28,7 @@ class ChatListActivity : Screen<ChatListState>() {
             adapter = chats
             setOnItemClickListener { _, _, position, _ ->
                 val chat = chats.getItem(position)!!
-                startActivity(ThreadActivity.intent(context, chat.id, chat.name))
+                startActivity(ThreadActivity.intent(context, chat.key, chat.name))
             }
         }
         findViewById<Button>(R.id.log_in).setOnClickListener {
@@ -50,11 +50,12 @@ class ChatListActivity : Screen<ChatListState>() {
         val loggedIn = api.loggedIn()
         // While a login step runs this is refused; the next refresh will ask again.
         val noHistory = halted == "" && loggedIn && !runCatching { api.historySetUp() }.getOrDefault(true)
-        return ChatListState(parseChats(api.chats()), loggedIn, noHistory)
+        val (all, failures) = Engine.inbox(api).chats()
+        return ChatListState(all, failures, loggedIn, noHistory)
     }
 
     override fun show(data: ChatListState) {
-        showError(null)
+        showError(data.failures.takeIf { it.isNotEmpty() }?.let { Exception(it.joinToString("\n")) })
         chats.clear()
         chats.addAll(data.chats)
         val unfinished = Engine.pendingStep != null

@@ -26,7 +26,7 @@ class ThreadTest {
 
     private fun openThread(): ActivityScenario<ThreadActivity> {
         useFake(fake)
-        return ActivityScenario.launch(ThreadActivity.intent(context, "c1", "Bob Example"))
+        return ActivityScenario.launch(ThreadActivity.intent(context, ChatKey("messenger", "c1"), "Bob Example"))
     }
 
     @Test

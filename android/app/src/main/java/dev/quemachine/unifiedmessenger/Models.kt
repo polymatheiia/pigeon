@@ -5,7 +5,19 @@ import org.json.JSONObject
 
 // The names are the ones the Go side writes.
 
-data class Chat(val id: String, val name: String, val preview: String, val lastActivityMS: Long)
+/** A chat is this pair everywhere: two networks may use the same id. */
+data class ChatKey(val network: String, val id: String)
+
+data class Chat(
+    val key: ChatKey,
+    val name: String,
+    val preview: String,
+    val lastActivityMS: Long,
+    val isGroup: Boolean = false,
+    val unread: Boolean = false,
+    val muted: Boolean = false,
+    val request: Boolean = false,
+)
 
 data class Message(
     val id: String,
@@ -34,8 +46,17 @@ private fun <T> JSONArray.map(read: (Int) -> T): List<T> = (0 until length()).ma
 
 private fun <T> JSONArray.objects(read: (JSONObject) -> T): List<T> = map { read(getJSONObject(it)) }
 
-fun parseChats(json: String): List<Chat> = JSONArray(json).objects {
-    Chat(it.getString("id"), it.getString("name"), it.getString("preview"), it.getLong("lastActivityMS"))
+fun parseChats(json: String, network: String): List<Chat> = JSONArray(json).objects {
+    Chat(
+        ChatKey(network, it.getString("id")),
+        it.getString("name"),
+        it.getString("preview"),
+        it.getLong("lastActivityMS"),
+        it.getBoolean("isGroup"),
+        it.getBoolean("unread"),
+        it.getBoolean("muted"),
+        it.getBoolean("request"),
+    )
 }
 
 fun parseMessages(json: String): List<Message> = JSONArray(json).objects {

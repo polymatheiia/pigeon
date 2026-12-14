@@ -19,10 +19,18 @@ val context: Context get() = InstrumentationRegistry.getInstrumentation().target
 fun notifications(): GrantPermissionRule =
     GrantPermissionRule.grant(android.Manifest.permission.POST_NOTIFICATIONS)
 
-/** Puts the fake behind the screens. */
-fun useFake(fake: FakeEngineApi) {
+/** Puts the fake behind the screens, with any other networks beside Messenger. */
+fun useFake(fake: FakeEngineApi, vararg others: FakeSource) {
     Engine.reset()
     Engine.open = { _, listener -> fake.also { it.listener = listener } }
+    Engine.extraSources = others.map { other -> { emit -> other.also { it.emit = emit } } }
+}
+
+/** Opens the session, for a test that uses it without a screen. */
+fun openEngine() {
+    val opened = java.util.concurrent.CountDownLatch(1)
+    Engine.read(context, {}) { opened.countDown() }
+    check(opened.await(5, java.util.concurrent.TimeUnit.SECONDS)) { "the engine did not open" }
 }
 
 /** Retries until it passes: the screens load on background threads. */

@@ -18,6 +18,9 @@ abstract class Screen<T> : Activity() {
 
     private val listener: (String) -> Unit = { onEvent(JSONObject(it)) }
 
+    /** Why the network this screen talks to stopped, or "", and that network's name. Runs in the background. */
+    protected open fun stopped(api: EngineApi): Pair<String, String> = api.halted() to "Messenger"
+
     /** Runs in the background. */
     protected abstract fun load(api: EngineApi, halted: String): T
 
@@ -48,14 +51,14 @@ abstract class Screen<T> : Activity() {
     }
 
     protected fun refresh() = Engine.read(this, { api ->
-        val code = api.halted()
-        code to load(api, code)
+        val (code, network) = stopped(api)
+        Triple(code, network, load(api, code))
     }) { result ->
         if (isDestroyed) return@read
-        result.fold({ (code, data) ->
+        result.fold({ (code, network, data) ->
             halted = code
             findViewById<TextView?>(R.id.halt)?.run {
-                text = "Stopped: $code. Nothing more is sent to Messenger."
+                text = "Stopped: $code. Nothing more is sent to $network."
                 visibility = if (code == "") View.GONE else View.VISIBLE
             }
             show(data)

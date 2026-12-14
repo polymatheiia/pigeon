@@ -11,18 +11,33 @@ class FakeEngineApi : EngineApi {
     var isLoggedIn = true
     var hasHistory = true
     var sendFailure: String? = null
+    var reconnectable = false
+    var waitingUntil = 0L
+    var reconnects = 0
+        private set
+    val accepted = mutableListOf<String>()
+    val deleted = mutableListOf<String>()
 
     val markedRead = mutableListOf<String>()
     val sent = mutableListOf<String>()
     var olderRequests = 0
         private set
 
-    private val chats = linkedMapOf<String, String>()
+    private class Entry(val name: String, var unread: Boolean, val muted: Boolean, var request: Boolean, val isGroup: Boolean)
+
+    private val chats = linkedMapOf<String, Entry>()
     private val stored = linkedMapOf<String, MutableList<JSONObject>>()
 
     @Synchronized
-    fun addChat(chatID: String, name: String) {
-        chats[chatID] = name
+    fun addChat(
+        chatID: String,
+        name: String,
+        unread: Boolean = false,
+        muted: Boolean = false,
+        request: Boolean = false,
+        isGroup: Boolean = false,
+    ) {
+        chats[chatID] = Entry(name, unread, muted, request, isGroup)
         stored.getOrPut(chatID) { mutableListOf() }
     }
 
@@ -90,11 +105,12 @@ class FakeEngineApi : EngineApi {
 
     @Synchronized
     override fun chats(): String = JSONArray(
-        chats.map { (id, name) ->
+        chats.map { (id, chat) ->
             val last = stored.getValue(id).lastOrNull()
             JSONObject()
-                .put("id", id).put("name", name).put("preview", last?.getString("body") ?: "")
-                .put("lastActivityMS", last?.getLong("timestampMS") ?: 0)
+                .put("id", id).put("name", chat.name).put("preview", last?.getString("body") ?: "")
+                .put("lastActivityMS", last?.getLong("timestampMS") ?: 0).put("isGroup", chat.isGroup)
+                .put("unread", chat.unread).put("muted", chat.muted).put("request", chat.request)
         },
     ).toString()
 
@@ -123,7 +139,31 @@ class FakeEngineApi : EngineApi {
     override fun markRead(chatID: String) {
         checkNotHalted()
         markedRead.add(chatID)
+        chats[chatID]?.unread = false
     }
+
+    @Synchronized
+    override fun acceptRequest(chatID: String) {
+        checkNotHalted()
+        accepted.add(chatID)
+        chats[chatID]?.request = false
+    }
+
+    @Synchronized
+    override fun deleteRequest(chatID: String) {
+        checkNotHalted()
+        deleted.add(chatID)
+        chats.remove(chatID)
+        stored.remove(chatID)
+    }
+
+    override fun reconnectable() = reconnectable
+
+    override fun reconnect() {
+        reconnects++
+    }
+
+    override fun waitingUntil() = waitingUntil
 
     @Synchronized
     override fun loadOlder(chatID: String): Boolean {
