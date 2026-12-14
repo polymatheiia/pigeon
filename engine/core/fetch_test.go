@@ -430,11 +430,10 @@ func TestOpenRemovesTempFiles(t *testing.T) {
 	dir, net := t.TempDir(), fakenet.New()
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, "media"), 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "media", "123.tmp"), []byte("half"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "media", "abc"), []byte("whole"), 0o600))
 
 	open(t, dir, net, nil)
 
-	assert.Equal(t, []string{"abc"}, cached(t, dir))
+	assert.Empty(t, cached(t, dir))
 }
 
 func TestCancelStopsFetch(t *testing.T) {
@@ -626,4 +625,36 @@ func TestFetchEvictsOverLimit(t *testing.T) {
 	_, err = e.FetchMedia(ctx, "$f1", nil)
 	require.Error(t, err)
 	assert.Empty(t, cached(t, dir))
+}
+
+func TestDownloadOfAnotherLengthIsNotKept(t *testing.T) {
+	for name, declared := range map[string]int64{"short": 10, "long": 2} {
+		t.Run(name, func(t *testing.T) {
+			e, fake, dir := withFile(t, func(context.Context) (mediaproxy.GetMediaResponse, error) {
+				response := fileData("half")
+				response.ContentLength = declared
+				return response, nil
+			})
+
+			_, err := e.FetchMedia(ctx, "$f1", nil)
+
+			require.Error(t, err)
+			assert.Empty(t, cached(t, dir))
+			assert.Empty(t, stored(t, e, "$f1").Path)
+			assert.EqualValues(t, 1, fake.calls.Load(), "not retried on its own")
+		})
+	}
+}
+
+func TestDownloadOfUndeclaredLengthIsKept(t *testing.T) {
+	e, _, _ := withFile(t, func(context.Context) (mediaproxy.GetMediaResponse, error) {
+		response := fileData("picture")
+		response.ContentLength = -1
+		return response, nil
+	})
+
+	path, err := e.FetchMedia(ctx, "$f1", nil)
+
+	require.NoError(t, err)
+	assert.FileExists(t, path)
 }

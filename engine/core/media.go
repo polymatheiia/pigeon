@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -420,7 +419,12 @@ func (e *Engine) downloadTo(f *mediaFetch, media store.Media, file *os.File) err
 				total = media.Size
 			}
 			f.total.Store(total)
-			_, err = io.Copy(&progressWriter{e: e, f: f, out: file}, response.Reader)
+			var copied int64
+			copied, err = io.Copy(&progressWriter{e: e, f: f, out: file}, response.Reader)
+			// A stream can end early without an error.
+			if err == nil && response.ContentLength > 0 && copied != response.ContentLength {
+				err = io.ErrUnexpectedEOF
+			}
 		case *mediaproxy.GetMediaResponseFile:
 			_, err = response.Callback(file)
 		default:
@@ -471,9 +475,20 @@ func (e *Engine) removeFiles(paths []string) {
 	}
 }
 
-// removeTempFiles removes what unfinished downloads left. Nothing may be
-// downloading.
-func removeTempFiles(dataDir string) error {
+// sweepMedia removes the files in the media directory that no message has:
+// unfinished downloads and copies, and what a crash left between a file and its
+// record. Subdirectories are left alone. Nothing may be downloading or being
+// copied.
+func sweepMedia(ctx context.Context, st *store.Store, dataDir string) error {
+	paths, err := st.MediaPaths(ctx)
+	if err != nil {
+		return fmt.Errorf("list the files of messages: %w", err)
+	}
+	// By name: the directory may be spelled differently than when it was stored.
+	kept := make(map[string]bool, len(paths))
+	for _, path := range paths {
+		kept[filepath.Base(path)] = true
+	}
 	dir := filepath.Join(dataDir, mediaDir)
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -481,13 +496,13 @@ func removeTempFiles(dataDir string) error {
 	} else if err != nil {
 		return err
 	}
-	var temps []string
+	var unused []string
 	for _, entry := range entries {
-		if strings.HasSuffix(entry.Name(), tempSuffix) {
-			temps = append(temps, filepath.Join(dir, entry.Name()))
+		if entry.Type().IsRegular() && !kept[entry.Name()] {
+			unused = append(unused, filepath.Join(dir, entry.Name()))
 		}
 	}
-	return store.RemoveFiles(temps)
+	return store.RemoveFiles(unused)
 }
 
 // progressWriter counts what is written and tells the callers.

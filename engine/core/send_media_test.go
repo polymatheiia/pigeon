@@ -463,3 +463,37 @@ func TestSendingLogsNoFileName(t *testing.T) {
 	require.NotEmpty(t, data)
 	assert.NotContains(t, string(data), "marker-")
 }
+
+// A crash can leave a file that no message has, such as an unsent photo.
+func TestOpenSweepsUnreferencedFiles(t *testing.T) {
+	e, net, dir := loggedIn(t)
+	chatID := chatWith(t, e, net)
+	sent, err := e.SendFile(ctx, chatID, source(t, "sent"), "photo", "image/jpeg", "a.jpg")
+	require.NoError(t, err)
+	failed := failedFile(t, e, net, chatID, "failed")
+	media := filepath.Join(dir, "media")
+	require.NoError(t, os.MkdirAll(filepath.Join(media, "capture"), 0o700))
+	orphans := []string{cachePath(dir, "$gone"), filepath.Join(media, "123.tmp"), filepath.Join(media, "other")}
+	captures := []string{filepath.Join(media, "capture", "shot.jpg"), filepath.Join(media, "capture", "half.tmp")}
+	for _, path := range slices.Concat(orphans, captures) {
+		require.NoError(t, os.WriteFile(path, []byte("x"), 0o600))
+	}
+	e.Close()
+	// The same directory under another name, so the stored paths differ from the
+	// ones listed. No file of a message may go for that.
+	link := filepath.Join(t.TempDir(), "link")
+	require.NoError(t, os.Symlink(dir, link))
+
+	e = open(t, link, net, nil)
+
+	for _, path := range orphans {
+		assert.NoFileExists(t, path)
+	}
+	for _, path := range append(captures, cachePath(dir, sent), cachePath(dir, failed)) {
+		assert.FileExists(t, path)
+	}
+	_, err = e.Retry(ctx, failed)
+	require.NoError(t, err)
+	require.Len(t, net.Files(), 2)
+	assert.Equal(t, "failed", string(net.Files()[1].Data))
+}
