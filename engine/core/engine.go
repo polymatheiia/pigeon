@@ -78,6 +78,8 @@ type Engine struct {
 	historySlot  chan struct{} // held during a history request
 	historyDone  time.Time     // end of the last one, guarded by historySlot
 
+	creating sync.Mutex // held while a chat or group is created
+
 	// download asks the network for a file.
 	download   func(context.Context, networkid.MediaID, map[string]string) (mediaproxy.GetMediaResponse, error)
 	mediaLimit int64 // most bytes of cached files
