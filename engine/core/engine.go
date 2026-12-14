@@ -14,12 +14,15 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
+	"go.mau.fi/mautrix-meta/pkg/connector"
 	"go.mau.fi/util/dbutil"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/bridgeconfig"
 	"maunium.net/go/mautrix/bridgev2/commands"
+	"maunium.net/go/mautrix/bridgev2/networkid"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
+	"maunium.net/go/mautrix/mediaproxy"
 
 	"unifiedmessenger/engine/localmatrix"
 	"unifiedmessenger/engine/store"
@@ -74,6 +77,15 @@ type Engine struct {
 	historyDelay time.Duration
 	historySlot  chan struct{} // held during a history request
 	historyDone  time.Time     // end of the last one, guarded by historySlot
+
+	// download asks the network for a file.
+	download   func(context.Context, networkid.MediaID, map[string]string) (mediaproxy.GetMediaResponse, error)
+	mediaLimit int64 // most bytes of cached files
+
+	mediaMu     sync.Mutex // guards fetches, their waiters and mediaClosed
+	fetches     map[string]*mediaFetch
+	mediaClosed bool
+	mediaFiles  sync.Mutex // held while cached files are recorded, used or evicted
 }
 
 func bridgeConfig(historyDelaySeconds int) *bridgeconfig.BridgeConfig {
@@ -106,7 +118,7 @@ func bridgeConfig(historyDelaySeconds int) *bridgeconfig.BridgeConfig {
 
 // Open starts the engine on the data in cfg.DataDir. A halted engine opens too,
 // but does not connect.
-func Open(ctx context.Context, cfg Config) (e *Engine, err error) {
+func Open(ctx context.Context, cfg Config) (_ *Engine, err error) {
 	if err = os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return nil, fmt.Errorf("create data directory: %w", err)
 	}
@@ -118,13 +130,19 @@ func Open(ctx context.Context, cfg Config) (e *Engine, err error) {
 	}
 	idle := make(chan struct{})
 	close(idle)
-	e = &Engine{
+	// Not the result, which a failing return sets to nil before the cleanup runs.
+	e := &Engine{
 		started:      idle,
 		cfg:          cfg,
 		sink:         cfg.Sink,
 		stopBridge:   func() {},
 		historyDelay: time.Duration(cfg.HistoryDelaySeconds) * time.Second,
 		historySlot:  make(chan struct{}, 1),
+		mediaLimit:   maxCacheBytes,
+		fetches:      map[string]*mediaFetch{},
+	}
+	if network, ok := cfg.Network.(*connector.MetaConnector); ok {
+		e.download = network.Download
 	}
 	if e.sink == nil {
 		e.sink = func(localmatrix.Event) {}
@@ -134,6 +152,10 @@ func Open(ctx context.Context, cfg Config) (e *Engine, err error) {
 	}
 	log, closeLog := openLog(cfg.DataDir, e.haltIfAccountLog)
 	e.log = log
+	// Left by a download that the process did not live to finish.
+	if err := removeTempFiles(cfg.DataDir); err != nil {
+		log.Err(err).Msg("Failed to remove unfinished downloads")
+	}
 	if e.db, err = store.OpenDB(filepath.Join(cfg.DataDir, "um.db"), cfg.Key); err != nil {
 		closeLog()
 		return nil, err
@@ -167,6 +189,7 @@ func Open(ctx context.Context, cfg Config) (e *Engine, err error) {
 	stopAndClose := func() {
 		e.restarting.Lock()
 		defer e.restarting.Unlock()
+		e.closeFetches()
 		e.mu.Lock()
 		stop := e.stopBridge
 		e.mu.Unlock()
@@ -199,6 +222,9 @@ func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, error) {
 	// Here, after NewBridge: initializing the network makes a new converter.
 	if network, ok := e.cfg.Network.(bridgev2.DirectMediableNetwork); ok {
 		network.SetUseDirectMedia()
+	}
+	if network, ok := e.cfg.Network.(bridgev2.MaxFileSizeingNetwork); ok {
+		network.SetMaxFileSize(maxFileBytes) // MsgConv.MaxFileSize
 	}
 	// Otherwise stopping the bridge would close the database under the app.
 	br.ExternallyManagedDB = true

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -8,6 +9,7 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
 
 	"unifiedmessenger/engine/fakenet"
+	"unifiedmessenger/engine/store"
 )
 
 // openWhileConnecting reopens an engine whose network does not finish
@@ -78,4 +80,20 @@ func TestNothingIsAskedWhileConnecting(t *testing.T) {
 	require.Len(t, messages(t, e, chatID), 1)
 	requireCloses(t, e)
 	require.Equal(t, 1, net.CancelledConnects())
+}
+
+// Open returns the error of a step that fails after the database is open.
+func TestOpenReportsAStoreFailure(t *testing.T) {
+	dir, net := t.TempDir(), fakenet.New()
+	open(t, dir, net, nil).Close()
+	db, err := store.OpenDB(filepath.Join(dir, "um.db"), make([]byte, 32))
+	require.NoError(t, err)
+	_, err = db.Exec(ctx, "UPDATE um_version SET version = 999, compat = 999")
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+
+	e, err := Open(ctx, Config{DataDir: dir, Key: make([]byte, 32), Network: net})
+
+	require.Error(t, err)
+	require.Nil(t, e)
 }

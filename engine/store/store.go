@@ -7,6 +7,8 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"slices"
 
 	"go.mau.fi/util/dbutil"
@@ -391,6 +393,33 @@ func (s *Store) Messages(ctx context.Context, chatID string, beforeMS int64, lim
 // SetStatus sets "", "pending", "sent", "failed" or "unknown".
 func (s *Store) SetStatus(ctx context.Context, messageID, status string) error {
 	_, err := s.db.Exec(ctx, "UPDATE um_message SET status = $2 WHERE id = $1", messageID, status)
+	return err
+}
+
+// Media returns a message's file. found is false if the message has none.
+func (s *Store) Media(ctx context.Context, messageID string) (m Media, found bool, err error) {
+	err = s.db.QueryRow(ctx, "SELECT kind, name, mime, size, ref, path FROM um_media WHERE message_id = $1", messageID).
+		Scan(&m.Kind, &m.Name, &m.MIME, &m.Size, &m.Ref, &m.Path)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Media{}, false, nil
+	}
+	return m, err == nil, err
+}
+
+// RemoveFiles removes cached files that the store has forgotten. A file that is
+// already gone is fine. The error names no file.
+func RemoveFiles(paths []string) (err error) {
+	for _, path := range paths {
+		removeErr := os.Remove(path)
+		if removeErr == nil || errors.Is(removeErr, fs.ErrNotExist) {
+			continue
+		}
+		var pathErr *fs.PathError
+		if errors.As(removeErr, &pathErr) {
+			removeErr = pathErr.Err
+		}
+		err = errors.Join(err, fmt.Errorf("remove cached file: %w", removeErr))
+	}
 	return err
 }
 

@@ -12,6 +12,8 @@ import (
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
+
+	"unifiedmessenger/engine/store"
 )
 
 // intent acts as one user: the owner, a ghost or the bridge bot.
@@ -38,8 +40,13 @@ func (i *intent) SendMessage(ctx context.Context, roomID id.RoomID, eventType ev
 		if !ok {
 			return nil, fmt.Errorf("redaction without redaction content")
 		}
-		if _, err := i.c.st.DeleteMessage(ctx, string(redaction.Redacts)); err != nil {
+		paths, err := i.c.st.DeleteMessage(ctx, string(redaction.Redacts))
+		if err != nil {
 			return nil, fmt.Errorf("delete message: %w", err)
+		}
+		// The message is gone either way.
+		if err = store.RemoveFiles(paths); err != nil {
+			i.c.log.Err(err).Msg("Failed to remove the file of a removed message")
 		}
 		i.c.sink(Event{Type: "message", ChatID: string(roomID), MessageID: string(redaction.Redacts)})
 	case event.EventMessage, event.EventSticker:

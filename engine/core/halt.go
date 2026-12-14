@@ -180,6 +180,12 @@ func (e *Engine) stopFor(code string, record bool) {
 	e.haltCode, e.haltInMemory = code, !record
 	stop := e.stopBridge
 	e.mu.Unlock()
+	// At once, and without waiting: the caller may be inside a download.
+	cause := ErrHalted
+	if !record {
+		cause = ErrStopped
+	}
+	e.cancelFetches(cause)
 	if writeErr != nil {
 		e.log.Err(writeErr).Msg("Failed to record the halt")
 	}
@@ -287,6 +293,8 @@ func (e *Engine) start() error {
 	e.stopBridge = sync.OnceFunc(func() {
 		cancel()
 		<-started
+		// A download uses the bridge's database and connection.
+		e.stopFetches()
 		br.Stop()
 	})
 	e.mu.Unlock()
