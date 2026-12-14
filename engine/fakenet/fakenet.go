@@ -57,6 +57,7 @@ type Network struct {
 	attempts     int
 	files        []SentFile
 	heldSends    chan struct{}
+	onCaps       func()
 }
 
 // SentFile is a file as it reached the network.
@@ -66,6 +67,8 @@ type SentFile struct {
 	// mautrix-meta tells a voice message by the first in ordinary chats and by
 	// the second in encrypted ones.
 	Voice, EncryptedVoice bool
+	Width, Height         int
+	DurationMS            int
 	Data                  []byte
 }
 
@@ -228,6 +231,14 @@ func (n *Network) Files() []SentFile {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	return slices.Clone(n.files)
+}
+
+// OnCapabilities runs f each time the engine or the library asks what a chat
+// takes. The engine does that between checking a chat and copying a file to it.
+func (n *Network) OnCapabilities(f func()) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.onCaps = f
 }
 
 // FailRequests makes accepting and deleting fail with a given error.
@@ -469,6 +480,12 @@ func (c *client) GetUserInfo(_ context.Context, ghost *bridgev2.Ghost) (*bridgev
 // GetCapabilities answers as mautrix-meta does, so the library applies its real
 // limits.
 func (c *client) GetCapabilities(ctx context.Context, portal *bridgev2.Portal) *event.RoomFeatures {
+	c.n.mu.Lock()
+	hook := c.n.onCaps
+	c.n.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
 	return new(connector.MetaClient).GetCapabilities(ctx, portal)
 }
 
@@ -519,6 +536,7 @@ func (c *client) readFile(ctx context.Context, msg *bridgev2.MatrixMessage) (*Se
 		Voice: content.MSC3245Voice != nil, EncryptedVoice: encryptedVoice, Data: data}
 	if content.Info != nil {
 		file.MIME = content.Info.MimeType
+		file.Width, file.Height, file.DurationMS = content.Info.Width, content.Info.Height, content.Info.Duration
 	}
 	return file, nil
 }

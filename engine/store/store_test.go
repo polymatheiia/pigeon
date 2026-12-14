@@ -442,6 +442,24 @@ func TestRedeliveryKeepsCachedPath(t *testing.T) {
 	require.Equal(t, &want, messages(t, s, "c1")[0].Media)
 }
 
+func TestRedeliveryKeepsDimensionsAndDuration(t *testing.T) {
+	s := open(t)
+	full := Media{Kind: "video", Name: "a.mp4", MIME: "video/mp4", Size: 9, Ref: []byte{1},
+		MediaInfo: MediaInfo{Width: 640, Height: 480, DurationMS: 2500}}
+	m := Message{ID: "m1", ChatID: "c1", TimestampMS: 100, Media: &full}
+	insert(t, s, m)
+	bare := full
+	bare.MediaInfo = MediaInfo{}
+	m.Media = &bare
+	insert(t, s, m)
+
+	require.Equal(t, &full, messages(t, s, "c1")[0].Media)
+	got, found, err := s.Media(ctx, "m1")
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, full, got)
+}
+
 func TestDeleteReturnsMediaPaths(t *testing.T) {
 	s := open(t)
 	cached(t, s, "c1", "m1", "", "/cache/m1", 1)

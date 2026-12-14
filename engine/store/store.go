@@ -39,6 +39,15 @@ type Media struct {
 	Size int64  `json:"size"`
 	Ref  []byte `json:"-"`    // network media ID; empty for a file we sent
 	Path string `json:"path"` // cached file, "" if not fetched
+	MediaInfo
+}
+
+// MediaInfo is how large a picture is and how long a recording runs. Zero means
+// unknown.
+type MediaInfo struct {
+	Width      int   `json:"width"`
+	Height     int   `json:"height"`
+	DurationMS int64 `json:"durationMS"`
 }
 
 type Message struct {
@@ -280,13 +289,13 @@ func (s *Store) UpsertMessage(ctx context.Context, m Message) (inserted bool, er
 	return inserted && err == nil, err
 }
 
-// writeMedia keeps the stored reference and cached file when the new delivery
-// has none. While a file is cached, its size stays the stored one, unless the
+// writeMedia keeps the stored reference, cached file, dimensions and duration
+// when the new delivery has none. While a file is cached, its size stays the stored one, unless the
 // delivery brings another file and its size.
 func (s *Store) writeMedia(ctx context.Context, m Message) error {
 	_, err := s.db.Exec(ctx, `
-		INSERT INTO um_media (message_id, kind, name, mime, size, ref, path, used_ms)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		INSERT INTO um_media (message_id, kind, name, mime, size, ref, path, used_ms, width, height, duration_ms)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 		ON CONFLICT (message_id) DO UPDATE SET
 			kind = excluded.kind,
 			name = excluded.name,
@@ -295,8 +304,12 @@ func (s *Store) writeMedia(ctx context.Context, m Message) error {
 				THEN um_media.size ELSE excluded.size END,
 			ref = COALESCE(excluded.ref, um_media.ref),
 			path = CASE WHEN excluded.path = '' THEN um_media.path ELSE excluded.path END,
-			used_ms = CASE WHEN excluded.path IN ('', um_media.path) THEN um_media.used_ms ELSE excluded.used_ms END
-	`, m.ID, m.Media.Kind, m.Media.Name, m.Media.MIME, m.Media.Size, m.Media.Ref, m.Media.Path, m.TimestampMS)
+			used_ms = CASE WHEN excluded.path IN ('', um_media.path) THEN um_media.used_ms ELSE excluded.used_ms END,
+			width = CASE WHEN excluded.width = 0 THEN um_media.width ELSE excluded.width END,
+			height = CASE WHEN excluded.height = 0 THEN um_media.height ELSE excluded.height END,
+			duration_ms = CASE WHEN excluded.duration_ms = 0 THEN um_media.duration_ms ELSE excluded.duration_ms END
+	`, m.ID, m.Media.Kind, m.Media.Name, m.Media.MIME, m.Media.Size, m.Media.Ref, m.Media.Path, m.TimestampMS,
+		m.Media.Width, m.Media.Height, m.Media.DurationMS)
 	return err
 }
 
@@ -304,10 +317,10 @@ func (s *Store) writeMedia(ctx context.Context, m Message) error {
 // decrypted after it was stored as a notice. It replaces nothing.
 func (s *Store) AddMedia(ctx context.Context, messageID string, media Media) error {
 	_, err := s.db.Exec(ctx, `
-		INSERT INTO um_media (message_id, kind, name, mime, size, ref, path, used_ms)
-		SELECT id, $2, $3, $4, $5, $6, '', timestamp_ms FROM um_message WHERE id = $1
+		INSERT INTO um_media (message_id, kind, name, mime, size, ref, path, used_ms, width, height, duration_ms)
+		SELECT id, $2, $3, $4, $5, $6, '', timestamp_ms, $7, $8, $9 FROM um_message WHERE id = $1
 		ON CONFLICT (message_id) DO NOTHING
-	`, messageID, media.Kind, media.Name, media.MIME, media.Size, media.Ref)
+	`, messageID, media.Kind, media.Name, media.MIME, media.Size, media.Ref, media.Width, media.Height, media.DurationMS)
 	return err
 }
 
@@ -370,7 +383,8 @@ func (s *Store) EditMessage(ctx context.Context, id, body string) error {
 const messageQuery = `
 	SELECT id, chat_id, sender_id, sender_name, body, status, timestamp_ms, from_me,
 		message_id IS NOT NULL, COALESCE(kind, ''), COALESCE(name, ''), COALESCE(mime, ''),
-		COALESCE(size, 0), ref, COALESCE(path, '')
+		COALESCE(size, 0), ref, COALESCE(path, ''),
+		COALESCE(width, 0), COALESCE(height, 0), COALESCE(duration_ms, 0)
 	FROM um_message LEFT JOIN um_media ON message_id = id
 `
 
@@ -378,7 +392,8 @@ func scanMessage(row dbutil.Scannable) (m Message, err error) {
 	var media Media
 	var hasMedia bool
 	err = row.Scan(&m.ID, &m.ChatID, &m.SenderID, &m.SenderName, &m.Body, &m.Status, &m.TimestampMS, &m.FromMe,
-		&hasMedia, &media.Kind, &media.Name, &media.MIME, &media.Size, &media.Ref, &media.Path)
+		&hasMedia, &media.Kind, &media.Name, &media.MIME, &media.Size, &media.Ref, &media.Path,
+		&media.Width, &media.Height, &media.DurationMS)
 	if hasMedia {
 		m.Media = &media
 	}
@@ -437,8 +452,9 @@ func (s *Store) SetStatus(ctx context.Context, messageID, status string) error {
 
 // Media returns a message's file. found is false if the message has none.
 func (s *Store) Media(ctx context.Context, messageID string) (m Media, found bool, err error) {
-	err = s.db.QueryRow(ctx, "SELECT kind, name, mime, size, ref, path FROM um_media WHERE message_id = $1", messageID).
-		Scan(&m.Kind, &m.Name, &m.MIME, &m.Size, &m.Ref, &m.Path)
+	err = s.db.QueryRow(ctx, `
+		SELECT kind, name, mime, size, ref, path, width, height, duration_ms FROM um_media WHERE message_id = $1
+	`, messageID).Scan(&m.Kind, &m.Name, &m.MIME, &m.Size, &m.Ref, &m.Path, &m.Width, &m.Height, &m.DurationMS)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Media{}, false, nil
 	}
