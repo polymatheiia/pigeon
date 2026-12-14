@@ -312,7 +312,8 @@ func TestSendMessageStatus(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
 			f := setup(t)
-			require.NoError(t, f.st.UpsertMessage(ctx, store.Message{ID: "e1", ChatID: "r1", Status: "pending"}))
+			_, err := f.st.UpsertMessage(ctx, store.Message{ID: "e1", ChatID: "r1", Status: "pending"})
+			require.NoError(t, err)
 			f.c.SendMessageStatus(ctx, &tc.status, &bridgev2.MessageStatusEventInfo{
 				RoomID: "r1", SourceEventID: "e1", EventType: event.EventMessage,
 			})
@@ -352,7 +353,8 @@ func TestUploadStoresNothing(t *testing.T) {
 // Stopping the bridge cancels the context the status arrives with.
 func TestSendStatusStoredAfterCancel(t *testing.T) {
 	f := setup(t)
-	require.NoError(t, f.st.UpsertMessage(context.Background(), store.Message{ID: "e1", ChatID: "r1", Status: "pending"}))
+	_, err := f.st.UpsertMessage(context.Background(), store.Message{ID: "e1", ChatID: "r1", Status: "pending"})
+	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	f.c.SendMessageStatus(ctx, &bridgev2.MessageStatus{Status: event.MessageStatusFail, IsCertain: true},

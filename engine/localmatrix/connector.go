@@ -202,7 +202,7 @@ func (c *Connector) storeMessage(ctx context.Context, roomID id.RoomID, eventID 
 	if timestampMS == 0 {
 		timestampMS = time.Now().UnixMilli()
 	}
-	err = c.st.UpsertMessage(ctx, store.Message{
+	_, err = c.st.UpsertMessage(ctx, store.Message{
 		ID:          string(eventID),
 		ChatID:      string(roomID),
 		SenderID:    string(sender),
