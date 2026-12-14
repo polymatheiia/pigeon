@@ -2,6 +2,10 @@ package dev.quemachine.unifiedmessenger
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.RemoteInput
+import android.content.Intent
+import android.os.Bundle
+import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -11,6 +15,7 @@ import org.junit.Test
 
 private const val BOB = "um://chat/messenger/c1"
 private const val DAN = "um://chat/messenger/c2"
+private const val CAROL = "um://chat/fake/c1"
 
 class NotificationTest {
     @get:Rule val permission = notifications()
@@ -63,6 +68,17 @@ class NotificationTest {
             assertEquals("two", notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
             assertEquals(2, notification.extras.getParcelableArray(Notification.EXTRA_MESSAGES)!!.size)
         }
+    }
+
+    /** Android drops updates above 5 a second, and catching up after a reconnect is faster. */
+    @Test
+    fun aBurstEndsOnItsLastMessage() {
+        for (i in 1..20) {
+            fake.deliver("c1", "m$i", "message $i", i * 1000L)
+            SystemClock.sleep(30)
+        }
+
+        eventually { assertEquals("message 20", textOf(BOB)) }
     }
 
     @Test
@@ -145,7 +161,101 @@ class NotificationTest {
         fake.deliver("c1", "m1", "hello", 1000)
         other.deliver("c1", "o1", "from elsewhere", 2000)
 
-        expect("um://chat/fake/c1", BOB)
+        expect(CAROL, BOB)
+    }
+
+    /** Another network with a chat of the same id as Bob's, both with a new message. */
+    private fun twoNetworks(): FakeSource {
+        val other = FakeSource().apply { addChat("c1", "Carol Example") }
+        useFake(fake, other)
+        openEngine()
+        fake.deliver("c1", "m1", "hello", 1000)
+        other.deliver("c1", "o1", "from elsewhere", 2000)
+        expect(CAROL, BOB)
+        return other
+    }
+
+    private fun shownFor(tag: String) = posted().single { it.tag == tag }.notification
+    private fun textOf(tag: String) = shownFor(tag).extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+
+    /** What the reply box of the notification does. */
+    private fun reply(notification: Notification, text: String) {
+        val action = notification.actions.single()
+        val filled = Intent()
+        val results = Bundle().apply { putCharSequence("reply", text) }
+        RemoteInput.addResultsToIntent(action.remoteInputs, filled, results)
+        action.actionIntent.send(context, 0, filled)
+    }
+
+    @Test
+    fun replyGoesToTheNetworkItWasPostedFor() {
+        val other = twoNetworks()
+
+        reply(shownFor(CAROL), "ok")
+
+        expect(BOB)
+        assertEquals(listOf("c1" to "ok"), other.sent)
+        assertEquals(listOf("c1"), other.markedRead)
+        assertTrue(fake.sent.isEmpty())
+        assertTrue(fake.markedRead.isEmpty())
+    }
+
+    @Test
+    fun aFailedReplySaysSoAndKeepsTheText() {
+        val other = twoNetworks()
+        other.sendStatus = "failed"
+
+        reply(shownFor(CAROL), "ok")
+
+        eventually { assertEquals("Not sent: ok", textOf(CAROL)) }
+        assertTrue(other.markedRead.isEmpty())
+
+        // The next message does not take the failure away.
+        other.deliver("c1", "o2", "are you there?", System.currentTimeMillis() + 1000)
+        eventually { assertEquals("are you there?", textOf(CAROL)) }
+        val lines = shownFor(CAROL).extras.getParcelableArray(Notification.EXTRA_MESSAGES)!!
+        assertTrue(lines.any { (it as Bundle).getCharSequence("text").toString() == "Not sent: ok" })
+    }
+
+    @Test
+    fun aReplyWithNoAnswerFromTheNetworkMayNotHaveBeenSent() {
+        val other = twoNetworks()
+        other.sendStatus = "pending"
+
+        reply(shownFor(CAROL), "ok")
+
+        eventually { assertEquals("May not have been sent: ok", textOf(CAROL)) }
+        assertTrue(other.markedRead.isEmpty())
+    }
+
+    @Test
+    fun aReplyWhileStillConnectingIsNotRetried() {
+        val other = twoNetworks()
+        other.sendError = "still connecting"
+
+        reply(shownFor(CAROL), "ok")
+
+        eventually { assertEquals("Not sent (still connecting): ok", textOf(CAROL)) }
+        other.sendError = null
+        SystemClock.sleep(2000)
+        assertTrue(other.sent.isEmpty())
+    }
+
+    /** The reply box can outlive its notification. */
+    @Test
+    fun aFailureIsSaidEvenIfTheNotificationIsGone() {
+        val other = twoNetworks()
+        other.sendError = "still connecting"
+        val gone = shownFor(CAROL)
+        manager.cancel(CAROL, Notifier.CHAT_NOTIFICATION)
+        expect(BOB)
+
+        reply(gone, "ok")
+
+        expect(CAROL, BOB)
+        assertEquals("Not sent (still connecting): ok", textOf(CAROL))
+        val title = shownFor(CAROL).extras.getCharSequence(Notification.EXTRA_TITLE)
+        assertEquals("Carol Example", title.toString())
     }
 
     @Test

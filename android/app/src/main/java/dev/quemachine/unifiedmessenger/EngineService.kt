@@ -47,7 +47,8 @@ object Engine {
     var onScreen: ChatKey? = null
 
     private var others: List<Source> = emptyList()
-    private var notifier: Notifier? = null
+    var notifier: Notifier? = null
+        private set
     private var session: Result<EngineApi>? = null
     private val listeners = CopyOnWriteArraySet<(String) -> Unit>()
     private val main = Handler(Looper.getMainLooper())

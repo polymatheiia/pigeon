@@ -5,12 +5,21 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Person
+import android.app.RemoteInput
 import android.content.Context
+import android.content.Intent
+import android.graphics.drawable.Icon
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 
 private const val CHANNEL = "messages"
 private const val GROUP = "chats"
 private const val MAX_LINES = 25
+
+// Android drops, without a word, updates that come faster than about 5 a second.
+private const val UPDATE_GAP_MS = 250L
 
 fun chatUri(key: ChatKey): Uri =
     Uri.Builder().scheme("um").authority("chat").appendPath(key.network).appendPath(key.id).build()
@@ -28,7 +37,14 @@ class Notifier(context: Context) {
 
     /** What each chat's notification shows. */
     private val lines = mutableMapOf<ChatKey, MutableList<Message>>()
+    private val names = mutableMapOf<ChatKey, String>()
     private var closed = false
+
+    /** The newest version of each chat's notification that is still to be posted. */
+    private val waiting = linkedMapOf<ChatKey, Notification>()
+    private val main = Handler(Looper.getMainLooper())
+    private val postNext = Runnable(::flush)
+    private var nextAt = 0L
 
     /** chats has no entry for a network that could not be asked. */
     private class Seen(val chats: Map<String, Map<ChatKey, Chat>>, val arrived: Pair<Chat, Message>?)
@@ -45,8 +61,82 @@ class Notifier(context: Context) {
         }
     }
 
+    /** The reply went out, which reads the chat. */
+    fun replySent(key: ChatKey, text: String) {
+        // Android 15 and later hold a replied-to notification against cancel until it is updated.
+        shown(key)?.let { manager.notify(chatUri(key).toString(), CHAT_NOTIFICATION, withLine(it, text, null)) }
+        cancel(key)
+        if (waiting.isEmpty() && manager.activeNotifications.none {
+                it.id == CHAT_NOTIFICATION && it.tag != chatUri(key).toString()
+            }
+        ) {
+            manager.cancel(SUMMARY)
+        }
+    }
+
+    /** Says in the chat's notification that a reply did not go out, and keeps its text. */
+    fun replyFailed(key: ChatKey, text: String, why: String) {
+        val line = "$why: $text"
+        val now = System.currentTimeMillis()
+        // So that the next message does not take it away.
+        lines[key]?.add(Message("reply-$now", "", line, "", now, false))
+        val shown = shown(key)
+        val name = shown?.extras?.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)
+            ?: shown?.extras?.getCharSequence(Notification.EXTRA_TITLE)
+            ?: names[key]
+            ?: "Unified messenger"
+        // It may be gone by now, and the failure has to be said all the same.
+        val notification = shown ?: builder()
+            .setStyle(Notification.MessagingStyle(person("You")))
+            .setContentIntent(open(key, name.toString()))
+            .addAction(replyAction(key))
+            .build()
+        // As if from the chat: the collapsed notification shows only what came in.
+        publish(key, withLine(notification, line, person(name.toString())))
+    }
+
+    /** The chat's notification as it is, or is about to be. */
+    private fun shown(key: ChatKey): Notification? = waiting[key] ?: manager.activeNotifications
+        .firstOrNull { it.id == CHAT_NOTIFICATION && it.tag == chatUri(key).toString() }
+        ?.notification
+
+    /** The notification with one more line, and no sound for it. No sender means the owner. */
+    private fun withLine(notification: Notification, line: String, sender: Person?): Notification {
+        val builder = Notification.Builder.recoverBuilder(context, notification)
+        (builder.style as Notification.MessagingStyle).addMessage(line, System.currentTimeMillis(), sender)
+        return builder.setOnlyAlertOnce(true).build()
+    }
+
+    private fun publish(key: ChatKey, notification: Notification) {
+        val idle = waiting.isEmpty()
+        waiting[key] = notification
+        if (idle) main.postAtTime(postNext, maxOf(nextAt, SystemClock.uptimeMillis()))
+    }
+
+    private fun flush() {
+        val (key, notification) = waiting.entries.firstOrNull()?.toPair() ?: return
+        waiting.remove(key)
+        manager.notify(chatUri(key).toString(), CHAT_NOTIFICATION, notification)
+        // Posted again, it would use up the allowance for nothing.
+        if (manager.activeNotifications.none { it.id == SUMMARY }) {
+            manager.notify(
+                SUMMARY,
+                builder().setGroupSummary(true).setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN).build(),
+            )
+        }
+        nextAt = SystemClock.uptimeMillis() + UPDATE_GAP_MS
+        if (waiting.isNotEmpty()) main.postAtTime(postNext, nextAt)
+    }
+
+    private fun cancel(key: ChatKey) {
+        lines.remove(key)
+        waiting.remove(key)
+        manager.cancel(chatUri(key).toString(), CHAT_NOTIFICATION)
+    }
+
     fun close() {
         closed = true
+        main.removeCallbacks(postNext)
     }
 
     private fun look(inbox: Inbox, event: SourceEvent): Seen {
@@ -76,47 +166,61 @@ class Notifier(context: Context) {
         val shown = manager.activeNotifications
             .filter { it.id == CHAT_NOTIFICATION }
             .mapNotNull { chatKey(Uri.parse(it.tag)) }
-            .toSet() + lines.keys
+            .toSet() + lines.keys + waiting.keys
         val read = shown.filter { key -> chats[key.network]?.let { it[key]?.unread != true } == true }
-        for (key in read) {
-            lines.remove(key)
-            manager.cancel(chatUri(key).toString(), CHAT_NOTIFICATION)
-        }
+        read.forEach(::cancel)
         if (read.isNotEmpty() && read.size == shown.size) manager.cancel(SUMMARY)
     }
 
     private fun post(chat: Chat, message: Message) {
+        names[chat.key] = chat.name
         val shown = lines.getOrPut(chat.key) { mutableListOf() }
         shown.removeAll { it.id == message.id }
         shown.add(message)
         shown.sortBy { it.timestampMS }
         while (shown.size > MAX_LINES) shown.removeAt(0)
 
-        fun person(name: String) = Person.Builder().setName(name).build()
         val style = Notification.MessagingStyle(person("You"))
         if (chat.isGroup) {
             style.isGroupConversation = true
             style.conversationTitle = chat.name
         }
         for (line in shown) {
-            style.addMessage(line.body, line.timestampMS, person(line.senderName.ifEmpty { chat.name.ifEmpty { "?" } }))
+            val sender = if (line.fromMe) null else person(line.senderName.ifEmpty { chat.name.ifEmpty { "?" } })
+            style.addMessage(line.body, line.timestampMS, sender)
         }
-        // The URI keeps one chat's intent from being taken for another's.
-        val open = PendingIntent.getActivity(
+        publish(
+            chat.key,
+            builder()
+                .setStyle(style)
+                .setContentIntent(open(chat.key, chat.name))
+                .setCategory(Notification.CATEGORY_MESSAGE)
+                .addAction(replyAction(chat.key))
+                .build(),
+        )
+    }
+
+    private fun person(name: String) = Person.Builder().setName(name).build()
+
+    // In both intents the URI keeps one chat's from being taken for another's.
+    private fun open(key: ChatKey, name: String) = PendingIntent.getActivity(
+        context,
+        0,
+        ThreadActivity.intent(context, key, name).setData(chatUri(key)),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    private fun replyAction(key: ChatKey): Notification.Action {
+        val send = PendingIntent.getBroadcast(
             context,
             0,
-            ThreadActivity.intent(context, chat.key, chat.name).setData(chatUri(chat.key)),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            Intent(context, ReplyReceiver::class.java).setData(chatUri(key)),
+            // Mutable so that the typed text can be added; explicit, so it goes nowhere else.
+            PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        manager.notify(
-            chatUri(chat.key).toString(),
-            CHAT_NOTIFICATION,
-            builder().setStyle(style).setContentIntent(open).setCategory(Notification.CATEGORY_MESSAGE).build(),
-        )
-        manager.notify(
-            SUMMARY,
-            builder().setGroupSummary(true).setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN).build(),
-        )
+        return Notification.Action.Builder(Icon.createWithResource(context, android.R.drawable.ic_menu_send), "Reply", send)
+            .addRemoteInput(RemoteInput.Builder(REPLY).setLabel("Reply").build())
+            .build()
     }
 
     private fun builder() = Notification.Builder(context, CHANNEL)
@@ -126,5 +230,6 @@ class Notifier(context: Context) {
     companion object {
         const val CHAT_NOTIFICATION = 2
         const val SUMMARY = 3
+        const val REPLY = "reply"
     }
 }

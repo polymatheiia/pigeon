@@ -30,6 +30,10 @@
             android:windowSoftInputMode="adjustResize" />
         <activity android:name=".LogActivity" />
 
+        <receiver
+            android:name=".ReplyReceiver"
+            android:exported="false" />
+
         <!-- dataSync is capped at 6 hours a day. -->
         <service
             android:name=".EngineService"
