@@ -752,3 +752,17 @@ func TestAttachmentPartKeepsReference(t *testing.T) {
 
 	require.NotNil(t, f.messages(t, roomID)[0].Media)
 }
+
+// Only an encrypted chat's media ID is built without its part.
+func TestMessengerMediaIDIsNotRebuilt(t *testing.T) {
+	f := setup(t)
+	roomID := f.room(t)
+	mediaID := metaid.MakeMediaID(metaid.DirectMediaTypeMetaV2, "1", "mid.1", "")
+	content := &event.MessageEventContent{MsgType: event.MsgImage, Body: "a.jpg", URL: f.uri(t, mediaID)}
+
+	send(t, f.c.GhostIntent("42"), roomID, &event.Content{Parsed: content}, partExtra("1"))
+
+	media := f.messages(t, roomID)[0].Media
+	require.NotNil(t, media)
+	require.Equal(t, []byte(mediaID), media.Ref)
+}

@@ -1,17 +1,21 @@
 package core
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.mau.fi/mautrix-meta/pkg/connector"
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 	"go.mau.fi/mautrix-meta/pkg/metaid"
+	"go.mau.fi/mautrix-meta/pkg/msgconv"
+	"go.mau.fi/whatsmeow/proto/waArmadilloApplication"
 	"go.mau.fi/whatsmeow/proto/waConsumerApplication"
 	"go.mau.fi/whatsmeow/proto/waMediaTransport"
 	"go.mau.fi/whatsmeow/types/events"
@@ -147,4 +151,68 @@ func TestConvertedShareStaysLabel(t *testing.T) {
 	for _, message := range messages {
 		assert.Nil(t, message.Media)
 	}
+}
+
+// The library builds an encrypted file's media ID before it numbers the parts,
+// and downloads the first part for an ID that names none.
+func TestEncryptedAlbumPhotosKeepTheirOwnReference(t *testing.T) {
+	e := openMeta(t)
+	transports := make([]*waMediaTransport.ImageTransport, 2)
+	for i := range transports {
+		transports[i] = &waMediaTransport.ImageTransport{
+			Ancillary: &waMediaTransport.ImageTransport_Ancillary{},
+			Integral: &waMediaTransport.ImageTransport_Integral{Transport: &waMediaTransport.WAMediaTransport{
+				Integral:  &waMediaTransport.WAMediaTransport_Integral{DirectPath: proto.String(fmt.Sprintf("/file%d", i))},
+				Ancillary: &waMediaTransport.WAMediaTransport_Ancillary{Mimetype: proto.String("image/jpeg")},
+			}},
+		}
+	}
+	gallery := &waArmadilloApplication.Armadillo_Content_ImageGalleryMessage{}
+	require.NoError(t, gallery.Set(transports))
+	converter := e.cfg.Network.(*connector.MetaConnector).MsgConv
+	portal := &bridgev2.Portal{
+		Portal: &database.Portal{PortalKey: networkid.PortalKey{ID: "1", Receiver: "2"}, MXID: "!chat:local"},
+		Bridge: e.br,
+	}
+	login := &bridgev2.UserLogin{UserLogin: &database.UserLogin{ID: "2"}}
+
+	converted := converter.WhatsAppToMatrix(ctx, portal, nil, nil, login, e.br.Bot, "mid.3", &events.FBMessage{
+		Message: &waArmadilloApplication.Armadillo{Payload: &waArmadilloApplication.Armadillo_Payload{
+			Payload: &waArmadilloApplication.Armadillo_Payload_Content{
+				Content: &waArmadilloApplication.Armadillo_Content{
+					Content: &waArmadilloApplication.Armadillo_Content_ImageGalleryMessage_{ImageGalleryMessage: gallery},
+				},
+			},
+		}},
+	})
+	require.Len(t, converted.Parts, 2)
+	for i, part := range converted.Parts {
+		_, err := e.br.Bot.SendMessage(ctx, portal.MXID, part.Type, &event.Content{Parsed: part.Content, Raw: part.Extra},
+			&bridgev2.MatrixSendExtra{
+				Timestamp:   time.UnixMilli(int64(i + 1)),
+				MessageMeta: &database.Message{ID: "mid.3", PartID: part.ID, Room: portal.PortalKey},
+			})
+		require.NoError(t, err)
+	}
+
+	messages, err := e.Messages(ctx, string(portal.MXID), 0)
+	require.NoError(t, err)
+	require.Len(t, messages, 2)
+	for i, message := range messages {
+		require.NotNil(t, message.Media)
+		assert.Equal(t, "photo", message.Media.Kind)
+		assert.Equal(t, "image/jpeg", message.Media.MIME)
+		info, err := metaid.ParseMediaID(message.Media.Ref)
+		require.NoError(t, err)
+		assert.Equal(t, metaid.DirectMediaTypeWhatsAppV2, info.Type)
+		assert.Equal(t, networkid.UserLoginID("2"), info.UserID)
+		assert.Equal(t, networkid.MessageID("mid.3"), info.MessageID)
+		assert.Equal(t, converted.Parts[i].ID, info.PartID)
+
+		// The download reads where the file is from the part that the ID names.
+		var stored msgconv.DirectMediaWhatsApp
+		require.NoError(t, json.Unmarshal(converted.Parts[i].DBMetadata.(*metaid.MessageMetadata).DirectMediaMeta, &stored))
+		assert.Equal(t, fmt.Sprintf("/file%d", i), stored.DirectPath)
+	}
+	assert.NotEqual(t, messages[0].Media.Ref, messages[1].Media.Ref)
 }

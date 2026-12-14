@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
+	"go.mau.fi/mautrix-meta/pkg/metaid"
 	"go.mau.fi/util/dbutil"
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/bridgev2"
@@ -278,7 +279,7 @@ func (c *Connector) mediaOf(ctx context.Context, eventType event.Type, part netw
 	if err != nil {
 		return nil
 	}
-	media := &store.Media{Kind: "file", Name: content.GetFileName(), Ref: mediaID}
+	media := &store.Media{Kind: "file", Name: content.GetFileName(), Ref: ownPartID(mediaID, part)}
 	switch {
 	case eventType == event.EventSticker, content.MsgType == event.MsgImage:
 		media.Kind = "photo"
@@ -293,6 +294,17 @@ func (c *Connector) mediaOf(ctx context.Context, eventType event.Type, part netw
 		media.MIME, media.Size = content.Info.MimeType, int64(content.Info.Size)
 	}
 	return media
+}
+
+// ownPartID makes an encrypted chat's media ID name the message's own part.
+// mautrix-meta builds it before it numbers the parts, and downloads the first
+// part for an ID that names none, such as that of an album's second photo.
+func ownPartID(mediaID networkid.MediaID, part networkid.PartID) networkid.MediaID {
+	info, err := metaid.ParseMediaID(mediaID)
+	if err != nil || info.Type != metaid.DirectMediaTypeWhatsAppV2 || info.PartID == part {
+		return mediaID
+	}
+	return metaid.MakeMediaID(info.Type, info.UserID, info.MessageID, part)
 }
 
 // markReadUpTo records that the owner has read the chat up to eventID.
