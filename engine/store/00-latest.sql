@@ -1,4 +1,4 @@
--- v0 -> v2: Latest schema
+-- v0 -> v3: Latest schema
 
 CREATE TABLE um_chat (
 	id               TEXT    PRIMARY KEY,
@@ -24,6 +24,17 @@ CREATE TABLE um_message (
 );
 
 CREATE INDEX um_message_chat_idx ON um_message (chat_id, timestamp_ms);
+
+CREATE TABLE um_media (
+	message_id TEXT   PRIMARY KEY,
+	kind       TEXT   NOT NULL,
+	name       TEXT   NOT NULL,
+	mime       TEXT   NOT NULL,
+	size       BIGINT NOT NULL,
+	ref        BLOB,
+	path       TEXT   NOT NULL,
+	used_ms    BIGINT NOT NULL
+);
 
 CREATE TABLE um_person (id INTEGER PRIMARY KEY);
 CREATE TABLE um_person_chat (
