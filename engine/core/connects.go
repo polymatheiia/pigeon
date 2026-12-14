@@ -87,15 +87,36 @@ func writeDurably(dir, name string, data []byte) (err error) {
 	return errors.Join(err, handle.Sync(), handle.Close())
 }
 
+const clockStep = 30 * time.Second
+
+// sleepUntil waits for the wall clock to reach until, looking at it in steps:
+// Go timers stand still while Android sleeps. It never waits longer than the
+// wait was at the start, however the clock is set. It reports false if it was
+// cancelled.
+func sleepUntil(ctx context.Context, until time.Time, now func() time.Time, step time.Duration) bool {
+	// Without its monotonic reading, so that the wall clock is compared.
+	until = until.Round(0)
+	longest, start := until.Sub(now()), time.Now()
+	for {
+		left := min(until.Sub(now()), longest-time.Since(start))
+		if left <= 0 {
+			return true
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(min(left, step)):
+		}
+	}
+}
+
 // waitForConnect waits until there is room for a connect and records it. It
 // reports false if the wait was cancelled or the connect could not be recorded.
 func (e *Engine) waitForConnect(ctx context.Context, until time.Time) bool {
 	defer e.setWaiting(time.Time{})
 	for !until.IsZero() {
-		select {
-		case <-ctx.Done():
+		if !sleepUntil(ctx, until, time.Now, clockStep) {
 			return false
-		case <-time.After(time.Until(until)):
 		}
 		var err error
 		if until, err = reserveConnect(e.cfg.DataDir, e.cfg.ConnectWindow, time.Now()); err != nil {

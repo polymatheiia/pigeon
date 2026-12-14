@@ -35,6 +35,7 @@ type Network struct {
 	failSends    bool
 	timeoutSends bool
 	sent         []string
+	startErr     error
 	receipts     []string
 	implicit     []string
 	accepted     []string
@@ -324,7 +325,18 @@ func (n *Network) Init(br *bridgev2.Bridge) {
 	n.br = br
 }
 
-func (n *Network) Start(context.Context) error { return nil }
+func (n *Network) Start(context.Context) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.startErr
+}
+
+// FailStart makes every start of a bridge fail with err. Nil ends that.
+func (n *Network) FailStart(err error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.startErr = err
+}
 
 func (n *Network) GetName() bridgev2.BridgeName {
 	return bridgev2.BridgeName{DisplayName: "Fake", NetworkID: "fake", BeeperBridgeType: "fake"}

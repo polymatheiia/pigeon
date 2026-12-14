@@ -1,6 +1,8 @@
 package core
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -213,4 +215,62 @@ func TestAReplyAfterATransportStopDoesNotBlameTheAccount(t *testing.T) {
 	stopForTransport(t, e, net)
 	_, err := e.Send(ctx, chatID, "yo")
 	require.EqualError(t, err, "stopped, tap Reconnect")
+}
+
+// The app must not look as if it runs while nothing is connected.
+func TestAFailedRestartStaysStopped(t *testing.T) {
+	e, net, _ := loggedIn(t)
+	stopForTransport(t, e, net)
+	net.FailStart(errors.New("disk full"))
+	require.Error(t, e.Reconnect())
+	require.True(t, halted(e))
+	require.True(t, e.Reconnectable())
+	net.FailStart(nil)
+	require.NoError(t, e.Reconnect())
+	<-e.Started()
+	require.False(t, halted(e))
+}
+
+// Go timers stand still while Android sleeps.
+func TestAWaitEndsOnceTheWallClockHasPassedIt(t *testing.T) {
+	start := time.Now().Round(0)
+	calls := 0
+	clock := func() time.Time {
+		if calls++; calls > 1 {
+			return start.Add(2 * time.Hour) // the phone slept
+		}
+		return start
+	}
+	done := make(chan bool, 1)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() { done <- sleepUntil(ctx, start.Add(time.Hour), clock, time.Millisecond) }()
+	select {
+	case waited := <-done:
+		require.True(t, waited)
+	case <-time.After(time.Second):
+		t.Fatal("still waiting")
+	}
+}
+
+// A clock set back must not stretch the wait.
+func TestAWaitIsNoLongerThanItWasWhenItStarted(t *testing.T) {
+	start := time.Now().Round(0)
+	calls := 0
+	clock := func() time.Time {
+		if calls++; calls > 1 {
+			return start.Add(-24 * time.Hour)
+		}
+		return start
+	}
+	done := make(chan bool, 1)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() { done <- sleepUntil(ctx, start.Add(50*time.Millisecond), clock, time.Millisecond) }()
+	select {
+	case waited := <-done:
+		require.True(t, waited)
+	case <-time.After(time.Second):
+		t.Fatal("still waiting")
+	}
 }
