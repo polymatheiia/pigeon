@@ -60,7 +60,7 @@ func (i *intent) SendMessage(ctx context.Context, roomID id.RoomID, eventType ev
 				timestampMS = extra.Timestamp.UnixMilli()
 			}
 		}
-		if err := i.c.storeMessage(ctx, roomID, resp.EventID, i.mxid, eventType, message, timestampMS, true); err != nil {
+		if err := i.c.storeMessage(ctx, roomID, resp.EventID, i.mxid, eventType, partID(extra), message, timestampMS, true); err != nil {
 			return nil, err
 		}
 	}

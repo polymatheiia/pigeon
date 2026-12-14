@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -103,4 +104,47 @@ func TestEncryptedAttachmentsAreNotRequested(t *testing.T) {
 
 	require.Len(t, converted.Parts, 1)
 	assert.Equal(t, event.MsgImage, converted.Parts[0].Content.MsgType)
+}
+
+// The connector tells a share from an attachment by the library's part ID.
+func TestConvertedShareStaysLabel(t *testing.T) {
+	e := openMeta(t)
+	converter := e.cfg.Network.(*connector.MetaConnector).MsgConv
+	portal := &bridgev2.Portal{
+		Portal: &database.Portal{PortalKey: networkid.PortalKey{ID: "1", Receiver: "2"}, MXID: "!chat:local"},
+		Bridge: e.br,
+	}
+	login := &bridgev2.UserLogin{UserLogin: &database.UserLogin{ID: "2"}}
+
+	// With text, the library merges it into the share's part.
+	for i, text := range []string{"", "look"} {
+		messageID := networkid.MessageID(fmt.Sprintf("mid.%d", i))
+		converted, err := converter.ToMatrix(ctx, portal, nil, login, e.br.Bot, messageID, &table.WrappedMessage{
+			LSInsertMessage: &table.LSInsertMessage{Text: text},
+			XMAAttachments: []*table.WrappedXMA{{
+				LSInsertXmaAttachment: &table.LSInsertXmaAttachment{
+					PreviewUrl:         "http://127.0.0.1:1/p.jpg",
+					PreviewUrlMimeType: "image/jpeg",
+					AttachmentFbid:     "3",
+					AttachmentType:     table.AttachmentTypeImage,
+				},
+				CTA: &table.LSInsertAttachmentCta{Type_: "xma_web_url", ActionUrl: "https://example.com/"},
+			}},
+		})
+		require.NoError(t, err)
+		require.Len(t, converted.Parts, 1)
+		part := converted.Parts[0]
+		_, err = e.br.Matrix.ParseContentURI(ctx, part.Content.URL)
+		require.NoError(t, err, "the share has a file")
+		_, err = e.br.Bot.SendMessage(ctx, portal.MXID, part.Type, &event.Content{Parsed: part.Content, Raw: part.Extra},
+			&bridgev2.MatrixSendExtra{MessageMeta: &database.Message{ID: messageID, PartID: part.ID, Room: portal.PortalKey}})
+		require.NoError(t, err)
+	}
+
+	messages, err := e.Messages(ctx, string(portal.MXID), 0)
+	require.NoError(t, err)
+	require.Len(t, messages, 2)
+	for _, message := range messages {
+		assert.Nil(t, message.Media)
+	}
 }
