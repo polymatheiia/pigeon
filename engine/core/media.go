@@ -1,0 +1,374 @@
+package core
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"maunium.net/go/mautrix"
+	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/mediaproxy"
+
+	"unifiedmessenger/engine/store"
+)
+
+const (
+	// maxCacheBytes is the most that cached files take together.
+	maxCacheBytes = 1 << 30
+	// maxFileBytes is the largest file the network accepts to download.
+	maxFileBytes = 100_000_000
+	mediaDir     = "media"
+	tempSuffix   = ".tmp"
+)
+
+// ErrMediaGone means a message's file cannot be had any more.
+var ErrMediaGone = errors.New("media is no longer available")
+
+var errClosed = errors.New("the engine is closed")
+
+// fetchError keeps the library's text to itself: it can hold the file's address,
+// and that can hold its name.
+type fetchError struct{ err error }
+
+func (fetchError) Error() string   { return "could not fetch the file" }
+func (f fetchError) Unwrap() error { return f.err }
+
+// mediaFetch is the one download of a message's file that is in flight.
+type mediaFetch struct {
+	ctx     context.Context // done once the download is cancelled
+	cancel  context.CancelCauseFunc
+	waiters map[chan struct{}]bool // one per caller, signalled on progress
+
+	received, total atomic.Int64
+
+	done chan struct{} // closed once path and err are set
+	path string
+	err  error
+}
+
+// FetchMedia returns the path of a message's file, asking the network for it
+// unless it is cached. progress, if not nil, is called on the caller's goroutine;
+// total is 0 while the size is unknown.
+//
+// Callers for one message share one download. A caller whose ctx ends leaves it
+// to the others, and the last one to leave cancels it. CancelMedia, a halt and
+// Close cancel it for all of them. A failed download is not tried again until the
+// next call.
+func (e *Engine) FetchMedia(ctx context.Context, messageID string, progress func(done, total int64)) (string, error) {
+	for {
+		media, err := e.cachedMedia(ctx, messageID)
+		if err != nil || media.Path != "" {
+			return media.Path, err
+		}
+		f, progressed, err := e.joinFetch(messageID, media)
+		if err != nil {
+			return "", err
+		}
+		if progressed == nil {
+			// A cancelled download is still ending. Start a new one after it.
+			select {
+			case <-f.done:
+				continue
+			case <-ctx.Done():
+				return "", ctx.Err()
+			}
+		}
+		report := func() {
+			if progress != nil {
+				progress(f.received.Load(), f.total.Load())
+			}
+		}
+		for {
+			select {
+			case <-progressed:
+				report()
+			case <-f.done:
+				if f.err == nil {
+					report()
+				}
+				return f.path, f.err
+			case <-ctx.Done():
+				e.leaveFetch(f, progressed)
+				return "", ctx.Err()
+			}
+		}
+	}
+}
+
+// CancelMedia stops the download of a message's file, for every caller.
+func (e *Engine) CancelMedia(messageID string) {
+	e.mediaMu.Lock()
+	defer e.mediaMu.Unlock()
+	if f := e.fetches[messageID]; f != nil {
+		f.cancel(context.Canceled)
+	}
+}
+
+// cachedMedia returns the message's file record. Its Path is set only if the
+// file is there, and asking counts as a use of it.
+func (e *Engine) cachedMedia(ctx context.Context, messageID string) (store.Media, error) {
+	e.mediaFiles.Lock()
+	defer e.mediaFiles.Unlock()
+	media, found, err := e.st.Media(ctx, messageID)
+	if err != nil {
+		return store.Media{}, fmt.Errorf("read the file record: %w", err)
+	} else if !found {
+		return store.Media{}, ErrMediaGone
+	} else if media.Path == "" {
+		return media, nil
+	}
+	var size, usedMS int64
+	info, err := os.Stat(media.Path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		media.Path = "" // forgotten below
+	case err != nil:
+		return store.Media{}, fmt.Errorf("find the cached file: %w", errors.Unwrap(err))
+	default:
+		size, usedMS = info.Size(), time.Now().UnixMilli()
+	}
+	found, err = e.st.SetMediaPath(ctx, messageID, media.Path, size, usedMS)
+	if err != nil {
+		return store.Media{}, fmt.Errorf("record the use of a file: %w", err)
+	} else if !found {
+		return store.Media{}, ErrMediaGone
+	}
+	return media, nil
+}
+
+// joinFetch adds a caller to the download of a message's file, starting it if
+// there is none. A nil channel means the one there is was cancelled.
+func (e *Engine) joinFetch(messageID string, media store.Media) (*mediaFetch, chan struct{}, error) {
+	e.mediaMu.Lock()
+	defer e.mediaMu.Unlock()
+	f := e.fetches[messageID]
+	if f != nil && f.ctx.Err() != nil {
+		return f, nil, nil
+	}
+	if f == nil {
+		switch {
+		case e.mediaClosed:
+			return nil, nil, errClosed
+		case len(media.Ref) == 0:
+			return nil, nil, ErrMediaGone
+		}
+		// Checked under mediaMu: a halt after this cancels the download.
+		if _, err := e.connected(); err != nil {
+			return nil, nil, err
+		} else if e.download == nil {
+			return nil, nil, errors.New("the network cannot download files")
+		}
+		ctx, cancel := context.WithCancelCause(e.log.WithContext(context.Background()))
+		f = &mediaFetch{ctx: ctx, cancel: cancel, waiters: map[chan struct{}]bool{}, done: make(chan struct{})}
+		e.fetches[messageID] = f
+		go e.runFetch(messageID, f)
+	}
+	progressed := make(chan struct{}, 1)
+	f.waiters[progressed] = true
+	return f, progressed, nil
+}
+
+// leaveFetch drops a caller. With none left, nothing wants the file.
+func (e *Engine) leaveFetch(f *mediaFetch, progressed chan struct{}) {
+	e.mediaMu.Lock()
+	defer e.mediaMu.Unlock()
+	delete(f.waiters, progressed)
+	if len(f.waiters) == 0 {
+		f.cancel(context.Canceled)
+	}
+}
+
+// cancelFetches cancels every download and returns the channels that close when
+// they have ended.
+func (e *Engine) cancelFetches(cause error) []<-chan struct{} {
+	e.mediaMu.Lock()
+	defer e.mediaMu.Unlock()
+	var ending []<-chan struct{}
+	for _, f := range e.fetches {
+		f.cancel(cause)
+		ending = append(ending, f.done)
+	}
+	return ending
+}
+
+func (e *Engine) stopFetches() {
+	for _, done := range e.cancelFetches(context.Canceled) {
+		<-done
+	}
+}
+
+// closeFetches stops every download for good.
+func (e *Engine) closeFetches() {
+	e.mediaMu.Lock()
+	e.mediaClosed = true
+	e.mediaMu.Unlock()
+	e.stopFetches()
+}
+
+func (e *Engine) runFetch(messageID string, f *mediaFetch) {
+	f.path, f.err = e.fetch(messageID, f)
+	e.mediaMu.Lock()
+	delete(e.fetches, messageID)
+	e.mediaMu.Unlock()
+	f.cancel(nil) // releases the context
+	close(f.done)
+}
+
+func (e *Engine) fetch(messageID string, f *mediaFetch) (path string, err error) {
+	// Whatever failed in a cancelled download failed because of that.
+	defer func() {
+		if cause := context.Cause(f.ctx); err != nil && cause != nil {
+			err = cause
+		}
+	}()
+	// The download before this one may have just stored the file.
+	media, err := e.cachedMedia(f.ctx, messageID)
+	if err != nil || media.Path != "" {
+		return media.Path, err
+	}
+	dir := filepath.Join(e.cfg.DataDir, mediaDir)
+	if err = os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("create the media directory: %w", err)
+	}
+	file, err := os.CreateTemp(dir, "*"+tempSuffix) // mode 0600
+	if err != nil {
+		return "", fmt.Errorf("create a file: %w", err)
+	}
+	// After the rename there is nothing left to remove.
+	defer os.Remove(file.Name())
+	defer file.Close()
+	if err = e.downloadTo(f, media, file); err != nil {
+		return "", err
+	}
+	if err = file.Sync(); err != nil {
+		return "", fmt.Errorf("write the file: %w", err)
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return "", fmt.Errorf("measure the file: %w", err)
+	}
+	if f.ctx.Err() != nil {
+		return "", context.Cause(f.ctx)
+	}
+	f.received.Store(info.Size())
+	f.total.Store(info.Size())
+	return e.keepFile(context.WithoutCancel(f.ctx), messageID, file.Name(), info.Size())
+}
+
+// downloadTo writes the message's file from the network into file.
+func (e *Engine) downloadTo(f *mediaFetch, media store.Media, file *os.File) error {
+	response, err := e.download(f.ctx, media.Ref, nil)
+	if err == nil {
+		switch response := response.(type) {
+		case *mediaproxy.GetMediaResponseData:
+			defer response.Reader.Close()
+			total := response.ContentLength
+			if total <= 0 {
+				total = media.Size
+			}
+			f.total.Store(total)
+			_, err = io.Copy(&progressWriter{e: e, f: f, out: file}, response.Reader)
+		case *mediaproxy.GetMediaResponseFile:
+			_, err = response.Callback(file)
+		default:
+			err = fmt.Errorf("unsupported media response %T", response)
+		}
+	}
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, mautrix.MNotFound), errors.Is(err, bridgev2.ErrDirectMediaMessageNotFound):
+		return ErrMediaGone
+	}
+	e.haltIfAccountError(err)
+	return fetchError{err}
+}
+
+// keepFile moves a downloaded file into the cache and trims the cache.
+func (e *Engine) keepFile(ctx context.Context, messageID, temp string, size int64) (string, error) {
+	// Not the file's own name, which the sender chose.
+	sum := sha256.Sum256([]byte(messageID))
+	path := filepath.Join(e.cfg.DataDir, mediaDir, hex.EncodeToString(sum[:]))
+	e.mediaFiles.Lock()
+	defer e.mediaFiles.Unlock()
+	if err := os.Rename(temp, path); err != nil {
+		return "", fmt.Errorf("keep the file: %w", err)
+	}
+	found, err := e.st.SetMediaPath(ctx, messageID, path, size, time.Now().UnixMilli())
+	if err != nil {
+		e.removeFiles([]string{path})
+		return "", fmt.Errorf("record the file: %w", err)
+	} else if !found {
+		// Removed while it was downloading.
+		e.removeFiles([]string{path})
+		return "", ErrMediaGone
+	}
+	evicted, err := e.st.EvictMedia(ctx, e.mediaLimit)
+	if err != nil {
+		e.log.Err(err).Msg("Failed to trim the media cache")
+	}
+	e.removeFiles(evicted)
+	if slices.Contains(evicted, path) {
+		return "", errors.New("no room for the file")
+	}
+	return path, nil
+}
+
+func (e *Engine) removeFiles(paths []string) {
+	if err := store.RemoveFiles(paths); err != nil {
+		e.log.Err(err).Msg("Failed to remove cached files")
+	}
+}
+
+// removeTempFiles removes what unfinished downloads left. Nothing may be
+// downloading.
+func removeTempFiles(dataDir string) error {
+	dir := filepath.Join(dataDir, mediaDir)
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	var temps []string
+	for _, entry := range entries {
+		if strings.HasSuffix(entry.Name(), tempSuffix) {
+			temps = append(temps, filepath.Join(dir, entry.Name()))
+		}
+	}
+	return store.RemoveFiles(temps)
+}
+
+// progressWriter counts what is written and tells the callers.
+type progressWriter struct {
+	e   *Engine
+	f   *mediaFetch
+	out io.Writer
+}
+
+func (w *progressWriter) Write(p []byte) (int, error) {
+	if err := w.f.ctx.Err(); err != nil {
+		return 0, err
+	}
+	n, err := w.out.Write(p)
+	w.f.received.Add(int64(n))
+	w.e.mediaMu.Lock()
+	defer w.e.mediaMu.Unlock()
+	for progressed := range w.f.waiters {
+		select {
+		case progressed <- struct{}{}:
+		default:
+		}
+	}
+	return n, err
+}
