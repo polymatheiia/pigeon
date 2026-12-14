@@ -16,7 +16,7 @@ import android.widget.ListView
 import android.widget.TextView
 
 class ThreadActivity : Screen<List<Message>>() {
-    private lateinit var chatID: String
+    private lateinit var key: ChatKey
     private lateinit var messages: MessageAdapter
     private lateinit var list: ListView
 
@@ -29,7 +29,7 @@ class ThreadActivity : Screen<List<Message>>() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         content(R.layout.thread)
-        chatID = intent.getStringExtra(CHAT_ID)!!
+        key = ChatKey(intent.getStringExtra(NETWORK)!!, intent.getStringExtra(CHAT_ID)!!)
         findViewById<TextView>(R.id.title).text = intent.getStringExtra(NAME)
 
         messages = MessageAdapter(this)
@@ -44,7 +44,7 @@ class ThreadActivity : Screen<List<Message>>() {
             // Cleared at once, so that a second tap cannot send it again.
             input.text.clear()
             showError(null)
-            Engine.call(this, { it.send(chatID, text) }) { result ->
+            Engine.call(this, { source(it).send(key.id, text) }) { result ->
                 result.onFailure {
                     if (input.text.isEmpty()) input.setText(text)
                     showError(it)
@@ -64,7 +64,11 @@ class ThreadActivity : Screen<List<Message>>() {
         super.onPause()
     }
 
-    override fun load(api: EngineApi, halted: String) = parseMessages(api.messages(chatID, 0))
+    private fun source(api: EngineApi) = Engine.inbox(api).source(key.network)
+
+    override fun stopped(api: EngineApi) = source(api).let { it.state().stopped to it.label }
+
+    override fun load(api: EngineApi, halted: String) = source(api).messages(key.id, 0)
 
     override fun show(data: List<Message>) {
         // Keep the older pages already loaded in front of the newest one.
@@ -88,7 +92,7 @@ class ThreadActivity : Screen<List<Message>>() {
         val incoming = shown.lastOrNull { !it.fromMe }?.id ?: return
         if (incoming == markedRead) return
         markedRead = incoming
-        Engine.call(this, { it.markRead(chatID) }) { result ->
+        Engine.call(this, { source(it).markRead(key.id) }) { result ->
             result.onFailure {
                 markedRead = null
                 showError(it)
@@ -117,11 +121,12 @@ class ThreadActivity : Screen<List<Message>>() {
         showHistoryState("Loading older messages…")
         val oldest = shown.firstOrNull()?.timestampMS ?: 0
         Engine.call(this, { api ->
-            var page = if (oldest > 0) parseMessages(api.messages(chatID, oldest)) else emptyList()
+            val source = source(api)
+            var page = if (oldest > 0) source.messages(key.id, oldest) else emptyList()
             var end = false
             if (page.isEmpty()) {
-                end = api.loadOlder(chatID)
-                page = parseMessages(api.messages(chatID, oldest))
+                end = source.loadOlder(key.id)
+                page = source.messages(key.id, oldest)
             }
             page to end
         }) { result ->
@@ -155,11 +160,13 @@ class ThreadActivity : Screen<List<Message>>() {
     }
 
     companion object {
+        private const val NETWORK = "network"
         private const val CHAT_ID = "chatID"
         private const val NAME = "name"
 
-        fun intent(context: Context, chatID: String, name: String): Intent =
-            Intent(context, ThreadActivity::class.java).putExtra(CHAT_ID, chatID).putExtra(NAME, name)
+        fun intent(context: Context, key: ChatKey, name: String): Intent =
+            Intent(context, ThreadActivity::class.java)
+                .putExtra(NETWORK, key.network).putExtra(CHAT_ID, key.id).putExtra(NAME, name)
     }
 }
 
