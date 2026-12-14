@@ -198,7 +198,9 @@ func (e *Engine) runLoginStep(ctx context.Context, call func(context.Context) (*
 	if err != nil {
 		e.dropLogin()
 		e.haltLogin(err)
-		return Step{}, fmt.Errorf("%w: %w", ErrHalted, err)
+		// Which kind of halt it was.
+		_, halted := e.bridge()
+		return Step{}, fmt.Errorf("%w: %w", halted, err)
 	}
 	// A warning that was only logged halts too.
 	if _, err = e.bridge(); err != nil {

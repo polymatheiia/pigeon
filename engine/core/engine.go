@@ -205,6 +205,9 @@ func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, error) {
 	if err := br.DB.Upgrade(ctx); err != nil {
 		return nil, fmt.Errorf("upgrade bridge database: %w", err)
 	}
+	if err := e.adoptRequests(ctx); err != nil {
+		return nil, err
+	}
 	e.mu.Lock()
 	e.mx = matrix
 	e.mu.Unlock()

@@ -187,3 +187,45 @@ func TestEachDirectChatHasAPerson(t *testing.T) {
 		require.Equal(t, chat.Name == "dm", found, chat.Name)
 	}
 }
+
+// Milestone 1 stored requests as chats, and the bridge does not tell again what
+// it already recorded.
+func TestARequestStoredBeforeTheUpgradeStaysARequest(t *testing.T) {
+	dir, net, s := t.TempDir(), fakenet.New(), &sink{}
+	e := open(t, dir, net, s)
+	require.NoError(t, net.AddLogin(ctx))
+	spec := fakenet.ChatSpec{Direct: true, Request: true}
+	net.AddChat("r1", spec)
+	net.Deliver("r1", "m1", "eve", "hi")
+	require.True(t, onlyChat(t, e).Request)
+	// Back to what version 1 left behind.
+	for _, query := range []string{
+		"ALTER TABLE um_chat DROP COLUMN unread",
+		"ALTER TABLE um_chat DROP COLUMN request",
+		"DROP TABLE um_person_chat",
+		"DROP TABLE um_person",
+		"UPDATE um_version SET version = 1",
+	} {
+		_, err := e.db.Exec(ctx, query)
+		require.NoError(t, err, query)
+	}
+	e.Close()
+
+	e = open(t, dir, net, s)
+	net.AddChat("r1", spec) // the resync after connecting
+	chat := onlyChat(t, e)
+	require.True(t, chat.Request)
+	require.NoError(t, e.MarkRead(ctx, chat.ID))
+	require.Empty(t, net.ReadReceipts())
+	_, err := e.Send(ctx, chat.ID, "who?")
+	require.ErrorIs(t, err, ErrRequest)
+}
+
+func TestARequestDeletedElsewhereCanBeDeletedHere(t *testing.T) {
+	e, net, chat := withRequest(t)
+	net.DeleteElsewhere("r1")
+	require.NoError(t, e.DeleteRequest(ctx, chat.ID))
+	chats, err := e.Chats(ctx)
+	require.NoError(t, err)
+	require.Empty(t, chats)
+}

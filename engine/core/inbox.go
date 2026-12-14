@@ -35,6 +35,19 @@ func (e *Engine) AcceptRequest(ctx context.Context, chatID string) error {
 	return nil
 }
 
+// adoptRequests marks the requests stored before chats recorded it. The bridge
+// does not tell again what it already has.
+func (e *Engine) adoptRequests(ctx context.Context) error {
+	_, err := e.db.Exec(ctx, `
+		UPDATE um_chat SET request = true
+		WHERE NOT request AND id IN (SELECT mxid FROM portal WHERE message_request AND mxid IS NOT NULL)
+	`)
+	if err != nil {
+		return fmt.Errorf("read stored requests: %w", err)
+	}
+	return nil
+}
+
 // DeleteRequest deletes a message request, on the network and here.
 func (e *Engine) DeleteRequest(ctx context.Context, chatID string) error {
 	chat, found, err := e.st.Chat(ctx, chatID)
@@ -44,7 +57,8 @@ func (e *Engine) DeleteRequest(ctx context.Context, chatID string) error {
 		return ErrNotRequest
 	}
 	err = e.queueRequestEvent(ctx, chat, chatID, event.BeeperDeleteChat, &event.BeeperChatDeleteEventContent{})
-	if err != nil {
+	// Deleted on another device, a request is left only here.
+	if err != nil && !(chat.Request && errors.Is(err, ErrUnknownChat)) {
 		return fmt.Errorf("delete request: %w", err)
 	}
 	// The network has deleted it, so finish even if the caller gives up.

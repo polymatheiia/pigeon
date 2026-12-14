@@ -10,6 +10,9 @@ class FakeSource(override val network: String = "fake", override val label: Stri
     var sendError: String? = null
     var sendStatus = "sent"
 
+    /** What happens between a send and its answer. */
+    var whileSending: () -> Unit = {}
+
     val sent = mutableListOf<Pair<String, String>>()
     val markedRead = mutableListOf<String>()
     val accepted = mutableListOf<String>()
@@ -84,6 +87,7 @@ class FakeSource(override val network: String = "fake", override val label: Stri
             id
         }
         announce("message", chatID, id)
+        whileSending()
         return id
     }
 

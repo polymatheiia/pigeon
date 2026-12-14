@@ -225,6 +225,7 @@ func TestLoginTransportFailureHaltsUntilRestart(t *testing.T) {
 			_, err = e.SubmitCookies(ctx, cookieValues(), fakenet.UserAgent)
 
 			assert.ErrorIs(t, err, ErrHalted)
+			assert.NotContains(t, err.Error(), "account warning")
 			halted, _ := e.Halted()
 			require.True(t, halted)
 			_, err = e.StartLogin(ctx, "messenger")
