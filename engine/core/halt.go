@@ -8,8 +8,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"go.mau.fi/mautrix-meta/pkg/connector"
 	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
@@ -179,32 +181,88 @@ func (e *Engine) Resume(confirm string) error {
 	if confirm != resumeConfirmation {
 		return fmt.Errorf("resume needs the confirmation %q", resumeConfirmation)
 	}
+	e.restarting.Lock()
+	defer e.restarting.Unlock()
 	e.mu.Lock()
-	code, stop := e.haltCode, e.stopBridge
+	code, temporary := e.haltCode, e.haltInMemory
 	e.mu.Unlock()
 	if code == "" {
 		return nil
 	}
+	return e.restart(temporary)
+}
+
+// Reconnectable reports whether the engine stopped only until a restart, so that
+// Reconnect can start it again.
+func (e *Engine) Reconnectable() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.haltCode != "" && e.haltInMemory
+}
+
+// Reconnect connects once more after a stop that says nothing about the account.
+// After an account warning it returns ErrHalted. A running engine is left alone.
+func (e *Engine) Reconnect() error {
+	e.restarting.Lock()
+	defer e.restarting.Unlock()
+	e.mu.Lock()
+	code, temporary := e.haltCode, e.haltInMemory
+	e.mu.Unlock()
+	switch {
+	case code == "":
+		return nil
+	case !temporary:
+		return ErrHalted
+	}
+	return e.restart(true)
+}
+
+// restart replaces the stopped bridge and connects. temporary says that the halt
+// it ends was only in memory. The caller holds restarting.
+func (e *Engine) restart(temporary bool) error {
+	e.mu.Lock()
+	stop := e.stopBridge
+	e.mu.Unlock()
 	stop()
-	ctx := context.Background()
-	br, err := e.newBridge(ctx)
+	br, err := e.newBridge(context.Background())
 	if err != nil {
 		return err
 	}
-	if err = os.Remove(filepath.Join(e.cfg.DataDir, haltFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("remove halt record: %w", err)
+	if err = e.clearHalt(br, temporary); err != nil {
+		return err
 	}
-	e.mu.Lock()
-	e.br, e.haltCode, e.haltInMemory = br, "", false
-	e.mu.Unlock()
 	return e.start()
 }
 
-// start runs the current bridge. It does not wait for the network, which may
-// keep retrying for half an hour: stopBridge cancels that, and stops the bridge
-// only once it has, so nothing connects after the stop.
+// clearHalt installs br and lifts the halt, in one step so that no warning is
+// lost in between.
+func (e *Engine) clearHalt(br *bridgev2.Bridge, temporary bool) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	// A recorded warning replaced the temporary halt while the bridge stopped.
+	if temporary && !e.haltInMemory {
+		return ErrHalted
+	}
+	if !temporary {
+		err := os.Remove(filepath.Join(e.cfg.DataDir, haltFile))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("remove halt record: %w", err)
+		}
+	}
+	e.br, e.haltCode, e.haltInMemory = br, "", false
+	return nil
+}
+
+// start runs the current bridge, unless it is halted. It does not wait for the
+// network, which may keep retrying for half an hour, nor for room to connect:
+// stopBridge cancels both, and stops the bridge only once that is done, so
+// nothing connects after the stop.
 func (e *Engine) start() error {
 	e.mu.Lock()
+	if e.haltCode != "" {
+		e.mu.Unlock()
+		return ErrHalted
+	}
 	br := e.br
 	ctx, cancel := context.WithCancel(br.Log.WithContext(context.Background()))
 	started := make(chan struct{})
@@ -221,13 +279,22 @@ func (e *Engine) start() error {
 	if err == nil {
 		users, err = br.GetUsersToStart(ctx)
 	}
+	var until time.Time
+	// Only a connect with a login reaches the account.
+	if err == nil && slices.ContainsFunc(users, func(u *bridgev2.User) bool { return len(u.GetUserLogins()) > 0 }) {
+		until, err = reserveConnect(e.cfg.DataDir, e.cfg.ConnectWindow, time.Now())
+	}
 	if err != nil {
 		close(started)
 		return fmt.Errorf("start bridge: %w", err)
 	}
+	if !until.IsZero() {
+		e.setWaiting(until)
+		e.announceWaiting()
+	}
 	go func() {
 		defer close(started)
-		if ctx.Err() == nil {
+		if e.waitForConnect(ctx, until) && ctx.Err() == nil {
 			br.StartLoginsForUsers(ctx, users)
 			go br.PostStart(ctx)
 		}
@@ -246,16 +313,6 @@ func readHalt(dataDir string) (string, error) {
 	return cmp.Or(string(data), "unknown"), nil
 }
 
-func writeHalt(dataDir, code string) (err error) {
-	file, err := os.OpenFile(filepath.Join(dataDir, haltFile), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = file.WriteString(code)
-	err = errors.Join(err, file.Sync(), file.Close())
-	dir, dirErr := os.Open(dataDir)
-	if dirErr != nil {
-		return errors.Join(err, dirErr)
-	}
-	return errors.Join(err, dir.Sync(), dir.Close())
+func writeHalt(dataDir, code string) error {
+	return writeDurably(dataDir, haltFile, []byte(code))
 }
