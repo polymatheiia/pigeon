@@ -445,6 +445,12 @@ func (s *Store) Media(ctx context.Context, messageID string) (m Media, found boo
 	return m, err == nil, err
 }
 
+// MediaPaths returns every cached file a message has.
+func (s *Store) MediaPaths(ctx context.Context) ([]string, error) {
+	rows, err := s.db.Query(ctx, "SELECT path FROM um_media WHERE path <> ''")
+	return dbutil.NewRowIterWithError(rows, dbutil.ScanSingleColumn[string], err).AsList()
+}
+
 // RemoveFiles removes cached files that the store has forgotten. A file that is
 // already gone is fine. The error names no file.
 func RemoveFiles(paths []string) (err error) {

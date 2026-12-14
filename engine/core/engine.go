@@ -152,10 +152,6 @@ func Open(ctx context.Context, cfg Config) (_ *Engine, err error) {
 	}
 	log, closeLog := openLog(cfg.DataDir, e.haltIfAccountLog)
 	e.log = log
-	// Left by a download that the process did not live to finish.
-	if err := removeTempFiles(cfg.DataDir); err != nil {
-		log.Err(err).Msg("Failed to remove unfinished downloads")
-	}
 	if e.db, err = store.OpenDB(filepath.Join(cfg.DataDir, "um.db"), cfg.Key); err != nil {
 		closeLog()
 		return nil, err
@@ -182,6 +178,11 @@ func Open(ctx context.Context, cfg Config) (_ *Engine, err error) {
 	}()
 	if e.st, err = store.Open(ctx, e.db); err != nil {
 		return nil, err
+	}
+	// Before anything can write there. Failing leaves files, which harms less than
+	// not opening.
+	if err := sweepMedia(ctx, e.st, cfg.DataDir); err != nil {
+		log.Err(err).Msg("Failed to remove unused files")
 	}
 	if e.br, err = e.newBridge(ctx); err != nil {
 		return nil, err
