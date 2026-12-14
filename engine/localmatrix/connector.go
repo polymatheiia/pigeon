@@ -37,11 +37,13 @@ const (
 
 // Event tells the app that something changed. It never carries message text.
 type Event struct {
-	Type      string `json:"type"` // chat|message|send_status|state
+	Type      string `json:"type"` // chat|message|read|send_status|state
 	ChatID    string `json:"chatID"`
 	MessageID string `json:"messageID"`
 	Status    string `json:"status"`
 	Detail    string `json:"detail"`
+	// Notify marks a message event that is new to the owner.
+	Notify bool `json:"notify,omitempty"`
 	// GoError is the error behind a state. It can hold URLs, so the app does
 	// not get it.
 	GoError string `json:"-"`
@@ -182,19 +184,29 @@ func (c *Connector) SendMessageStatus(ctx context.Context, ms *bridgev2.MessageS
 // BatchSend stores a page of history.
 func (c *Connector) BatchSend(ctx context.Context, roomID id.RoomID, req *mautrix.ReqBeeperBatchSend, _ []*bridgev2.MatrixSendExtra) (*mautrix.RespBeeperBatchSend, error) {
 	resp := &mautrix.RespBeeperBatchSend{}
+	live := req.Forward && req.SendNotification
+	var last id.EventID
 	for _, evt := range req.Events {
 		if evt.Type == event.EventMessage || evt.Type == event.EventSticker {
-			err := c.storeMessage(ctx, roomID, evt.ID, evt.Sender, evt.Content.AsMessage(), evt.Timestamp)
+			err := c.storeMessage(ctx, roomID, evt.ID, evt.Sender, evt.Content.AsMessage(), evt.Timestamp, live)
 			if err != nil {
 				return nil, err
 			}
+			last = evt.ID
 		}
 		resp.EventIDs = append(resp.EventIDs, evt.ID)
+	}
+	if req.MarkReadBy == c.me && last != "" {
+		if err := c.markReadUpTo(ctx, roomID, last); err != nil {
+			return nil, err
+		}
 	}
 	return resp, nil
 }
 
-func (c *Connector) storeMessage(ctx context.Context, roomID id.RoomID, eventID id.EventID, sender id.UserID, content *event.MessageEventContent, timestampMS int64) error {
+// storeMessage stores a message. A live one, as opposed to history, leaves the
+// chat unread and notifies if it is new and from someone else.
+func (c *Connector) storeMessage(ctx context.Context, roomID id.RoomID, eventID id.EventID, sender id.UserID, content *event.MessageEventContent, timestampMS int64, live bool) error {
 	name, err := c.profileName(ctx, sender)
 	if err != nil {
 		return err
@@ -202,7 +214,7 @@ func (c *Connector) storeMessage(ctx context.Context, roomID id.RoomID, eventID 
 	if timestampMS == 0 {
 		timestampMS = time.Now().UnixMilli()
 	}
-	_, err = c.st.UpsertMessage(ctx, store.Message{
+	inserted, err := c.st.UpsertMessage(ctx, store.Message{
 		ID:          string(eventID),
 		ChatID:      string(roomID),
 		SenderID:    string(sender),
@@ -214,8 +226,36 @@ func (c *Connector) storeMessage(ctx context.Context, roomID id.RoomID, eventID 
 	if err != nil {
 		return fmt.Errorf("store message: %w", err)
 	}
-	c.sink(Event{Type: "message", ChatID: string(roomID), MessageID: string(eventID)})
+	notify := live && inserted && sender != c.me
+	if notify {
+		if _, err = c.st.SetUnread(ctx, string(roomID), true); err != nil {
+			return fmt.Errorf("mark chat unread: %w", err)
+		}
+	}
+	c.sink(Event{Type: "message", ChatID: string(roomID), MessageID: string(eventID), Notify: notify})
 	return nil
+}
+
+// markReadUpTo records that the owner has read the chat up to eventID.
+func (c *Connector) markReadUpTo(ctx context.Context, roomID id.RoomID, eventID id.EventID) error {
+	changed, err := c.st.MarkReadUpTo(ctx, string(roomID), string(eventID))
+	if err != nil {
+		return fmt.Errorf("mark chat read: %w", err)
+	} else if changed {
+		c.sink(Event{Type: "read", ChatID: string(roomID)})
+	}
+	return nil
+}
+
+// ForgetRoom drops what the connector keeps about a deleted room.
+func (c *Connector) ForgetRoom(ctx context.Context, roomID id.RoomID) error {
+	return c.db.DoTxn(ctx, nil, func(ctx context.Context) error {
+		if _, err := c.db.Exec(ctx, "DELETE FROM um_mx_state WHERE room_id = $1", roomID); err != nil {
+			return err
+		}
+		_, err := c.db.Exec(ctx, "DELETE FROM um_mx_room WHERE id = $1", roomID)
+		return err
+	})
 }
 
 func (c *Connector) profileName(ctx context.Context, userID id.UserID) (name string, err error) {
@@ -265,6 +305,7 @@ func (c *Connector) syncChat(ctx context.Context, roomID id.RoomID) error {
 		return err
 	}
 	chat := store.Chat{ID: string(roomID), Name: name.Name, IsGroup: isGroup}
+	var request, hasInfo bool
 	var data string
 	err = c.db.QueryRow(ctx, "SELECT content FROM um_mx_state WHERE room_id = $1 AND type = $2 LIMIT 1",
 		roomID, event.StateBridge.Type).Scan(&data)
@@ -274,11 +315,17 @@ func (c *Connector) syncChat(ctx context.Context, roomID id.RoomID) error {
 			return fmt.Errorf("decode bridge info: %w", err)
 		}
 		chat.Network, chat.AccountID = info.Protocol.ID, info.Channel.Receiver
+		request, hasInfo = info.Channel.MessageRequest, true
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
 	if err = c.st.UpsertChat(ctx, chat); err != nil {
 		return fmt.Errorf("store chat: %w", err)
+	}
+	if hasInfo {
+		if err = c.st.SetRequest(ctx, chat.ID, request); err != nil {
+			return fmt.Errorf("store request flag: %w", err)
+		}
 	}
 	c.sink(Event{Type: "chat", ChatID: string(roomID)})
 	return nil
