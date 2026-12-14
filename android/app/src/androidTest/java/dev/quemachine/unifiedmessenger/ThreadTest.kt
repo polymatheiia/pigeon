@@ -112,4 +112,34 @@ class ThreadTest {
             assertEquals(emptyList<String>(), fake.markedRead)
         }
     }
+
+    @Test
+    fun aHaltedMessengerLeavesTheOtherNetworkUsable() {
+        fake.haltedCode = "checkpoint"
+        val other = FakeSource().apply {
+            addChat("c1", "Carol Example")
+            deliver("c1", "o1", "from elsewhere", 2000)
+        }
+        useFake(fake, other)
+        val key = ChatKey("fake", "c1")
+        ActivityScenario.launch<ThreadActivity>(ThreadActivity.intent(context, key, "Carol Example")).use {
+            shows("from elsewhere")
+            eventually { onView(withId(R.id.send_box)).check(matches(withEffectiveVisibility(Visibility.VISIBLE))) }
+            onView(withId(R.id.halt)).check(matches(withEffectiveVisibility(Visibility.GONE)))
+        }
+    }
+
+    @Test
+    fun aHaltedThreadStillClearsUnread() {
+        fake.addChat("c2", "Una Unread", unread = true)
+        fake.add("c2", "u1", "seen offline", 2000)
+        fake.haltedCode = "checkpoint"
+        useFake(fake)
+        val key = ChatKey("messenger", "c2")
+        ActivityScenario.launch<ThreadActivity>(ThreadActivity.intent(context, key, "Una Unread")).use {
+            shows("seen offline")
+            eventually { assertEquals(false, parseChats(fake.chats(), "messenger").first { it.key == key }.unread) }
+            onView(withId(R.id.error)).check(matches(withEffectiveVisibility(Visibility.GONE)))
+        }
+    }
 }
