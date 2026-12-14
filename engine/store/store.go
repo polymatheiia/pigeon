@@ -367,25 +367,64 @@ func (s *Store) EditMessage(ctx context.Context, id, body string) error {
 	})
 }
 
+const messageQuery = `
+	SELECT id, chat_id, sender_id, sender_name, body, status, timestamp_ms, from_me,
+		message_id IS NOT NULL, COALESCE(kind, ''), COALESCE(name, ''), COALESCE(mime, ''),
+		COALESCE(size, 0), ref, COALESCE(path, '')
+	FROM um_message LEFT JOIN um_media ON message_id = id
+`
+
+func scanMessage(row dbutil.Scannable) (m Message, err error) {
+	var media Media
+	var hasMedia bool
+	err = row.Scan(&m.ID, &m.ChatID, &m.SenderID, &m.SenderName, &m.Body, &m.Status, &m.TimestampMS, &m.FromMe,
+		&hasMedia, &media.Kind, &media.Name, &media.MIME, &media.Size, &media.Ref, &media.Path)
+	if hasMedia {
+		m.Media = &media
+	}
+	return
+}
+
+// Message returns one message.
+func (s *Store) Message(ctx context.Context, messageID string) (m Message, found bool, err error) {
+	m, err = scanMessage(s.db.QueryRow(ctx, messageQuery+" WHERE id = $1", messageID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Message{}, false, nil
+	}
+	return m, err == nil, err
+}
+
+// ReplaceFailed turns a failed message into a pending one with a new ID and time,
+// which keeps the file. claimed is false if there is no failed message with that
+// ID, so of several callers only one gets it.
+func (s *Store) ReplaceFailed(ctx context.Context, oldID, newID string, timestampMS int64) (claimed bool, err error) {
+	err = s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
+		rows, err := s.db.Query(ctx, `
+			UPDATE um_message SET id = $2, status = 'pending', timestamp_ms = $3
+			WHERE id = $1 AND status = 'failed' RETURNING chat_id
+		`, oldID, newID, timestampMS)
+		chatIDs, err := dbutil.NewRowIterWithError(rows, dbutil.ScanSingleColumn[string], err).AsList()
+		if err != nil || len(chatIDs) == 0 {
+			return err
+		}
+		claimed = true
+		_, err = s.db.Exec(ctx, "UPDATE um_media SET message_id = $2, used_ms = $3 WHERE message_id = $1",
+			oldID, newID, timestampMS)
+		if err != nil {
+			return err
+		}
+		return s.refreshPreview(ctx, chatIDs[0])
+	})
+	return claimed && err == nil, err
+}
+
 // Messages returns up to limit messages older than beforeMS, oldest first.
 func (s *Store) Messages(ctx context.Context, chatID string, beforeMS int64, limit int) ([]Message, error) {
-	rows, err := s.db.Query(ctx, `
-		SELECT id, chat_id, sender_id, sender_name, body, status, timestamp_ms, from_me,
-			message_id IS NOT NULL, COALESCE(kind, ''), COALESCE(name, ''), COALESCE(mime, ''),
-			COALESCE(size, 0), ref, COALESCE(path, '')
-		FROM um_message LEFT JOIN um_media ON message_id = id WHERE chat_id = $1 AND timestamp_ms < $2
+	rows, err := s.db.Query(ctx, messageQuery+`
+		WHERE chat_id = $1 AND timestamp_ms < $2
 		ORDER BY timestamp_ms DESC, id DESC LIMIT $3
 	`, chatID, beforeMS, limit)
-	messages, err := dbutil.NewRowIterWithError(rows, func(row dbutil.Scannable) (m Message, err error) {
-		var media Media
-		var hasMedia bool
-		err = row.Scan(&m.ID, &m.ChatID, &m.SenderID, &m.SenderName, &m.Body, &m.Status, &m.TimestampMS, &m.FromMe,
-			&hasMedia, &media.Kind, &media.Name, &media.MIME, &media.Size, &media.Ref, &media.Path)
-		if hasMedia {
-			m.Media = &media
-		}
-		return
-	}, err).AsList()
+	messages, err := dbutil.NewRowIterWithError(rows, scanMessage, err).AsList()
 	slices.Reverse(messages)
 	return messages, err
 }

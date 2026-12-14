@@ -190,12 +190,35 @@ func (i *intent) GetEvent(context.Context, id.RoomID, id.EventID) (*event.Event,
 	return nil, errNotSupported
 }
 
-func (i *intent) DownloadMedia(context.Context, id.ContentURIString, *event.EncryptedFileInfo) ([]byte, error) {
-	return nil, errNotSupported
+// DownloadMedia reads a file we are sending. Nothing else is here to read.
+func (i *intent) DownloadMedia(_ context.Context, uri id.ContentURIString, _ *event.EncryptedFileInfo) ([]byte, error) {
+	path, err := i.c.outgoingFile(uri)
+	if err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read the file being sent: %w", errors.Unwrap(err))
+	}
+	return data, nil
 }
 
-func (i *intent) DownloadMediaToFile(context.Context, id.ContentURIString, *event.EncryptedFileInfo, bool, func(*os.File) error) error {
-	return errNotSupported
+// DownloadMediaToFile is DownloadMedia without the copy in memory. It does not
+// hand out the file for writing: it is the only copy of what is being sent.
+func (i *intent) DownloadMediaToFile(_ context.Context, uri id.ContentURIString, _ *event.EncryptedFileInfo, writable bool, callback func(*os.File) error) error {
+	if writable {
+		return errNotSupported
+	}
+	path, err := i.c.outgoingFile(uri)
+	if err != nil {
+		return err
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("read the file being sent: %w", errors.Unwrap(err))
+	}
+	defer file.Close()
+	return callback(file)
 }
 
 // UploadMedia stores nothing: no attachment may reach the disk in plaintext.

@@ -11,6 +11,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -37,6 +39,9 @@ const (
 	// mediaURIPrefix starts the URI of a file on the network: what follows is
 	// its media ID, so the file can be asked for later.
 	mediaURIPrefix = "mxc://" + serverName + "/m"
+	// outgoingURIPrefix starts the URI of a file we are sending: what follows is
+	// its name in MediaDir.
+	outgoingURIPrefix = "mxc://" + serverName + "/f"
 	// sharePartPrefix starts the part ID that mautrix-meta gives a shared post
 	// or link. Its media ID does not tell it from an attachment.
 	sharePartPrefix = "xma_attachment_"
@@ -71,6 +76,8 @@ type Connector struct {
 	// OnSendError gets the error of everything that could not be delivered to
 	// the network. Set it before the bridge starts.
 	OnSendError func(error)
+	// MediaDir holds the files being sent. Set it before the bridge starts.
+	MediaDir string
 }
 
 func New(st *store.Store, me id.UserID, sink func(Event)) *Connector {
@@ -166,6 +173,30 @@ func (c *Connector) ParseContentURI(_ context.Context, uri id.ContentURIString) 
 		return nil, fmt.Errorf("decode media ID: %w", err)
 	}
 	return mediaID, nil
+}
+
+// OutgoingURI is the URI under which the network connector reads the file of
+// that name in MediaDir.
+func OutgoingURI(name string) id.ContentURIString {
+	return id.ContentURIString(outgoingURIPrefix + name)
+}
+
+// outgoingFile returns the path of the file an outgoing URI names. Nothing but a
+// regular file directly in MediaDir is served. The errors name no file.
+func (c *Connector) outgoingFile(uri id.ContentURIString) (string, error) {
+	name, ok := strings.CutPrefix(string(uri), outgoingURIPrefix)
+	if !ok || c.MediaDir == "" || name != filepath.Base(name) || name == "." || name == ".." {
+		return "", errors.New("not the URI of a file being sent")
+	}
+	path := filepath.Join(c.MediaDir, name)
+	// Not Stat: a link could point anywhere.
+	info, err := os.Lstat(path)
+	if err != nil {
+		return "", fmt.Errorf("find the file being sent: %w", errors.Unwrap(err))
+	} else if !info.Mode().IsRegular() {
+		return "", errors.New("not the URI of a file being sent")
+	}
+	return path, nil
 }
 
 func (c *Connector) SendBridgeStatus(_ context.Context, state *status.BridgeState) error {
