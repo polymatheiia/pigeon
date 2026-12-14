@@ -230,7 +230,7 @@ func (e *Engine) Send(ctx context.Context, chatID, text string) (string, error) 
 	}
 	eventID := id.EventID("$" + rand.Text())
 	now := time.Now().UnixMilli()
-	err = e.st.UpsertMessage(ctx, store.Message{
+	_, err = e.st.UpsertMessage(ctx, store.Message{
 		ID:          string(eventID),
 		ChatID:      chatID,
 		SenderID:    string(owner),
