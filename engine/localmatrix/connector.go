@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
+	"go.mau.fi/mautrix-meta/pkg/metaid"
 	"go.mau.fi/util/dbutil"
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/bridgev2"
@@ -31,8 +32,11 @@ const (
 	serverName  = "local"
 	ghostPrefix = "@um_"
 	botMXID     = id.UserID("@umbot:" + serverName)
-	// Milestone 1 is text only, so media is never fetched or kept.
+	// placeholderURI stands for a file that is not kept.
 	placeholderURI = id.ContentURIString("mxc://" + serverName + "/none")
+	// mediaURIPrefix starts the URI of a file on the network: what follows is
+	// its media ID, so the file can be asked for later.
+	mediaURIPrefix = "mxc://" + serverName + "/m"
 )
 
 // Event tells the app that something changed. It never carries message text.
@@ -145,12 +149,20 @@ func hashID(parts ...string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
-func (c *Connector) GenerateContentURI(context.Context, networkid.MediaID) (id.ContentURIString, error) {
-	return placeholderURI, nil
+func (c *Connector) GenerateContentURI(_ context.Context, mediaID networkid.MediaID) (id.ContentURIString, error) {
+	return id.ContentURIString(mediaURIPrefix + base64.RawURLEncoding.EncodeToString(mediaID)), nil
 }
 
-func (c *Connector) ParseContentURI(context.Context, id.ContentURIString) (networkid.MediaID, error) {
-	return nil, errors.New("direct media is not supported")
+func (c *Connector) ParseContentURI(_ context.Context, uri id.ContentURIString) (networkid.MediaID, error) {
+	encoded, ok := strings.CutPrefix(string(uri), mediaURIPrefix)
+	if !ok || encoded == "" {
+		return nil, errors.New("not the URI of a network file")
+	}
+	mediaID, err := base64.RawURLEncoding.DecodeString(encoded)
+	if err != nil {
+		return nil, fmt.Errorf("decode media ID: %w", err)
+	}
+	return mediaID, nil
 }
 
 func (c *Connector) SendBridgeStatus(_ context.Context, state *status.BridgeState) error {
@@ -188,7 +200,7 @@ func (c *Connector) BatchSend(ctx context.Context, roomID id.RoomID, req *mautri
 	var last id.EventID
 	for _, evt := range req.Events {
 		if evt.Type == event.EventMessage || evt.Type == event.EventSticker {
-			err := c.storeMessage(ctx, roomID, evt.ID, evt.Sender, evt.Content.AsMessage(), evt.Timestamp, live)
+			err := c.storeMessage(ctx, roomID, evt.ID, evt.Sender, evt.Type, evt.Content.AsMessage(), evt.Timestamp, live)
 			if err != nil {
 				return nil, err
 			}
@@ -206,7 +218,7 @@ func (c *Connector) BatchSend(ctx context.Context, roomID id.RoomID, req *mautri
 
 // storeMessage stores a message. A live one, as opposed to history, leaves the
 // chat unread and notifies if it is new and from someone else.
-func (c *Connector) storeMessage(ctx context.Context, roomID id.RoomID, eventID id.EventID, sender id.UserID, content *event.MessageEventContent, timestampMS int64, live bool) error {
+func (c *Connector) storeMessage(ctx context.Context, roomID id.RoomID, eventID id.EventID, sender id.UserID, eventType event.Type, content *event.MessageEventContent, timestampMS int64, live bool) error {
 	name, err := c.profileName(ctx, sender)
 	if err != nil {
 		return err
@@ -222,6 +234,7 @@ func (c *Connector) storeMessage(ctx context.Context, roomID id.RoomID, eventID 
 		Body:        content.Body,
 		TimestampMS: timestampMS,
 		FromMe:      sender == c.me,
+		Media:       c.mediaOf(ctx, eventType, content),
 	})
 	if err != nil {
 		return fmt.Errorf("store message: %w", err)
@@ -234,6 +247,35 @@ func (c *Connector) storeMessage(ctx context.Context, roomID id.RoomID, eventID 
 	}
 	c.sink(Event{Type: "message", ChatID: string(roomID), MessageID: string(eventID), Notify: notify})
 	return nil
+}
+
+// mediaOf returns the reference to a message's file, or nil if the message has
+// none that can be fetched. It requests nothing.
+func (c *Connector) mediaOf(ctx context.Context, eventType event.Type, content *event.MessageEventContent) *store.Media {
+	uri := content.URL
+	if content.File != nil {
+		uri = content.File.URL
+	}
+	mediaID, err := c.ParseContentURI(ctx, uri)
+	// The network has no download for the XMA kind of share.
+	if err != nil || metaid.DirectMediaType(mediaID[0]) == metaid.DirectMediaTypeMetaXMA {
+		return nil
+	}
+	media := &store.Media{Kind: "file", Name: content.GetFileName(), Ref: mediaID}
+	switch {
+	case eventType == event.EventSticker, content.MsgType == event.MsgImage:
+		media.Kind = "photo"
+	case content.MsgType == event.MsgVideo:
+		media.Kind = "video"
+	case content.MsgType == event.MsgAudio && content.MSC3245Voice != nil:
+		media.Kind = "voice"
+	case content.MsgType == event.MsgAudio:
+		media.Kind = "audio"
+	}
+	if content.Info != nil {
+		media.MIME, media.Size = content.Info.MimeType, int64(content.Info.Size)
+	}
+	return media
 }
 
 // markReadUpTo records that the owner has read the chat up to eventID.
