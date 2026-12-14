@@ -22,6 +22,8 @@ class FakeEngineApi : EngineApi {
     val sent = mutableListOf<String>()
     var olderRequests = 0
         private set
+    var chatReads = 0
+        private set
 
     private class Entry(val name: String, var unread: Boolean, val muted: Boolean, var request: Boolean, val isGroup: Boolean)
 
@@ -60,6 +62,19 @@ class FakeEngineApi : EngineApi {
         }
         emit("message", chatID, id, notify)
     }
+
+    fun edit(chatID: String, id: String, body: String) {
+        synchronized(this) { stored.getValue(chatID).single { it.getString("id") == id }.put("body", body) }
+        emit("message", chatID, id)
+    }
+
+    fun unsend(chatID: String, id: String) {
+        synchronized(this) { stored.getValue(chatID).removeAll { it.getString("id") == id } }
+        emit("message", chatID, id)
+    }
+
+    /** The network's answer to a send. */
+    fun sendStatus(chatID: String, messageID: String) = emit("send_status", chatID, messageID)
 
     fun readElsewhere(chatID: String) {
         synchronized(this) { chats[chatID]?.unread = false }
@@ -124,7 +139,7 @@ class FakeEngineApi : EngineApi {
 
     @Synchronized
     override fun chats(): String = JSONArray(
-        chats.map { (id, chat) ->
+        chats.also { chatReads++ }.map { (id, chat) ->
             val last = stored.getValue(id).lastOrNull()
             JSONObject()
                 .put("id", id).put("name", chat.name).put("preview", last?.getString("body") ?: "")

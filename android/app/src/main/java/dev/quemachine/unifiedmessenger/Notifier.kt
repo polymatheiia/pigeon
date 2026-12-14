@@ -18,6 +18,7 @@ private const val CHANNEL = "messages"
 private const val GROUP = "chats"
 private const val STOPPED = "stopped"
 private const val MAX_LINES = 25
+private const val UNSENT = "unsent"
 
 // Android drops, without a word, updates that come faster than about 5 a second.
 private const val UPDATE_GAP_MS = 250L
@@ -47,8 +48,18 @@ class Notifier(context: Context) {
     private val postNext = Runnable(::flush)
     private var nextAt = 0L
 
+    /** New messages whose read has not answered yet. */
+    private val arriving = mutableSetOf<Pair<ChatKey, String>>()
+
+    /** The newest page of a chat, read because one of its shown messages changed. */
+    private class Changed(val key: ChatKey, val messageID: String, val page: List<Message>)
+
     /** chats has no entry for a network that could not be asked. */
-    private class Seen(val chats: Map<String, Map<ChatKey, Chat>>, val arrived: Pair<Chat, Message>?)
+    private class Seen(
+        val chats: Map<String, Map<ChatKey, Chat>>,
+        val arrived: Pair<Chat, Message>?,
+        val changed: Changed?,
+    )
 
     init {
         manager.createNotificationChannel(
@@ -62,7 +73,14 @@ class Notifier(context: Context) {
 
     fun onEvent(event: SourceEvent) {
         if (event.type == "state") checkStops()
+        // Neither can change what a notification says, and catching up is a flood of them.
+        if (event.type == "send_status") return
+        val message = event.key to event.messageID
+        val silent = event.type == "message" && !event.notify
+        if (silent && message !in arriving && lines[event.key]?.any { it.id == event.messageID } != true) return
+        if (event.type == "message" && event.notify) arriving.add(message)
         Engine.read(context, { api -> look(Engine.inbox(api), event) }) { result ->
+            arriving.remove(message)
             if (!closed) result.onSuccess(::update)
         }
     }
@@ -121,13 +139,7 @@ class Notifier(context: Context) {
     fun replySent(key: ChatKey, text: String) {
         // Android 15 and later hold a replied-to notification against cancel until it is updated.
         shown(key)?.let { manager.notify(chatUri(key).toString(), CHAT_NOTIFICATION, withLine(it, text, null)) }
-        cancel(key)
-        if (waiting.isEmpty() && manager.activeNotifications.none {
-                it.id == CHAT_NOTIFICATION && it.tag != chatUri(key).toString()
-            }
-        ) {
-            manager.cancel(SUMMARY)
-        }
+        drop(key)
     }
 
     /** The reply went out, but the notification stays: something in it may be unseen. */
@@ -155,8 +167,11 @@ class Notifier(context: Context) {
             .setContentIntent(open(key, name.toString()))
             .addAction(replyAction(key))
             .build()
+        val earlier = shown?.extras?.getCharSequence(UNSENT)
         // As if from the chat: the collapsed notification shows only what came in.
-        publish(key, withLine(notification, line, person(name.toString())))
+        val failed = withLine(notification, line, person(name.toString()))
+        failed.extras.putCharSequence(UNSENT, if (earlier == null) text else "$earlier\n$text")
+        publish(key, failed)
     }
 
     /** The chat's notification as it is, or is about to be. */
@@ -195,7 +210,20 @@ class Notifier(context: Context) {
     private fun cancel(key: ChatKey) {
         lines.remove(key)
         waiting.remove(key)
+        // Left behind, the next turn would let one post follow another too closely.
+        if (waiting.isEmpty()) main.removeCallbacks(postNext)
         manager.cancel(chatUri(key).toString(), CHAT_NOTIFICATION)
+    }
+
+    /** Cancels one chat's notification, and the summary if it was the last. */
+    private fun drop(key: ChatKey) {
+        cancel(key)
+        if (waiting.isEmpty() && manager.activeNotifications.none {
+                it.id == CHAT_NOTIFICATION && it.tag != chatUri(key).toString()
+            }
+        ) {
+            manager.cancel(SUMMARY)
+        }
     }
 
     fun close() {
@@ -215,14 +243,37 @@ class Notifier(context: Context) {
                     .firstOrNull { it.id == event.messageID && !it.fromMe }
                     ?.let { chat to it }
             }
-        return Seen(chats, arrived)
+        val changed = event.takeIf { it.type == "message" && !it.notify }
+            ?.let { Changed(it.key, it.messageID, inbox.source(it.key.network).messages(it.key.id, 0)) }
+        return Seen(chats, arrived, changed)
     }
 
     private fun update(seen: Seen) {
         seen.arrived?.let { (chat, message) ->
             if (chat.unread && !chat.muted && !chat.request && chat.key != Engine.onScreen) post(chat, message)
         }
+        seen.changed?.let { revise(it, seen.chats[it.key.network]?.get(it.key)) }
         removeRead(seen.chats)
+    }
+
+    /** An edited message is shown as it is now, and an unsent one no longer. */
+    private fun revise(changed: Changed, chat: Chat?) {
+        val shown = lines[changed.key] ?: return
+        val index = shown.indexOfFirst { it.id == changed.messageID }
+        if (index < 0) return
+        val now = changed.page.firstOrNull { it.id == changed.messageID }
+        if (now != null) {
+            if (now.body == shown[index].body) return
+            shown[index] = now
+        } else {
+            // Older than the page is out of reach, which is not the same as gone.
+            val first = changed.page.firstOrNull()
+            if (first != null && shown[index].timestampMS < first.timestampMS) return
+            shown.removeAt(index)
+        }
+        if (shown.isEmpty()) return drop(changed.key)
+        // One that was swiped away stays away.
+        if (chat != null && shown(changed.key) != null) render(chat, quiet = true)
     }
 
     /** Also removes what an earlier process posted. */
@@ -243,25 +294,28 @@ class Notifier(context: Context) {
         shown.add(message)
         shown.sortBy { it.timestampMS }
         while (shown.size > MAX_LINES) shown.removeAt(0)
+        render(chat, quiet = false)
+    }
 
+    private fun render(chat: Chat, quiet: Boolean) {
         val style = Notification.MessagingStyle(person("You"))
         if (chat.isGroup) {
             style.isGroupConversation = true
             style.conversationTitle = chat.name
         }
-        for (line in shown) {
+        for (line in lines.getValue(chat.key)) {
             val sender = if (line.fromMe) null else person(line.senderName.ifEmpty { chat.name.ifEmpty { "?" } })
             style.addMessage(line.body, line.timestampMS, sender)
         }
-        publish(
-            chat.key,
-            builder()
-                .setStyle(style)
-                .setContentIntent(open(chat.key, chat.name))
-                .setCategory(Notification.CATEGORY_MESSAGE)
-                .addAction(replyAction(chat.key))
-                .build(),
-        )
+        val notification = builder()
+            .setStyle(style)
+            .setContentIntent(open(chat.key, chat.name))
+            .setCategory(Notification.CATEGORY_MESSAGE)
+            .addAction(replyAction(chat.key))
+            .setOnlyAlertOnce(quiet)
+            .build()
+        shown(chat.key)?.extras?.getCharSequence(UNSENT)?.let { notification.extras.putCharSequence(UNSENT, it) }
+        publish(chat.key, notification)
     }
 
     private fun person(name: String) = Person.Builder().setName(name).build()
@@ -296,5 +350,12 @@ class Notifier(context: Context) {
         const val SUMMARY = 3
         const val STATE_NOTIFICATION = 4
         const val REPLY = "reply"
+
+        /** What was typed into this chat's notification and did not go out. */
+        fun unsentText(context: Context, key: ChatKey): CharSequence? = context
+            .getSystemService(NotificationManager::class.java)
+            .activeNotifications
+            .firstOrNull { it.id == CHAT_NOTIFICATION && it.tag == chatUri(key).toString() }
+            ?.notification?.extras?.getCharSequence(UNSENT)
     }
 }
