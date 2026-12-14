@@ -3,6 +3,7 @@ package dev.quemachine.unifiedmessenger
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.view.View
@@ -11,11 +12,32 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.ListView
 import android.widget.TextView
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-class ChatListState(val chats: List<Chat>, val failures: List<String>, val loggedIn: Boolean, val noHistory: Boolean)
+class ChatListState(
+    val chats: List<Chat>,
+    /** Each network's name. */
+    val labels: Map<String, String>,
+    val failures: List<String>,
+    val messenger: SourceState,
+    val loggedIn: Boolean,
+    val noHistory: Boolean,
+)
+
+private enum class Filter(val button: Int, val title: String, val shows: (Chat) -> Boolean) {
+    ALL(R.id.filter_all, "All", { !it.request }),
+    UNREAD(R.id.filter_unread, "Unread", { it.unread && !it.request }),
+    REQUESTS(R.id.filter_requests, "Requests", { it.request }),
+}
+
+private const val FILTER = "filter"
 
 class ChatListActivity : Screen<ChatListState>() {
     private lateinit var chats: ChatAdapter
+    private var filter = Filter.ALL
+    private var all = emptyList<Chat>()
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -29,6 +51,20 @@ class ChatListActivity : Screen<ChatListState>() {
             setOnItemClickListener { _, _, position, _ ->
                 val chat = chats.getItem(position)!!
                 startActivity(ThreadActivity.intent(context, chat.key, chat.name))
+            }
+        }
+        filter = state?.getString(FILTER)?.let(Filter::valueOf) ?: Filter.ALL
+        for (choice in Filter.entries) {
+            findViewById<Button>(choice.button).setOnClickListener {
+                filter = choice
+                showFiltered()
+            }
+        }
+        findViewById<Button>(R.id.reconnect).setOnClickListener {
+            showError(null)
+            Engine.call(this, { Engine.inbox(it).source(network).reconnect() }) { result ->
+                result.onFailure(::showError)
+                if (result.isSuccess) refresh()
             }
         }
         findViewById<Button>(R.id.log_in).setOnClickListener {
@@ -46,18 +82,34 @@ class ChatListActivity : Screen<ChatListState>() {
         startForegroundService(Intent(this, EngineService::class.java))
     }
 
+    override fun onSaveInstanceState(state: Bundle) {
+        super.onSaveInstanceState(state)
+        state.putString(FILTER, filter.name)
+    }
+
     override fun load(api: EngineApi, halted: String): ChatListState {
         val loggedIn = api.loggedIn()
         // While a login step runs this is refused; the next refresh will ask again.
         val noHistory = halted == "" && loggedIn && !runCatching { api.historySetUp() }.getOrDefault(true)
-        val (all, failures) = Engine.inbox(api).chats()
-        return ChatListState(all, failures, loggedIn, noHistory)
+        val inbox = Engine.inbox(api)
+        val (chats, failures) = inbox.chats()
+        val labels = inbox.sources.associate { it.network to it.label }
+        return ChatListState(chats, labels, failures, inbox.source(network).state(), loggedIn, noHistory)
     }
 
     override fun show(data: ChatListState) {
         showError(data.failures.takeIf { it.isNotEmpty() }?.let { Exception(it.joinToString("\n")) })
-        chats.clear()
-        chats.addAll(data.chats)
+        all = data.chats
+        chats.labels = data.labels
+        showFiltered()
+        findViewById<TextView>(R.id.connection).apply {
+            val until = data.messenger.waitingUntilMS
+            val time = SimpleDateFormat("HH:mm", Locale.US).format(Date(until))
+            text = "Messenger connects again at $time. It connected 3 times in the last hour."
+            visibility = if (until > 0) View.VISIBLE else View.GONE
+        }
+        findViewById<View>(R.id.reconnect).visibility =
+            if (data.messenger.reconnectable) View.VISIBLE else View.GONE
         val unfinished = Engine.pendingStep != null
         findViewById<Button>(R.id.log_in).apply {
             text = if (unfinished) "Continue login" else "Log in"
@@ -65,18 +117,37 @@ class ChatListActivity : Screen<ChatListState>() {
         }
         findViewById<TextView>(R.id.notice).visibility = if (data.noHistory) View.VISIBLE else View.GONE
     }
+
+    private fun showFiltered() {
+        for (choice in Filter.entries) {
+            findViewById<Button>(choice.button).apply {
+                val requests = all.count { it.request }
+                text = if (choice == Filter.REQUESTS && requests > 0) "${choice.title} ($requests)" else choice.title
+                isSelected = choice == filter
+                alpha = if (choice == filter) 1f else 0.5f
+            }
+        }
+        chats.clear()
+        chats.addAll(all.filter(filter.shows))
+    }
 }
 
-private class ChatAdapter(context: Context) : ArrayAdapter<Chat>(context, android.R.layout.simple_list_item_2) {
+private class ChatAdapter(context: Context) : ArrayAdapter<Chat>(context, R.layout.chat_row) {
+    var labels = emptyMap<String, String>()
+
     override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-        val view = convertView
-            ?: View.inflate(context, android.R.layout.simple_list_item_2, null)
+        val view = convertView ?: View.inflate(context, R.layout.chat_row, null)
         val chat = getItem(position)!!
-        view.findViewById<TextView>(android.R.id.text1).text = chat.name.ifEmpty { "(no name)" }
-        view.findViewById<TextView>(android.R.id.text2).apply {
-            text = chat.preview
-            maxLines = 1
+        val weight = Typeface.defaultFromStyle(if (chat.unread) Typeface.BOLD else Typeface.NORMAL)
+        view.findViewById<TextView>(R.id.name).apply {
+            text = chat.name.ifEmpty { "(no name)" }
+            typeface = weight
         }
+        view.findViewById<TextView>(R.id.preview).apply {
+            text = chat.preview
+            typeface = weight
+        }
+        view.findViewById<TextView>(R.id.network).text = labels[chat.key.network]
         return view
     }
 }

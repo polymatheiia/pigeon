@@ -58,6 +58,15 @@ class FakeEngineApi : EngineApi {
         emit("message", chatID)
     }
 
+    /** A chat deleted somewhere else. */
+    fun remove(chatID: String) {
+        synchronized(this) {
+            chats.remove(chatID)
+            stored.remove(chatID)
+        }
+        emit("chat", chatID)
+    }
+
     fun halt(code: String) {
         haltedCode = code
         emit("state", "")
@@ -135,11 +144,16 @@ class FakeEngineApi : EngineApi {
         return id
     }
 
-    @Synchronized
     override fun markRead(chatID: String) {
+        val changed = synchronized(this) {
+            val chat = chats[chatID]
+            val was = chat?.unread == true
+            chat?.unread = false
+            was
+        }
+        if (changed) emit("read", chatID)
         checkNotHalted()
-        markedRead.add(chatID)
-        chats[chatID]?.unread = false
+        synchronized(this) { markedRead.add(chatID) }
     }
 
     @Synchronized

@@ -1,5 +1,6 @@
 package dev.quemachine.unifiedmessenger
 
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -15,7 +16,10 @@ import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
 
-class ThreadActivity : Screen<List<Message>>() {
+/** chat is null once it is gone. */
+class ThreadState(val chat: Chat?, val label: String, val messages: List<Message>)
+
+class ThreadActivity : Screen<ThreadState>() {
     private lateinit var key: ChatKey
     private lateinit var messages: MessageAdapter
     private lateinit var list: ListView
@@ -26,11 +30,26 @@ class ThreadActivity : Screen<List<Message>>() {
     private var markedRead: String? = null
     private var resumed = false
 
+    /** What the last load said; nothing is marked read before the first one. */
+    private var chat: Chat? = null
+    private var label = ""
+
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         content(R.layout.thread)
         key = ChatKey(intent.getStringExtra(NETWORK)!!, intent.getStringExtra(CHAT_ID)!!)
         findViewById<TextView>(R.id.title).text = intent.getStringExtra(NAME)
+
+        findViewById<Button>(R.id.accept).setOnClickListener { button ->
+            button.isEnabled = false
+            showError(null)
+            Engine.call(this, { source(it).acceptRequest(key.id) }) { result ->
+                button.isEnabled = true
+                result.onFailure(::showError)
+                if (result.isSuccess) refresh()
+            }
+        }
+        findViewById<Button>(R.id.delete_request).setOnClickListener { confirmDelete() }
 
         messages = MessageAdapter(this)
         list = findViewById(R.id.messages)
@@ -54,6 +73,8 @@ class ThreadActivity : Screen<List<Message>>() {
         }
     }
 
+    override val network get() = key.network
+
     override fun onResume() {
         resumed = true
         super.onResume()
@@ -66,17 +87,37 @@ class ThreadActivity : Screen<List<Message>>() {
 
     private fun source(api: EngineApi) = Engine.inbox(api).source(key.network)
 
-    override fun stopped(api: EngineApi) = source(api).let { it.state().stopped to it.label }
+    override fun load(api: EngineApi, halted: String): ThreadState {
+        val source = source(api)
+        val chat = source.chats().firstOrNull { it.key == key }
+        return ThreadState(chat, source.label, source.messages(key.id, 0))
+    }
 
-    override fun load(api: EngineApi, halted: String) = source(api).messages(key.id, 0)
-
-    override fun show(data: List<Message>) {
+    override fun show(data: ThreadState) {
+        chat = data.chat ?: return finish()
+        label = data.label
         // Keep the older pages already loaded in front of the newest one.
-        val newest = data.map { it.id }.toSet()
-        val first = data.firstOrNull()?.timestampMS ?: Long.MIN_VALUE
-        display(shown.filter { it.timestampMS <= first && it.id !in newest } + data)
-        findViewById<View>(R.id.send_box).visibility = if (halted == "") View.VISIBLE else View.GONE
+        val newest = data.messages.map { it.id }.toSet()
+        val first = data.messages.firstOrNull()?.timestampMS ?: Long.MIN_VALUE
+        display(shown.filter { it.timestampMS <= first && it.id !in newest } + data.messages)
+        val request = chat?.request == true
+        findViewById<View>(R.id.send_box).visibility = if (halted == "" && !request) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.request_box).visibility = if (halted == "" && request) View.VISIBLE else View.GONE
         markRead()
+    }
+
+    private fun confirmDelete() {
+        val leave = if (chat?.isGroup == true) " You will leave the group." else ""
+        AlertDialog.Builder(this)
+            .setMessage("Delete this request? It is deleted on $label too.$leave")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Delete") { _, _ ->
+                showError(null)
+                Engine.call(this, { source(it).deleteRequest(key.id) }) { result ->
+                    result.fold({ finish() }, ::showError)
+                }
+            }
+            .show()
     }
 
     private fun display(all: List<Message>) {
@@ -88,11 +129,16 @@ class ThreadActivity : Screen<List<Message>>() {
     }
 
     private fun markRead() {
-        if (!resumed || halted != "") return
+        // A request stays unanswered until accepted: a receipt would tell its
+        // sender that it was seen.
+        if (!resumed || chat?.request != false) return
         val incoming = shown.lastOrNull { !it.fromMe }?.id ?: return
         if (incoming == markedRead) return
         markedRead = incoming
+        // When stopped this only clears the mark here, and then fails.
+        val stopped = halted != ""
         Engine.call(this, { source(it).markRead(key.id) }) { result ->
+            if (stopped) return@call
             result.onFailure {
                 markedRead = null
                 showError(it)
