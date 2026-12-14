@@ -389,9 +389,16 @@ func (e *Engine) send(ctx context.Context, portal *bridgev2.Portal, m store.Mess
 }
 
 // queue hands a stored pending message to the bridge. This is the one place where
-// a message leaves, once per call.
+// a message leaves, once per call. After a halt or a stop it is left "failed"
+// instead.
 func (e *Engine) queue(ctx context.Context, portal *bridgev2.Portal, m store.Message) {
 	e.sink(localmatrix.Event{Type: "message", ChatID: m.ChatID, MessageID: m.ID})
+	// The chat may have been checked before a halt or a stop. A bridge that was
+	// stopped since stays unusable after another has started.
+	if br, err := e.bridge(); err != nil || br != portal.Bridge {
+		e.notSent(ctx, m)
+		return
+	}
 	portal.Bridge.QueueMatrixEvent(ctx, &event.Event{
 		ID:        id.EventID(m.ID),
 		Type:      event.EventMessage,
@@ -400,6 +407,16 @@ func (e *Engine) queue(ctx context.Context, portal *bridgev2.Portal, m store.Mes
 		Timestamp: m.TimestampMS,
 		Content:   content(m),
 	})
+}
+
+// notSent marks a message that the bridge never got, so it can be sent again.
+func (e *Engine) notSent(ctx context.Context, m store.Message) {
+	// Left "pending", it reads as "unknown" after a restart, which is safe too.
+	if err := e.st.SetStatus(context.WithoutCancel(ctx), m.ID, "failed"); err != nil {
+		e.log.Err(err).Msg("Failed to store send status")
+		return
+	}
+	e.sink(localmatrix.Event{Type: "send_status", ChatID: m.ChatID, MessageID: m.ID, Status: "failed"})
 }
 
 // MarkRead marks the chat read here and tells the network that it was read up to

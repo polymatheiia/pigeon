@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -66,7 +67,7 @@ func message(t *testing.T, e *Engine, chatID, messageID string) store.Message {
 func failedFile(t *testing.T, e *Engine, net *fakenet.Network, chatID, content string) string {
 	t.Helper()
 	net.FailSends(true)
-	messageID, err := e.SendFile(ctx, chatID, source(t, content), "photo", "image/jpeg", "a.jpg")
+	messageID, err := e.SendFile(ctx, chatID, source(t, content), "photo", "image/jpeg", "a.jpg", store.MediaInfo{})
 	require.NoError(t, err)
 	require.Equal(t, "failed", message(t, e, chatID, messageID).Status)
 	net.FailSends(false)
@@ -77,7 +78,7 @@ func TestSendFileStoresAndDelivers(t *testing.T) {
 	e, net, dir := loggedIn(t)
 	chatID := chatWith(t, e, net)
 
-	messageID, err := e.SendFile(ctx, chatID, source(t, "picture"), "photo", "image/jpeg", "holiday.jpg")
+	messageID, err := e.SendFile(ctx, chatID, source(t, "picture"), "photo", "image/jpeg", "holiday.jpg", store.MediaInfo{})
 
 	require.NoError(t, err)
 	assert.Equal(t, []fakenet.SentFile{{MsgType: event.MsgImage, Name: "holiday.jpg", Body: "holiday.jpg",
@@ -114,13 +115,12 @@ func TestSendFileKinds(t *testing.T) {
 		{"video", "video/x-msvideo", "file", event.MsgFile, false},
 		{"audio", "audio/flac", "file", event.MsgFile, false},
 		{"voice", "audio/aac", "file", event.MsgFile, false},
-		{"hologram", "image/png", "file", event.MsgFile, false},
 	} {
 		t.Run(c.kind+" "+c.mime, func(t *testing.T) {
 			e, net, _ := loggedIn(t)
 			chatID := chatWith(t, e, net)
 
-			messageID, err := e.SendFile(ctx, chatID, source(t, "x"), c.kind, c.mime, "n")
+			messageID, err := e.SendFile(ctx, chatID, source(t, "x"), c.kind, c.mime, "n", store.MediaInfo{})
 
 			require.NoError(t, err)
 			assert.Equal(t, []fakenet.SentFile{{MsgType: c.msgType, Name: "n", Body: "n", MIME: c.mime,
@@ -138,7 +138,7 @@ func TestSendFileKindsFollowTheChat(t *testing.T) {
 	chatWith(t, e, net)
 	chatID := encryptedChat(t, e, net)
 
-	messageID, err := e.SendFile(ctx, chatID, source(t, "x"), "video", "video/webm", "n")
+	messageID, err := e.SendFile(ctx, chatID, source(t, "x"), "video", "video/webm", "n", store.MediaInfo{})
 
 	require.NoError(t, err)
 	m := message(t, e, chatID, messageID)
@@ -151,7 +151,7 @@ func TestSendSurvivesDeletedSource(t *testing.T) {
 	chatID := chatWith(t, e, net)
 	path := source(t, "picture")
 	net.FailSends(true)
-	failed, err := e.SendFile(ctx, chatID, path, "photo", "image/jpeg", "a.jpg")
+	failed, err := e.SendFile(ctx, chatID, path, "photo", "image/jpeg", "a.jpg", store.MediaInfo{})
 	require.NoError(t, err)
 	require.NoError(t, os.Remove(path))
 	net.FailSends(false)
@@ -188,7 +188,7 @@ func TestEmptyOrUnreadableSourceSendsNothing(t *testing.T) {
 			e, net, dir := loggedIn(t)
 			chatID := chatWith(t, e, net)
 
-			_, err := e.SendFile(ctx, chatID, path, "file", "text/plain", "n")
+			_, err := e.SendFile(ctx, chatID, path, "file", "text/plain", "n", store.MediaInfo{})
 
 			require.Error(t, err)
 			assert.NotContains(t, err.Error(), path)
@@ -206,7 +206,7 @@ func TestTooLarge(t *testing.T) {
 	encrypted := encryptedChat(t, e, net)
 
 	for chatID, size := range map[string]int64{plain: 25_000_001, encrypted: 100_000_001} {
-		_, err := e.SendFile(ctx, chatID, sparse(t, size), "file", "application/zip", "n")
+		_, err := e.SendFile(ctx, chatID, sparse(t, size), "file", "application/zip", "n", store.MediaInfo{})
 
 		require.ErrorIs(t, err, ErrTooLarge)
 	}
@@ -216,7 +216,7 @@ func TestTooLarge(t *testing.T) {
 	assert.Empty(t, cached(t, dir))
 
 	for chatID, size := range map[string]int64{plain: 25_000_000, encrypted: 25_000_001} {
-		messageID, err := e.SendFile(ctx, chatID, sparse(t, size), "file", "application/zip", "n")
+		messageID, err := e.SendFile(ctx, chatID, sparse(t, size), "file", "application/zip", "n", store.MediaInfo{})
 
 		require.NoError(t, err)
 		assert.Equal(t, "sent", message(t, e, chatID, messageID).Status)
@@ -226,7 +226,7 @@ func TestTooLarge(t *testing.T) {
 func TestSendFileToUnknownChat(t *testing.T) {
 	e, net, dir := loggedIn(t)
 
-	_, err := e.SendFile(ctx, "!nope:local", source(t, "x"), "file", "text/plain", "n")
+	_, err := e.SendFile(ctx, "!nope:local", source(t, "x"), "file", "text/plain", "n", store.MediaInfo{})
 
 	require.ErrorIs(t, err, ErrUnknownChat)
 	assert.Zero(t, net.Attempts())
@@ -239,7 +239,7 @@ func TestSendFileOnRequestIsRefused(t *testing.T) {
 	failed := failedFile(t, e, net, chatID, "x")
 	require.NoError(t, e.st.SetRequest(ctx, chatID, true))
 
-	_, err := e.SendFile(ctx, chatID, source(t, "y"), "file", "text/plain", "n")
+	_, err := e.SendFile(ctx, chatID, source(t, "y"), "file", "text/plain", "n", store.MediaInfo{})
 	require.ErrorIs(t, err, ErrRequest)
 	_, err = e.Retry(ctx, failed)
 	require.ErrorIs(t, err, ErrRequest)
@@ -255,7 +255,7 @@ func TestSendingWhileHaltedIsRefused(t *testing.T) {
 	failed := failedFile(t, e, net, chatID, "x")
 	e.halt("checkpoint")
 
-	_, err := e.SendFile(ctx, chatID, source(t, "y"), "file", "text/plain", "n")
+	_, err := e.SendFile(ctx, chatID, source(t, "y"), "file", "text/plain", "n", store.MediaInfo{})
 	require.ErrorIs(t, err, ErrHalted)
 	_, err = e.Retry(ctx, failed)
 	require.ErrorIs(t, err, ErrHalted)
@@ -407,7 +407,7 @@ func TestUncertainFailureIsUnknown(t *testing.T) {
 	chatID := chatWith(t, e, net)
 	net.TimeoutSends(true)
 
-	messageID, err := e.SendFile(ctx, chatID, source(t, "x"), "photo", "image/jpeg", "a.jpg")
+	messageID, err := e.SendFile(ctx, chatID, source(t, "x"), "photo", "image/jpeg", "a.jpg", store.MediaInfo{})
 
 	require.NoError(t, err)
 	require.Equal(t, "unknown", message(t, e, chatID, messageID).Status)
@@ -428,7 +428,7 @@ func TestInterruptedSendIsUnknownOnReopen(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, _ = e.SendFile(ctx, chatID, source(t, "x"), "photo", "image/jpeg", "a.jpg")
+		_, _ = e.SendFile(ctx, chatID, source(t, "x"), "photo", "image/jpeg", "a.jpg", store.MediaInfo{})
 	}()
 	require.Eventually(t, func() bool { return net.Attempts() == 1 }, 5*time.Second, time.Millisecond)
 
@@ -449,10 +449,10 @@ func TestInterruptedSendIsUnknownOnReopen(t *testing.T) {
 func TestSendingLogsNoFileName(t *testing.T) {
 	e, net, dir := loggedIn(t)
 	chatID := chatWith(t, e, net)
-	_, err := e.SendFile(ctx, chatID, source(t, "x"), "file", "text/plain", "marker-name")
+	_, err := e.SendFile(ctx, chatID, source(t, "x"), "file", "text/plain", "marker-name", store.MediaInfo{})
 	require.NoError(t, err)
 	net.FailSends(true)
-	failed, err := e.SendFile(ctx, chatID, source(t, "x"), "voice", "audio/mp4", "marker-failed")
+	failed, err := e.SendFile(ctx, chatID, source(t, "x"), "voice", "audio/mp4", "marker-failed", store.MediaInfo{})
 	require.NoError(t, err)
 	_, err = e.Retry(ctx, failed)
 	require.NoError(t, err)
@@ -468,7 +468,7 @@ func TestSendingLogsNoFileName(t *testing.T) {
 func TestOpenSweepsUnreferencedFiles(t *testing.T) {
 	e, net, dir := loggedIn(t)
 	chatID := chatWith(t, e, net)
-	sent, err := e.SendFile(ctx, chatID, source(t, "sent"), "photo", "image/jpeg", "a.jpg")
+	sent, err := e.SendFile(ctx, chatID, source(t, "sent"), "photo", "image/jpeg", "a.jpg", store.MediaInfo{})
 	require.NoError(t, err)
 	failed := failedFile(t, e, net, chatID, "failed")
 	media := filepath.Join(dir, "media")
@@ -496,4 +496,198 @@ func TestOpenSweepsUnreferencedFiles(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, net.Files(), 2)
 	assert.Equal(t, "failed", string(net.Files()[1].Data))
+}
+
+func TestSendFileCarriesDimensionsAndDuration(t *testing.T) {
+	info := store.MediaInfo{Width: 640, Height: 480, DurationMS: 2500}
+	for _, c := range []struct {
+		kind, mime              string
+		width, height, duration int
+	}{
+		{"photo", "image/jpeg", 640, 480, 0},
+		{"video", "video/mp4", 640, 480, 2500},
+		{"voice", "audio/mp4", 0, 0, 2500},
+		{"audio", "audio/mpeg", 0, 0, 2500},
+		{"file", "application/pdf", 0, 0, 0},
+	} {
+		t.Run(c.kind, func(t *testing.T) {
+			e, net, _ := loggedIn(t)
+			chatID := chatWith(t, e, net)
+			net.FailSends(true)
+			failed, err := e.SendFile(ctx, chatID, source(t, "x"), c.kind, c.mime, "n", info)
+			require.NoError(t, err)
+			assert.Equal(t, info, message(t, e, chatID, failed).Media.MediaInfo)
+			net.FailSends(false)
+
+			// The retry has only what was stored.
+			messageID, err := e.Retry(ctx, failed)
+
+			require.NoError(t, err)
+			require.Len(t, net.Files(), 1)
+			sent := net.Files()[0]
+			assert.Equal(t, []int{c.width, c.height, c.duration}, []int{sent.Width, sent.Height, sent.DurationMS})
+			assert.Equal(t, info, message(t, e, chatID, messageID).Media.MediaInfo)
+		})
+	}
+}
+
+// The library writes the name and type into a header as they are, and both come
+// from whichever app shared the file.
+func TestSendFileCleansNameAndType(t *testing.T) {
+	for _, c := range []struct{ name, kind, mime, want string }{
+		{"a\r\nContent-Type: x\r\n.jpg", "photo", "image/jpeg", "aContent-Type: x.jpg"},
+		{`say "hi" \o/'.jpg`, "photo", "image/jpeg", "say hi o/.jpg"},
+		{"\x00\t\x7f\u0085a", "file", "text/plain", "a"},
+		{"zdj\u0119cie \u2713.jpg", "photo", "image/jpeg", "zdj\u0119cie \u2713.jpg"},
+		{"", "photo", "image/jpeg", "photo.jpg"},
+		{" \r\n\"\\ ", "voice", "audio/mp4", "voice.m4a"},
+		{"", "video", "video/quicktime", "video.mov"},
+		{"", "video", "video/ogg", "video.ogv"},
+		{"", "audio", "audio/wav", "audio.wav"},
+		{"", "photo", "image/heic", "file.heic"},
+		{"", "file", "application/x-nobody-knows", "file.bin"},
+		{"", "file", "", "file.bin"},
+	} {
+		t.Run(c.want, func(t *testing.T) {
+			e, net, _ := loggedIn(t)
+			chatID := chatWith(t, e, net)
+
+			messageID, err := e.SendFile(ctx, chatID, source(t, "x"), c.kind, c.mime, c.name, store.MediaInfo{})
+
+			require.NoError(t, err)
+			require.Len(t, net.Files(), 1)
+			assert.Equal(t, c.want, net.Files()[0].Name)
+			assert.Equal(t, c.want, net.Files()[0].Body)
+			m := message(t, e, chatID, messageID)
+			assert.Equal(t, c.want, m.Body)
+			assert.Equal(t, c.want, m.Media.Name)
+		})
+	}
+	t.Run("type", func(t *testing.T) {
+		e, net, _ := loggedIn(t)
+		chatID := chatWith(t, e, net)
+
+		messageID, err := e.SendFile(ctx, chatID, source(t, "x"), "file", "text/plain\r\nX-Evil: \"1\\", "n", store.MediaInfo{})
+
+		require.NoError(t, err)
+		require.Len(t, net.Files(), 1)
+		assert.Equal(t, "text/plainX-Evil: 1", net.Files()[0].MIME)
+		assert.Equal(t, "text/plainX-Evil: 1", message(t, e, chatID, messageID).Media.MIME)
+	})
+}
+
+func TestSendFileOfUnknownKindIsRefused(t *testing.T) {
+	e, net, dir := loggedIn(t)
+	chatID := chatWith(t, e, net)
+
+	for _, kind := range []string{"hologram", "", "Photo"} {
+		_, err := e.SendFile(ctx, chatID, source(t, "x"), kind, "image/png", "n", store.MediaInfo{})
+
+		require.Error(t, err, kind)
+	}
+	assert.Zero(t, net.Attempts())
+	assert.Len(t, messages(t, e, chatID), 1)
+	assert.Empty(t, cached(t, dir))
+}
+
+// hooked is a logged-in engine that runs the armed function once, at the next
+// message event.
+func hooked(t *testing.T) (e *Engine, net *fakenet.Network, s *sink, arm func(func())) {
+	t.Helper()
+	net, s = fakenet.New(), &sink{}
+	var armed atomic.Pointer[func()]
+	e, err := Open(ctx, Config{DataDir: t.TempDir(), Key: make([]byte, 32), Network: net,
+		ConnectWindow: time.Millisecond, Sink: func(evt localmatrix.Event) {
+			s.add(evt)
+			if evt.Type != "message" {
+				return
+			}
+			if f := armed.Swap(nil); f != nil {
+				(*f)()
+			}
+		}})
+	require.NoError(t, err)
+	t.Cleanup(e.Close)
+	<-e.Started()
+	require.NoError(t, net.AddLogin(ctx))
+	return e, net, s, func(f func()) { armed.Store(&f) }
+}
+
+// A message is announced after the chat was checked and before the bridge gets
+// it.
+func TestStopBeforeTheHandOffLeavesTheMessageFailed(t *testing.T) {
+	stops := map[string]func(t *testing.T, e *Engine){
+		"halt": func(_ *testing.T, e *Engine) { e.halt("checkpoint") },
+		"stop": func(_ *testing.T, e *Engine) { e.haltUntilRestart("test") },
+		// The chat's bridge is the stopped one even once another runs.
+		"halt and resume": func(t *testing.T, e *Engine) {
+			e.halt("checkpoint")
+			require.NoError(t, e.Resume(resumeConfirmation))
+		},
+	}
+	// Each prepares what it needs and returns the call that sends.
+	sends := map[string]func(t *testing.T, e *Engine, net *fakenet.Network, chatID string) func() (string, error){
+		"text": func(_ *testing.T, e *Engine, _ *fakenet.Network, chatID string) func() (string, error) {
+			return func() (string, error) { return e.Send(ctx, chatID, "yo") }
+		},
+		"file": func(t *testing.T, e *Engine, _ *fakenet.Network, chatID string) func() (string, error) {
+			path := source(t, "x")
+			return func() (string, error) {
+				return e.SendFile(ctx, chatID, path, "photo", "image/jpeg", "a.jpg", store.MediaInfo{})
+			}
+		},
+		"retry": func(t *testing.T, e *Engine, net *fakenet.Network, chatID string) func() (string, error) {
+			failed := failedFile(t, e, net, chatID, "x")
+			return func() (string, error) { return e.Retry(ctx, failed) }
+		},
+	}
+	for stopName, stop := range stops {
+		for sendName, prepare := range sends {
+			t.Run(stopName+" "+sendName, func(t *testing.T) {
+				e, net, s, arm := hooked(t)
+				chatID := chatWith(t, e, net)
+				send := prepare(t, e, net, chatID)
+				attempts := net.Attempts()
+				arm(func() { stop(t, e) })
+
+				messageID, err := send()
+
+				require.NoError(t, err)
+				assert.Equal(t, attempts, net.Attempts(), "the bridge never got it")
+				assert.Equal(t, "failed", message(t, e, chatID, messageID).Status)
+				assert.True(t, s.has(localmatrix.Event{Type: "send_status", ChatID: chatID,
+					MessageID: messageID, Status: "failed"}))
+				require.NoError(t, e.Resume(resumeConfirmation))
+				<-e.Started()
+				retried, err := e.Retry(ctx, messageID)
+				require.NoError(t, err)
+				assert.Equal(t, "sent", message(t, e, chatID, retried).Status)
+				assert.Equal(t, attempts+1, net.Attempts())
+			})
+		}
+	}
+}
+
+func TestChangeDuringTheCopySendsNothing(t *testing.T) {
+	for name, c := range map[string]struct {
+		change func(e *Engine, chatID string)
+		want   error
+	}{
+		"halt":    {func(e *Engine, _ string) { e.halt("checkpoint") }, ErrHalted},
+		"request": {func(e *Engine, chatID string) { assert.NoError(t, e.st.SetRequest(ctx, chatID, true)) }, ErrRequest},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, net, dir := loggedIn(t)
+			chatID := chatWith(t, e, net)
+			var once sync.Once
+			net.OnCapabilities(func() { once.Do(func() { c.change(e, chatID) }) })
+
+			_, err := e.SendFile(ctx, chatID, source(t, "x"), "photo", "image/jpeg", "a.jpg", store.MediaInfo{})
+
+			require.ErrorIs(t, err, c.want)
+			assert.Zero(t, net.Attempts())
+			assert.Len(t, messages(t, e, chatID), 1)
+			assert.Empty(t, cached(t, dir))
+		})
+	}
 }

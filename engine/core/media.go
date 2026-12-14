@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -11,9 +12,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
 
+	"go.mau.fi/util/exmime"
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/event"
@@ -39,6 +43,12 @@ var ErrMediaGone = errors.New("media is no longer available")
 var ErrTooLarge = errors.New("file is too large")
 
 var errEmptyFile = errors.New("the file is empty")
+
+var errUnknownKind = errors.New("unknown kind of file")
+
+// extensions are for types that can be sent and that Go's own table, the only
+// one on a phone, lacks or names oddly.
+var extensions = map[string]string{"video/quicktime": ".mov", "video/ogg": ".ogv", "audio/wav": ".wav"}
 
 var errClosed = errors.New("the engine is closed")
 
@@ -73,8 +83,13 @@ var sendKinds = map[string]struct{ message, capability event.MessageType }{
 }
 
 // SendFile sends a file once, like Send. kind is photo, video, voice, audio or
-// file. It sends a copy of its own, so the source may go once this returns.
-func (e *Engine) SendFile(ctx context.Context, chatID, sourcePath, kind, mime, name string) (string, error) {
+// file. info holds what the caller knows of the picture or recording. It sends a
+// copy of its own, so the source may go once this returns.
+func (e *Engine) SendFile(ctx context.Context, chatID, sourcePath, kind, mime, name string, info store.MediaInfo) (string, error) {
+	if _, known := sendKinds[kind]; !known {
+		return "", errUnknownKind
+	}
+	mime = headerSafe(mime)
 	portal, err := e.sendable(ctx, chatID)
 	if err != nil {
 		return "", err
@@ -93,8 +108,9 @@ func (e *Engine) SendFile(ctx context.Context, chatID, sourcePath, kind, mime, n
 	if err != nil {
 		return "", err
 	}
+	name = sentName(name, kind, mime)
 	m := outgoing(messageID, chatID, name)
-	m.Media = &store.Media{Kind: kind, Name: name, MIME: mime, Size: size, Path: path}
+	m.Media = &store.Media{Kind: kind, Name: name, MIME: mime, Size: size, Path: path, MediaInfo: info}
 	// The copy took time, in which a warning may have come.
 	if portal, err = e.sendable(ctx, chatID); err == nil {
 		err = e.send(ctx, portal, m)
@@ -120,6 +136,26 @@ func fileKind(features *event.RoomFeatures, kind, mime string) (string, int64, e
 	return kind, feature.MaxSize, nil
 }
 
+// sentName is the name a file is sent under. It comes from whichever app shared
+// the file.
+func sentName(name, kind, mime string) string {
+	if name = strings.TrimSpace(headerSafe(name)); name != "" {
+		return name
+	}
+	return kind + cmp.Or(extensions[exmime.Trim(mime)], exmime.ExtensionFromMimetype(mime), ".bin")
+}
+
+// headerSafe drops what could end a header line or a quoted value in it. The
+// library writes a file's name and type into its upload as they are.
+func headerSafe(value string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || strings.ContainsRune(`"'\`, r) {
+			return -1
+		}
+		return r
+	}, value)
+}
+
 // content is what the bridge gets for one of our messages.
 func content(m store.Message) event.Content {
 	message := &event.MessageEventContent{MsgType: event.MsgText, Body: m.Body}
@@ -132,6 +168,16 @@ func content(m store.Message) event.Content {
 	message.FileName, message.Body = m.Media.Name, m.Media.Name
 	message.URL = localmatrix.OutgoingURI(filepath.Base(m.Media.Path))
 	message.Info = &event.FileInfo{MimeType: m.Media.MIME, Size: int(m.Media.Size)}
+	switch m.Media.Kind {
+	case "photo":
+		message.Info.Width, message.Info.Height = m.Media.Width, m.Media.Height
+	case "video":
+		message.Info.Width, message.Info.Height = m.Media.Width, m.Media.Height
+		message.Info.Duration = int(m.Media.DurationMS)
+	case "voice", "audio":
+		// The library takes the duration from here before anywhere else.
+		message.Info.Duration = int(m.Media.DurationMS)
+	}
 	if m.Media.Kind == "voice" {
 		message.MSC3245Voice = &event.MSC3245Voice{}
 		// In encrypted chats mautrix-meta looks for the mark here.
