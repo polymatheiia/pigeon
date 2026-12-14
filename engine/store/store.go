@@ -279,7 +279,8 @@ func (s *Store) UpsertMessage(ctx context.Context, m Message) (inserted bool, er
 }
 
 // writeMedia keeps the stored reference and cached file when the new delivery
-// has none. While a file is cached, its size stays the stored one.
+// has none. While a file is cached, its size stays the stored one, unless the
+// delivery brings another file and its size.
 func (s *Store) writeMedia(ctx context.Context, m Message) error {
 	_, err := s.db.Exec(ctx, `
 		INSERT INTO um_media (message_id, kind, name, mime, size, ref, path, used_ms)
@@ -288,7 +289,8 @@ func (s *Store) writeMedia(ctx context.Context, m Message) error {
 			kind = excluded.kind,
 			name = excluded.name,
 			mime = excluded.mime,
-			size = CASE WHEN excluded.path = '' AND um_media.path <> '' THEN um_media.size ELSE excluded.size END,
+			size = CASE WHEN um_media.path <> '' AND (excluded.path IN ('', um_media.path) OR excluded.size = 0)
+				THEN um_media.size ELSE excluded.size END,
 			ref = COALESCE(excluded.ref, um_media.ref),
 			path = CASE WHEN excluded.path = '' THEN um_media.path ELSE excluded.path END,
 			used_ms = CASE WHEN excluded.path IN ('', um_media.path) THEN um_media.used_ms ELSE excluded.used_ms END

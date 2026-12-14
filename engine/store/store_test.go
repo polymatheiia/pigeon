@@ -536,3 +536,20 @@ func TestRedeliveryKeepsLastUse(t *testing.T) {
 		cached(t, s, "c1", "new-"+want, "", "/new"+want, 400)
 	}
 }
+
+func TestRedeliveryWithAPathKeepsSizeOnDisk(t *testing.T) {
+	s := open(t)
+	sticker := Message{ID: "m1", ChatID: "c1", TimestampMS: 1, Media: &Media{Kind: "photo"}}
+	insert(t, s, sticker)
+	require.True(t, setPath(t, s, "m1", "/cache/m1", 400, 1))
+	redeliver := func(path string, size int64) Media {
+		media := Media{Kind: "photo", Path: path, Size: size}
+		insert(t, s, Message{ID: "m1", ChatID: "c1", TimestampMS: 1, Media: &media})
+		return *messages(t, s, "c1")[0].Media
+	}
+
+	require.EqualValues(t, 400, redeliver("/cache/m1", 0).Size, "same file, no size")
+	require.EqualValues(t, 400, redeliver("/cache/m1", 9).Size, "same file, declared size")
+	require.EqualValues(t, 400, redeliver("/cache/other", 0).Size, "0 is not a size")
+	require.EqualValues(t, 9, redeliver("/cache/third", 9).Size, "another file has its own size")
+}
