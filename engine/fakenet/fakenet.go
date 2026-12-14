@@ -58,6 +58,7 @@ type Network struct {
 	files        []SentFile
 	heldSends    chan struct{}
 	onCaps       func()
+	chats        chats
 }
 
 // SentFile is a file as it reached the network.
@@ -472,7 +473,14 @@ func (c *client) GetChatInfo(_ context.Context, portal *bridgev2.Portal) (*bridg
 	return &bridgev2.ChatInfo{Name: &name, CanBackfill: true}, nil
 }
 
+// GetUserInfo asks only about people without a name, as mautrix-meta does.
 func (c *client) GetUserInfo(_ context.Context, ghost *bridgev2.Ghost) (*bridgev2.UserInfo, error) {
+	if ghost.Name != "" {
+		return nil, nil
+	}
+	c.n.mu.Lock()
+	c.n.chats.lookups = append(c.n.chats.lookups, string(ghost.ID))
+	c.n.mu.Unlock()
 	name := string(ghost.ID)
 	return &bridgev2.UserInfo{Name: &name}, nil
 }
