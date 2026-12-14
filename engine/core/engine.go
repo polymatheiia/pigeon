@@ -54,6 +54,7 @@ type Engine struct {
 
 	mu       sync.Mutex // guards br, haltCode, haltInMemory, stopBridge and started
 	br       *bridgev2.Bridge
+	mx       *localmatrix.Connector // br's
 	haltCode string
 	// haltInMemory means the halt is not on disk and ends with a restart.
 	haltInMemory bool
@@ -171,6 +172,13 @@ func Open(ctx context.Context, cfg Config) (e *Engine, err error) {
 	return e, nil
 }
 
+// matrix returns the connector of the current bridge.
+func (e *Engine) matrix() *localmatrix.Connector {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.mx
+}
+
 // newBridge builds a bridge on the open database without starting it.
 func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, error) {
 	matrix := localmatrix.New(e.st, owner, e.onEvent)
@@ -186,6 +194,9 @@ func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, error) {
 	if err := br.DB.Upgrade(ctx); err != nil {
 		return nil, fmt.Errorf("upgrade bridge database: %w", err)
 	}
+	e.mu.Lock()
+	e.mx = matrix
+	e.mu.Unlock()
 	return br, nil
 }
 
@@ -195,7 +206,18 @@ func (e *Engine) Close() {
 
 // Chats returns all chats, newest first.
 func (e *Engine) Chats(ctx context.Context) ([]store.Chat, error) {
-	return e.st.Chats(ctx)
+	chats, err := e.st.Chats(ctx)
+	if err != nil {
+		return nil, err
+	}
+	muted, err := e.muted(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range chats {
+		chats[i].Muted = muted[chats[i].ID]
+	}
+	return chats, nil
 }
 
 // Messages returns a page of stored messages older than beforeMS, oldest first.
@@ -228,6 +250,11 @@ func (e *Engine) Send(ctx context.Context, chatID, text string) (string, error) 
 	if err != nil {
 		return "", err
 	}
+	if chat, _, err := e.st.Chat(ctx, chatID); err != nil {
+		return "", err
+	} else if chat.Request {
+		return "", ErrRequest
+	}
 	eventID := id.EventID("$" + rand.Text())
 	now := time.Now().UnixMilli()
 	_, err = e.st.UpsertMessage(ctx, store.Message{
@@ -254,9 +281,17 @@ func (e *Engine) Send(ctx context.Context, chatID, text string) (string, error) 
 	return string(eventID), nil
 }
 
-// MarkRead tells the network that the chat was read up to its newest incoming
-// message.
+// MarkRead marks the chat read here and tells the network that it was read up to
+// its newest incoming message. On a message request the network is not told.
 func (e *Engine) MarkRead(ctx context.Context, chatID string) error {
+	if changed, err := e.st.SetUnread(ctx, chatID, false); err != nil {
+		return fmt.Errorf("mark chat read: %w", err)
+	} else if changed {
+		e.sink(localmatrix.Event{Type: "read", ChatID: chatID})
+	}
+	if chat, _, err := e.st.Chat(ctx, chatID); err != nil || chat.Request {
+		return err
+	}
 	portal, err := e.portal(ctx, chatID)
 	if err != nil {
 		return err

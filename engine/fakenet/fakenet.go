@@ -13,6 +13,7 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 	"go.mau.fi/mautrix-meta/pkg/metaid"
 	"go.mau.fi/util/configupgrade"
+	"go.mau.fi/util/ptr"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/database"
 	"maunium.net/go/mautrix/bridgev2/networkid"
@@ -35,6 +36,10 @@ type Network struct {
 	timeoutSends bool
 	sent         []string
 	receipts     []string
+	implicit     []string
+	accepted     []string
+	deleted      []string
+	requestErr   error
 	fetches      map[string]int
 	fetchTimes   []time.Time
 	ended        map[string]bool
@@ -52,6 +57,8 @@ type Network struct {
 var _ bridgev2.NetworkConnector = (*Network)(nil)
 var _ bridgev2.ReadReceiptHandlingNetworkAPI = (*client)(nil)
 var _ bridgev2.BackfillingNetworkAPI = (*client)(nil)
+var _ bridgev2.MessageRequestAcceptingNetworkAPI = (*client)(nil)
+var _ bridgev2.DeleteChatHandlingNetworkAPI = (*client)(nil)
 
 func New() *Network {
 	return &Network{fetches: map[string]int{}, ended: map[string]bool{}, held: map[string]chan struct{}{}}
@@ -119,6 +126,81 @@ func (n *Network) DeliverEmptyChat(chatID string, threadType table.ThreadType) {
 			},
 		},
 	})
+}
+
+// ChatSpec is what the network says about a chat.
+type ChatSpec struct {
+	Direct, Request bool
+	MutedUntil      time.Time // zero says nothing
+}
+
+// AddChat announces a chat. Calling it again updates the chat.
+func (n *Network) AddChat(chatID string, spec ChatSpec) {
+	br := n.bridge()
+	name := chatID
+	info := &bridgev2.ChatInfo{
+		Name: &name,
+		// Without members the bridge asks GetChatInfo instead.
+		Members:        &bridgev2.ChatMemberList{},
+		MessageRequest: &spec.Request,
+		CanBackfill:    true,
+	}
+	if spec.Direct {
+		info.Type = ptr.Ptr(database.RoomTypeDM)
+	}
+	if !spec.MutedUntil.IsZero() {
+		info.UserLocal = &bridgev2.UserLocalPortalInfo{MutedUntil: &spec.MutedUntil}
+	}
+	br.QueueRemoteEvent(br.GetCachedUserLoginByID(loginID), &simplevent.ChatResync{
+		EventMeta: simplevent.EventMeta{
+			Type:         bridgev2.RemoteEventChatResync,
+			PortalKey:    networkid.PortalKey{ID: networkid.PortalID(chatID), Receiver: loginID},
+			CreatePortal: true,
+		},
+		ChatInfo: info,
+	})
+}
+
+// DeliverReadReceipt is the owner reading up to a message on another device.
+func (n *Network) DeliverReadReceipt(chatID, msgID string) {
+	br := n.bridge()
+	br.QueueRemoteEvent(br.GetCachedUserLoginByID(loginID), &simplevent.Receipt{
+		EventMeta: simplevent.EventMeta{
+			Type:      bridgev2.RemoteEventReadReceipt,
+			PortalKey: networkid.PortalKey{ID: networkid.PortalID(chatID), Receiver: loginID},
+			Sender:    bridgev2.EventSender{IsFromMe: true, Sender: selfID, SenderLogin: loginID},
+		},
+		LastTarget: networkid.MessageID(msgID),
+	})
+}
+
+// FailRequests makes accepting and deleting fail with a given error.
+func (n *Network) FailRequests(err error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.requestErr = err
+}
+
+// Accepted returns the chats whose message request was accepted.
+func (n *Network) Accepted() []string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return slices.Clone(n.accepted)
+}
+
+// Deleted returns the chats deleted on the network.
+func (n *Network) Deleted() []string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return slices.Clone(n.deleted)
+}
+
+// ImplicitReceipts returns the incoming messages that doing something else in a
+// chat marked as read.
+func (n *Network) ImplicitReceipts() []string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return slices.Clone(n.implicit)
 }
 
 // FailSends makes sends fail for certain: the message did not leave.
@@ -256,7 +338,8 @@ func (n *Network) GetDBMetaTypes() database.MetaTypes {
 }
 
 func (n *Network) GetCapabilities() *bridgev2.NetworkGeneralCapabilities {
-	return &bridgev2.NetworkGeneralCapabilities{}
+	// As mautrix-meta does.
+	return &bridgev2.NetworkGeneralCapabilities{ImplicitReadReceipts: true}
 }
 
 func (n *Network) GetConfig() (string, any, configupgrade.Upgrader) { return "", nil, nil }
@@ -335,12 +418,59 @@ func (c *client) HandleMatrixMessage(_ context.Context, msg *bridgev2.MatrixMess
 	}, nil
 }
 
-func (c *client) HandleMatrixReadReceipt(_ context.Context, msg *bridgev2.MatrixReadReceipt) error {
+func (c *client) HandleMatrixReadReceipt(ctx context.Context, msg *bridgev2.MatrixReadReceipt) error {
+	if msg.Implicit {
+		return c.handleImplicitReceipt(ctx, msg)
+	}
 	c.n.mu.Lock()
 	defer c.n.mu.Unlock()
 	if msg.ExactMessage != nil {
 		c.n.receipts = append(c.n.receipts, string(msg.ExactMessage.ID))
 	}
+	return nil
+}
+
+// handleImplicitReceipt picks the messages that mautrix-meta would mark: on
+// encrypted chats it sends a receipt for implicit ones too.
+func (c *client) handleImplicitReceipt(ctx context.Context, msg *bridgev2.MatrixReadReceipt) error {
+	if !msg.ReadUpTo.After(msg.LastRead) {
+		return nil
+	}
+	after := msg.LastRead
+	if after.IsZero() {
+		after = msg.ReadUpTo.Add(-5 * time.Second)
+	}
+	messages, err := msg.Portal.Bridge.DB.Message.GetMessagesBetweenTimeQuery(ctx, msg.Portal.PortalKey, after, msg.ReadUpTo)
+	if err != nil {
+		return err
+	}
+	c.n.mu.Lock()
+	defer c.n.mu.Unlock()
+	for _, m := range messages {
+		if m.SenderID != selfID {
+			c.n.implicit = append(c.n.implicit, string(m.ID))
+		}
+	}
+	return nil
+}
+
+func (c *client) HandleMatrixAcceptMessageRequest(_ context.Context, msg *bridgev2.MatrixAcceptMessageRequest) error {
+	c.n.mu.Lock()
+	defer c.n.mu.Unlock()
+	if c.n.requestErr != nil {
+		return c.n.requestErr
+	}
+	c.n.accepted = append(c.n.accepted, string(msg.Portal.ID))
+	return nil
+}
+
+func (c *client) HandleMatrixDeleteChat(_ context.Context, msg *bridgev2.MatrixDeleteChat) error {
+	c.n.mu.Lock()
+	defer c.n.mu.Unlock()
+	if c.n.requestErr != nil {
+		return c.n.requestErr
+	}
+	c.n.deleted = append(c.n.deleted, string(msg.Portal.ID))
 	return nil
 }
 
