@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.mau.fi/mautrix-meta/pkg/connector"
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
+	"go.mau.fi/mautrix-meta/pkg/metaid"
 	"go.mau.fi/whatsmeow/proto/waConsumerApplication"
 	"go.mau.fi/whatsmeow/proto/waMediaTransport"
 	"go.mau.fi/whatsmeow/types/events"
@@ -48,6 +49,11 @@ func convertAttachment(t *testing.T, e *Engine) int32 {
 	})
 	require.NoError(t, err)
 	require.Len(t, converted.Parts, 1)
+	mediaID, err := e.br.Matrix.ParseContentURI(ctx, converted.Parts[0].Content.URL)
+	require.NoError(t, err)
+	info, err := metaid.ParseMediaID(mediaID)
+	require.NoError(t, err)
+	assert.Equal(t, networkid.MessageID("mid.1"), info.MessageID)
 	return requests.Load()
 }
 
