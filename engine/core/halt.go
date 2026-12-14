@@ -244,7 +244,11 @@ func (e *Engine) restart(temporary bool) error {
 	if err = e.clearHalt(br, temporary); err != nil {
 		return err
 	}
-	return e.start()
+	if err = e.start(); err != nil && !errors.Is(err, ErrHalted) {
+		// Otherwise it would look like running with nothing connected.
+		e.haltUntilRestart("start-failed")
+	}
+	return err
 }
 
 // clearHalt installs br and lifts the halt, in one step so that no warning is
