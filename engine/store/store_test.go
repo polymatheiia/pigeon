@@ -388,6 +388,23 @@ func TestMediaRoundTrip(t *testing.T) {
 	require.Equal(t, []Message{received, sent, text}, messages(t, s, "c1"))
 }
 
+func TestAddMediaOnlyFillsAStoredMessage(t *testing.T) {
+	s := open(t)
+	message := Message{ID: "m1", ChatID: "c1", Body: "notice", TimestampMS: 100}
+	insert(t, s, message)
+	first := Media{Kind: "photo", Name: "a.jpg", MIME: "image/jpeg", Size: 5, Ref: []byte{1}}
+
+	require.NoError(t, s.AddMedia(ctx, "m1", first))
+	require.NoError(t, s.AddMedia(ctx, "m1", Media{Kind: "video", Name: "b.mp4", Ref: []byte{2}}))
+	// A message that is gone, such as an unsent one, gets nothing.
+	require.NoError(t, s.AddMedia(ctx, "m2", first))
+	insert(t, s, Message{ID: "m2", ChatID: "c1", Body: "later", TimestampMS: 200})
+
+	got := messages(t, s, "c1")
+	require.Equal(t, &first, got[0].Media)
+	require.Nil(t, got[1].Media)
+}
+
 func TestUpgradeFromVersion2KeepsMessages(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "um.db")
 	db := openOld(t, path, "testdata/v2")

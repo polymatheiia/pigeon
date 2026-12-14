@@ -106,6 +106,24 @@ func (n *Network) deliver(chatID, msgID, text string, sender bridgev2.EventSende
 	})
 }
 
+// DeliverDecrypted replaces a received message's notice with its content, as a
+// message that was decrypted late arrives: an edit of the stored part.
+func (n *Network) DeliverDecrypted(chatID, msgID, senderID string, content *bridgev2.ConvertedMessagePart) {
+	br := n.bridge()
+	br.QueueRemoteEvent(br.GetCachedUserLoginByID(loginID), &simplevent.Message[string]{
+		EventMeta: simplevent.EventMeta{
+			Type:      bridgev2.RemoteEventEdit,
+			PortalKey: networkid.PortalKey{ID: networkid.PortalID(chatID), Receiver: loginID},
+			Sender:    bridgev2.EventSender{Sender: networkid.UserID(senderID)},
+			Timestamp: time.Now(),
+		},
+		TargetMessage: networkid.MessageID(msgID),
+		ConvertEditFunc: func(_ context.Context, _ *bridgev2.Portal, _ bridgev2.MatrixAPI, existing []*database.Message, _ string) (*bridgev2.ConvertedEdit, error) {
+			return &bridgev2.ConvertedEdit{ModifiedParts: []*bridgev2.ConvertedEditPart{content.ToEditPart(existing[0])}}, nil
+		},
+	})
+}
+
 // DeliverEmptyChat adds a chat of the given type with no message in it.
 func (n *Network) DeliverEmptyChat(chatID string, threadType table.ThreadType) {
 	br := n.bridge()

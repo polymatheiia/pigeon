@@ -48,6 +48,12 @@ func (i *intent) SendMessage(ctx context.Context, roomID id.RoomID, eventType ev
 			if err := i.c.st.EditMessage(ctx, string(target), message.NewContent.Body); err != nil {
 				return nil, fmt.Errorf("edit message: %w", err)
 			}
+			// A message decrypted late arrives as an edit of its notice.
+			if media := i.c.mediaOf(ctx, eventType, partID(extra), message.NewContent); media != nil {
+				if err := i.c.st.AddMedia(ctx, string(target), *media); err != nil {
+					return nil, fmt.Errorf("add media: %w", err)
+				}
+			}
 			i.c.sink(Event{Type: "message", ChatID: string(roomID), MessageID: string(target)})
 			return resp, nil
 		}
