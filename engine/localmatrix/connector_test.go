@@ -533,7 +533,8 @@ func TestForgetRoom(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, members)
 
-	require.NoError(t, f.st.DeleteChat(ctx, string(roomID)))
+	_, err = f.st.DeleteChat(ctx, string(roomID))
+	require.NoError(t, err)
 	_, err = f.c.BotIntent().SendState(ctx, roomID, event.StateRoomName, "",
 		&event.Content{Parsed: &event.RoomNameEventContent{Name: "Late"}}, time.Time{})
 	require.NoError(t, err)

@@ -63,7 +63,7 @@ func (e *Engine) DeleteRequest(ctx context.Context, chatID string) error {
 	}
 	// The network has deleted it, so finish even if the caller gives up.
 	ctx = context.WithoutCancel(ctx)
-	if err = e.st.DeleteChat(ctx, chatID); err != nil {
+	if _, err = e.st.DeleteChat(ctx, chatID); err != nil {
 		return fmt.Errorf("delete chat: %w", err)
 	}
 	// The bridge's own room deletion keeps everything.

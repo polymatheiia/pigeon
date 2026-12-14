@@ -38,7 +38,7 @@ func (i *intent) SendMessage(ctx context.Context, roomID id.RoomID, eventType ev
 		if !ok {
 			return nil, fmt.Errorf("redaction without redaction content")
 		}
-		if err := i.c.st.DeleteMessage(ctx, string(redaction.Redacts)); err != nil {
+		if _, err := i.c.st.DeleteMessage(ctx, string(redaction.Redacts)); err != nil {
 			return nil, fmt.Errorf("delete message: %w", err)
 		}
 		i.c.sink(Event{Type: "message", ChatID: string(roomID), MessageID: string(redaction.Redacts)})
