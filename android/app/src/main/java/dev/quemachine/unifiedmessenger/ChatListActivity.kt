@@ -4,8 +4,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
@@ -70,6 +73,11 @@ class ChatListActivity : Screen<ChatListState>() {
         findViewById<Button>(R.id.log_in).setOnClickListener {
             startActivity(Intent(this, LoginActivity::class.java))
         }
+        findViewById<Button>(R.id.allow_background).setOnClickListener {
+            startActivity(
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")),
+            )
+        }
         findViewById<Button>(R.id.show_log).setOnClickListener {
             startActivity(Intent(this, LogActivity::class.java))
         }
@@ -115,6 +123,8 @@ class ChatListActivity : Screen<ChatListState>() {
             text = if (unfinished) "Continue login" else "Log in"
             visibility = if (halted == "" && (!data.loggedIn || unfinished)) View.VISIBLE else View.GONE
         }
+        val exempt = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+        findViewById<View>(R.id.allow_background).visibility = if (exempt) View.GONE else View.VISIBLE
         findViewById<TextView>(R.id.notice).visibility = if (data.noHistory) View.VISIBLE else View.GONE
     }
 

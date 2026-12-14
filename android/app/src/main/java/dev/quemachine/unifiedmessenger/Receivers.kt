@@ -4,11 +4,47 @@ import android.app.RemoteInput
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 
 /** Under the 10 s a receiver is given. */
 private const val GIVE_UP_MS = 8000L
+
+private const val RECONNECT = "reconnect"
+
+fun reconnectUri(network: String): Uri = Uri.Builder().scheme("um").authority(RECONNECT).appendPath(network).build()
+
+/** Connects once more, because the owner tapped. */
+class ReconnectReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val network = intent.data?.takeIf { it.authority == RECONNECT }?.lastPathSegment ?: return
+        val pending = goAsync()
+        var finished = false
+        val finish = Runnable {
+            if (!finished) {
+                finished = true
+                pending.finish()
+            }
+        }
+        val main = Handler(Looper.getMainLooper())
+        main.postDelayed(finish, GIVE_UP_MS)
+        Engine.call(context, { Engine.inbox(it).source(network).reconnect() }) {
+            // Whether it worked shows in the state, with or without an event.
+            Engine.notifier?.checkStops()
+            finish.run()
+        }
+    }
+}
+
+/** Connects again after a restart of the phone or an update of the app. */
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            context.startForegroundService(Intent(context, EngineService::class.java))
+        }
+    }
+}
 
 /** Sends what was typed into a notification: once, and never again by itself. */
 class ReplyReceiver : BroadcastReceiver() {
