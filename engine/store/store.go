@@ -279,7 +279,7 @@ func (s *Store) UpsertMessage(ctx context.Context, m Message) (inserted bool, er
 }
 
 // writeMedia keeps the stored reference and cached file when the new delivery
-// has none.
+// has none. While a file is cached, its size stays the stored one.
 func (s *Store) writeMedia(ctx context.Context, m Message) error {
 	_, err := s.db.Exec(ctx, `
 		INSERT INTO um_media (message_id, kind, name, mime, size, ref, path, used_ms)
@@ -288,7 +288,7 @@ func (s *Store) writeMedia(ctx context.Context, m Message) error {
 			kind = excluded.kind,
 			name = excluded.name,
 			mime = excluded.mime,
-			size = excluded.size,
+			size = CASE WHEN excluded.path = '' AND um_media.path <> '' THEN um_media.size ELSE excluded.size END,
 			ref = COALESCE(excluded.ref, um_media.ref),
 			path = CASE WHEN excluded.path = '' THEN um_media.path ELSE excluded.path END,
 			used_ms = CASE WHEN excluded.path IN ('', um_media.path) THEN um_media.used_ms ELSE excluded.used_ms END
@@ -381,12 +381,14 @@ func (s *Store) SetStatus(ctx context.Context, messageID, status string) error {
 	return err
 }
 
-// SetMediaPath records where a message's file is cached and when it was last
-// used; an empty path forgets the file. Unknown IDs are ignored.
-func (s *Store) SetMediaPath(ctx context.Context, messageID, path string, usedMS int64) error {
-	_, err := s.db.Exec(ctx, "UPDATE um_media SET path = $2, used_ms = $3 WHERE message_id = $1",
-		messageID, path, usedMS)
-	return err
+// SetMediaPath records where a message's file is cached, its size on disk and
+// when it was last used. An empty path forgets the file, and a size of 0 keeps
+// the stored one. found is false if the message has no file to record.
+func (s *Store) SetMediaPath(ctx context.Context, messageID, path string, size, usedMS int64) (found bool, err error) {
+	return s.changedOne(ctx, `
+		UPDATE um_media SET path = $2, size = CASE WHEN $3 > 0 THEN $3 ELSE size END, used_ms = $4
+		WHERE message_id = $1
+	`, messageID, path, size, usedMS)
 }
 
 // EvictMedia forgets the least recently used cached files until the rest are at
@@ -420,7 +422,7 @@ func (s *Store) EvictMedia(ctx context.Context, limit int64) (paths []string, er
 			} else if f.status == "pending" || f.status == "failed" {
 				continue
 			}
-			if err = s.SetMediaPath(ctx, f.messageID, "", 0); err != nil {
+			if _, err = s.SetMediaPath(ctx, f.messageID, "", 0, 0); err != nil {
 				return err
 			}
 			total -= f.size

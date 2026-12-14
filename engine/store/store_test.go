@@ -353,8 +353,15 @@ func cached(t *testing.T, s *Store, chatID, id, status, path string, usedMS int6
 	insert(t, s, Message{ID: id, ChatID: chatID, Status: status, TimestampMS: 1,
 		Media: &Media{Kind: "file", Name: "a.bin", MIME: "application/octet-stream", Size: 400}})
 	if path != "" {
-		require.NoError(t, s.SetMediaPath(ctx, id, path, usedMS))
+		require.True(t, setPath(t, s, id, path, 0, usedMS))
 	}
+}
+
+func setPath(t *testing.T, s *Store, id, path string, size, usedMS int64) bool {
+	t.Helper()
+	found, err := s.SetMediaPath(ctx, id, path, size, usedMS)
+	require.NoError(t, err)
+	return found
 }
 
 func mediaPaths(t *testing.T, s *Store, chatID string) map[string]string {
@@ -407,7 +414,7 @@ func TestRedeliveryKeepsCachedPath(t *testing.T) {
 	m := Message{ID: "m1", ChatID: "c1", TimestampMS: 100,
 		Media: &Media{Kind: "photo", Name: "a.jpg", MIME: "image/jpeg", Size: 9, Ref: []byte{1}}}
 	insert(t, s, m)
-	require.NoError(t, s.SetMediaPath(ctx, "m1", "/cache/m1", 500))
+	require.True(t, setPath(t, s, "m1", "/cache/m1", 0, 500))
 	insert(t, s, m)
 	require.Equal(t, "/cache/m1", messages(t, s, "c1")[0].Media.Path)
 
@@ -477,4 +484,55 @@ func TestEvictSkipsPendingSends(t *testing.T) {
 	require.Empty(t, paths)
 	require.Equal(t, map[string]string{"pending": "/cache/pending", "failed": "/cache/failed",
 		"sent": "", "received": ""}, mediaPaths(t, s, "c1"))
+}
+
+func TestSetMediaPathKeepsSizeOnDisk(t *testing.T) {
+	s := open(t)
+	sticker := Message{ID: "m1", ChatID: "c1", TimestampMS: 1, Media: &Media{Kind: "photo"}}
+	insert(t, s, sticker)
+	require.True(t, setPath(t, s, "m1", "/cache/m1", 400, 1))
+	require.EqualValues(t, 400, messages(t, s, "c1")[0].Media.Size)
+	require.True(t, setPath(t, s, "m1", "/cache/m1", 0, 2))
+	require.EqualValues(t, 400, messages(t, s, "c1")[0].Media.Size, "0 is not a size")
+
+	// The network still says 0, but the file takes the same room as before.
+	insert(t, s, sticker)
+	require.EqualValues(t, 400, messages(t, s, "c1")[0].Media.Size)
+	paths, err := s.EvictMedia(ctx, 399)
+	require.NoError(t, err)
+	require.Equal(t, []string{"/cache/m1"}, paths)
+
+	// With nothing cached, the network's word is all there is.
+	insert(t, s, sticker)
+	require.Zero(t, messages(t, s, "c1")[0].Media.Size)
+}
+
+func TestSetMediaPathSaysWhetherTheFileIsKnown(t *testing.T) {
+	s := open(t)
+	insert(t, s, Message{ID: "text", ChatID: "c1", TimestampMS: 1})
+	require.False(t, setPath(t, s, "text", "/cache/text", 1, 1))
+	require.False(t, setPath(t, s, "nope", "/cache/nope", 1, 1))
+	cached(t, s, "c1", "m1", "", "", 0)
+	require.True(t, setPath(t, s, "m1", "/cache/m1", 400, 1))
+	_, err := s.DeleteMessage(ctx, "m1")
+	require.NoError(t, err)
+	require.False(t, setPath(t, s, "m1", "/cache/m1", 400, 1), "unsent")
+}
+
+func TestRedeliveryKeepsLastUse(t *testing.T) {
+	s := open(t)
+	cached(t, s, "c1", "m1", "", "/cache/m1", 100)
+	cached(t, s, "c1", "m2", "", "/cache/m2", 200)
+	cached(t, s, "c1", "m3", "", "/cache/m3", 300)
+	// Once without a path, and once with the one already stored.
+	for id, path := range map[string]string{"m1": "", "m2": "/cache/m2"} {
+		insert(t, s, Message{ID: id, ChatID: "c1", TimestampMS: 1000,
+			Media: &Media{Kind: "file", Size: 400, Path: path}})
+	}
+	for _, want := range []string{"/cache/m1", "/cache/m2"} {
+		paths, err := s.EvictMedia(ctx, 800)
+		require.NoError(t, err)
+		require.Equal(t, []string{want}, paths)
+		cached(t, s, "c1", "new-"+want, "", "/new"+want, 400)
+	}
 }
