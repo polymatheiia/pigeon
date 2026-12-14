@@ -507,3 +507,14 @@ func (c *client) FetchMessages(_ context.Context, params bridgev2.FetchMessagesP
 	}
 	return resp, nil
 }
+
+// DeleteElsewhere is the owner deleting a chat on another device.
+func (n *Network) DeleteElsewhere(chatID string) {
+	br := n.bridge()
+	br.QueueRemoteEvent(br.GetCachedUserLoginByID(loginID), &simplevent.ChatDelete{
+		EventMeta: simplevent.EventMeta{
+			Type:      bridgev2.RemoteEventChatDelete,
+			PortalKey: networkid.PortalKey{ID: networkid.PortalID(chatID), Receiver: loginID},
+		},
+	})
+}

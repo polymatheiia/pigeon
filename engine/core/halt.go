@@ -31,6 +31,15 @@ const (
 // chats stay readable; Resume starts it again.
 var ErrHalted = errors.New("stopped after an account warning")
 
+// ErrStopped means the engine stopped for a reason that says nothing about the
+// account. Reconnect starts it again. It is a halt: errors.Is matches ErrHalted.
+var ErrStopped error = stoppedError{}
+
+type stoppedError struct{}
+
+func (stoppedError) Error() string        { return "stopped, tap Reconnect" }
+func (stoppedError) Is(target error) bool { return target == ErrHalted }
+
 // ErrStarting means the engine has not finished connecting.
 var ErrStarting = errors.New("still connecting")
 
@@ -59,10 +68,14 @@ func (e *Engine) Halted() (bool, string) {
 func (e *Engine) bridge() (*bridgev2.Bridge, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.haltCode != "" {
+	switch {
+	case e.haltCode == "":
+		return e.br, nil
+	case e.haltInMemory:
+		return nil, ErrStopped
+	default:
 		return nil, ErrHalted
 	}
-	return e.br, nil
 }
 
 // Started is closed once the engine is no longer connecting.

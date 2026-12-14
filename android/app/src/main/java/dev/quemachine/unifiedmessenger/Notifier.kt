@@ -130,6 +130,14 @@ class Notifier(context: Context) {
         }
     }
 
+    /** The reply went out, but the notification stays: something in it may be unseen. */
+    fun replyKept(key: ChatKey, text: String) {
+        val now = System.currentTimeMillis()
+        // So that the next message does not take it away.
+        lines[key]?.add(Message("reply-$now", "", text, "", now, true))
+        shown(key)?.let { publish(key, withLine(it, text, null)) }
+    }
+
     /** Says in the chat's notification that a reply did not go out, and keeps its text. */
     fun replyFailed(key: ChatKey, text: String, why: String) {
         val line = "$why: $text"

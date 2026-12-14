@@ -67,18 +67,22 @@ class ReplyReceiver : BroadcastReceiver() {
 
         Engine.call(context, { api ->
             val source = Engine.inbox(api).source(key.network)
+            fun newestIncoming() = runCatching { source.messages(key.id, 0).lastOrNull { !it.fromMe }?.id }.getOrNull()
+            val before = newestIncoming()
             val id = source.send(key.id, text)
             // It has gone out: nothing from here on may say that it was not sent.
             val status = runCatching { source.messages(key.id, 0).firstOrNull { it.id == id }?.status }.getOrNull()
+            // A message that came in meanwhile may not have been seen.
+            val unseen = newestIncoming() != before
             // A reply reads the chat, as opening it does.
-            if (status == "sent") runCatching { source.markRead(key.id) }
-            status
+            if (status == "sent" && !unseen) runCatching { source.markRead(key.id) }
+            status to unseen
         }) { result ->
             Engine.notifier?.let { notifier ->
                 result.fold(
-                    { status ->
+                    { (status, unseen) ->
                         when (status) {
-                            "sent" -> notifier.replySent(key, text)
+                            "sent" -> if (unseen) notifier.replyKept(key, text) else notifier.replySent(key, text)
                             "failed" -> notifier.replyFailed(key, text, "Not sent")
                             else -> notifier.replyFailed(key, text, "May not have been sent")
                         }

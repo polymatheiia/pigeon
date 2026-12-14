@@ -34,6 +34,8 @@ class NotificationTest {
         manager.cancelAll()
         // Not the service's own, which cannot be cancelled.
         eventually { assertEquals(0, posted().size + summaries()) }
+        // Android sheds posts above 5 a second, and counts across tests.
+        SystemClock.sleep(1000)
         openEngine()
     }
 
@@ -217,6 +219,22 @@ class NotificationTest {
         eventually { assertEquals("are you there?", textOf(CAROL)) }
         val lines = shownFor(CAROL).extras.getParcelableArray(Notification.EXTRA_MESSAGES)!!
         assertTrue(lines.any { (it as Bundle).getCharSequence("text").toString() == "Not sent: ok" })
+    }
+
+    /** It may not have been seen yet, so the reply must not read it or take it away. */
+    @Test
+    fun aMessageArrivingWhileAReplyIsSentStaysUnread() {
+        val other = twoNetworks()
+        other.whileSending = { other.deliver("c1", "o2", "are you there?", System.currentTimeMillis() + 1000) }
+
+        reply(shownFor(CAROL), "ok")
+
+        fun lines() = shownFor(CAROL).extras.getParcelableArray(Notification.EXTRA_MESSAGES)!!
+            .map { (it as Bundle).getCharSequence("text").toString() }
+        eventually { assertEquals(listOf("from elsewhere", "ok", "are you there?"), lines()) }
+        SystemClock.sleep(1000)
+        expect(CAROL, BOB)
+        assertTrue(other.markedRead.isEmpty())
     }
 
     @Test

@@ -204,3 +204,13 @@ func TestTwoReconnectTapsConnectOnce(t *testing.T) {
 	<-e.Started()
 	require.Equal(t, connects+1, net.Connects())
 }
+
+// Calling it an account warning would make the owner think Facebook flagged them.
+func TestAReplyAfterATransportStopDoesNotBlameTheAccount(t *testing.T) {
+	e, net, _ := loggedIn(t)
+	net.Deliver("c1", "m1", "bob", "hi")
+	chatID := onlyChat(t, e).ID
+	stopForTransport(t, e, net)
+	_, err := e.Send(ctx, chatID, "yo")
+	require.EqualError(t, err, "stopped, tap Reconnect")
+}
