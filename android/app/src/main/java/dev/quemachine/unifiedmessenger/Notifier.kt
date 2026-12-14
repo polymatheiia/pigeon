@@ -16,6 +16,7 @@ import android.os.SystemClock
 
 private const val CHANNEL = "messages"
 private const val GROUP = "chats"
+private const val STOPPED = "stopped"
 private const val MAX_LINES = 25
 
 // Android drops, without a word, updates that come faster than about 5 a second.
@@ -53,12 +54,67 @@ class Notifier(context: Context) {
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL, "Messages", NotificationManager.IMPORTANCE_HIGH),
         )
+        manager.createNotificationChannel(
+            // No popup: it would cover the list's own Reconnect button.
+            NotificationChannel(STOPPED, "Stopped connection", NotificationManager.IMPORTANCE_DEFAULT),
+        )
     }
 
     fun onEvent(event: SourceEvent) {
+        if (event.type == "state") checkStops()
         Engine.read(context, { api -> look(Engine.inbox(api), event) }) { result ->
             if (!closed) result.onSuccess(::update)
         }
+    }
+
+    /** Says which networks have stopped, and takes it back for those that run. */
+    fun checkStops() {
+        Engine.read(context, { api -> Engine.inbox(api).sources.map { it to it.state() } }) { result ->
+            if (!closed) result.onSuccess { states -> states.forEach { (source, state) -> showStop(source, state) } }
+        }
+    }
+
+    private fun showStop(source: Source, state: SourceState) {
+        val shown = manager.activeNotifications
+            .firstOrNull { it.id == STATE_NOTIFICATION && it.tag == source.network }
+        if (state.stopped == "") {
+            if (shown != null) manager.cancel(source.network, STATE_NOTIFICATION)
+            return
+        }
+        val text = if (state.reconnectable) {
+            "${source.label} stopped, tap to reconnect"
+        } else {
+            "${source.label} stopped: ${state.stopped}. Check the account."
+        }
+        // Said once: repeating it would only make noise.
+        if (shown?.notification?.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString() == text) return
+        val tap = if (state.reconnectable) {
+            PendingIntent.getBroadcast(
+                context,
+                0,
+                Intent(context, ReconnectReceiver::class.java).setData(reconnectUri(source.network)),
+                PendingIntent.FLAG_IMMUTABLE,
+            )
+        } else {
+            // An account warning is never retried: the list shows why.
+            PendingIntent.getActivity(
+                context,
+                0,
+                Intent(context, ChatListActivity::class.java),
+                PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+        manager.notify(
+            source.network,
+            STATE_NOTIFICATION,
+            Notification.Builder(context, STOPPED)
+                .setSmallIcon(android.R.drawable.stat_notify_error)
+                .setContentTitle("Unified messenger")
+                .setContentText(text)
+                .setStyle(Notification.BigTextStyle().bigText(text))
+                .setContentIntent(tap)
+                .build(),
+        )
     }
 
     /** The reply went out, which reads the chat. */
@@ -230,6 +286,7 @@ class Notifier(context: Context) {
     companion object {
         const val CHAT_NOTIFICATION = 2
         const val SUMMARY = 3
+        const val STATE_NOTIFICATION = 4
         const val REPLY = "reply"
     }
 }

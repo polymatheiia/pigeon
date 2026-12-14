@@ -1,5 +1,9 @@
 package dev.quemachine.unifiedmessenger
 
+import org.hamcrest.Matchers.not
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
+import android.os.ParcelFileDescriptor
 import android.graphics.Typeface
 import android.widget.TextView
 import androidx.test.espresso.Espresso.onView
@@ -162,6 +166,29 @@ class ChatListTest {
             eventually { onView(withId(R.id.reconnect)).check(visible) }
             onView(withId(R.id.reconnect)).perform(click())
             eventually { assertEquals(1, fake.reconnects) }
+        }
+    }
+
+    @Test
+    fun offersToRunInTheBackgroundUntilAllowed() {
+        fun exempt(sign: String) = ParcelFileDescriptor.AutoCloseInputStream(
+            InstrumentationRegistry.getInstrumentation().uiAutomation
+                .executeShellCommand("dumpsys deviceidle whitelist $sign${context.packageName}"),
+        ).use { it.readBytes() }
+
+        exempt("-")
+        useFake(FakeEngineApi())
+        launch<ChatListActivity>().use { shows("Allow running in the background") }
+
+        exempt("+")
+        try {
+            useFake(FakeEngineApi().apply { addChat("c1", "Bob Example") })
+            launch<ChatListActivity>().use {
+                shows("Bob Example")
+                onView(withText("Allow running in the background")).check(matches(not(isDisplayed())))
+            }
+        } finally {
+            exempt("-")
         }
     }
 }

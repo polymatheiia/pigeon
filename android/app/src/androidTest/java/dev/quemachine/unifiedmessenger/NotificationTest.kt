@@ -5,8 +5,10 @@ import android.app.NotificationManager
 import android.app.RemoteInput
 import android.content.Intent
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -256,6 +258,72 @@ class NotificationTest {
         assertEquals("Not sent (still connecting): ok", textOf(CAROL))
         val title = shownFor(CAROL).extras.getCharSequence(Notification.EXTRA_TITLE)
         assertEquals("Carol Example", title.toString())
+    }
+
+    private fun stops() = manager.activeNotifications.filter { it.id == Notifier.STATE_NOTIFICATION }
+    private fun expectStop(text: String) = eventually {
+        val extras = stops().single().notification.extras
+        assertEquals(text, extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+    }
+
+    @Test
+    fun aTemporaryStopOffersOneReconnect() {
+        fake.reconnectable = true
+        fake.halt("connection_lost")
+        expectStop("Messenger stopped, tap to reconnect")
+        assertEquals(0, fake.reconnects)
+
+        stops().single().notification.contentIntent.send()
+
+        eventually { assertEquals(1, fake.reconnects) }
+        SystemClock.sleep(1000)
+        assertEquals(1, fake.reconnects)
+        // Running again.
+        fake.halt("")
+        eventually { assertEquals(0, stops().size) }
+    }
+
+    @Test
+    fun anAccountWarningOffersNoReconnect() {
+        fake.halt("checkpoint_required")
+
+        expectStop("Messenger stopped: checkpoint_required. Check the account.")
+        assertTrue(stops().single().notification.contentIntent.isActivity)
+        assertEquals(0, fake.reconnects)
+    }
+
+    /** Otherwise a restart into a halted engine would end notifications without a word. */
+    @Test
+    fun aStopFoundOnOpeningIsSaid() {
+        fake.haltedCode = "checkpoint_required"
+        useFake(fake)
+        openEngine()
+
+        expectStop("Messenger stopped: checkpoint_required. Check the account.")
+    }
+
+    @Test
+    fun theServiceIsSticky() {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        fun services() = ParcelFileDescriptor.AutoCloseInputStream(
+            automation.executeShellCommand("dumpsys activity services ${context.packageName}"),
+        ).use { String(it.readBytes()) }
+
+        // The list starts the service.
+        launch<ChatListActivity>().use {
+            eventually { assertTrue(services(), services().contains("stopIfKilled=false")) }
+        }
+        context.stopService(Intent(context, EngineService::class.java))
+    }
+
+    @Test
+    fun bootReceiverIsRegisteredForBoot() {
+        for (action in listOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED)) {
+            val found = context.packageManager
+                .queryBroadcastReceivers(Intent(action).setPackage(context.packageName), 0)
+                .map { it.activityInfo.name }
+            assertTrue(action, "dev.quemachine.unifiedmessenger.BootReceiver" in found)
+        }
     }
 
     @Test

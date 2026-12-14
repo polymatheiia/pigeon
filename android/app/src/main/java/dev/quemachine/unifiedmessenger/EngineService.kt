@@ -77,7 +77,11 @@ object Engine {
         session ?: runCatching {
             notifier = Notifier(context)
             open(context.applicationContext, emit).also { others = extraSources.map { it(emit) } }
-        }.also { session = it }
+        }.also {
+            session = it
+            // It may open already stopped, and then no event says so.
+            if (it.isSuccess) main.post { notifier?.checkStops() }
+        }
         ).getOrThrow()
 
     @Synchronized
@@ -131,7 +135,7 @@ class EngineService : Service() {
             startForeground(1, notification)
         }
         Engine.call(this, {}) {}
-        // Not sticky: after a kill nothing connects until the owner opens the app.
-        return START_NOT_STICKY
+        // Started again after a kill. The engine's connect limit holds back a loop.
+        return START_STICKY
     }
 }
