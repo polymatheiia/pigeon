@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.widget.EditText
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
@@ -276,6 +277,87 @@ class NotificationTest {
         assertEquals("Not sent (still connecting): ok", textOf(CAROL))
         val title = shownFor(CAROL).extras.getCharSequence(Notification.EXTRA_TITLE)
         assertEquals("Carol Example", title.toString())
+    }
+
+    private fun linesOf(tag: String) = shownFor(tag).extras.getParcelableArray(Notification.EXTRA_MESSAGES)!!
+        .map { (it as Bundle).getCharSequence("text").toString() }
+
+    @Test
+    fun theThreadOffersTheTextOfFailedReplies() {
+        fake.deliver("c1", "m1", "hello", 1000)
+        expect(BOB)
+        fake.sendFailure = "still connecting"
+        reply(shownFor(BOB), "ok")
+        eventually { assertEquals("Not sent (still connecting): ok", textOf(BOB)) }
+        reply(shownFor(BOB), "again")
+        eventually { assertEquals("Not sent (still connecting): again", textOf(BOB)) }
+        // The next message builds the notification anew.
+        fake.deliver("c1", "m2", "are you there?", System.currentTimeMillis() + 1000)
+        eventually { assertEquals("are you there?", textOf(BOB)) }
+
+        thread().use { screen ->
+            eventually {
+                screen.onActivity {
+                    assertEquals("ok\nagain", it.findViewById<EditText>(R.id.text).text.toString())
+                }
+            }
+        }
+    }
+
+    @Test
+    fun anEditOrUnsendChangesWhatTheNotificationSays() {
+        // One at a time: a page of the fake holds two.
+        fake.deliver("c1", "m1", "one", 1000)
+        eventually { assertEquals(listOf("one"), linesOf(BOB)) }
+        fake.deliver("c1", "m2", "two", 2000)
+        eventually { assertEquals(listOf("one", "two"), linesOf(BOB)) }
+        fake.deliver("c1", "m3", "three", 3000)
+        eventually { assertEquals(listOf("one", "two", "three"), linesOf(BOB)) }
+
+        // "one" is past the newest page by now, which is not the same as unsent.
+        fake.edit("c1", "m3", "three, corrected")
+        eventually { assertEquals(listOf("one", "two", "three, corrected"), linesOf(BOB)) }
+        assertTrue(shownFor(BOB).flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+
+        fake.unsend("c1", "m3")
+        eventually { assertEquals(listOf("one", "two"), linesOf(BOB)) }
+        fake.unsend("c1", "m2")
+        fake.unsend("c1", "m1")
+        expect()
+        eventually { assertEquals(0, summaries()) }
+    }
+
+    /** Catching up is a flood of these, and each read goes through every chat. */
+    @Test
+    fun silentAndStatusEventsReadNothingUnlessShown() {
+        fake.deliver("c1", "m1", "hello", 1000)
+        expect(BOB)
+        val before = fake.chatReads
+
+        fake.deliver("c2", "m2", "old news", 2000, notify = false)
+        fake.sendStatus("c1", "m1")
+        // Events are read in order, so this one shows the others are done with.
+        fake.deliver("c2", "m3", "hi", 3000)
+
+        expect(BOB, DAN)
+        assertEquals(before + 1, fake.chatReads)
+    }
+
+    /** A post taken back must not leave its turn behind for the next one to jump. */
+    @Test
+    fun postsStayApartAfterOneIsTakenBack() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val notifier = Notifier(context)
+            val (a, b, c) = listOf("a", "b", "c").map { ChatKey("messenger", it) }
+            notifier.replyFailed(a, "one", "Not sent")
+            notifier.replySent(a, "one")
+            notifier.replyFailed(b, "two", "Not sent")
+            notifier.replyFailed(c, "three", "Not sent")
+        }
+
+        expect("um://chat/messenger/b", "um://chat/messenger/c")
+        val (b, c) = posted().sortedBy { it.tag }.map { it.postTime }
+        assertTrue("${c - b} ms apart", c - b >= 200)
     }
 
     private fun stops() = manager.activeNotifications.filter { it.id == Notifier.STATE_NOTIFICATION }

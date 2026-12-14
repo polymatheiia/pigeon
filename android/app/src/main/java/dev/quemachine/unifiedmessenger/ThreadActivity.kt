@@ -57,6 +57,8 @@ class ThreadActivity : Screen<ThreadState>() {
         loadOlderOnPullAtTop()
 
         val input = findViewById<EditText>(R.id.text)
+        // Read now: opening the thread reads the chat, which takes the notification away.
+        Notifier.unsentText(this, key)?.let(input::append)
         findViewById<Button>(R.id.send).setOnClickListener {
             val text = input.text.toString()
             if (text.isBlank()) return@setOnClickListener
