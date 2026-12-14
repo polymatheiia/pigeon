@@ -53,9 +53,17 @@ class FakeEngineApi : EngineApi {
     }
 
     /** A message arriving while the app runs. */
-    fun deliver(chatID: String, id: String, body: String, timestampMS: Long) {
-        add(chatID, id, body, timestampMS)
-        emit("message", chatID)
+    fun deliver(chatID: String, id: String, body: String, timestampMS: Long, notify: Boolean = true) {
+        synchronized(this) {
+            add(chatID, id, body, timestampMS)
+            chats[chatID]?.unread = true
+        }
+        emit("message", chatID, id, notify)
+    }
+
+    fun readElsewhere(chatID: String) {
+        synchronized(this) { chats[chatID]?.unread = false }
+        emit("read", chatID)
     }
 
     /** A chat deleted somewhere else. */
@@ -72,8 +80,10 @@ class FakeEngineApi : EngineApi {
         emit("state", "")
     }
 
-    private fun emit(type: String, chatID: String) =
-        listener(JSONObject().put("type", type).put("chatID", chatID).toString())
+    private fun emit(type: String, chatID: String, messageID: String = "", notify: Boolean = false) = listener(
+        JSONObject().put("type", type).put("chatID", chatID)
+            .put("messageID", messageID).put("notify", notify).toString(),
+    )
 
     private fun checkNotHalted() {
         check(haltedCode == "") { "stopped after an account warning" }

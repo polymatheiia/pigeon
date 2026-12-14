@@ -77,11 +77,13 @@ class ThreadActivity : Screen<ThreadState>() {
 
     override fun onResume() {
         resumed = true
+        Engine.onScreen = key
         super.onResume()
     }
 
     override fun onPause() {
         resumed = false
+        if (Engine.onScreen == key) Engine.onScreen = null
         super.onPause()
     }
 

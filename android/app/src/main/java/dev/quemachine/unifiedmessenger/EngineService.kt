@@ -43,11 +43,21 @@ object Engine {
     /** Networks beside Messenger, each made from the function it reports changes to. */
     var extraSources: List<((String) -> Unit) -> Source> = emptyList()
 
-    private var others: List<Source>? = null
+    /** The chat whose thread is being looked at. */
+    var onScreen: ChatKey? = null
+
+    private var others: List<Source> = emptyList()
+    private var notifier: Notifier? = null
     private var session: Result<EngineApi>? = null
     private val listeners = CopyOnWriteArraySet<(String) -> Unit>()
     private val main = Handler(Looper.getMainLooper())
-    private val emit: (String) -> Unit = { payload -> main.post { listeners.forEach { it(payload) } } }
+    private val emit: (String) -> Unit = { payload ->
+        main.post {
+            // Screen or no screen.
+            notifier?.onEvent(parseEvent(payload))
+            listeners.forEach { it(payload) }
+        }
+    }
 
     // One thread for reading, so that a newer state is never overtaken by an
     // older one. Calls that wait for the network must not hold it up.
@@ -63,13 +73,14 @@ object Engine {
     /** A failure to open stays: trying again could not go better. */
     @Synchronized
     private fun api(context: Context): EngineApi = (
-        session ?: runCatching { open(context.applicationContext, emit) }.also { session = it }
+        session ?: runCatching {
+            notifier = Notifier(context)
+            open(context.applicationContext, emit).also { others = extraSources.map { it(emit) } }
+        }.also { session = it }
         ).getOrThrow()
 
-    fun inbox(api: EngineApi): Inbox {
-        val extra = synchronized(this) { others ?: extraSources.map { it(emit) }.also { others = it } }
-        return Inbox(listOf(MessengerSource(api)) + extra)
-    }
+    @Synchronized
+    fun inbox(api: EngineApi) = Inbox(listOf(MessengerSource(api)) + others)
 
     private fun <T> run(on: Executor, context: Context, work: (EngineApi) -> T, done: (Result<T>) -> Unit) {
         val application = context.applicationContext
@@ -92,8 +103,11 @@ object Engine {
     fun reset() {
         session?.getOrNull()?.close()
         session = null
-        others = null
+        others = emptyList()
         extraSources = emptyList()
+        notifier?.close()
+        notifier = null
+        onScreen = null
         pendingStep = null
         listeners.clear()
     }
