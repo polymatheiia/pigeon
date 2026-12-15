@@ -69,6 +69,7 @@ type Network struct {
 	groups       []string
 	members      [][]string
 	groupErr     error
+	renames      []string
 	pairing      pairing
 }
 
@@ -105,6 +106,7 @@ var (
 	_ bridgev2.UserSearchingNetworkAPI       = (*client)(nil)
 	_ bridgev2.IdentifierResolvingNetworkAPI = (*client)(nil)
 	_ bridgev2.GroupCreatingNetworkAPI       = (*client)(nil)
+	_ bridgev2.RoomNameHandlingNetworkAPI    = (*client)(nil)
 )
 
 func New() *Network {
@@ -438,6 +440,13 @@ func (n *Network) GroupsCreated() []string {
 	return slices.Clone(n.groups)
 }
 
+// Renames returns the names that the engine asked the network to give a chat.
+func (n *Network) Renames() []string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return slices.Clone(n.renames)
+}
+
 // GroupMembers returns the other members of each group that was created.
 func (n *Network) GroupMembers() [][]string {
 	n.mu.Lock()
@@ -731,6 +740,15 @@ func (c *client) CreateGroup(_ context.Context, params *bridgev2.GroupCreatePara
 		PortalKey:  c.n.key(fmt.Sprintf("group-%d", number)),
 		PortalInfo: c.chatInfo(false, name, members...),
 	}, nil
+}
+
+// HandleMatrixRoomName takes a chat's new name. The real connector sends it to
+// the group.
+func (c *client) HandleMatrixRoomName(_ context.Context, msg *bridgev2.MatrixRoomName) (bool, error) {
+	c.n.mu.Lock()
+	defer c.n.mu.Unlock()
+	c.n.renames = append(c.n.renames, msg.Content.Name)
+	return true, nil
 }
 
 // chatInfo describes a new chat.
