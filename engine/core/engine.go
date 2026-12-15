@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
-	"go.mau.fi/mautrix-meta/pkg/connector"
 	"go.mau.fi/util/dbutil"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/bridgeconfig"
@@ -143,7 +142,10 @@ func Open(ctx context.Context, cfg Config) (_ *Engine, err error) {
 		mediaLimit:   maxCacheBytes,
 		fetches:      map[string]*mediaFetch{},
 	}
-	if network, ok := cfg.Network.(*connector.MetaConnector); ok {
+	// Messenger's and WhatsApp's connectors both serve their files this way.
+	if network, ok := cfg.Network.(interface {
+		Download(context.Context, networkid.MediaID, map[string]string) (mediaproxy.GetMediaResponse, error)
+	}); ok {
 		e.download = network.Download
 	}
 	if e.sink == nil {
