@@ -7,6 +7,14 @@ import java.io.File
 
 /** The real library on the device, never logged in: nothing is contacted. */
 class RealEngineTest {
+    /** The app tells a group that may exist by this start of the engine's message: the two must not drift apart. */
+    @Test
+    fun theGroupMarkerIsTheEnginesOwn() {
+        val engines = Class.forName("dev.quemachine.unifiedmessenger.mobile.Mobile").getField("GroupMaybeCreated").get(null)
+        assertEquals(engines, GROUP_MAYBE_CREATED)
+        assertEquals(true, IllegalStateException("$engines the group may exist").groupMaybeCreated())
+    }
+
     @Test
     fun opensClosesAndReopensAnEncryptedDatabase() {
         val dir = File(context.cacheDir, "engine-test").apply { deleteRecursively() }

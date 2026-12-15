@@ -7,12 +7,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"math"
+	"sync"
+	"time"
 
 	"go.mau.fi/mautrix-meta/pkg/messagix/useragent"
 	"maunium.net/go/mautrix/bridgev2"
 
 	"unifiedmessenger/engine/core"
 	"unifiedmessenger/engine/localmatrix"
+	"unifiedmessenger/engine/store"
 )
 
 // Listener gets an event as JSON when something changed. It is called from
@@ -26,7 +31,16 @@ type Listener interface {
 // step would halt the engine.
 type Session struct {
 	engine *core.Engine
+	// emit tells the app's listener; it does nothing without one.
+	emit func(localmatrix.Event)
+	// fetch is the engine's FetchMedia, where tests put another.
+	fetch func(ctx context.Context, messageID string, progress func(done, total int64)) (string, error)
+	// now is the clock of the progress pacing, where tests put another.
+	now func() time.Time
 }
+
+// progressEvery is the least time between two progress events of a download.
+const progressEvery = 250 * time.Millisecond
 
 // Open starts the engine on the data in dataDir. key is the 32 byte database
 // key. l may be nil.
@@ -41,18 +55,20 @@ func Open(dataDir string, key []byte, l Listener) (*Session, error) {
 func open(dataDir string, key []byte, l Listener, network bridgev2.NetworkConnector) (*Session, error) {
 	// The bytes belong to the caller again once this call returns.
 	cfg := core.Config{DataDir: dataDir, Key: bytes.Clone(key), Network: network}
+	emit := func(localmatrix.Event) {}
 	if l != nil {
-		cfg.Sink = func(event localmatrix.Event) {
+		emit = func(event localmatrix.Event) {
 			// A struct of strings cannot fail to marshal.
 			payload, _ := json.Marshal(event)
 			l.OnEvent(string(payload))
 		}
+		cfg.Sink = emit
 	}
 	engine, err := core.Open(context.Background(), cfg)
 	if err != nil {
 		return nil, err
 	}
-	return &Session{engine: engine}, nil
+	return &Session{engine: engine, emit: emit, fetch: engine.FetchMedia, now: time.Now}, nil
 }
 
 func (s *Session) Close() {
@@ -138,6 +154,111 @@ func (s *Session) Messages(chatID string, beforeMS int64) (string, error) {
 // Send sends a text once and returns the stored message's ID.
 func (s *Session) Send(chatID, text string) (string, error) {
 	return s.engine.Send(context.Background(), chatID, text)
+}
+
+// SendFile sends the file at path once and returns the stored message's ID. kind
+// is photo, video, voice, audio or file. width and height are the picture's, in
+// pixels, and durationMS the recording's: zero where the app does not know them.
+// It returns once the file is copied into the engine's media directory and the
+// message is queued, pending: the upload runs afterwards, and the message turns
+// sent or failed when it ends.
+func (s *Session) SendFile(chatID, path, kind, mime, name string, width, height, durationMS int64) (string, error) {
+	info := store.MediaInfo{DurationMS: max(durationMS, 0)}
+	// A size has two sides: with only one there is nothing to lay out.
+	if width > 0 && height > 0 {
+		info.Width, info.Height = int(min(width, math.MaxInt32)), int(min(height, math.MaxInt32))
+	}
+	return s.engine.SendFile(context.Background(), chatID, path, kind, mime, name, info)
+}
+
+// Retry sends a failed message again, once, and returns the ID of the new one.
+func (s *Session) Retry(messageID string) (string, error) {
+	return s.engine.Retry(context.Background(), messageID)
+}
+
+// Fetch returns the path of a message's file, downloading it unless it is
+// cached. While it downloads the listener gets progress events: messageID, and
+// status as "done/total" in bytes, with a total of 0 while that is unknown. They
+// come about four times a second at most, and the last one always does.
+func (s *Session) Fetch(messageID string) (string, error) {
+	var (
+		mu      sync.Mutex
+		last    time.Time
+		sent    bool
+		pending string // the newest status that was held back
+	)
+	send := func(status string) {
+		s.emit(localmatrix.Event{Type: "progress", MessageID: messageID, Status: status})
+	}
+	path, err := s.fetch(context.Background(), messageID, func(done, total int64) {
+		status := fmt.Sprintf("%d/%d", done, total)
+		mu.Lock()
+		now := s.now()
+		if sent && now.Sub(last) < progressEvery {
+			pending = status
+			mu.Unlock()
+			return
+		}
+		sent, last, pending = true, now, ""
+		mu.Unlock()
+		send(status)
+	})
+	mu.Lock()
+	held := pending
+	mu.Unlock()
+	if held != "" {
+		send(held)
+	}
+	return path, err
+}
+
+// Cancel stops the download of a message's file. The Fetch calls for it return
+// an error.
+func (s *Session) Cancel(messageID string) {
+	s.engine.CancelMedia(messageID)
+}
+
+type person struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// Search asks the network for people matching query and returns them as JSON.
+func (s *Session) Search(query string) (string, error) {
+	found, err := s.engine.Search(context.Background(), query)
+	people := make([]person, 0, len(found))
+	for _, p := range found {
+		people = append(people, person{p.ID, p.Name})
+	}
+	return toJSON(people, err)
+}
+
+// StartChat opens a chat with a person a search found and returns its ID.
+func (s *Session) StartChat(personID string) (string, error) {
+	return s.engine.StartChat(context.Background(), personID)
+}
+
+// GroupMaybeCreated starts the message of the error CreateGroup returns when the
+// group may be on the network. It is stable, unlike the text after it.
+const GroupMaybeCreated = "group-maybe-created:"
+
+// groupError marks the failure after which asking again could make a second group.
+func groupError(err error) error {
+	if errors.Is(err, core.ErrGroupMaybeCreated) {
+		return fmt.Errorf("%s %w", GroupMaybeCreated, err)
+	}
+	return err
+}
+
+// CreateGroup creates a group of people a search found. personIDs is a JSON
+// array of their IDs. It returns the chat's ID.
+func (s *Session) CreateGroup(name, personIDs string) (string, error) {
+	var ids []string
+	if err := json.Unmarshal([]byte(personIDs), &ids); err != nil {
+		return "", errors.New("expected a JSON array of strings")
+	}
+	chatID, err := s.engine.CreateGroup(context.Background(), name, ids)
+	return chatID, groupError(err)
 }
 
 func (s *Session) MarkRead(chatID string) error {

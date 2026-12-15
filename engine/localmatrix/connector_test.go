@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"go.mau.fi/mautrix-meta/pkg/metaid"
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/database"
@@ -533,9 +534,268 @@ func TestForgetRoom(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, members)
 
-	require.NoError(t, f.st.DeleteChat(ctx, string(roomID)))
+	_, err = f.st.DeleteChat(ctx, string(roomID))
+	require.NoError(t, err)
 	_, err = f.c.BotIntent().SendState(ctx, roomID, event.StateRoomName, "",
 		&event.Content{Parsed: &event.RoomNameEventContent{Name: "Late"}}, time.Time{})
 	require.NoError(t, err)
 	require.Empty(t, f.chats(t), "a forgotten room does not come back from a late state event")
+}
+
+func (f *fixture) uri(t *testing.T, mediaID networkid.MediaID) id.ContentURIString {
+	t.Helper()
+	uri, err := f.c.GenerateContentURI(context.Background(), mediaID)
+	require.NoError(t, err)
+	return uri
+}
+
+// received stores one message from the ghost and returns what was kept of its file.
+func (f *fixture) received(t *testing.T, eventType event.Type, content *event.MessageEventContent) *store.Media {
+	t.Helper()
+	roomID := f.room(t)
+	_, err := f.c.GhostIntent("42").SendMessage(context.Background(), roomID, eventType, &event.Content{Parsed: content}, nil)
+	require.NoError(t, err)
+	messages := f.messages(t, roomID)
+	require.Len(t, messages, 1)
+	return messages[0].Media
+}
+
+var testMediaID = networkid.MediaID{byte(metaid.DirectMediaTypeMetaV2), 0, 0xfb, 0xff, '/', 'a'}
+
+func TestContentURIRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	f := setup(t)
+
+	uri := f.uri(t, testMediaID)
+	require.Equal(t, id.ContentURIString("mxc://local/mBAD7_y9h"), uri)
+	mediaID, err := f.c.ParseContentURI(ctx, uri)
+	require.NoError(t, err)
+	require.Equal(t, testMediaID, mediaID)
+
+	for _, other := range []id.ContentURIString{
+		"", placeholderURI, "mxc://local/m", "mxc://local/m!", "mxc://local/f00ff", "mxc://other/mBAD7_y9h",
+	} {
+		_, err = f.c.ParseContentURI(ctx, other)
+		require.Error(t, err, "%q", other)
+	}
+}
+
+func TestImageKeepsReference(t *testing.T) {
+	f := setup(t)
+
+	media := f.received(t, event.EventMessage, &event.MessageEventContent{
+		MsgType:  event.MsgImage,
+		Body:     "look",
+		FileName: "a.jpg",
+		URL:      f.uri(t, testMediaID),
+		Info:     &event.FileInfo{MimeType: "image/jpeg", Size: 123},
+	})
+
+	require.Equal(t, &store.Media{Kind: "photo", Name: "a.jpg", MIME: "image/jpeg", Size: 123, Ref: testMediaID}, media)
+}
+
+func TestVideoAndFileKinds(t *testing.T) {
+	for msgType, kind := range map[event.MessageType]string{event.MsgVideo: "video", event.MsgFile: "file"} {
+		f := setup(t)
+
+		media := f.received(t, event.EventMessage, &event.MessageEventContent{MsgType: msgType, Body: "a.bin", URL: f.uri(t, testMediaID)})
+
+		require.Equal(t, &store.Media{Kind: kind, Name: "a.bin", Ref: testMediaID}, media)
+	}
+}
+
+func TestVoiceKind(t *testing.T) {
+	for kind, voice := range map[string]*event.MSC3245Voice{"voice": {}, "audio": nil} {
+		f := setup(t)
+
+		media := f.received(t, event.EventMessage, &event.MessageEventContent{
+			MsgType:      event.MsgAudio,
+			Body:         "a.mp4",
+			URL:          f.uri(t, testMediaID),
+			MSC3245Voice: voice,
+		})
+
+		require.NotNil(t, media)
+		require.Equal(t, kind, media.Kind)
+	}
+}
+
+// A sticker has no message type.
+func TestStickerIsPhoto(t *testing.T) {
+	f := setup(t)
+
+	media := f.received(t, event.EventSticker, &event.MessageEventContent{Body: "sticker.png", URL: f.uri(t, testMediaID)})
+
+	require.NotNil(t, media)
+	require.Equal(t, "photo", media.Kind)
+}
+
+func TestEncryptedFileURLIsRead(t *testing.T) {
+	f := setup(t)
+
+	media := f.received(t, event.EventMessage, &event.MessageEventContent{
+		MsgType: event.MsgImage,
+		Body:    "a.jpg",
+		File:    &event.EncryptedFileInfo{URL: f.uri(t, testMediaID)},
+	})
+
+	require.NotNil(t, media)
+	require.Equal(t, []byte(testMediaID), media.Ref)
+}
+
+func TestHistoryKeepsReference(t *testing.T) {
+	f := setup(t)
+	roomID := f.room(t)
+	batch := f.batch(roomID, 1)
+	batch.Events[0].Type = event.EventSticker
+	batch.Events[0].Content = event.Content{Parsed: &event.MessageEventContent{Body: "sticker.png", URL: f.uri(t, testMediaID)}}
+
+	f.batchSend(t, roomID, batch)
+
+	media := f.messages(t, roomID)[0].Media
+	require.NotNil(t, media)
+	require.Equal(t, "photo", media.Kind)
+	require.Equal(t, []byte(testMediaID), media.Ref)
+}
+
+func TestEditKeepsReference(t *testing.T) {
+	f := setup(t)
+	roomID := f.room(t)
+	ghost := f.c.GhostIntent("42")
+	first := send(t, ghost, roomID, &event.Content{Parsed: &event.MessageEventContent{
+		MsgType: event.MsgImage, Body: "a", FileName: "a.jpg", URL: f.uri(t, testMediaID),
+	}}, nil)
+
+	edit := &event.MessageEventContent{MsgType: event.MsgText, Body: "b"}
+	edit.SetEdit(first)
+	send(t, ghost, roomID, &event.Content{Parsed: edit}, nil)
+
+	messages := f.messages(t, roomID)
+	require.Len(t, messages, 1)
+	require.Equal(t, "b", messages[0].Body)
+	require.NotNil(t, messages[0].Media)
+	require.Equal(t, []byte(testMediaID), messages[0].Media.Ref)
+}
+
+func TestPlaceholderHasNoMedia(t *testing.T) {
+	f := setup(t)
+	uri, _, err := f.c.GhostIntent("42").UploadMedia(context.Background(), "", []byte("x"), "a.jpg", "image/jpeg")
+	require.NoError(t, err)
+
+	media := f.received(t, event.EventMessage, &event.MessageEventContent{MsgType: event.MsgImage, Body: "a.jpg", URL: uri})
+
+	require.Nil(t, media)
+}
+
+// partExtra says which part of a network message an event is, as bridgev2 does.
+func partExtra(partID networkid.PartID) *bridgev2.MatrixSendExtra {
+	return &bridgev2.MatrixSendExtra{MessageMeta: &database.Message{ID: "mid.1", PartID: partID, Room: portalKey}}
+}
+
+// photoPart is a message with a file that the network can fetch: a Messenger
+// share's has the same kind of media ID as an attachment's.
+func (f *fixture) photoPart(t *testing.T) *event.MessageEventContent {
+	t.Helper()
+	return &event.MessageEventContent{MsgType: event.MsgImage, Body: "a.jpg", URL: f.uri(t, testMediaID)}
+}
+
+func TestShareStaysLabel(t *testing.T) {
+	f := setup(t)
+	roomID := f.room(t)
+	ghost := f.c.GhostIntent("42")
+	share := &event.Content{Parsed: f.photoPart(t)}
+
+	first := send(t, ghost, roomID, share, partExtra("xma_attachment_0"))
+
+	messages := f.messages(t, roomID)
+	require.Len(t, messages, 1)
+	require.Equal(t, "a.jpg", messages[0].Body)
+	require.Nil(t, messages[0].Media)
+
+	send(t, ghost, roomID, share, partExtra("xma_attachment_0"))
+	edit := f.photoPart(t)
+	edit.SetEdit(first)
+	send(t, ghost, roomID, &event.Content{Parsed: edit}, partExtra("xma_attachment_0"))
+
+	messages = f.messages(t, roomID)
+	require.Len(t, messages, 1)
+	require.Nil(t, messages[0].Media)
+}
+
+func TestShareStaysLabelInHistory(t *testing.T) {
+	f := setup(t)
+	roomID := f.room(t)
+	share := f.batch(roomID, 1)
+	share.Events[0].Content = event.Content{Parsed: f.photoPart(t)}
+	attachment := f.batch(roomID, 2)
+	attachment.Events[0].Content = event.Content{Parsed: f.photoPart(t)}
+	page := &mautrix.ReqBeeperBatchSend{Events: append(share.Events, attachment.Events...)}
+	extras := []*bridgev2.MatrixSendExtra{partExtra("xma_attachment_0"), partExtra("blob_attachment_0")}
+
+	// The second time is a redelivery.
+	for range 2 {
+		_, err := f.c.BatchSend(context.Background(), roomID, page, extras)
+		require.NoError(t, err)
+
+		messages := f.messages(t, roomID)
+		require.Len(t, messages, 2)
+		require.Nil(t, messages[0].Media)
+		require.NotNil(t, messages[1].Media)
+	}
+}
+
+func TestAttachmentPartKeepsReference(t *testing.T) {
+	f := setup(t)
+	roomID := f.room(t)
+
+	send(t, f.c.GhostIntent("42"), roomID, &event.Content{Parsed: f.photoPart(t)}, partExtra("blob_attachment_0"))
+
+	require.NotNil(t, f.messages(t, roomID)[0].Media)
+}
+
+// Only an encrypted chat's media ID is built without its part.
+func TestMessengerMediaIDIsNotRebuilt(t *testing.T) {
+	f := setup(t)
+	roomID := f.room(t)
+	mediaID := metaid.MakeMediaID(metaid.DirectMediaTypeMetaV2, "1", "mid.1", "")
+	content := &event.MessageEventContent{MsgType: event.MsgImage, Body: "a.jpg", URL: f.uri(t, mediaID)}
+
+	send(t, f.c.GhostIntent("42"), roomID, &event.Content{Parsed: content}, partExtra("1"))
+
+	media := f.messages(t, roomID)[0].Media
+	require.NotNil(t, media)
+	require.Equal(t, []byte(mediaID), media.Ref)
+}
+
+// edit changes a message's content, as bridgev2 does for the part it names.
+func (f *fixture) edit(t *testing.T, target id.EventID, partID networkid.PartID, content *event.MessageEventContent) {
+	t.Helper()
+	content.SetEdit(target)
+	send(t, f.c.GhostIntent("42"), f.c.GenerateDeterministicRoomID(portalKey), &event.Content{Parsed: content}, partExtra(partID))
+}
+
+func TestEditDoesNotReplaceReference(t *testing.T) {
+	f := setup(t)
+	roomID := f.room(t)
+	first := send(t, f.c.GhostIntent("42"), roomID, &event.Content{Parsed: f.photoPart(t)}, partExtra(""))
+
+	f.edit(t, first, "", &event.MessageEventContent{MsgType: event.MsgVideo, Body: "b.mp4", URL: f.uri(t, []byte("other"))})
+
+	media := f.messages(t, roomID)[0].Media
+	require.NotNil(t, media)
+	require.Equal(t, "photo", media.Kind)
+	require.Equal(t, []byte(testMediaID), media.Ref)
+}
+
+func TestEditNamesItsOwnPart(t *testing.T) {
+	f := setup(t)
+	roomID := f.room(t)
+	first := send(t, f.c.GhostIntent("42"), roomID, textContent("notice"), partExtra("1"))
+	mediaID := metaid.MakeMediaID(metaid.DirectMediaTypeWhatsAppV2, "1", "mid.1", "")
+
+	f.edit(t, first, "1", &event.MessageEventContent{MsgType: event.MsgImage, Body: "a.jpg", URL: f.uri(t, mediaID)})
+
+	media := f.messages(t, roomID)[0].Media
+	require.NotNil(t, media)
+	require.Equal(t, []byte(metaid.MakeMediaID(metaid.DirectMediaTypeWhatsAppV2, "1", "mid.1", "1")), media.Ref)
 }

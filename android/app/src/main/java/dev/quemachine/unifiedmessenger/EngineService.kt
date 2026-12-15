@@ -106,6 +106,7 @@ object Engine {
     /** Closes and forgets the session. For tests. */
     @Synchronized
     fun reset() {
+        Fetches.reset()
         session?.getOrNull()?.close()
         session = null
         others = emptyList()

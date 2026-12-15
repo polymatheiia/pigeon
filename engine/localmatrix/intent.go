@@ -12,6 +12,8 @@ import (
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
+
+	"unifiedmessenger/engine/store"
 )
 
 // intent acts as one user: the owner, a ghost or the bridge bot.
@@ -38,8 +40,13 @@ func (i *intent) SendMessage(ctx context.Context, roomID id.RoomID, eventType ev
 		if !ok {
 			return nil, fmt.Errorf("redaction without redaction content")
 		}
-		if err := i.c.st.DeleteMessage(ctx, string(redaction.Redacts)); err != nil {
+		paths, err := i.c.st.DeleteMessage(ctx, string(redaction.Redacts))
+		if err != nil {
 			return nil, fmt.Errorf("delete message: %w", err)
+		}
+		// The message is gone either way.
+		if err = store.RemoveFiles(paths); err != nil {
+			i.c.log.Err(err).Msg("Failed to remove the file of a removed message")
 		}
 		i.c.sink(Event{Type: "message", ChatID: string(roomID), MessageID: string(redaction.Redacts)})
 	case event.EventMessage, event.EventSticker:
@@ -47,6 +54,12 @@ func (i *intent) SendMessage(ctx context.Context, roomID id.RoomID, eventType ev
 		if target := message.RelatesTo.GetReplaceID(); target != "" && message.NewContent != nil {
 			if err := i.c.st.EditMessage(ctx, string(target), message.NewContent.Body); err != nil {
 				return nil, fmt.Errorf("edit message: %w", err)
+			}
+			// A message decrypted late arrives as an edit of its notice.
+			if media := i.c.mediaOf(ctx, eventType, partID(extra), message.NewContent); media != nil {
+				if err := i.c.st.AddMedia(ctx, string(target), *media); err != nil {
+					return nil, fmt.Errorf("add media: %w", err)
+				}
 			}
 			i.c.sink(Event{Type: "message", ChatID: string(roomID), MessageID: string(target)})
 			return resp, nil
@@ -60,7 +73,7 @@ func (i *intent) SendMessage(ctx context.Context, roomID id.RoomID, eventType ev
 				timestampMS = extra.Timestamp.UnixMilli()
 			}
 		}
-		if err := i.c.storeMessage(ctx, roomID, resp.EventID, i.mxid, message, timestampMS, true); err != nil {
+		if err := i.c.storeMessage(ctx, roomID, resp.EventID, i.mxid, eventType, partID(extra), message, timestampMS, true); err != nil {
 			return nil, err
 		}
 	}
@@ -177,15 +190,39 @@ func (i *intent) GetEvent(context.Context, id.RoomID, id.EventID) (*event.Event,
 	return nil, errNotSupported
 }
 
-func (i *intent) DownloadMedia(context.Context, id.ContentURIString, *event.EncryptedFileInfo) ([]byte, error) {
-	return nil, errNotSupported
+// DownloadMedia reads a file we are sending. Nothing else is here to read.
+func (i *intent) DownloadMedia(_ context.Context, uri id.ContentURIString, _ *event.EncryptedFileInfo) ([]byte, error) {
+	path, err := i.c.outgoingFile(uri)
+	if err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read the file being sent: %w", errors.Unwrap(err))
+	}
+	return data, nil
 }
 
-func (i *intent) DownloadMediaToFile(context.Context, id.ContentURIString, *event.EncryptedFileInfo, bool, func(*os.File) error) error {
-	return errNotSupported
+// DownloadMediaToFile is DownloadMedia without the copy in memory. It does not
+// hand out the file for writing: it is the only copy of what is being sent.
+func (i *intent) DownloadMediaToFile(_ context.Context, uri id.ContentURIString, _ *event.EncryptedFileInfo, writable bool, callback func(*os.File) error) error {
+	if writable {
+		return errNotSupported
+	}
+	path, err := i.c.outgoingFile(uri)
+	if err != nil {
+		return err
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("read the file being sent: %w", errors.Unwrap(err))
+	}
+	defer file.Close()
+	return callback(file)
 }
 
-// UploadMedia stores nothing: no attachment may reach the disk in plaintext.
+// UploadMedia stores nothing: the engine keeps received and sent files itself,
+// in its media directory, and an attachment here is only a reference.
 func (i *intent) UploadMedia(context.Context, id.RoomID, []byte, string, string) (id.ContentURIString, *event.EncryptedFileInfo, error) {
 	return placeholderURI, nil, nil
 }
