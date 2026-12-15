@@ -31,15 +31,20 @@ func (e *Engine) reservePairing() error {
 	if err != nil {
 		return err
 	}
-	if !retry.IsZero() {
-		// Rounded up: a minute too early would be refused again.
-		shown := retry.Truncate(time.Minute)
-		if shown.Before(retry) {
-			shown = shown.Add(time.Minute)
-		}
-		return fmt.Errorf("%w after %s", ErrPairingLimit, shown.Local().Format("15:04"))
+	return limitError(ErrPairingLimit, retry)
+}
+
+// limitError says when to try again, or returns nil for the zero time.
+func limitError(limit error, retry time.Time) error {
+	if retry.IsZero() {
+		return nil
 	}
-	return nil
+	// Rounded up: a minute too early would be refused again.
+	shown := retry.Truncate(time.Minute)
+	if shown.Before(retry) {
+		shown = shown.Add(time.Minute)
+	}
+	return fmt.Errorf("%w after %s", limit, shown.Local().Format("15:04"))
 }
 
 // WaitLogin waits for the owner to enter the code that the current

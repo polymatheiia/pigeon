@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"go.mau.fi/mautrix-meta/pkg/connector"
+	"go.mau.fi/mautrix-meta/pkg/messagix"
+	"go.mau.fi/mautrix-meta/pkg/messagix/dgw"
 	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
 	"go.mau.fi/whatsmeow"
 	"maunium.net/go/mautrix/bridgev2"
@@ -48,13 +50,16 @@ type Profile struct {
 	// reaching the network when it is too soon or too often. "": no step.
 	CodeRequestStep string
 	// NeverLeft says that an error of creating a group means the request never
-	// left. Not used yet.
+	// left. Nil: Messenger's list.
 	NeverLeft func(error) bool
-	// GroupNamed says that the network names a group when it creates it. Not
-	// used yet.
+	// GroupNamed says that the network names a group when it creates it, so that
+	// no second request renames it.
 	GroupNamed bool
 	// Lookup recognises a search query as something to look up on the network,
-	// such as a phone number, and returns the person's ID. Not used yet.
+	// such as a phone number, and returns the person's ID. It is asked only when
+	// the network's own search finds nobody, and offers the person without any
+	// request. Starting a chat with them asks the network, paced by the limits
+	// of lookups.
 	Lookup func(query string) (personID string, ok bool)
 }
 
@@ -142,4 +147,12 @@ func (p *Profile) stamped(sink func(localmatrix.Event)) func(localmatrix.Event) 
 		evt.Network = p.Source
 		sink(evt)
 	}
+}
+
+// neverLeft says that creating a group failed before anything was sent.
+func (e *Engine) neverLeft(err error) bool {
+	if p := e.cfg.Profile; p != nil && p.NeverLeft != nil {
+		return p.NeverLeft(err)
+	}
+	return errors.Is(err, dgw.ErrSocketNotOpen) || errors.Is(err, messagix.ErrClientIsNil)
 }

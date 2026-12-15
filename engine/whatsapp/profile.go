@@ -38,6 +38,10 @@ func Profile(source string) *core.Profile {
 		StateHalt:    stateHalt,
 		CheckInput:   checkInput,
 		Backfill:     backfill(),
+		Lookup:       lookup,
+		NeverLeft:    neverLeft,
+		// The connector names a group in the request that creates it.
+		GroupNamed: true,
 		// WhatsApp has no folder for requests: a stranger's chat is one.
 		Requests: func(br *bridgev2.Bridge) localmatrix.RequestPolicy { return NewRequests(br, contactsOf) },
 		// The number is the answer that makes WhatsApp send a code.
