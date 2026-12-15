@@ -218,6 +218,17 @@ func (s *Session) Cancel(messageID string) {
 	s.engine.CancelMedia(messageID)
 }
 
+// Touch records that the cached files of these messages, a JSON array of
+// message IDs, were just viewed or played, so the cache keeps them longer. It
+// makes no request.
+func (s *Session) Touch(messageIDs string) error {
+	var ids []string
+	if err := json.Unmarshal([]byte(messageIDs), &ids); err != nil {
+		return errors.New("expected a JSON array of strings")
+	}
+	return s.engine.TouchMedia(context.Background(), ids)
+}
+
 type person struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`

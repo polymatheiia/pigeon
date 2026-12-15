@@ -494,6 +494,23 @@ func (s *Store) SetMediaPath(ctx context.Context, messageID, path string, size, 
 	`, messageID, path, size, usedMS)
 }
 
+// TouchMedia records that the files of these messages were just used, so that
+// EvictMedia keeps them longer. Messages with no cached file are left alone.
+func (s *Store) TouchMedia(ctx context.Context, messageIDs []string, usedMS int64) error {
+	if len(messageIDs) == 0 {
+		return nil
+	}
+	return s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
+		for _, id := range messageIDs {
+			_, err := s.db.Exec(ctx, "UPDATE um_media SET used_ms = $2 WHERE message_id = $1 AND path <> '' AND used_ms < $2", id, usedMS)
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // EvictMedia forgets the least recently used cached files until the rest are at
 // most limit bytes, and returns the paths for the caller to remove. A pending or
 // failed send keeps its file, because sending it again reads from there.

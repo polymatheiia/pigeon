@@ -688,3 +688,18 @@ func TestEmptyFileFromCallbackIsNotKept(t *testing.T) {
 	require.Error(t, err)
 	assert.Empty(t, cached(t, dir))
 }
+
+func TestTouchMediaIsAUseWithoutARequest(t *testing.T) {
+	e, fake, _ := withFile(t, serve("picture"))
+	path, err := e.FetchMedia(ctx, "$f1", nil)
+	require.NoError(t, err)
+	_, err = e.st.SetMediaPath(ctx, "$f1", path, 0, 1)
+	require.NoError(t, err)
+
+	require.NoError(t, e.TouchMedia(ctx, []string{"$f1"}))
+
+	assert.EqualValues(t, 1, fake.calls.Load(), "touching asks the network for nothing")
+	var usedMS int64
+	require.NoError(t, e.db.QueryRow(ctx, "SELECT used_ms FROM um_media WHERE message_id = '$f1'").Scan(&usedMS))
+	assert.Greater(t, usedMS, int64(1))
+}
