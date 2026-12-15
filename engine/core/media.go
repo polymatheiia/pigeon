@@ -302,6 +302,14 @@ func (e *Engine) CancelMedia(messageID string) {
 	}
 }
 
+// TouchMedia records that the cached files of these messages were just viewed
+// or played. It is local: no request is made and no file is read.
+func (e *Engine) TouchMedia(ctx context.Context, messageIDs []string) error {
+	e.mediaFiles.Lock()
+	defer e.mediaFiles.Unlock()
+	return e.st.TouchMedia(ctx, messageIDs, time.Now().UnixMilli())
+}
+
 // cachedMedia returns the message's file record. Its Path is set only if the
 // file is there, and asking counts as a use of it.
 func (e *Engine) cachedMedia(ctx context.Context, messageID string) (store.Media, error) {

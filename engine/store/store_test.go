@@ -588,3 +588,20 @@ func TestRedeliveryWithAPathKeepsSizeOnDisk(t *testing.T) {
 	require.EqualValues(t, 400, redeliver("/cache/other", 0).Size, "0 is not a size")
 	require.EqualValues(t, 9, redeliver("/cache/third", 9).Size, "another file has its own size")
 }
+
+func TestTouchMediaMakesViewedFilesTheNewest(t *testing.T) {
+	s := open(t)
+	cached(t, s, "c1", "viewed", "", "/cache/viewed", 1)
+	cached(t, s, "c1", "unseen", "", "/cache/unseen", 2)
+	cached(t, s, "c1", "gone", "", "", 0) // no file: nothing to touch
+
+	require.NoError(t, s.TouchMedia(ctx, []string{"viewed", "gone", "nobody"}, 10))
+	require.Equal(t, map[string]string{"viewed": "/cache/viewed", "unseen": "/cache/unseen", "gone": ""},
+		mediaPaths(t, s, "c1"), "touching changes no path")
+
+	// The viewed one was the oldest downloaded and is now the newest used.
+	paths, err := s.EvictMedia(ctx, 400)
+	require.NoError(t, err)
+	require.Equal(t, []string{"/cache/unseen"}, paths)
+	require.NoError(t, s.TouchMedia(ctx, nil, 11), "an empty list is fine")
+}
