@@ -67,6 +67,7 @@ class FakeSource(override val network: String = "fake", override val label: Stri
     var fetchedTwiceAtOnce = false
         private set
     val cancelled = mutableListOf<String>()
+    val touched = mutableListOf<String>()
 
     /** Every cancel call, kept even when the message is fetched again. */
     val cancelCalls = mutableListOf<String>()
@@ -231,6 +232,11 @@ class FakeSource(override val network: String = "fake", override val label: Stri
         }
         announce("message", chatID, messageID)
         return path
+    }
+
+    @Synchronized
+    override fun touch(messageIDs: List<String>) {
+        touched.addAll(messageIDs)
     }
 
     @Synchronized

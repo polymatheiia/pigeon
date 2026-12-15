@@ -44,6 +44,7 @@ class FakeEngineApi : EngineApi {
     val retried = mutableListOf<String>()
     val fetched = mutableListOf<String>()
     val cancelled = mutableListOf<String>()
+    val touched = mutableListOf<String>()
     val searched = mutableListOf<String>()
     val started = mutableListOf<String>()
     val groups = mutableListOf<Pair<String, String>>()
@@ -307,6 +308,12 @@ class FakeEngineApi : EngineApi {
         }
         emit("message", chatID, messageID)
         return path
+    }
+
+    @Synchronized
+    override fun touch(messageIDs: String) {
+        val ids = org.json.JSONArray(messageIDs)
+        for (i in 0 until ids.length()) touched.add(ids.getString(i))
     }
 
     @Synchronized

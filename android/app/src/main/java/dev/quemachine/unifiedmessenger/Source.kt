@@ -69,6 +69,9 @@ interface Source {
 
     /** Stops the download of the message's file. The fetch calls for it fail. */
     fun cancel(messageID: String)
+
+    /** Notes that these messages' cached files were just seen, so the cache keeps them longer. Local: no request. */
+    fun touch(messageIDs: List<String>)
     fun search(query: String): List<Person>
 
     /** Returns the chat's ID. */
@@ -110,6 +113,7 @@ class MessengerSource(private val api: EngineApi) : Source {
     override fun retry(messageID: String) = api.retry(messageID)
     override fun fetch(messageID: String) = api.fetch(messageID)
     override fun cancel(messageID: String) = api.cancel(messageID)
+    override fun touch(messageIDs: List<String>) = api.touch(JSONArray(messageIDs).toString())
     override fun search(query: String) = parsePeople(api.search(query))
     override fun startChat(personID: String) = api.startChat(personID)
     override fun createGroup(name: String, personIDs: List<String>) = api.createGroup(name, JSONArray(personIDs).toString())
