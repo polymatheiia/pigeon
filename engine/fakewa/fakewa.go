@@ -88,6 +88,8 @@ type Media struct {
 	Kind, Name, MIME string // Kind: photo, video, voice, audio, file or sticker
 	Size             int64
 	Ref              []byte
+	// After makes the message disappear this long after it arrives. Zero: never.
+	After time.Duration
 }
 
 // ChatSpec is what the network says about a chat.
@@ -154,14 +156,20 @@ func (n *Network) DeliverOwn(chatID, msgID, text string) {
 
 // DeliverDisappearing receives a message that goes after the given time.
 func (n *Network) DeliverDisappearing(chatID, msgID, senderID, text string, after time.Duration) {
-	n.deliver(chatID, msgID, bridgev2.EventSender{Sender: networkid.UserID(senderID)}, text,
-		database.DisappearingSetting{Type: event.DisappearingTypeAfterSend, Timer: after}, nil)
+	n.deliver(chatID, msgID, bridgev2.EventSender{Sender: networkid.UserID(senderID)}, text, disappearAfter(after), nil)
+}
+
+func disappearAfter(after time.Duration) database.DisappearingSetting {
+	if after == 0 {
+		return database.DisappearingSetting{}
+	}
+	return database.DisappearingSetting{Type: event.DisappearingTypeAfterSend, Timer: after}
 }
 
 // DeliverMedia receives a file. The part's URL is the engine's media URI of
 // m.Ref, as the real connector's direct media makes it.
 func (n *Network) DeliverMedia(chatID, msgID, senderID string, m Media) {
-	n.deliver(chatID, msgID, bridgev2.EventSender{Sender: networkid.UserID(senderID)}, "", database.DisappearingSetting{}, &m)
+	n.deliver(chatID, msgID, bridgev2.EventSender{Sender: networkid.UserID(senderID)}, "", disappearAfter(m.After), &m)
 }
 
 func (n *Network) deliver(chatID, msgID string, sender bridgev2.EventSender, text string, disappear database.DisappearingSetting, media *Media) {
