@@ -256,8 +256,8 @@ class TelegramMessagesTest {
     @Test
     fun otherContentIsALabel() {
         val w = start()
-        w.history(1, said(1, 2, "").put("content", obj("messagePhoto")), said(1, 1, "").put("content", obj("messagePoll")))
-        assertEquals(listOf("Message", "Photo"), w.source.messages("1", 0).map { it.body })
+        w.history(1, said(1, 2, "").put("content", obj("messageContact")), said(1, 1, "").put("content", obj("messagePoll")))
+        assertEquals(listOf("Message", "Message"), w.source.messages("1", 0).map { it.body })
     }
 
     @Test
