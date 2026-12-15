@@ -20,7 +20,7 @@ import java.util.UUID
 /** The longest side of a photo that is sent as a photo. */
 private const val LONG_EDGE = 2048
 private const val JPEG_QUALITY = 85
-private const val UNREADABLE = "This file cannot be read"
+internal const val UNREADABLE = "This file cannot be read"
 
 /**
  * A file that is ready to send, in the capture directory. The caller deletes it once the
@@ -35,6 +35,23 @@ data class Prepared(
     val height: Int = 0,
     val durationMS: Long = 0,
 )
+
+/**
+ * The chats a file or text is being prepared or sent to, for the whole process: a recreated screen,
+ * another screen and the share screen all see it. Main thread only.
+ */
+internal object Sending {
+    private val keys = mutableSetOf<ChatKey>()
+
+    /** True once for the one who gets to send; a second asker in the same frame finds it taken. */
+    fun claim(key: ChatKey) = keys.add(key)
+
+    fun release(key: ChatKey) {
+        keys -= key
+    }
+
+    operator fun contains(key: ChatKey) = key in keys
+}
 
 /**
  * Temporary copies of what is being sent, in engine/media/capture/ under random names. The engine

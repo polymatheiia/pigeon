@@ -35,6 +35,22 @@
             android:windowSoftInputMode="adjustResize" />
         <activity android:name=".LogActivity" />
 
+        <!-- The only way in from other apps, so the only exported screen besides the launcher's. -->
+        <activity
+            android:name=".ShareActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+
         <!-- Hands a file in media/ to the app the owner opens or shares it with. -->
         <provider
             android:name="androidx.core.content.FileProvider"
