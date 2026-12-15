@@ -10,6 +10,7 @@ import android.graphics.Matrix
 import android.media.ExifInterface
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.text.format.Formatter
 import android.webkit.MimeTypeMap
@@ -35,6 +36,12 @@ data class Prepared(
     val height: Int = 0,
     val durationMS: Long = 0,
 )
+
+/**
+ * A reason that is ours to show on screen. Anything else that goes wrong while a source is read,
+ * a provider's own message among it, is shown as [UNREADABLE].
+ */
+internal class Refused(message: String) : IllegalStateException(message)
 
 /**
  * The chats a file or text is being prepared or sent to, for the whole process: a recreated screen,
@@ -98,16 +105,21 @@ internal object Captures {
  * asFile keeps the bytes, the type and the name; otherwise a picture becomes a JPEG of at most
  * 2048 pixels on its long side, turned upright, and a video keeps its bytes.
  */
-fun prepare(context: Context, uri: Uri, asFile: Boolean, maxBytes: Long = Long.MAX_VALUE): Prepared {
+fun prepare(context: Context, uri: Uri, asFile: Boolean, maxBytes: Long = Long.MAX_VALUE): Prepared =
+    prepare(context, uri, asFile, maxBytes, null)
+
+/** With a guard, what is read counts against its budget, and it can stop the copy at any time. */
+internal fun prepare(context: Context, uri: Uri, asFile: Boolean, maxBytes: Long, guard: CopyGuard?): Prepared {
     // A picker hands out content. Another scheme would be a path into the app's own files.
-    if (uri.scheme != ContentResolver.SCHEME_CONTENT) throw IllegalStateException(UNREADABLE)
+    if (uri.scheme != ContentResolver.SCHEME_CONTENT || guard?.stopped == true) throw Refused(UNREADABLE)
     val resolver = context.contentResolver
     val (label, declared) = describe(resolver, uri)
     if (declared > maxBytes) throw tooLarge(context, maxBytes)
+    if (guard != null && declared > guard.bytesLeft) throw guard.overBudget(context)
 
     val copy = Captures.create(context)
     try {
-        copyBounded(resolver, uri, copy, maxBytes, context)
+        copyBounded(resolver, uri, copy, maxBytes, context, guard)
         val mime = mimeOf(resolver, uri, label).let { if (it == OCTET_STREAM && !asFile) sniffed(copy) ?: it else it }
         val name = safeFileName(label)
         return when {
@@ -118,7 +130,8 @@ fun prepare(context: Context, uri: Uri, asFile: Boolean, maxBytes: Long = Long.M
         }
     } catch (e: Throwable) {
         Captures.drop(copy)
-        throw e
+        // What a source says about itself is not shown.
+        throw if (e is RuntimeException && e !is Refused) Refused(UNREADABLE) else e
     }
 }
 
@@ -133,34 +146,108 @@ private fun describe(resolver: ContentResolver, uri: Uri): Pair<String, Long> = 
 }.getOrNull() ?: ("" to -1L)
 
 private fun tooLarge(context: Context, maxBytes: Long) =
-    IllegalStateException("This file is too large. The limit is ${Formatter.formatShortFileSize(context, maxBytes)}")
+    Refused("This file is too large. The limit is ${Formatter.formatShortFileSize(context, maxBytes)}")
 
 /** One byte past the limit shows a file that is larger than it said. */
-private fun copyBounded(resolver: ContentResolver, uri: Uri, to: File, maxBytes: Long, context: Context) {
+private fun copyBounded(
+    resolver: ContentResolver,
+    uri: Uri,
+    to: File,
+    maxBytes: Long,
+    context: Context,
+    guard: CopyGuard?,
+) {
     val copied = try {
-        val input = resolver.openInputStream(uri) ?: throw IllegalStateException(UNREADABLE)
-        input.use { source ->
-            to.outputStream().use { out ->
-                val buffer = ByteArray(64 * 1024)
-                var total = 0L
-                while (true) {
-                    val read = source.read(buffer)
-                    if (read < 0) break
-                    total += read
-                    if (total > maxBytes) throw tooLarge(context, maxBytes)
-                    out.write(buffer, 0, read)
+        val input = resolver.openInputStream(uri) ?: throw Refused(UNREADABLE)
+        // Closing the stream from the guard is what ends a read that does not return.
+        val watch = guard?.watching(input)
+        try {
+            input.use { source ->
+                to.outputStream().use { out ->
+                    val buffer = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val read = source.read(buffer)
+                        if (read < 0) break
+                        total += read
+                        if (total > maxBytes) throw tooLarge(context, maxBytes)
+                        guard?.read(read, context)
+                        out.write(buffer, 0, read)
+                    }
+                    // A read that ended because the guard closed the stream is not the end of the file.
+                    if (guard?.stopped == true) throw Refused(UNREADABLE)
+                    total
                 }
-                total
             }
+        } finally {
+            watch?.cancel(false)
         }
     } catch (e: IOException) {
-        throw IllegalStateException(UNREADABLE)
+        throw Refused(UNREADABLE)
     } catch (e: SecurityException) {
-        throw IllegalStateException(UNREADABLE)
+        throw Refused(UNREADABLE)
     } catch (e: IllegalArgumentException) {
-        throw IllegalStateException(UNREADABLE)
+        throw Refused(UNREADABLE)
     }
-    if (copied == 0L) throw IllegalStateException("This file is empty")
+    if (copied == 0L) throw Refused("This file is empty")
+}
+
+/**
+ * What one share may copy in all, and how it is stopped. bytesLeft is spent by the copying thread; a
+ * read that makes no progress for stallMS is ended by closing its stream, and so is a copy whose
+ * screen has been left. Either way the read fails and the copy is deleted.
+ */
+internal class CopyGuard(private val stallMS: Long) {
+    @Volatile
+    var bytesLeft = Long.MAX_VALUE
+
+    private var limit = Long.MAX_VALUE
+
+    @Volatile
+    var stopped = false
+        private set
+
+    @Volatile
+    private var stream: java.io.Closeable? = null
+
+    @Volatile
+    private var progressAt = SystemClock.elapsedRealtime()
+
+    fun budget(bytes: Long) {
+        limit = bytes
+        bytesLeft = bytes
+    }
+
+    fun overBudget(context: Context) =
+        Refused("This is too large to share at once. The limit is ${Formatter.formatShortFileSize(context, limit)}")
+
+    /** Counts what was read, and fails the copy that goes past the budget. */
+    fun read(bytes: Int, context: Context) {
+        progressAt = SystemClock.elapsedRealtime()
+        bytesLeft -= bytes
+        if (bytesLeft < 0) throw overBudget(context)
+    }
+
+    /** Ends a read that is blocked, now and for every later one. */
+    fun stop() {
+        stopped = true
+        runCatching { stream?.close() }
+    }
+
+    fun watching(input: java.io.Closeable): java.util.concurrent.ScheduledFuture<*> {
+        stream = input
+        progressAt = SystemClock.elapsedRealtime()
+        if (stopped) stop()
+        val every = maxOf(50L, stallMS / 4)
+        return watchdog.scheduleWithFixedDelay({
+            if (SystemClock.elapsedRealtime() - progressAt > stallMS) stop()
+        }, every, every, java.util.concurrent.TimeUnit.MILLISECONDS)
+    }
+
+    private companion object {
+        val watchdog: java.util.concurrent.ScheduledExecutorService =
+            java.util.concurrent.Executors.newSingleThreadScheduledExecutor { Thread(it, "copy-watchdog").apply { isDaemon = true } }
+    }
 }
 
 private const val OCTET_STREAM = "application/octet-stream"
@@ -182,7 +269,7 @@ private fun mimeOf(resolver: ContentResolver, uri: Uri, name: String): String {
 private fun photo(context: Context, from: File, name: String): Prepared {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(from.path, bounds)
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IllegalStateException("This picture cannot be read")
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw Refused("This picture cannot be read")
     // The biggest step down that still leaves the long side at 2048 or more; the rest is a scale.
     var sample = 1
     while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= LONG_EDGE) sample *= 2
@@ -190,7 +277,7 @@ private fun photo(context: Context, from: File, name: String): Prepared {
         BitmapFactory.decodeFile(from.path, BitmapFactory.Options().apply { inSampleSize = sample })
     } catch (e: OutOfMemoryError) {
         null
-    } ?: throw IllegalStateException("This picture cannot be read")
+    } ?: throw Refused("This picture cannot be read")
 
     val orientation = runCatching {
         ExifInterface(from.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
@@ -213,7 +300,7 @@ private fun photo(context: Context, from: File, name: String): Prepared {
         var upright = try {
             Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
         } catch (e: OutOfMemoryError) {
-            throw IllegalStateException("This picture is too large to send as a picture")
+            throw Refused("This picture is too large to send as a picture")
         }
         if (upright !== decoded) decoded.recycle()
         // A JPEG has no transparency: it would turn black.
@@ -227,7 +314,7 @@ private fun photo(context: Context, from: File, name: String): Prepared {
         val width = upright.width
         val height = upright.height
         upright.recycle()
-        if (!written) throw IllegalStateException("This picture cannot be prepared")
+        if (!written) throw Refused("This picture cannot be prepared")
         return Prepared(out.path, MediaKind.PHOTO, "image/jpeg", jpegName(name), width, height)
     } catch (e: Throwable) {
         Captures.drop(out)

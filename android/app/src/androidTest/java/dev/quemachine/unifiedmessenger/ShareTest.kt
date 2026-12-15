@@ -37,6 +37,8 @@ class ShareTest {
 
     @After
     fun cleanUp() {
+        Share.stallMS = 30_000L
+        Share.totalBytes = null
         made.forEach { it.delete() }
         captures().forEach { it.delete() }
     }
@@ -227,17 +229,171 @@ class ShareTest {
             eventually { assertEquals("This file cannot be read", shownError(scenario)) }
             onView(withText("Carol Example")).check(doesNotExist())
         }
-        // What another app names that is ours is no share.
-        val ours = FileProvider.getUriForFile(
-            context, "${context.packageName}.media",
-            File(context.filesDir, "engine/media/own").apply { parentFile!!.mkdirs(); writeText("own"); made += this },
-        )
-        open(sharing(ours)).use { scenario ->
-            eventually { assertEquals("This file cannot be read", shownError(scenario)) }
+        settles()
+        assertEquals(emptyList<FakeSource.SentFile>(), source.sentFiles)
+        assertEquals(emptyList<File>(), captures())
+    }
+
+    /** A file of the app's own provider, which another app has no business naming. */
+    private fun ours(): Uri = FileProvider.getUriForFile(
+        context, "${context.packageName}.media",
+        File(context.filesDir, "engine/media/own").apply { parentFile!!.mkdirs(); writeText("own"); made += this },
+    )
+
+    /** Shared, it shows the error, and nothing is copied, listed or sent. */
+    private fun refused(vararg uris: Uri, said: String = "This file cannot be read") {
+        open(sharing(*uris)).use { scenario ->
+            eventually { assertEquals(said, shownError(scenario)) }
+            onView(withText("Carol Example")).check(doesNotExist())
         }
         settles()
         assertEquals(emptyList<FakeSource.SentFile>(), source.sentFiles)
         assertEquals(emptyList<File>(), captures())
+    }
+
+    @Test
+    fun ownFilesAreNotShared() = refused(ours())
+
+    @Test
+    fun ownFilesWithUserInformationAreNotShared() {
+        // The system looks the provider up by what follows the "@".
+        val uri = ours().let { it.buildUpon().encodedAuthority("0@" + it.authority).build() }
+        refused(uri)
+    }
+
+    @Test
+    fun ownFilesInCapitalsAreNotShared() {
+        val uri = ours().let { it.buildUpon().encodedAuthority(it.authority!!.uppercase()).build() }
+        refused(uri)
+    }
+
+    @Test
+    fun aFileAddressIsNotShared() = refused(Uri.fromFile(File(context.filesDir, "engine/media/own")))
+
+    @Test
+    fun whatAProviderSaysIsNotShown() = refused(shared("boom-a.bin", "x".toByteArray()))
+
+    @Test
+    fun aReadThatStandsStillIsGivenUp() {
+        Share.stallMS = 1000
+        val started = SystemClock.elapsedRealtime()
+        open(sharing(shared("stall-a.bin", "x".toByteArray()))).use { scenario ->
+            eventually { assertEquals("This file cannot be read", shownError(scenario)) }
+            // The source would have ended by itself after 4 seconds, with nothing, which says something else.
+            assertTrue(SystemClock.elapsedRealtime() - started < 3500)
+            assertEquals(emptyList<File>(), captures())
+        }
+        assertEquals(emptyList<FakeSource.SentFile>(), source.sentFiles)
+    }
+
+    @Test
+    fun aSlowReadThatKeepsMovingIsKept() {
+        Share.stallMS = 1000
+        open(sharing(shared("drip-a.bin", "x".toByteArray()))).use {
+            // It takes 3 seconds, which is more than the time a read may stand still.
+            shows("Carol Example")
+            assertEquals(30L, captures().single().length())
+        }
+    }
+
+    @Test
+    fun leavingDuringACopyStopsIt() {
+        val scenario = open(sharing(shared("stall-a.bin", "x".toByteArray())))
+        eventually { assertEquals(1, captures().size) }
+        val left = SystemClock.elapsedRealtime()
+        scenario.close()
+        // At once, and not when the read ends, which it does after 4 seconds.
+        eventually { assertEquals(emptyList<File>(), captures()) }
+        assertTrue(SystemClock.elapsedRealtime() - left < 2500)
+    }
+
+    @Test
+    fun itemsThatAreTooLargeTogetherSendNothing() {
+        Share.totalBytes = 100
+        val uris = (1..3).map { shared("$it.bin", ByteArray(40) { 1 }) }
+        refused(*uris.toTypedArray(), said = "This is too large to share at once. The limit is 100 B")
+    }
+
+    @Test
+    fun aSourceThatUnderstatesItsSizeIsStillBounded() {
+        Share.totalBytes = 100
+        val uris = (1..3).map { shared("liar-$it.bin", ByteArray(40) { 1 }) }
+        refused(*uris.toTypedArray(), said = "This is too large to share at once. The limit is 100 B")
+    }
+
+    @Test
+    fun aSecondShareWhileOneIsOpenStartsNoCopy() {
+        useFake(engine, source)
+        ActivityScenario.launch<ShareActivity>(sharing(shared("one.txt", "one".toByteArray()))).use {
+            shows("Carol Example")
+            assertEquals(1, captures().size)
+            // In a task of its own: a scenario clears the task, and the first screen with it.
+            val monitor = instrumentation.addMonitor(ShareActivity::class.java.name, null, false)
+            try {
+                context.startActivity(
+                    sharing(shared("two.txt", "two".toByteArray()))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK),
+                )
+                val second = monitor.waitForActivityWithTimeout(10_000)!!
+                eventually {
+                    var said = ""
+                    instrumentation.runOnMainSync { said = second.findViewById<TextView>(R.id.error).text.toString() }
+                    assertTrue(said, said.contains("Another share is still open"))
+                }
+                settles()
+                assertEquals(1, captures().size)
+                instrumentation.runOnMainSync { second.finish() }
+            } finally {
+                instrumentation.removeMonitor(monitor)
+            }
+            // The first is as it was, and nothing was sent.
+            shows("Carol Example")
+            assertEquals(1, captures().size)
+        }
+        assertEquals(emptyList<FakeSource.SentFile>(), source.sentFiles)
+    }
+
+    @Test
+    fun theWholeTextIsShownBeforeItIsSent() {
+        val text = "word ".repeat(100) + "THE END"
+        open(sharingText("  \n$text \n")).use {
+            choose("Carol Example")
+            // Not cut, and not with the spaces that were round it: what is shown is what is sent.
+            eventually { onView(withText(text)).inRoot(isDialog()).check(matches(isDisplayed())) }
+            confirm()
+            eventually { assertEquals(listOf("c1" to text), source.sent) }
+        }
+    }
+
+    @Test
+    fun aTextThatIsTooLongIsNotShared() {
+        open(sharingText("x".repeat(MAX_TEXT + 1))).use { scenario ->
+            eventually { assertTrue(shownError(scenario).contains("at most $MAX_TEXT characters")) }
+            onView(withText("Carol Example")).check(doesNotExist())
+        }
+        assertEquals(emptyList<Pair<String, String>>(), source.sent)
+    }
+
+    @Test
+    fun aChatThatIsBeingSentToKeepsTheShareWaiting() {
+        val key = ChatKey("fake", "c1")
+        open(sharing(shared("notes.txt", "some notes".toByteArray()))).use { scenario ->
+            shows("Carol Example")
+            instrumentation.runOnMainSync { assertTrue(Sending.claim(key)) }
+            try {
+                choose("Carol Example")
+                confirm()
+                eventually { assertTrue(shownError(scenario), shownError(scenario).contains("already being sent")) }
+                settles()
+                assertEquals(emptyList<FakeSource.SentFile>(), source.sentFiles)
+            } finally {
+                instrumentation.runOnMainSync { Sending.release(key) }
+            }
+            // It is still there to be sent.
+            choose("Carol Example")
+            confirm()
+            eventually { assertEquals(1, source.sentFiles.size) }
+        }
     }
 
     @Test
