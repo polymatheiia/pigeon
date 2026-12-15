@@ -37,7 +37,7 @@ func open(t *testing.T) *Store {
 
 func messages(t *testing.T, s *Store, chatID string) []Message {
 	t.Helper()
-	got, err := s.Messages(ctx, chatID, math.MaxInt64, 100)
+	got, err := s.Messages(ctx, chatID, math.MaxInt64, "", 100)
 	require.NoError(t, err)
 	return got
 }
@@ -112,7 +112,7 @@ func TestMessagesPageOldestFirst(t *testing.T) {
 	for i, id := range []string{"a", "b", "c", "d"} {
 		insert(t, s, Message{ID: id, ChatID: "c1", TimestampMS: int64(100 * (i + 1))})
 	}
-	got, err := s.Messages(ctx, "c1", 400, 2)
+	got, err := s.Messages(ctx, "c1", 400, "", 2)
 	require.NoError(t, err)
 	require.Len(t, got, 2)
 	require.Equal(t, []string{"b", "c"}, []string{got[0].ID, got[1].ID})
@@ -604,4 +604,27 @@ func TestTouchMediaMakesViewedFilesTheNewest(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"/cache/unseen"}, paths)
 	require.NoError(t, s.TouchMedia(ctx, nil, 11), "an empty list is fine")
+}
+
+func TestMessagesPageThroughSameMillisecond(t *testing.T) {
+	s := open(t)
+	// Five messages the network stamped alike, then one older.
+	insert(t, s, Message{ID: "a", ChatID: "c1", TimestampMS: 100})
+	for _, id := range []string{"b", "c", "d", "e", "f"} {
+		insert(t, s, Message{ID: id, ChatID: "c1", TimestampMS: 200})
+	}
+	var seen []string
+	beforeMS, beforeID := int64(math.MaxInt64), ""
+	for {
+		page, err := s.Messages(ctx, "c1", beforeMS, beforeID, 2)
+		require.NoError(t, err)
+		if len(page) == 0 {
+			break
+		}
+		for i := len(page) - 1; i >= 0; i-- {
+			seen = append(seen, page[i].ID)
+		}
+		beforeMS, beforeID = page[0].TimestampMS, page[0].ID
+	}
+	require.Equal(t, []string{"f", "e", "d", "c", "b", "a"}, seen, "no message is skipped at a page boundary")
 }

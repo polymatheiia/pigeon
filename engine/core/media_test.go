@@ -146,7 +146,7 @@ func TestConvertedShareStaysLabel(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	messages, err := e.Messages(ctx, string(portal.MXID), 0)
+	messages, err := e.Messages(ctx, string(portal.MXID), 0, "")
 	require.NoError(t, err)
 	require.Len(t, messages, 2)
 	for _, message := range messages {
@@ -196,7 +196,7 @@ func TestEncryptedAlbumPhotosKeepTheirOwnReference(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	messages, err := e.Messages(ctx, string(portal.MXID), 0)
+	messages, err := e.Messages(ctx, string(portal.MXID), 0, "")
 	require.NoError(t, err)
 	require.Len(t, messages, 2)
 	for i, message := range messages {

@@ -79,7 +79,7 @@ func loggedInWithChat(t *testing.T) (*Session, *fakenet.Network, *listener, stri
 
 func messages(t *testing.T, s *Session, chatID string) []object {
 	t.Helper()
-	payload, err := s.Messages(chatID, 0)
+	payload, err := s.Messages(chatID, 0, "")
 	return decode[[]object](t, payload, err)
 }
 
@@ -120,7 +120,7 @@ func TestEmptyListsAreArrays(t *testing.T) {
 	chats, err := s.Chats()
 	require.NoError(t, err)
 	require.Equal(t, "[]", chats)
-	none, err := s.Messages("!nothing:local", 0)
+	none, err := s.Messages("!nothing:local", 0, "")
 	require.NoError(t, err)
 	require.Equal(t, "[]", none)
 }

@@ -277,13 +277,14 @@ func (e *Engine) Chats(ctx context.Context) ([]store.Chat, error) {
 	return chats, nil
 }
 
-// Messages returns a page of stored messages older than beforeMS, oldest first.
+// Messages returns a page of stored messages before the one with time beforeMS and
+// ID beforeID (an empty ID: strictly older than beforeMS), oldest first.
 // Zero or less means the newest page.
-func (e *Engine) Messages(ctx context.Context, chatID string, beforeMS int64) ([]store.Message, error) {
+func (e *Engine) Messages(ctx context.Context, chatID string, beforeMS int64, beforeID string) ([]store.Message, error) {
 	if beforeMS <= 0 {
 		beforeMS = math.MaxInt64
 	}
-	return e.st.Messages(ctx, chatID, beforeMS, pageSize)
+	return e.st.Messages(ctx, chatID, beforeMS, beforeID, pageSize)
 }
 
 func (e *Engine) portal(ctx context.Context, chatID string) (*bridgev2.Portal, error) {
@@ -436,7 +437,7 @@ func (e *Engine) MarkRead(ctx context.Context, chatID string) error {
 	if err != nil {
 		return err
 	}
-	messages, err := e.Messages(ctx, chatID, 0)
+	messages, err := e.Messages(ctx, chatID, 0, "")
 	if err != nil {
 		return err
 	}

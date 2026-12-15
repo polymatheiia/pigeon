@@ -433,12 +433,15 @@ func (s *Store) ReplaceFailed(ctx context.Context, oldID, newID string, timestam
 	return claimed && err == nil, err
 }
 
-// Messages returns up to limit messages older than beforeMS, oldest first.
-func (s *Store) Messages(ctx context.Context, chatID string, beforeMS int64, limit int) ([]Message, error) {
+// Messages returns up to limit messages before the one with timestamp beforeMS
+// and ID beforeID, oldest first. Messages are ordered by time, then ID, so one
+// the network stamped like its neighbour is still reached. An empty beforeID
+// means everything strictly older than beforeMS.
+func (s *Store) Messages(ctx context.Context, chatID string, beforeMS int64, beforeID string, limit int) ([]Message, error) {
 	rows, err := s.db.Query(ctx, messageQuery+`
-		WHERE chat_id = $1 AND timestamp_ms < $2
-		ORDER BY timestamp_ms DESC, id DESC LIMIT $3
-	`, chatID, beforeMS, limit)
+		WHERE chat_id = $1 AND (timestamp_ms < $2 OR (timestamp_ms = $2 AND id < $3))
+		ORDER BY timestamp_ms DESC, id DESC LIMIT $4
+	`, chatID, beforeMS, beforeID, limit)
 	messages, err := dbutil.NewRowIterWithError(rows, scanMessage, err).AsList()
 	slices.Reverse(messages)
 	return messages, err

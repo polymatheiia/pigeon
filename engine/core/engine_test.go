@@ -71,7 +71,7 @@ func onlyChat(t *testing.T, e *Engine) store.Chat {
 
 func messages(t *testing.T, e *Engine, chatID string) []store.Message {
 	t.Helper()
-	list, err := e.Messages(ctx, chatID, 0)
+	list, err := e.Messages(ctx, chatID, 0, "")
 	require.NoError(t, err)
 	return list
 }
