@@ -210,7 +210,9 @@ class TdClientTest {
         assertNotNull(wire.sent[1].get("@extra"))
         assertTrue(wire.sent[0].get("@extra") != wire.sent[1].get("@extra"))
 
-        // A request nobody waits for does not turn its answer into an update.
+        // A request nobody waits for does not turn its answer into an update. The error call's own two updates
+        // come before and after its answer, so they are waited for first: late, they would be counted below.
+        eventually { assertEquals(4, updates.size) }
         updates.clear()
         real.send(obj("setOption"))
         eventually { assertEquals(2, updates.size) }
