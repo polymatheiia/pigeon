@@ -53,8 +53,14 @@ func Open(dataDir string, key []byte, l Listener) (*Session, error) {
 }
 
 func open(dataDir string, key []byte, l Listener, network bridgev2.NetworkConnector) (*Session, error) {
+	return openWith(dataDir, key, l, network, nil)
+}
+
+// openWith opens an engine of a network with its profile, which tags the events
+// it sends. It is also the seam of the tests.
+func openWith(dataDir string, key []byte, l Listener, network bridgev2.NetworkConnector, profile *core.Profile) (*Session, error) {
 	// The bytes belong to the caller again once this call returns.
-	cfg := core.Config{DataDir: dataDir, Key: bytes.Clone(key), Network: network}
+	cfg := core.Config{DataDir: dataDir, Key: bytes.Clone(key), Network: network, Profile: profile}
 	emit := func(localmatrix.Event) {}
 	if l != nil {
 		emit = func(event localmatrix.Event) {
@@ -131,6 +137,19 @@ func (s *Session) SubmitInput(payload string) (string, error) {
 		return "", err
 	}
 	return stepJSON(s.engine.SubmitInput(context.Background(), input))
+}
+
+// WaitLogin waits for the owner to enter the code that the last step showed
+// on the phone, and returns the next step. It returns by itself after a few
+// minutes; the app sets no timeout, as cancelling would end the login.
+func (s *Session) WaitLogin() (string, error) {
+	return stepJSON(s.engine.WaitLogin(context.Background()))
+}
+
+// AccountName returns the phone number of the login as "+" and the digits, or ""
+// when there is none or the account is not named by a number.
+func (s *Session) AccountName() string {
+	return s.engine.AccountName(context.Background())
 }
 
 // HistorySetUp reports whether the login can load encrypted history.
