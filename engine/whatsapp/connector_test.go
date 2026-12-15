@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.mau.fi/whatsmeow/types"
 
 	"unifiedmessenger/engine/core"
 	"unifiedmessenger/engine/whatsapp"
@@ -41,6 +42,20 @@ func TestConfigAvoidsUnpacedTraffic(t *testing.T) {
 	assert.False(t, config.HistorySync.BackwardsOnDemand)
 	assert.False(t, config.HistorySync.RequestFullSync)
 	assert.True(t, config.DisableViewOnce)
+	// The client would otherwise go on connecting beyond the engine's limit.
+	assert.False(t, config.InitialAutoReconnect)
+}
+
+// Names show as they are; upstream appends " (WA)" to every one.
+func TestNamesHaveNoSuffix(t *testing.T) {
+	_, config, err := whatsapp.New()
+	require.NoError(t, err)
+	jid := types.NewJID("15550100002", types.DefaultUserServer)
+
+	assert.Equal(t, "Bob Smith", config.FormatDisplayname(jid, "", types.ContactInfo{FullName: "Bob Smith", PushName: "bobby"}))
+	assert.Equal(t, "bobby", config.FormatDisplayname(jid, "", types.ContactInfo{PushName: "bobby"}))
+	assert.Equal(t, "+15550100002", config.FormatDisplayname(jid, "", types.ContactInfo{}))
+	assert.Equal(t, "Unknown user", config.FormatDisplayname(types.NewJID("123", types.HiddenUserServer), "", types.ContactInfo{}))
 }
 
 func TestPhoneFlowOffered(t *testing.T) {
