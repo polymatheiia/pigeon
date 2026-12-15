@@ -40,6 +40,7 @@ class TelegramSession(
 ) {
     private val worker = Executors.newSingleThreadExecutor { task -> Thread(task, "telegram-session").apply { isDaemon = true } }
     private val listeners = CopyOnWriteArrayList<(TgAuthState) -> Unit>()
+    private val updateListeners = CopyOnWriteArrayList<(JSONObject) -> Unit>()
     private val closed = AtomicBoolean()
 
     // Only touched on the worker thread.
@@ -68,6 +69,19 @@ class TelegramSession(
 
     fun unlisten(l: (TgAuthState) -> Unit) {
         listeners.remove(l)
+    }
+
+    /**
+     * Calls [l] with every update that is not about authorization, in order, on the session's thread. It must
+     * not wait for an answer from TDLib (that would stop the thread that delivers answers' follow-ups): a
+     * listener that needs a call hands it to a thread of its own.
+     */
+    fun onUpdate(l: (JSONObject) -> Unit) {
+        updateListeners.add(l)
+    }
+
+    fun offUpdate(l: (JSONObject) -> Unit) {
+        updateListeners.remove(l)
     }
 
     /** Why Telegram stopped, until the next login completes. "" while running or when it never ran. */
@@ -154,7 +168,16 @@ class TelegramSession(
     private fun accepting(state: TgAuth) = !finished && !closed.get() && auth.auth == state
 
     private fun handle(update: JSONObject) {
-        if (update.optString("@type") != "updateAuthorizationState") return
+        if (update.optString("@type") != "updateAuthorizationState") {
+            for (l in updateListeners) {
+                try {
+                    l(update)
+                } catch (e: Exception) {
+                    // A listener's failure is its own.
+                }
+            }
+            return
+        }
         val state = update.optJSONObject("authorization_state") ?: return
         val type = state.optString("@type")
         if (finished) {
