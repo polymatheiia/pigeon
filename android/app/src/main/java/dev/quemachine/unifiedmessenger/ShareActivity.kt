@@ -16,6 +16,12 @@ import java.util.UUID
 /** The most items one share takes. More is an error and nothing is copied or sent. */
 internal const val MAX_SHARED = 10
 
+/**
+ * The longest text one share takes. The owner is shown all of it before it is sent, so a longer one
+ * is refused instead of being shown in part.
+ */
+internal const val MAX_TEXT = 20_000
+
 private const val TOKEN = "share"
 
 /**
@@ -44,19 +50,24 @@ internal class Share private constructor(val token: String, val text: String?) {
     private var sent = 0
     private var target: ChatKey? = null
     private var discarded = false
+    private val guard = CopyGuard(stallMS)
 
     /** The screen that shows it, if there is one. */
     var listener: (() -> Unit)? = null
 
     private val total get() = if (text != null) 1 else items.size
 
-    /** What is shared, for the owner to read. */
-    val summary: String
+    /** What is shared, in a few words. */
+    val label: String
         get() = when {
-            text != null -> text.trim().let { if (it.length > 200) it.take(200) + "..." else it }
+            text != null -> "this text"
             items.size == 1 -> items.single().name
             else -> "${items.size} items"
         }
+
+    /** Everything that will be sent, for the owner to read before it is: all of the text, or each name. */
+    val shown: String
+        get() = text ?: items.joinToString("\n") { it.name }
 
     private fun changed() = listener?.invoke()
 
@@ -71,10 +82,12 @@ internal class Share private constructor(val token: String, val text: String?) {
 
     private fun copy(app: Context, uris: List<Uri>) {
         Engine.call(app, { api ->
-            val limit = Engine.inbox(api).sources.maxOf { it.maxFileBytes }
+            // One budget for all of the items together.
+            val limit = totalBytes ?: Engine.inbox(api).sources.maxOf { it.maxFileBytes }
+            guard.budget(limit)
             val made = mutableListOf<Prepared>()
             try {
-                uris.map { prepare(app, it, asFile = false, maxBytes = limit).also(made::add) }
+                uris.map { prepare(app, it, asFile = false, maxBytes = limit, guard = guard).also(made::add) }
             } catch (e: Throwable) {
                 // Nothing is sent when one of them cannot be read: not even the ones that could.
                 made.forEach { Captures.drop(File(it.path)) }
@@ -93,14 +106,20 @@ internal class Share private constructor(val token: String, val text: String?) {
         }
     }
 
-    /** Sends what was shared to the chat, once. False if it is not ready, or this chat is being sent to. */
-    fun send(context: Context, chat: ChatKey): Boolean {
-        if (phase != Phase.READY || !Sending.claim(chat)) return false
+    enum class Started { YES, NOT_READY, BUSY }
+
+    /**
+     * Sends what was shared to the chat, once. NOT_READY if it is not at the point of being sent (a
+     * second tap finds it so); BUSY if something else is being sent to this chat, and then it stays ready.
+     */
+    fun send(context: Context, chat: ChatKey): Started {
+        if (phase != Phase.READY) return Started.NOT_READY
+        if (!Sending.claim(chat)) return Started.BUSY
         target = chat
         phase = Phase.SENDING
         step(context.applicationContext, chat)
         changed()
-        return true
+        return Started.YES
     }
 
     /** One item at a time; the next goes only after the one before it has been sent. */
@@ -139,6 +158,8 @@ internal class Share private constructor(val token: String, val text: String?) {
     fun discard() {
         discarded = true
         listener = null
+        // A copy that is still reading is ended now, not when its read returns.
+        guard.stop()
         items.drop(sent).forEach { Captures.drop(File(it.path)) }
         items = emptyList()
         all.remove(token)
@@ -147,22 +168,46 @@ internal class Share private constructor(val token: String, val text: String?) {
     companion object {
         private val all = mutableMapOf<String, Share>()
 
+        /** How long a read may make no progress before the copy is given up. Tests make it short. */
+        internal var stallMS = 30_000L
+
+        /** In place of the largest limit of the networks. For tests. */
+        internal var totalBytes: Long? = null
+
         fun find(token: String) = all[token]
 
         fun start(context: Context, uris: List<Uri>, text: String?): Share {
             val app = context.applicationContext
             val share = Share(UUID.randomUUID().toString(), text.takeIf { uris.isEmpty() })
+            // A share that nobody is looking at any more gives way; one that is open, or being sent, does not.
+            val others = all.values.toList()
+            val open = others.any { it.phase == Phase.COPYING || it.phase == Phase.SENDING || (it.phase == Phase.READY && it.listener != null) }
+            if (!open) others.filter { it.phase == Phase.READY }.forEach { it.discard() }
             all[share.token] = share
             when {
+                open -> share.fail("Another share is still open. Finish or cancel it first.")
+                text != null && uris.isEmpty() && text.length > MAX_TEXT ->
+                    share.fail("That text is too long to share: at most $MAX_TEXT characters")
                 uris.size > MAX_SHARED -> share.fail("That is too many items: at most $MAX_SHARED can be shared at once")
                 // Our own files are not something another app can ask to have sent.
-                uris.any { it.authority == "${app.packageName}.media" } -> share.fail(UNREADABLE)
+                uris.any { it.isOurs(app) } -> share.fail(UNREADABLE)
                 uris.isNotEmpty() -> share.copy(app, uris)
                 share.text != null -> share.phase = Phase.READY
                 else -> share.fail("There is nothing to share")
             }
             return share
         }
+    }
+}
+
+/**
+ * True for a URI of our own provider, however it is written: the authority may carry user information
+ * ("0@...") and capitals, and the system still finds the provider by it.
+ */
+private fun Uri.isOurs(context: Context): Boolean {
+    val ours = "${context.packageName}.media".lowercase()
+    return listOfNotNull(authority, encodedAuthority, host).any {
+        it.substringAfterLast('@').substringBefore(':').lowercase() == ours
     }
 }
 
@@ -237,7 +282,8 @@ class ShareActivity : Screen<ShareState>() {
     }
 
     private fun sharedText(): String? = try {
-        intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.takeIf { it.isNotBlank() }
+        // What is shown is what is sent, so the ends are trimmed once, here.
+        intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
     } catch (e: RuntimeException) {
         null
     }
@@ -268,7 +314,7 @@ class ShareActivity : Screen<ShareState>() {
         val share = share ?: return
         findViewById<TextView>(R.id.share_what).text = when (share.phase) {
             Share.Phase.COPYING -> "Getting what you are sharing..."
-            Share.Phase.READY -> "Choose a chat to send ${share.summary} to"
+            Share.Phase.READY -> "Choose a chat to send ${share.label} to"
             Share.Phase.SENDING -> "Sending..."
             Share.Phase.DONE -> "Sent"
             Share.Phase.FAILED -> "Not sent"
@@ -321,7 +367,7 @@ class ShareActivity : Screen<ShareState>() {
         confirming?.dismiss()
         confirming = AlertDialog.Builder(this)
             .setTitle("Send to ${chat.name.ifEmpty { "(no name)" }}?")
-            .setMessage(share.summary)
+            .setMessage(share.shown)
             .setPositiveButton("Send") { _, _ -> sendTo(chat) }
             .setNegativeButton("Cancel") { _, _ ->
                 // Nothing is sent, and the copies go.
@@ -346,6 +392,8 @@ class ShareActivity : Screen<ShareState>() {
         if (blocked(chat)) return
         failuresShown = false
         showError(null)
-        share.send(applicationContext, chat.key)
+        if (share.send(applicationContext, chat.key) == Share.Started.BUSY) {
+            showError(IllegalStateException("Something is already being sent to this chat. Try again in a moment."))
+        }
     }
 }
