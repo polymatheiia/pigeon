@@ -30,6 +30,50 @@ class FakeTd(script: FakeTd.() -> Unit = {}) : TdTransport {
     /** The requests of one type. */
     fun requests(type: String): List<JSONObject> = requests.filter { it.optString("@type") == type }
 
+    /** TDLib asking for its parameters, as it does right after a client is created. */
+    fun beginAuth() = update(authState("authorizationStateWaitTdlibParameters"))
+
+    /** Answers ok to the requests the session sends once TDLib has its parameters. */
+    fun acceptSetup() {
+        for (type in listOf("setTdlibParameters", "setOption", "setLogVerbosityLevel", "setAutoDownloadSettings")) on(type) { ok() }
+    }
+
+    /**
+     * A TDLib that logs in like the real one: parameters, then the phone number, then the code
+     * (a wrong one is answered PHONE_CODE_INVALID and changes nothing), then the two-step
+     * [password] when there is one (a wrong one is PASSWORD_HASH_INVALID), then Ready, and getMe.
+     */
+    fun scriptLogin(code: String = "12345", password: String? = null, codeLength: Int = 5, userID: Long = 42) {
+        acceptSetup()
+        on("setTdlibParameters") { update(authState("authorizationStateWaitPhoneNumber")); ok() }
+        on("setAuthenticationPhoneNumber") {
+            update(authState("authorizationStateWaitCode", "code_info" to obj("authenticationCodeInfo", "type" to obj("authenticationCodeTypeTelegramMessage", "length" to codeLength))))
+            ok()
+        }
+        on("checkAuthenticationCode") { request ->
+            when {
+                request.optString("code") != code -> error(400, "PHONE_CODE_INVALID")
+                password != null -> {
+                    update(authState("authorizationStateWaitPassword", "password_hint" to "your pet"))
+                    ok()
+                }
+                else -> {
+                    update(authState("authorizationStateReady"))
+                    ok()
+                }
+            }
+        }
+        on("checkAuthenticationPassword") { request ->
+            if (request.optString("password") != password) {
+                error(400, "PASSWORD_HASH_INVALID")
+            } else {
+                update(authState("authorizationStateReady"))
+                ok()
+            }
+        }
+        on("getMe") { user(userID, "Me") }
+    }
+
     init {
         script()
     }
