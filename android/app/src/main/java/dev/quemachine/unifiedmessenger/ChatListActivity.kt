@@ -78,6 +78,9 @@ class ChatListActivity : Screen<ChatListState>() {
                 Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")),
             )
         }
+        findViewById<Button>(R.id.new_chat).setOnClickListener {
+            startActivity(Intent(this, NewChatActivity::class.java))
+        }
         findViewById<Button>(R.id.show_log).setOnClickListener {
             startActivity(Intent(this, LogActivity::class.java))
         }
@@ -142,7 +145,7 @@ class ChatListActivity : Screen<ChatListState>() {
     }
 }
 
-private class ChatAdapter(context: Context) : ArrayAdapter<Chat>(context, R.layout.chat_row) {
+internal class ChatAdapter(context: Context) : ArrayAdapter<Chat>(context, R.layout.chat_row) {
     var labels = emptyMap<String, String>()
 
     override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
@@ -150,7 +153,7 @@ private class ChatAdapter(context: Context) : ArrayAdapter<Chat>(context, R.layo
         val chat = getItem(position)!!
         val weight = Typeface.defaultFromStyle(if (chat.unread) Typeface.BOLD else Typeface.NORMAL)
         view.findViewById<TextView>(R.id.name).apply {
-            text = chat.name.ifEmpty { "(no name)" }
+            text = chat.name.ifEmpty { UNNAMED }
             typeface = weight
         }
         view.findViewById<TextView>(R.id.preview).apply {

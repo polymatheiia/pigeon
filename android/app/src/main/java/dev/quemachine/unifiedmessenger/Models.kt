@@ -19,6 +19,23 @@ data class Chat(
     val request: Boolean = false,
 )
 
+enum class MediaKind { PHOTO, VIDEO, VOICE, AUDIO, FILE }
+
+/** A message's file. path is empty until the file is on the phone. width, height and durationMS are 0 where unknown. */
+data class Media(
+    val kind: MediaKind,
+    val name: String,
+    val mime: String,
+    val size: Long,
+    val path: String,
+    val width: Int = 0,
+    val height: Int = 0,
+    val durationMS: Long = 0,
+)
+
+/** Someone a search found. */
+data class Person(val id: String, val name: String)
+
 data class Message(
     val id: String,
     val senderName: String,
@@ -26,6 +43,7 @@ data class Message(
     val status: String,
     val timestampMS: Long,
     val fromMe: Boolean,
+    val media: Media? = null,
 )
 
 data class Cookie(val id: String, val name: String, val domain: String, val required: Boolean)
@@ -67,8 +85,23 @@ fun parseMessages(json: String): List<Message> = JSONArray(json).objects {
         it.getString("status"),
         it.getLong("timestampMS"),
         it.getBoolean("fromMe"),
+        it.optJSONObject("media")?.let(::parseMedia),
     )
 }
+
+/** A kind this app does not know is a file: it can still be opened. */
+private fun parseMedia(media: JSONObject) = Media(
+    MediaKind.entries.firstOrNull { it.name.equals(media.getString("kind"), ignoreCase = true) } ?: MediaKind.FILE,
+    media.getString("name"),
+    media.getString("mime"),
+    media.getLong("size"),
+    media.getString("path"),
+    media.optInt("width"),
+    media.optInt("height"),
+    media.optLong("durationMS"),
+)
+
+fun parsePeople(json: String): List<Person> = JSONArray(json).objects { Person(it.getString("id"), it.getString("name")) }
 
 fun parseStep(json: String): Step = JSONObject(json).let { step ->
     Step(

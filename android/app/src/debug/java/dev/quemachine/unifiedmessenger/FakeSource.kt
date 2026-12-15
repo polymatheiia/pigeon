@@ -1,6 +1,9 @@
 package dev.quemachine.unifiedmessenger
 
 import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** A second network with scripted contents, for tests. Debug builds only. */
 class FakeSource(override val network: String = "fake", override val label: String = "Fake") : Source {
@@ -10,10 +13,67 @@ class FakeSource(override val network: String = "fake", override val label: Stri
     var sendError: String? = null
     var sendStatus = "sent"
 
+    /** Makes fetch, retry, search, startChat or createGroup fail with this message. */
+    var fetchError: String? = null
+    var retryError: String? = null
+    var searchError: String? = null
+    var startError: String? = null
+    var groupError: String? = null
+
+    /** While set, a fetch waits for it to open, or for a cancel of its message. */
+    var fetchGate: CountDownLatch? = null
+
+    /** While set, a sendFile waits for it to open. */
+    var sendGate: CountDownLatch? = null
+
+    /** Makes retry keep the message's ID, which the engine does not. */
+    var retryKeepsID = false
+
+    /** While set, a retry waits for it to open. */
+    var retryGate: CountDownLatch? = null
+
+    /** What fetch reports as progress events, as done to total, before it ends. */
+    var fetchProgress = listOf<Pair<Long, Long>>()
+
+    /** Who a search finds. */
+    var people = listOf<Person>()
+    override var groupNotice = "not end-to-end encrypted"
+    override var maxFileBytes = 100_000_000L
+
     /** What happens between a send and its answer. */
     var whileSending: () -> Unit = {}
 
+    /** What a sendFile call was given. */
+    data class SentFile(
+        val chatID: String,
+        val path: String,
+        val kind: MediaKind,
+        val mime: String,
+        val name: String,
+        val width: Int,
+        val height: Int,
+        val durationMS: Long,
+    )
+
     val sent = mutableListOf<Pair<String, String>>()
+    val sentFiles = mutableListOf<SentFile>()
+    val retried = mutableListOf<String>()
+    val fetched = mutableListOf<String>()
+
+    /** The fetches that are running, the most there were at once, and whether one message was fetched twice at once. */
+    private val fetching = mutableSetOf<String>()
+    var mostFetching = 0
+        private set
+    var fetchedTwiceAtOnce = false
+        private set
+    val cancelled = mutableListOf<String>()
+
+    /** Every cancel call, kept even when the message is fetched again. */
+    val cancelCalls = mutableListOf<String>()
+    val searched = mutableListOf<String>()
+    val started = mutableListOf<String>()
+    val groups = mutableListOf<Pair<String, List<String>>>()
+    private var files = 0
     val markedRead = mutableListOf<String>()
     val accepted = mutableListOf<String>()
     val deleted = mutableListOf<String>()
@@ -35,9 +95,9 @@ class FakeSource(override val network: String = "fake", override val label: Stri
     }
 
     /** A message arriving while the app runs. */
-    fun deliver(chatID: String, id: String, body: String, timestampMS: Long, notify: Boolean = true) {
+    fun deliver(chatID: String, id: String, body: String, timestampMS: Long, notify: Boolean = true, media: Media? = null) {
         synchronized(this) {
-            add(chatID, Message(id, "Carol", body, "", timestampMS, false))
+            add(chatID, Message(id, "Carol", body, "", timestampMS, false, media))
             change(chatID) { it.copy(unread = true) }
         }
         announce("message", chatID, id, notify)
@@ -61,9 +121,15 @@ class FakeSource(override val network: String = "fake", override val label: Stri
         entries[chatID] = edit(entries.getValue(chatID))
     }
 
-    private fun announce(type: String, chatID: String, messageID: String = "", notify: Boolean = false) = emit(
+    private fun announce(
+        type: String,
+        chatID: String,
+        messageID: String = "",
+        notify: Boolean = false,
+        status: String = "",
+    ) = emit(
         JSONObject().put("type", type).put("network", network).put("chatID", chatID)
-            .put("messageID", messageID).put("notify", notify).toString(),
+            .put("messageID", messageID).put("notify", notify).put("status", status).toString(),
     )
 
     @Synchronized
@@ -89,6 +155,112 @@ class FakeSource(override val network: String = "fake", override val label: Stri
         announce("message", chatID, id)
         whileSending()
         return id
+    }
+
+    override fun sendFile(
+        chatID: String,
+        path: String,
+        kind: MediaKind,
+        mime: String,
+        name: String,
+        width: Int,
+        height: Int,
+        durationMS: Long,
+    ): String {
+        synchronized(this) { sentFiles.add(SentFile(chatID, path, kind, mime, name, width, height, durationMS)) }
+        sendGate?.let { check(it.await(10, TimeUnit.SECONDS)) { "the upload was never released" } }
+        sendError?.let { error(it) }
+        val id = synchronized(this) {
+            val id = "file-${++files}"
+            val media = Media(kind, name, mime, File(path).length(), path, width, height, durationMS)
+            add(chatID, Message(id, "", name, sendStatus, System.currentTimeMillis(), true, media))
+            id
+        }
+        announce("message", chatID, id)
+        whileSending()
+        return id
+    }
+
+    override fun retry(messageID: String): String {
+        synchronized(this) { retried.add(messageID) }
+        retryGate?.let { check(it.await(10, TimeUnit.SECONDS)) { "the retry was never released" } }
+        retryError?.let { error(it) }
+        val (chatID, id) = synchronized(this) {
+            val (chatID, list) = stored.entries.first { (_, list) -> list.any { it.id == messageID } }
+            val id = if (retryKeepsID) messageID else "retry-${retried.size}"
+            list.replaceAll { if (it.id == messageID) it.copy(id = id, status = sendStatus) else it }
+            chatID to id
+        }
+        announce("message", chatID, messageID)
+        return id
+    }
+
+    override fun fetch(messageID: String): String {
+        synchronized(this) {
+            fetched.add(messageID)
+            cancelled.remove(messageID)
+            if (!fetching.add(messageID)) fetchedTwiceAtOnce = true
+            mostFetching = maxOf(mostFetching, fetching.size)
+        }
+        try {
+            return fetchNow(messageID)
+        } finally {
+            synchronized(this) { fetching.remove(messageID) }
+        }
+    }
+
+    private fun fetchNow(messageID: String): String {
+        fetchProgress.forEach { (done, total) -> announce("progress", "", messageID, status = "$done/$total") }
+        fetchGate?.let { gate ->
+            while (!gate.await(10, TimeUnit.MILLISECONDS)) {
+                check(synchronized(this) { messageID !in cancelled }) { "cancelled" }
+            }
+        }
+        fetchError?.let { error(it) }
+        val (chatID, path) = synchronized(this) {
+            val (chatID, list) = stored.entries.first { (_, list) -> list.any { it.id == messageID } }
+            var path = ""
+            list.replaceAll {
+                if (it.id != messageID) it else {
+                    val media = it.media!!
+                    path = media.path.ifEmpty { "/fake/media/$messageID" }
+                    it.copy(media = media.copy(path = path))
+                }
+            }
+            chatID to path
+        }
+        announce("message", chatID, messageID)
+        return path
+    }
+
+    @Synchronized
+    override fun cancel(messageID: String) {
+        cancelled.add(messageID)
+        cancelCalls.add(messageID)
+    }
+
+    override fun search(query: String): List<Person> {
+        synchronized(this) { searched.add(query) }
+        searchError?.let { error(it) }
+        return people.filter { query.isNotBlank() && it.name.contains(query.trim(), ignoreCase = true) }
+    }
+
+    override fun startChat(personID: String): String {
+        synchronized(this) { started.add(personID) }
+        startError?.let { error(it) }
+        return synchronized(this) {
+            addChat("chat-$personID", people.firstOrNull { it.id == personID }?.name ?: personID)
+            "chat-$personID"
+        }
+    }
+
+    override fun createGroup(name: String, personIDs: List<String>): String {
+        synchronized(this) { groups.add(name to personIDs) }
+        groupError?.let { error(it) }
+        return synchronized(this) {
+            addChat("group-${groups.size}", name, isGroup = true)
+            "group-${groups.size}"
+        }
     }
 
     @Synchronized

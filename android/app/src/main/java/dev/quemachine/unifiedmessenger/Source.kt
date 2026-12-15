@@ -1,8 +1,15 @@
 package dev.quemachine.unifiedmessenger
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 private const val MESSENGER = "messenger"
+
+/** What a failed createGroup's message starts with when the group may be on the network already. */
+const val GROUP_MAYBE_CREATED = "group-maybe-created:"
+
+/** True after a createGroup that may have made the group: asking again could make a second one. */
+fun Throwable.groupMaybeCreated() = message?.startsWith(GROUP_MAYBE_CREATED) == true
 
 /** Why a network is not connected, if it is not. */
 data class SourceState(val stopped: String = "", val reconnectable: Boolean = false, val waitingUntilMS: Long = 0)
@@ -35,6 +42,46 @@ interface Source {
 
     /** Returns the sent message's ID. */
     fun send(chatID: String, text: String): String
+
+    /**
+     * Sends the file at path once and returns the sent message's ID. It returns once the
+     * engine has copied the file and queued the message, which is pending: the upload
+     * runs after that, and the message's status says how it ended. The copy takes
+     * time, so the caller runs it off the main thread. width and height are the
+     * picture's and durationMS the recording's, 0 where unknown.
+     */
+    fun sendFile(
+        chatID: String,
+        path: String,
+        kind: MediaKind,
+        mime: String,
+        name: String,
+        width: Int = 0,
+        height: Int = 0,
+        durationMS: Long = 0,
+    ): String
+
+    /** Sends a failed message again and returns the new one's ID. */
+    fun retry(messageID: String): String
+
+    /** The path of the message's file. Downloads it unless it is cached, reporting progress events as it goes. */
+    fun fetch(messageID: String): String
+
+    /** Stops the download of the message's file. The fetch calls for it fail. */
+    fun cancel(messageID: String)
+    fun search(query: String): List<Person>
+
+    /** Returns the chat's ID. */
+    fun startChat(personID: String): String
+
+    /** Returns the chat's ID. A failure for which [groupMaybeCreated] is true may have made the group. */
+    fun createGroup(name: String, personIDs: List<String>): String
+
+    /** What a group here is not, said before it is made. */
+    val groupNotice: String
+
+    /** The largest file a chat here takes, as far as this network goes. The engine may allow less in some chats. */
+    val maxFileBytes: Long
     fun markRead(chatID: String)
     fun acceptRequest(chatID: String)
     fun deleteRequest(chatID: String)
@@ -50,6 +97,24 @@ class MessengerSource(private val api: EngineApi) : Source {
     override fun messages(chatID: String, beforeMS: Long) = parseMessages(api.messages(chatID, beforeMS))
     override fun loadOlder(chatID: String) = api.loadOlder(chatID)
     override fun send(chatID: String, text: String) = api.send(chatID, text)
+    override fun sendFile(
+        chatID: String,
+        path: String,
+        kind: MediaKind,
+        mime: String,
+        name: String,
+        width: Int,
+        height: Int,
+        durationMS: Long,
+    ) = api.sendFile(chatID, path, kind.name.lowercase(), mime, name, width.toLong(), height.toLong(), durationMS)
+    override fun retry(messageID: String) = api.retry(messageID)
+    override fun fetch(messageID: String) = api.fetch(messageID)
+    override fun cancel(messageID: String) = api.cancel(messageID)
+    override fun search(query: String) = parsePeople(api.search(query))
+    override fun startChat(personID: String) = api.startChat(personID)
+    override fun createGroup(name: String, personIDs: List<String>) = api.createGroup(name, JSONArray(personIDs).toString())
+    override val groupNotice = "not end-to-end encrypted"
+    override val maxFileBytes = 100_000_000L
     override fun markRead(chatID: String) = api.markRead(chatID)
     override fun acceptRequest(chatID: String) = api.acceptRequest(chatID)
     override fun deleteRequest(chatID: String) = api.deleteRequest(chatID)

@@ -11,10 +11,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/rs/zerolog"
+	"go.mau.fi/mautrix-meta/pkg/metaid"
 	"go.mau.fi/util/dbutil"
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/bridgev2"
@@ -31,8 +34,17 @@ const (
 	serverName  = "local"
 	ghostPrefix = "@um_"
 	botMXID     = id.UserID("@umbot:" + serverName)
-	// Milestone 1 is text only, so media is never fetched or kept.
+	// placeholderURI stands for a file that is not kept.
 	placeholderURI = id.ContentURIString("mxc://" + serverName + "/none")
+	// mediaURIPrefix starts the URI of a file on the network: what follows is
+	// its media ID, so the file can be asked for later.
+	mediaURIPrefix = "mxc://" + serverName + "/m"
+	// outgoingURIPrefix starts the URI of a file we are sending: what follows is
+	// its name in MediaDir.
+	outgoingURIPrefix = "mxc://" + serverName + "/f"
+	// sharePartPrefix starts the part ID that mautrix-meta gives a shared post
+	// or link. Its media ID does not tell it from an attachment.
+	sharePartPrefix = "xma_attachment_"
 )
 
 // Event tells the app that something changed. It never carries message text.
@@ -64,6 +76,8 @@ type Connector struct {
 	// OnSendError gets the error of everything that could not be delivered to
 	// the network. Set it before the bridge starts.
 	OnSendError func(error)
+	// MediaDir holds the files being sent. Set it before the bridge starts.
+	MediaDir string
 }
 
 func New(st *store.Store, me id.UserID, sink func(Event)) *Connector {
@@ -145,12 +159,44 @@ func hashID(parts ...string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
-func (c *Connector) GenerateContentURI(context.Context, networkid.MediaID) (id.ContentURIString, error) {
-	return placeholderURI, nil
+func (c *Connector) GenerateContentURI(_ context.Context, mediaID networkid.MediaID) (id.ContentURIString, error) {
+	return id.ContentURIString(mediaURIPrefix + base64.RawURLEncoding.EncodeToString(mediaID)), nil
 }
 
-func (c *Connector) ParseContentURI(context.Context, id.ContentURIString) (networkid.MediaID, error) {
-	return nil, errors.New("direct media is not supported")
+func (c *Connector) ParseContentURI(_ context.Context, uri id.ContentURIString) (networkid.MediaID, error) {
+	encoded, ok := strings.CutPrefix(string(uri), mediaURIPrefix)
+	if !ok || encoded == "" {
+		return nil, errors.New("not the URI of a network file")
+	}
+	mediaID, err := base64.RawURLEncoding.DecodeString(encoded)
+	if err != nil {
+		return nil, fmt.Errorf("decode media ID: %w", err)
+	}
+	return mediaID, nil
+}
+
+// OutgoingURI is the URI under which the network connector reads the file of
+// that name in MediaDir.
+func OutgoingURI(name string) id.ContentURIString {
+	return id.ContentURIString(outgoingURIPrefix + name)
+}
+
+// outgoingFile returns the path of the file an outgoing URI names. Nothing but a
+// regular file directly in MediaDir is served. The errors name no file.
+func (c *Connector) outgoingFile(uri id.ContentURIString) (string, error) {
+	name, ok := strings.CutPrefix(string(uri), outgoingURIPrefix)
+	if !ok || c.MediaDir == "" || name != filepath.Base(name) || name == "." || name == ".." {
+		return "", errors.New("not the URI of a file being sent")
+	}
+	path := filepath.Join(c.MediaDir, name)
+	// Not Stat: a link could point anywhere.
+	info, err := os.Lstat(path)
+	if err != nil {
+		return "", fmt.Errorf("find the file being sent: %w", errors.Unwrap(err))
+	} else if !info.Mode().IsRegular() {
+		return "", errors.New("not the URI of a file being sent")
+	}
+	return path, nil
 }
 
 func (c *Connector) SendBridgeStatus(_ context.Context, state *status.BridgeState) error {
@@ -182,13 +228,17 @@ func (c *Connector) SendMessageStatus(ctx context.Context, ms *bridgev2.MessageS
 }
 
 // BatchSend stores a page of history.
-func (c *Connector) BatchSend(ctx context.Context, roomID id.RoomID, req *mautrix.ReqBeeperBatchSend, _ []*bridgev2.MatrixSendExtra) (*mautrix.RespBeeperBatchSend, error) {
+func (c *Connector) BatchSend(ctx context.Context, roomID id.RoomID, req *mautrix.ReqBeeperBatchSend, extras []*bridgev2.MatrixSendExtra) (*mautrix.RespBeeperBatchSend, error) {
 	resp := &mautrix.RespBeeperBatchSend{}
 	live := req.Forward && req.SendNotification
 	var last id.EventID
-	for _, evt := range req.Events {
+	for i, evt := range req.Events {
 		if evt.Type == event.EventMessage || evt.Type == event.EventSticker {
-			err := c.storeMessage(ctx, roomID, evt.ID, evt.Sender, evt.Content.AsMessage(), evt.Timestamp, live)
+			var extra *bridgev2.MatrixSendExtra
+			if i < len(extras) {
+				extra = extras[i]
+			}
+			err := c.storeMessage(ctx, roomID, evt.ID, evt.Sender, evt.Type, partID(extra), evt.Content.AsMessage(), evt.Timestamp, live)
 			if err != nil {
 				return nil, err
 			}
@@ -204,9 +254,17 @@ func (c *Connector) BatchSend(ctx context.Context, roomID id.RoomID, req *mautri
 	return resp, nil
 }
 
+// partID returns the network's ID of the message part being sent, or "".
+func partID(extra *bridgev2.MatrixSendExtra) networkid.PartID {
+	if extra == nil || extra.MessageMeta == nil {
+		return ""
+	}
+	return extra.MessageMeta.PartID
+}
+
 // storeMessage stores a message. A live one, as opposed to history, leaves the
 // chat unread and notifies if it is new and from someone else.
-func (c *Connector) storeMessage(ctx context.Context, roomID id.RoomID, eventID id.EventID, sender id.UserID, content *event.MessageEventContent, timestampMS int64, live bool) error {
+func (c *Connector) storeMessage(ctx context.Context, roomID id.RoomID, eventID id.EventID, sender id.UserID, eventType event.Type, part networkid.PartID, content *event.MessageEventContent, timestampMS int64, live bool) error {
 	name, err := c.profileName(ctx, sender)
 	if err != nil {
 		return err
@@ -222,6 +280,7 @@ func (c *Connector) storeMessage(ctx context.Context, roomID id.RoomID, eventID 
 		Body:        content.Body,
 		TimestampMS: timestampMS,
 		FromMe:      sender == c.me,
+		Media:       c.mediaOf(ctx, eventType, part, content),
 	})
 	if err != nil {
 		return fmt.Errorf("store message: %w", err)
@@ -234,6 +293,49 @@ func (c *Connector) storeMessage(ctx context.Context, roomID id.RoomID, eventID 
 	}
 	c.sink(Event{Type: "message", ChatID: string(roomID), MessageID: string(eventID), Notify: notify})
 	return nil
+}
+
+// mediaOf returns the reference to a message's file, or nil if the message has
+// none that can be fetched or is a share, which stays a label. It requests
+// nothing.
+func (c *Connector) mediaOf(ctx context.Context, eventType event.Type, part networkid.PartID, content *event.MessageEventContent) *store.Media {
+	if strings.HasPrefix(string(part), sharePartPrefix) {
+		return nil
+	}
+	uri := content.URL
+	if content.File != nil {
+		uri = content.File.URL
+	}
+	mediaID, err := c.ParseContentURI(ctx, uri)
+	if err != nil {
+		return nil
+	}
+	media := &store.Media{Kind: "file", Name: content.GetFileName(), Ref: ownPartID(mediaID, part)}
+	switch {
+	case eventType == event.EventSticker, content.MsgType == event.MsgImage:
+		media.Kind = "photo"
+	case content.MsgType == event.MsgVideo:
+		media.Kind = "video"
+	case content.MsgType == event.MsgAudio && content.MSC3245Voice != nil:
+		media.Kind = "voice"
+	case content.MsgType == event.MsgAudio:
+		media.Kind = "audio"
+	}
+	if content.Info != nil {
+		media.MIME, media.Size = content.Info.MimeType, int64(content.Info.Size)
+	}
+	return media
+}
+
+// ownPartID makes an encrypted chat's media ID name the message's own part.
+// mautrix-meta builds it before it numbers the parts, and downloads the first
+// part for an ID that names none, such as that of an album's second photo.
+func ownPartID(mediaID networkid.MediaID, part networkid.PartID) networkid.MediaID {
+	info, err := metaid.ParseMediaID(mediaID)
+	if err != nil || info.Type != metaid.DirectMediaTypeWhatsAppV2 || info.PartID == part {
+		return mediaID
+	}
+	return metaid.MakeMediaID(info.Type, info.UserID, info.MessageID, part)
 }
 
 // markReadUpTo records that the owner has read the chat up to eventID.

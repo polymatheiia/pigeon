@@ -15,7 +15,7 @@ import (
 
 var ctx = context.Background()
 
-//go:embed testdata/*.sql
+//go:embed testdata/*.sql testdata/v2/*.sql
 var testdata embed.FS
 
 var testKey = bytes.Repeat([]byte{7}, 32)
@@ -122,10 +122,12 @@ func TestDeletedTextLeavesThePreview(t *testing.T) {
 	s := open(t)
 	insert(t, s, Message{ID: "m1", ChatID: "c1", Body: "keep", TimestampMS: 100})
 	insert(t, s, Message{ID: "m2", ChatID: "c1", Body: "unsent", TimestampMS: 200})
-	require.NoError(t, s.DeleteMessage(ctx, "m2"))
+	_, err := s.DeleteMessage(ctx, "m2")
+	require.NoError(t, err)
 	require.Len(t, messages(t, s, "c1"), 1)
 	require.Equal(t, "keep", chats(t, s)[0].Preview)
-	require.NoError(t, s.DeleteMessage(ctx, "m1"))
+	_, err = s.DeleteMessage(ctx, "m1")
+	require.NoError(t, err)
 	require.Empty(t, chats(t, s)[0].Preview)
 }
 
@@ -192,14 +194,14 @@ func TestMessageDoesNotUnmakeAGroup(t *testing.T) {
 	require.True(t, chats(t, s)[0].IsGroup)
 }
 
-// openV1 makes a database as the store at version 1 left it.
-func openV1(t *testing.T, path string) *dbutil.Database {
+// openOld makes a database as the store left it at the version whose schema is in dir.
+func openOld(t *testing.T, path, dir string) *dbutil.Database {
 	t.Helper()
 	db, err := OpenDB(path, testKey)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
-	v1 := dbutil.BuildUpgradeTable().WithFSPath(testdata, "testdata").Finish()
-	require.NoError(t, db.Child("um_version", v1, dbutil.NoopLogger).Upgrade(ctx))
+	old := dbutil.BuildUpgradeTable().WithFSPath(testdata, dir).Finish()
+	require.NoError(t, db.Child("um_version", old, dbutil.NoopLogger).Upgrade(ctx))
 	return db
 }
 
@@ -233,7 +235,7 @@ func insert(t *testing.T, s *Store, m Message) bool {
 
 func TestUpgradeFromVersion1KeepsChats(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "um.db")
-	db := openV1(t, path)
+	db := openOld(t, path, "testdata")
 	_, err := db.Exec(ctx, `
 		INSERT INTO um_chat (id, name, preview, network, account_id, is_group, last_activity_ms)
 		VALUES ('dm', 'Bob', 'hi', 'facebook', 'me', false, 100), ('grp', 'Team', '', 'facebook', 'me', true, 50)`)
@@ -332,7 +334,8 @@ func TestDeleteChatRemovesEverything(t *testing.T) {
 		require.NoError(t, s.UpsertChat(ctx, Chat{ID: id}))
 		insert(t, s, Message{ID: "m-" + id, ChatID: id, TimestampMS: 1})
 	}
-	require.NoError(t, s.DeleteChat(ctx, "c1"))
+	_, err := s.DeleteChat(ctx, "c1")
+	require.NoError(t, err)
 	_, found, err := s.Chat(ctx, "c1")
 	require.NoError(t, err)
 	require.False(t, found)
@@ -341,4 +344,247 @@ func TestDeleteChatRemovesEverything(t *testing.T) {
 	require.Len(t, messages(t, s, "c2"), 1)
 	require.True(t, hasPerson(t, s, "c2"))
 	require.Equal(t, 1, count(t, s, "um_person"))
+}
+
+// cached stores a message with a 400-byte file and, unless path is empty,
+// records it as fetched.
+func cached(t *testing.T, s *Store, chatID, id, status, path string, usedMS int64) {
+	t.Helper()
+	insert(t, s, Message{ID: id, ChatID: chatID, Status: status, TimestampMS: 1,
+		Media: &Media{Kind: "file", Name: "a.bin", MIME: "application/octet-stream", Size: 400}})
+	if path != "" {
+		require.True(t, setPath(t, s, id, path, 0, usedMS))
+	}
+}
+
+func setPath(t *testing.T, s *Store, id, path string, size, usedMS int64) bool {
+	t.Helper()
+	found, err := s.SetMediaPath(ctx, id, path, size, usedMS)
+	require.NoError(t, err)
+	return found
+}
+
+func mediaPaths(t *testing.T, s *Store, chatID string) map[string]string {
+	t.Helper()
+	paths := map[string]string{}
+	for _, m := range messages(t, s, chatID) {
+		if m.Media != nil {
+			paths[m.ID] = m.Media.Path
+		}
+	}
+	return paths
+}
+
+func TestMediaRoundTrip(t *testing.T) {
+	s := open(t)
+	received := Message{ID: "m1", ChatID: "c1", Body: "Photo", TimestampMS: 100,
+		Media: &Media{Kind: "photo", Name: "a.jpg", MIME: "image/jpeg", Size: 1234, Ref: []byte{0, 1, 2}}}
+	sent := Message{ID: "m2", ChatID: "c1", Body: "b.pdf", TimestampMS: 200, FromMe: true,
+		Media: &Media{Kind: "file", Name: "b.pdf", MIME: "application/pdf", Size: 5, Path: "/cache/b"}}
+	text := Message{ID: "m3", ChatID: "c1", Body: "hi", TimestampMS: 300}
+	for _, m := range []Message{received, sent, text} {
+		insert(t, s, m)
+	}
+	require.Equal(t, []Message{received, sent, text}, messages(t, s, "c1"))
+}
+
+func TestAddMediaOnlyFillsAStoredMessage(t *testing.T) {
+	s := open(t)
+	message := Message{ID: "m1", ChatID: "c1", Body: "notice", TimestampMS: 100}
+	insert(t, s, message)
+	first := Media{Kind: "photo", Name: "a.jpg", MIME: "image/jpeg", Size: 5, Ref: []byte{1}}
+
+	require.NoError(t, s.AddMedia(ctx, "m1", first))
+	require.NoError(t, s.AddMedia(ctx, "m1", Media{Kind: "video", Name: "b.mp4", Ref: []byte{2}}))
+	// A message that is gone, such as an unsent one, gets nothing.
+	require.NoError(t, s.AddMedia(ctx, "m2", first))
+	insert(t, s, Message{ID: "m2", ChatID: "c1", Body: "later", TimestampMS: 200})
+
+	got := messages(t, s, "c1")
+	require.Equal(t, &first, got[0].Media)
+	require.Nil(t, got[1].Media)
+}
+
+func TestUpgradeFromVersion2KeepsMessages(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "um.db")
+	db := openOld(t, path, "testdata/v2")
+	_, err := db.Exec(ctx, `
+		INSERT INTO um_chat (id, name, preview, network, account_id, is_group, last_activity_ms, unread)
+		VALUES ('dm', 'Bob', 'hi', 'facebook', 'me', false, 100, true)`)
+	require.NoError(t, err)
+	_, err = db.Exec(ctx, `
+		INSERT INTO um_message (id, chat_id, sender_id, sender_name, body, status, timestamp_ms, from_me)
+		VALUES ('m1', 'dm', 'bob', 'Bob', 'hi', '', 100, false)`)
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+
+	s := openAt(t, path)
+	require.True(t, chat(t, s, "dm").Unread)
+	require.Equal(t, []Message{{ID: "m1", ChatID: "dm", SenderID: "bob", SenderName: "Bob",
+		Body: "hi", TimestampMS: 100}}, messages(t, s, "dm"))
+	cached(t, s, "dm", "m2", "", "/cache/m2", 1)
+	require.Equal(t, map[string]string{"m2": "/cache/m2"}, mediaPaths(t, s, "dm"))
+}
+
+func TestRedeliveryKeepsCachedPath(t *testing.T) {
+	s := open(t)
+	m := Message{ID: "m1", ChatID: "c1", TimestampMS: 100,
+		Media: &Media{Kind: "photo", Name: "a.jpg", MIME: "image/jpeg", Size: 9, Ref: []byte{1}}}
+	insert(t, s, m)
+	require.True(t, setPath(t, s, "m1", "/cache/m1", 0, 500))
+	insert(t, s, m)
+	require.Equal(t, "/cache/m1", messages(t, s, "c1")[0].Media.Path)
+
+	// A delivery that says nothing about the file does not forget it.
+	insert(t, s, Message{ID: "m1", ChatID: "c1", TimestampMS: 100})
+	want := *m.Media
+	want.Path = "/cache/m1"
+	require.Equal(t, &want, messages(t, s, "c1")[0].Media)
+}
+
+func TestRedeliveryKeepsDimensionsAndDuration(t *testing.T) {
+	s := open(t)
+	full := Media{Kind: "video", Name: "a.mp4", MIME: "video/mp4", Size: 9, Ref: []byte{1},
+		MediaInfo: MediaInfo{Width: 640, Height: 480, DurationMS: 2500}}
+	m := Message{ID: "m1", ChatID: "c1", TimestampMS: 100, Media: &full}
+	insert(t, s, m)
+	bare := full
+	bare.MediaInfo = MediaInfo{}
+	m.Media = &bare
+	insert(t, s, m)
+
+	require.Equal(t, &full, messages(t, s, "c1")[0].Media)
+	got, found, err := s.Media(ctx, "m1")
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, full, got)
+}
+
+func TestDeleteReturnsMediaPaths(t *testing.T) {
+	s := open(t)
+	cached(t, s, "c1", "m1", "", "/cache/m1", 1)
+	cached(t, s, "c1", "m2", "", "/cache/m2", 1)
+	cached(t, s, "c1", "unfetched", "", "", 0)
+	cached(t, s, "c2", "other", "", "/cache/other", 1)
+	insert(t, s, Message{ID: "text", ChatID: "c1", TimestampMS: 1})
+
+	paths, err := s.DeleteMessage(ctx, "m1")
+	require.NoError(t, err)
+	require.Equal(t, []string{"/cache/m1"}, paths)
+	require.Equal(t, 3, count(t, s, "um_media"))
+	paths, err = s.DeleteMessage(ctx, "text")
+	require.NoError(t, err)
+	require.Empty(t, paths)
+
+	paths, err = s.DeleteChat(ctx, "c1")
+	require.NoError(t, err)
+	require.Equal(t, []string{"/cache/m2"}, paths)
+	require.Equal(t, 1, count(t, s, "um_media"))
+	require.Equal(t, map[string]string{"other": "/cache/other"}, mediaPaths(t, s, "c2"))
+}
+
+func TestEvictRemovesOldestUsedFirst(t *testing.T) {
+	s := open(t)
+	cached(t, s, "c1", "m1", "", "/cache/m1", 300)
+	cached(t, s, "c1", "m2", "", "/cache/m2", 100)
+	cached(t, s, "c1", "m3", "", "/cache/m3", 200)
+	cached(t, s, "c1", "unfetched", "", "", 0) // takes no room
+
+	paths, err := s.EvictMedia(ctx, 1200)
+	require.NoError(t, err)
+	require.Empty(t, paths, "exactly at the limit")
+	paths, err = s.EvictMedia(ctx, 1000)
+	require.NoError(t, err)
+	require.Equal(t, []string{"/cache/m2"}, paths)
+	require.Equal(t, map[string]string{"m1": "/cache/m1", "m2": "", "m3": "/cache/m3", "unfetched": ""},
+		mediaPaths(t, s, "c1"))
+	paths, err = s.EvictMedia(ctx, 1000)
+	require.NoError(t, err)
+	require.Empty(t, paths)
+}
+
+func TestEvictSkipsPendingSends(t *testing.T) {
+	s := open(t)
+	cached(t, s, "c1", "pending", "pending", "/cache/pending", 1)
+	cached(t, s, "c1", "failed", "failed", "/cache/failed", 2) // retried from this file
+	cached(t, s, "c1", "sent", "sent", "/cache/sent", 3)
+	cached(t, s, "c1", "received", "", "/cache/received", 4)
+
+	// The skipped files still take room, so two others have to go.
+	paths, err := s.EvictMedia(ctx, 1000)
+	require.NoError(t, err)
+	require.Equal(t, []string{"/cache/sent", "/cache/received"}, paths)
+	paths, err = s.EvictMedia(ctx, 0)
+	require.NoError(t, err)
+	require.Empty(t, paths)
+	require.Equal(t, map[string]string{"pending": "/cache/pending", "failed": "/cache/failed",
+		"sent": "", "received": ""}, mediaPaths(t, s, "c1"))
+}
+
+func TestSetMediaPathKeepsSizeOnDisk(t *testing.T) {
+	s := open(t)
+	sticker := Message{ID: "m1", ChatID: "c1", TimestampMS: 1, Media: &Media{Kind: "photo"}}
+	insert(t, s, sticker)
+	require.True(t, setPath(t, s, "m1", "/cache/m1", 400, 1))
+	require.EqualValues(t, 400, messages(t, s, "c1")[0].Media.Size)
+	require.True(t, setPath(t, s, "m1", "/cache/m1", 0, 2))
+	require.EqualValues(t, 400, messages(t, s, "c1")[0].Media.Size, "0 is not a size")
+
+	// The network still says 0, but the file takes the same room as before.
+	insert(t, s, sticker)
+	require.EqualValues(t, 400, messages(t, s, "c1")[0].Media.Size)
+	paths, err := s.EvictMedia(ctx, 399)
+	require.NoError(t, err)
+	require.Equal(t, []string{"/cache/m1"}, paths)
+
+	// With nothing cached, the network's word is all there is.
+	insert(t, s, sticker)
+	require.Zero(t, messages(t, s, "c1")[0].Media.Size)
+}
+
+func TestSetMediaPathSaysWhetherTheFileIsKnown(t *testing.T) {
+	s := open(t)
+	insert(t, s, Message{ID: "text", ChatID: "c1", TimestampMS: 1})
+	require.False(t, setPath(t, s, "text", "/cache/text", 1, 1))
+	require.False(t, setPath(t, s, "nope", "/cache/nope", 1, 1))
+	cached(t, s, "c1", "m1", "", "", 0)
+	require.True(t, setPath(t, s, "m1", "/cache/m1", 400, 1))
+	_, err := s.DeleteMessage(ctx, "m1")
+	require.NoError(t, err)
+	require.False(t, setPath(t, s, "m1", "/cache/m1", 400, 1), "unsent")
+}
+
+func TestRedeliveryKeepsLastUse(t *testing.T) {
+	s := open(t)
+	cached(t, s, "c1", "m1", "", "/cache/m1", 100)
+	cached(t, s, "c1", "m2", "", "/cache/m2", 200)
+	cached(t, s, "c1", "m3", "", "/cache/m3", 300)
+	// Once without a path, and once with the one already stored.
+	for id, path := range map[string]string{"m1": "", "m2": "/cache/m2"} {
+		insert(t, s, Message{ID: id, ChatID: "c1", TimestampMS: 1000,
+			Media: &Media{Kind: "file", Size: 400, Path: path}})
+	}
+	for _, want := range []string{"/cache/m1", "/cache/m2"} {
+		paths, err := s.EvictMedia(ctx, 800)
+		require.NoError(t, err)
+		require.Equal(t, []string{want}, paths)
+		cached(t, s, "c1", "new-"+want, "", "/new"+want, 400)
+	}
+}
+
+func TestRedeliveryWithAPathKeepsSizeOnDisk(t *testing.T) {
+	s := open(t)
+	sticker := Message{ID: "m1", ChatID: "c1", TimestampMS: 1, Media: &Media{Kind: "photo"}}
+	insert(t, s, sticker)
+	require.True(t, setPath(t, s, "m1", "/cache/m1", 400, 1))
+	redeliver := func(path string, size int64) Media {
+		media := Media{Kind: "photo", Path: path, Size: size}
+		insert(t, s, Message{ID: "m1", ChatID: "c1", TimestampMS: 1, Media: &media})
+		return *messages(t, s, "c1")[0].Media
+	}
+
+	require.EqualValues(t, 400, redeliver("/cache/m1", 0).Size, "same file, no size")
+	require.EqualValues(t, 400, redeliver("/cache/m1", 9).Size, "same file, declared size")
+	require.EqualValues(t, 400, redeliver("/cache/other", 0).Size, "0 is not a size")
+	require.EqualValues(t, 9, redeliver("/cache/third", 9).Size, "another file has its own size")
 }

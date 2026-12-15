@@ -17,6 +17,24 @@ interface EngineApi {
     fun send(chatID: String, text: String): String
     fun markRead(chatID: String)
 
+    /**
+     * Returns once the file is copied and the message queued, pending; the upload runs after that.
+     * The three numbers are 0 where the app does not know them.
+     */
+    fun sendFile(chatID: String, path: String, kind: String, mime: String, name: String, width: Long, height: Long, durationMS: Long): String
+    fun retry(messageID: String): String
+
+    /** The path of the message's file, downloaded first unless it is cached. */
+    fun fetch(messageID: String): String
+    fun cancel(messageID: String)
+
+    /** The people found, as JSON. */
+    fun search(query: String): String
+    fun startChat(personID: String): String
+
+    /** personIDs is a JSON array. */
+    fun createGroup(name: String, personIDs: String): String
+
     /** True means there is nothing older. */
     fun loadOlder(chatID: String): Boolean
 
@@ -45,6 +63,22 @@ class RealEngine(private val session: Session) : EngineApi {
     override fun messages(chatID: String, beforeMS: Long): String = session.messages(chatID, beforeMS)
     override fun send(chatID: String, text: String): String = session.send(chatID, text)
     override fun markRead(chatID: String) = session.markRead(chatID)
+    override fun sendFile(
+        chatID: String,
+        path: String,
+        kind: String,
+        mime: String,
+        name: String,
+        width: Long,
+        height: Long,
+        durationMS: Long,
+    ): String = session.sendFile(chatID, path, kind, mime, name, width, height, durationMS)
+    override fun retry(messageID: String): String = session.retry(messageID)
+    override fun fetch(messageID: String): String = session.fetch(messageID)
+    override fun cancel(messageID: String) = session.cancel(messageID)
+    override fun search(query: String): String = session.search(query)
+    override fun startChat(personID: String): String = session.startChat(personID)
+    override fun createGroup(name: String, personIDs: String): String = session.createGroup(name, personIDs)
     override fun loadOlder(chatID: String): Boolean = session.loadOlder(chatID)
     override fun halted(): String = session.halted()
     override fun acceptRequest(chatID: String) = session.acceptRequest(chatID)

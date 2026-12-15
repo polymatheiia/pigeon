@@ -1,20 +1,34 @@
 package dev.quemachine.unifiedmessenger
 
+import android.Manifest
+import android.app.Activity
 import android.app.AlertDialog
+import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.widget.AbsListView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
+import androidx.core.content.FileProvider
+import org.json.JSONObject
+import java.io.File
 
 /** chat is null once it is gone. */
 class ThreadState(val chat: Chat?, val label: String, val messages: List<Message>)
@@ -23,12 +37,33 @@ class ThreadActivity : Screen<ThreadState>() {
     private lateinit var key: ChatKey
     private lateinit var messages: MessageAdapter
     private lateinit var list: ListView
+    internal lateinit var media: MediaRows
+        private set
+    private var syncPosted = false
 
     private var shown = emptyList<Message>()
+    private val replaced = mutableSetOf<String>()
     private var loadingOlder = false
     private var atStart = false
     private var markedRead: String? = null
     private var resumed = false
+
+    private lateinit var recorder: Recorder
+    private val main = Handler(Looper.getMainLooper())
+    private val tick = object : Runnable {
+        override fun run() {
+            val seconds = recorder.elapsed() / 1000
+            findViewById<TextView>(R.id.recording_time).text = "Recording %d:%02d".format(seconds / 60, seconds % 60)
+            main.postDelayed(this, 250)
+        }
+    }
+
+    /** The file the camera app is filling. */
+    private var camera: File? = null
+
+    /** A picker, the camera or a permission dialog is open. */
+    private var asking = false
+    private var canSend = false
 
     /** What the last load said; nothing is marked read before the first one. */
     private var chat: Chat? = null
@@ -38,7 +73,7 @@ class ThreadActivity : Screen<ThreadState>() {
         super.onCreate(state)
         content(R.layout.thread)
         key = ChatKey(intent.getStringExtra(NETWORK)!!, intent.getStringExtra(CHAT_ID)!!)
-        findViewById<TextView>(R.id.title).text = intent.getStringExtra(NAME)
+        findViewById<TextView>(R.id.title).text = intent.getStringExtra(NAME).orEmpty().ifEmpty { UNNAMED }
 
         findViewById<Button>(R.id.accept).setOnClickListener { button ->
             button.isEnabled = false
@@ -51,10 +86,21 @@ class ThreadActivity : Screen<ThreadState>() {
         }
         findViewById<Button>(R.id.delete_request).setOnClickListener { confirmDelete() }
 
-        messages = MessageAdapter(this)
+        media = MediaRows(this, key.network, ::showError, ::refresh, ::dropReplaced)
+        messages = MessageAdapter(this, media)
         list = findViewById(R.id.messages)
         list.adapter = messages
         loadOlderOnPullAtTop()
+        syncMediaWithScreen()
+        recorder = Recorder(this)
+        // What the camera was told to write must be kept before the old copies go.
+        camera = state?.getString(CAMERA)?.let { Captures.hold(this, File(it)) }
+        Captures.sweep(this)
+        findViewById<View>(R.id.attach).setOnClickListener { chooseAttachment() }
+        findViewById<View>(R.id.mic).setOnClickListener { startRecording() }
+        findViewById<View>(R.id.record_stop).setOnClickListener { finishRecording() }
+        findViewById<View>(R.id.record_cancel).setOnClickListener { discardRecording() }
+        updateControls()
 
         val input = findViewById<EditText>(R.id.text)
         // Read now: opening the thread reads the chat, which takes the notification away.
@@ -89,6 +135,59 @@ class ThreadActivity : Screen<ThreadState>() {
         super.onPause()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        camera?.let { outState.putString(CAMERA, it.path) }
+    }
+
+    override fun onStop() {
+        media.stopPlayback()
+        // The microphone is not kept while the screen is away.
+        discardRecording()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        discardRecording()
+        media.close()
+        super.onDestroy()
+    }
+
+    @Deprecated("The results are the picked item, the picture and the place a file was saved to.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        when (requestCode) {
+            REQUEST_GALLERY, REQUEST_FILE -> {
+                asking = false
+                updateControls()
+                // A cancelled picker has no item.
+                val uri = data?.data?.takeIf { resultCode == Activity.RESULT_OK }
+                if (uri != null) sendUri(uri, asFile = requestCode == REQUEST_FILE)
+            }
+            REQUEST_CAMERA -> {
+                asking = false
+                updateControls()
+                val taken = camera ?: return
+                camera = null
+                if (resultCode == Activity.RESULT_OK) sendCamera(taken) else Captures.drop(taken)
+            }
+            else -> media.onResult(requestCode, resultCode, data)
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray) {
+        if (requestCode != REQUEST_MIC) return
+        asking = false
+        updateControls()
+        if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) startRecording()
+        else showError(IllegalStateException("Microphone access is needed to record"))
+    }
+
+    /** Progress changes one row: it must not reload the thread. */
+    override fun onEvent(event: JSONObject) {
+        if (event.optString("type") == "progress") media.progress(event.optString("messageID"), event.optString("status"))
+        else super.onEvent(event)
+    }
+
     private fun source(api: EngineApi) = Engine.inbox(api).source(key.network)
 
     override fun load(api: EngineApi, halted: String): ThreadState {
@@ -100,14 +199,181 @@ class ThreadActivity : Screen<ThreadState>() {
     override fun show(data: ThreadState) {
         chat = data.chat ?: return finish()
         label = data.label
+        // A message request is not opened for its photos: they wait for a tap, until it is accepted.
+        val wasAutomatic = media.automatic
+        media.automatic = chat?.request != true
         // Keep the older pages already loaded in front of the newest one.
         val newest = data.messages.map { it.id }.toSet()
         val first = data.messages.firstOrNull()?.timestampMS ?: Long.MIN_VALUE
         display(shown.filter { it.timestampMS <= first && it.id !in newest } + data.messages)
         val request = chat?.request == true
-        findViewById<View>(R.id.send_box).visibility = if (halted == "" && !request) View.VISIBLE else View.GONE
+        canSend = halted == "" && !request
+        // Nothing is recorded for a chat that cannot be sent to.
+        if (!canSend) discardRecording()
+        updateComposer()
         findViewById<View>(R.id.request_box).visibility = if (halted == "" && request) View.VISIBLE else View.GONE
+        updateControls()
         markRead()
+        if (media.automatic && !wasAutomatic) list.post { syncVisibleMedia() }
+    }
+
+    // Sending a file, a picture or a recording
+
+    private fun updateComposer() {
+        val recording = recorder.recording
+        findViewById<View>(R.id.send_box).visibility = if (canSend && !recording) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.recording_box).visibility = if (canSend && recording) View.VISIBLE else View.GONE
+    }
+
+    /** Nothing new is started while a file is prepared or sent, or something is open. */
+    private fun updateControls() {
+        val free = !asking && key !in Sending
+        findViewById<View>(R.id.attach).isEnabled = free
+        findViewById<View>(R.id.mic).isEnabled = free
+    }
+
+    /** True once for the one who gets to send; the second of two taps in one frame finds it taken. */
+    private fun claim(): Boolean {
+        if (!Sending.claim(key)) return false
+        updateControls()
+        return true
+    }
+
+    private fun release() {
+        Sending.release(key)
+        if (!isDestroyed) updateControls()
+    }
+
+    private fun chooseAttachment() {
+        if (asking || key in Sending) return
+        AlertDialog.Builder(this)
+            .setItems(arrayOf("Photo or video", "File", "Camera")) { _, which ->
+                when (which) {
+                    0 -> launch(gallery(), REQUEST_GALLERY)
+                    1 -> launch(
+                        Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),
+                        REQUEST_FILE,
+                    )
+                    else -> takePicture()
+                }
+            }
+            .show()
+    }
+
+    /** Android's own pickers: no storage permission. */
+    private fun gallery(): Intent =
+        if (Build.VERSION.SDK_INT >= 33) Intent(MediaStore.ACTION_PICK_IMAGES)
+        else Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+            .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
+
+    private fun launch(intent: Intent, request: Int): Boolean {
+        showError(null)
+        asking = true
+        updateControls()
+        try {
+            startActivityForResult(intent, request)
+            return true
+        } catch (e: ActivityNotFoundException) {
+            asking = false
+            updateControls()
+            showError(IllegalStateException("No app can do this"))
+            return false
+        }
+    }
+
+    /** The camera app writes into a file of ours: no CAMERA permission is needed for that. */
+    private fun takePicture() {
+        camera?.let(Captures::drop)
+        // The extension tells the provider, and so whoever reads it, that this is a picture.
+        val file = Captures.create(this, ".jpg")
+        val uri = FileProvider.getUriForFile(this, "$packageName.media", file)
+        camera = file
+        val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, uri)
+            .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        intent.clipData = ClipData.newRawUri("", uri)
+        if (!launch(intent, REQUEST_CAMERA)) {
+            camera = null
+            Captures.drop(file)
+        }
+    }
+
+    private fun sendCamera(file: File) {
+        if (!claim()) return Captures.drop(file)
+        showError(null)
+        val uri = FileProvider.getUriForFile(this, "$packageName.media", file)
+        deliver(file) { limit -> prepare(applicationContext, uri, asFile = false, maxBytes = limit) }
+    }
+
+    /** Sends what the owner picked, once however often it is asked for. */
+    internal fun sendUri(uri: Uri, asFile: Boolean) {
+        if (!claim()) return
+        showError(null)
+        deliver(null) { limit -> prepare(applicationContext, uri, asFile, limit) }
+    }
+
+    /**
+     * Prepares and sends in the background, then deletes every copy made, whether the send
+     * worked or not. Nothing is tried again: a failure is shown and the owner decides.
+     */
+    private fun deliver(also: File?, prepared: (Long) -> Prepared) {
+        Engine.call(this, { api ->
+            val source = source(api)
+            var made: Prepared? = null
+            try {
+                val file = prepared(source.maxFileBytes).also { made = it }
+                source.sendFile(key.id, file.path, file.kind, file.mime, file.name, file.width, file.height, file.durationMS)
+            } finally {
+                made?.let { Captures.drop(File(it.path)) }
+                also?.let(Captures::drop)
+            }
+        }) { result ->
+            release()
+            result.onFailure(::showError)
+            refresh()
+        }
+    }
+
+    private fun startRecording() {
+        if (recorder.recording || asking || key in Sending || !canSend) return
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            // Asked for now, at the first use: never at startup.
+            asking = true
+            updateControls()
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_MIC)
+            return
+        }
+        showError(null)
+        try {
+            recorder.start()
+        } catch (e: IllegalStateException) {
+            showError(e)
+            return
+        }
+        updateComposer()
+        main.post(tick)
+    }
+
+    private fun finishRecording() {
+        if (!recorder.recording || !claim()) return
+        main.removeCallbacks(tick)
+        val recorded = recorder.stop()
+        updateComposer()
+        if (recorded == null) {
+            release()
+            showError(IllegalStateException("Recording too short"))
+            return
+        }
+        showError(null)
+        deliver(null) {
+            Prepared(recorded.file.path, MediaKind.VOICE, "audio/mp4", "voice.m4a", durationMS = recorded.durationMS)
+        }
+    }
+
+    private fun discardRecording() {
+        main.removeCallbacks(tick)
+        if (!recorder.recording) return
+        recorder.cancel()
+        updateComposer()
     }
 
     private fun confirmDelete() {
@@ -124,11 +390,17 @@ class ThreadActivity : Screen<ThreadState>() {
             .show()
     }
 
+    /** A retried message has a new ID: the pages kept in front of the newest one must not keep the old. */
+    private fun dropReplaced(id: String) {
+        replaced += id
+        display(shown)
+    }
+
     private fun display(all: List<Message>) {
-        shown = all
+        shown = all.filter { it.id !in replaced }
         messages.setNotifyOnChange(false)
         messages.clear()
-        messages.addAll(all)
+        messages.addAll(shown)
         messages.notifyDataSetChanged()
     }
 
@@ -148,6 +420,28 @@ class ThreadActivity : Screen<ThreadState>() {
                 showError(it)
             }
         }
+    }
+
+    /** What is on screen, once the list has settled: only that is asked for, and what scrolled away is let go. */
+    private fun syncMediaWithScreen() {
+        list.setOnScrollListener(object : AbsListView.OnScrollListener {
+            override fun onScrollStateChanged(view: AbsListView, state: Int) {}
+
+            override fun onScroll(view: AbsListView, first: Int, count: Int, total: Int) {
+                // Not while the list is laying out: the rows change their own size.
+                if (syncPosted) return
+                syncPosted = true
+                view.post {
+                    syncPosted = false
+                    syncVisibleMedia()
+                }
+            }
+        })
+    }
+
+    private fun syncVisibleMedia() {
+        val from = list.firstVisiblePosition.coerceIn(0, shown.size)
+        media.sync(shown.subList(from, (from + list.childCount).coerceAtMost(shown.size)))
     }
 
     /** Only a pull by the owner loads more: never the layout or a new message. */
@@ -213,6 +507,11 @@ class ThreadActivity : Screen<ThreadState>() {
         private const val NETWORK = "network"
         private const val CHAT_ID = "chatID"
         private const val NAME = "name"
+        private const val CAMERA = "camera"
+        private const val REQUEST_GALLERY = 4101
+        private const val REQUEST_FILE = 4102
+        private const val REQUEST_CAMERA = 4103
+        private const val REQUEST_MIC = 4104
 
         fun intent(context: Context, key: ChatKey, name: String): Intent =
             Intent(context, ThreadActivity::class.java)
@@ -220,7 +519,8 @@ class ThreadActivity : Screen<ThreadState>() {
     }
 }
 
-private class MessageAdapter(context: Context) : ArrayAdapter<Message>(context, R.layout.message) {
+private class MessageAdapter(context: Context, private val media: MediaRows) :
+    ArrayAdapter<Message>(context, R.layout.message) {
     override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
         val view = (convertView ?: View.inflate(context, R.layout.message, null)) as LinearLayout
         val message = getItem(position)!!
@@ -229,11 +529,16 @@ private class MessageAdapter(context: Context) : ArrayAdapter<Message>(context, 
             text = message.senderName
             visibility = if (message.fromMe) View.GONE else View.VISIBLE
         }
-        view.findViewById<TextView>(R.id.body).text = message.body
+        view.findViewById<TextView>(R.id.body).apply {
+            text = message.body
+            // A file's name is already shown with the file.
+            visibility = if (message.media != null && (message.body.isEmpty() || message.body == message.media.name)) View.GONE else View.VISIBLE
+        }
         view.findViewById<TextView>(R.id.status).apply {
             text = message.status
             visibility = if (message.status == "") View.GONE else View.VISIBLE
         }
+        media.bind(view, message)
         return view
     }
 }

@@ -63,9 +63,11 @@ func (e *Engine) DeleteRequest(ctx context.Context, chatID string) error {
 	}
 	// The network has deleted it, so finish even if the caller gives up.
 	ctx = context.WithoutCancel(ctx)
-	if err = e.st.DeleteChat(ctx, chatID); err != nil {
+	paths, err := e.st.DeleteChat(ctx, chatID)
+	if err != nil {
 		return fmt.Errorf("delete chat: %w", err)
 	}
+	e.removeFiles(paths)
 	// The bridge's own room deletion keeps everything.
 	if err = e.matrix().ForgetRoom(ctx, id.RoomID(chatID)); err != nil {
 		return fmt.Errorf("forget room: %w", err)
