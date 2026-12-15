@@ -26,7 +26,10 @@ abstract class Screen<T> : Activity() {
 
     protected abstract fun show(data: T)
 
-    protected open fun onEvent(event: JSONObject) = refresh()
+    /** A download's progress changes nothing a screen loads; only the thread, which shows it, takes it. */
+    protected open fun onEvent(event: JSONObject) {
+        if (event.optString("type") != "progress") refresh()
+    }
 
     protected fun content(layout: Int) {
         setContentView(layout)

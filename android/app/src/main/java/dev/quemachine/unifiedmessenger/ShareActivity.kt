@@ -122,7 +122,7 @@ internal class Share private constructor(val token: String, val text: String?) {
         return Started.YES
     }
 
-    /** One item at a time; the next goes only after the one before it has been sent. */
+    /** One item at a time; the next goes only after the one before it has been copied and queued (its upload runs after that). */
     private fun step(app: Context, chat: ChatKey) {
         val index = sent
         val item = items.getOrNull(index)

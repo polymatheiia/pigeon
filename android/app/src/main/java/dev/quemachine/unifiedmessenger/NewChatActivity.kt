@@ -33,7 +33,8 @@ internal class NewChat private constructor(val token: String, private val networ
     /** What to open, once, when a chat has been made. */
     class Opened(val key: ChatKey, val name: String)
 
-    var mode = Mode.PERSON
+    /** A group that may exist keeps this screen on the group side, where it is told. */
+    var mode = if (groupMaybeCreated != 0L) Mode.GROUP else Mode.PERSON
 
     /** The people the last search found, and the text it was for. */
     var results = emptyList<Person>()
@@ -51,11 +52,10 @@ internal class NewChat private constructor(val token: String, private val networ
     var making = false
         private set
 
-    /** The group may exist: asking again could make a second one. Only leaving the screen lifts it. */
-    var locked = false
-        private set
+    /** The group may exist: asking again could make a second one. Only [makeAgain] lifts it. */
+    val locked get() = groupMaybeCreated != 0L
 
-    var error: String? = null
+    var error: String? = if (groupMaybeCreated != 0L) MAYBE_CREATED_NOTICE else null
         private set
 
     var opened: Opened? = null
@@ -127,9 +127,9 @@ internal class NewChat private constructor(val token: String, private val networ
             active = null
             result.fold({ opened = Opened(ChatKey(network, it), called) }, { cause ->
                 if (cause.groupMaybeCreated()) {
-                    locked = true
-                    error = "Messenger may already have created this group. Check your chat list before trying again. " +
-                        "To make it again, leave this screen and open it again."
+                    // For the process, not for this screen: the owner may have left it by now.
+                    groupMaybeCreated = System.currentTimeMillis()
+                    error = MAYBE_CREATED_NOTICE
                 } else {
                     error = cause.message ?: cause.toString()
                 }
@@ -138,6 +138,13 @@ internal class NewChat private constructor(val token: String, private val networ
         }
         changed()
         return true
+    }
+
+    /** The owner has looked at the chat list and wants the group made again: the one action that lifts the lock. */
+    fun makeAgain() {
+        groupMaybeCreated = 0L
+        error = null
+        changed()
     }
 
     private fun busy(): Boolean {
@@ -157,6 +164,16 @@ internal class NewChat private constructor(val token: String, private val networ
         /** The one that has a chat or a group out, in the whole process. */
         private var active: NewChat? = null
 
+        /**
+         * When a group request ended without telling whether the group exists, or 0. It is kept for the
+         * process, whatever screen is open, and ends only with the process or [makeAgain].
+         */
+        var groupMaybeCreated = 0L
+            private set
+
+        const val MAYBE_CREATED_NOTICE = "Messenger may already have created this group. " +
+            "Check your chat list before trying again. To make it again, use \"Make it again\" after checking."
+
         fun find(token: String) = all[token]
 
         fun start(network: String): NewChat = NewChat(UUID.randomUUID().toString(), network).also { all[it.token] = it }
@@ -165,6 +182,7 @@ internal class NewChat private constructor(val token: String, private val networ
         fun reset() {
             all.clear()
             active = null
+            groupMaybeCreated = 0L
         }
     }
 }
@@ -213,6 +231,7 @@ class NewChatActivity : Screen<NewChatState>() {
             override fun afterTextChanged(text: Editable?) = render()
         })
         findViewById<Button>(R.id.create_group).setOnClickListener { create() }
+        findViewById<Button>(R.id.make_again).setOnClickListener { chat.makeAgain() }
 
         chat.listener = ::render
         render()
@@ -288,9 +307,10 @@ class NewChatActivity : Screen<NewChatState>() {
         findViewById<View>(R.id.group_box).visibility = if (group) View.VISIBLE else View.GONE
         findViewById<TextView>(R.id.group_notice).text = notice?.let { "This group is $it" } ?: ""
         findViewById<TextView>(R.id.group_hint).text = when {
-            chat.locked -> "This group cannot be made again from this screen."
+            chat.locked -> "This group may exist already. It is not made again until you say so."
             else -> "A group needs a name and at least two people. Picked: ${chat.picked.size}"
         }
+        findViewById<Button>(R.id.make_again).visibility = if (chat.locked) View.VISIBLE else View.GONE
         findViewById<Button>(R.id.create_group).isEnabled =
             notice != null && halted == "" && chat.canCreate(name())
         findViewById<Button>(R.id.search).isEnabled = !chat.searching

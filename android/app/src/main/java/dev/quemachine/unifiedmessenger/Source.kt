@@ -44,10 +44,11 @@ interface Source {
     fun send(chatID: String, text: String): String
 
     /**
-     * Sends the file at path once and returns the sent message's ID. It blocks until
-     * the upload is done and holds the chat's sending until then, so the caller runs
-     * it off the main thread. width and height are the picture's and durationMS the
-     * recording's, 0 where unknown.
+     * Sends the file at path once and returns the sent message's ID. It returns once the
+     * engine has copied the file and queued the message, which is pending: the upload
+     * runs after that, and the message's status says how it ended. The copy takes
+     * time, so the caller runs it off the main thread. width and height are the
+     * picture's and durationMS the recording's, 0 where unknown.
      */
     fun sendFile(
         chatID: String,

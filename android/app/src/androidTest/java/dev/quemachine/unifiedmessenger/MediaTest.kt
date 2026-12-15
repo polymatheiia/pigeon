@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Button
 import android.widget.ImageView
 import android.widget.ListView
 import android.widget.ProgressBar
@@ -151,6 +152,100 @@ class MediaTest {
         }
     }
 
+    private fun ThreadActivity.notes(text: String) = all(R.id.media_status).count { (it as TextView).text.toString() == text }
+
+    /** A failed automatic fetch is the account's business: nothing asks for the file again but a tap. */
+    @Test
+    fun aFailedAutomaticFetchIsNotAskedAgainWhenTheThreadIsRecreatedOrReopened() {
+        source.fetchError = "boom"
+        deliver("p1", 1000, photo)
+        deliver("v1", 2000, voice)
+        open().use { scenario ->
+            eventually { scenario.onActivity { assertEquals(2, it.notes("Unavailable. Tap to retry")) } }
+            assertEquals(setOf("p1", "v1"), source.fetched.toSet())
+            settles()
+            assertEquals(2, source.fetched.size)
+
+            scenario.recreate()
+            eventually { scenario.onActivity { assertEquals(2, it.notes("Unavailable. Tap to retry")) } }
+            settles()
+            assertEquals("a recreated screen asks again", 2, source.fetched.size)
+
+            scenario.recreate()
+            settles()
+            assertEquals(2, source.fetched.size)
+        }
+        // Left and opened again, with the process going on.
+        ActivityScenario.launch<ThreadActivity>(ThreadActivity.intent(context, key, "Carol Example")).use { scenario ->
+            eventually { scenario.onActivity { assertEquals(2, it.notes("Unavailable. Tap to retry")) } }
+            settles()
+            assertEquals("a reopened screen asks again", 2, source.fetched.size)
+
+            // A tap is the owner's own request, and clears it.
+            source.fetchError = null
+            scenario.onActivity { it.all(R.id.media_status).first { v -> (v as TextView).text.toString() == "Unavailable. Tap to retry" }.performClick() }
+            eventually { assertEquals(3, source.fetched.size) }
+            settles()
+            assertEquals(3, source.fetched.size)
+        }
+    }
+
+    /** A tapped download that waited for a place is not forgotten by a screen that is left. */
+    @Test
+    fun aWaitingTappedDownloadStartsOnceTheNextScreenOpens() {
+        source.fetchGate = CountDownLatch(1)
+        listOf("one", "two", "three").forEachIndexed { i, name -> deliver("f$i", 1000L + i, file.copy(name = "$name.pdf")) }
+        val first = open()
+        shows("one.pdf")
+        for (name in listOf("one", "two", "three")) onView(inRow("$name.pdf", R.id.media_action)).perform(click())
+        eventually { assertEquals(2, source.fetched.size) }
+        first.close()
+
+        // The two that run end with no screen to start the third.
+        source.fetchGate!!.countDown()
+        eventually { assertEquals(0, onMain { Fetches.running }) }
+        settles()
+        assertEquals(2, source.fetched.size)
+        assertEquals(listOf(false), onMain { Fetches.jobs.values.map { it.started } })
+
+        ActivityScenario.launch<ThreadActivity>(ThreadActivity.intent(context, key, "Carol Example")).use {
+            eventually { assertEquals(3, source.fetched.size) }
+            settles()
+            assertEquals(1, source.fetched.count { it == "f2" })
+            assertEquals(3, source.fetched.size)
+        }
+    }
+
+    private fun <T> onMain(read: () -> T): T {
+        var value: T? = null
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { value = read() }
+        @Suppress("UNCHECKED_CAST")
+        return value as T
+    }
+
+    /** A stranger's message request is not opened for its photos. */
+    @Test
+    fun photosAndVoiceInARequestWaitForATap() {
+        source.addChat("r1", "Stranger", request = true)
+        source.deliver("r1", "p9", "", 1000, notify = false, media = photo)
+        source.deliver("r1", "v9", "", 2000, notify = false, media = voice)
+        useFake(engine, source)
+        ActivityScenario.launch<ThreadActivity>(ThreadActivity.intent(context, ChatKey("fake", "r1"), "Stranger")).use { scenario ->
+            eventually { scenario.onActivity { assertEquals(2, it.all(R.id.media_action).count { v -> (v as Button).text == "Download" }) } }
+            settles()
+            assertEquals(emptyList<String>(), source.fetched.toList())
+
+            scenario.onActivity { it.all(R.id.media_action).first().performClick() }
+            eventually { assertEquals(1, source.fetched.size) }
+            settles()
+            assertEquals(1, source.fetched.size)
+
+            // Accepted, it is a chat like the others.
+            scenario.onActivity { it.findViewById<View>(R.id.accept).performClick() }
+            eventually { assertEquals(setOf("p9", "v9"), source.fetched.toSet()) }
+        }
+    }
+
     @Test
     fun progressAndCancel() {
         source.fetchGate = CountDownLatch(1)
@@ -192,17 +287,49 @@ class MediaTest {
     }
 
     @Test
-    fun atMostTwoFetchesRunAtOnce() {
+    fun automaticFetchesGoOneAtATimeAndATapUsesTheOtherPlace() {
         source.fetchGate = CountDownLatch(1)
         deliver("p1", 1000, photo)
         deliver("p2", 2000, photo)
         deliver("p3", 3000, photo)
+        deliver("f1", 4000, file)
+        deliver("f2", 5000, file.copy(name = "other.pdf"))
         open().use {
+            eventually { assertEquals(1, source.fetched.size) }
+            settles()
+            assertEquals("one at a time, though two may run", 1, source.fetched.size)
+
+            // The owner's tap does not wait for the photos.
+            onView(inRow("report.pdf", R.id.media_action)).perform(click())
+            eventually { assertEquals(2, source.fetched.size) }
+            assertTrue("f1" in source.fetched)
+            // The cap is still two for everything together.
+            onView(inRow("other.pdf", R.id.media_action)).perform(click())
+            settles()
+            assertEquals(2, source.fetched.size)
+            assertTrue("${source.mostFetching} at once", source.mostFetching <= 2)
+
+            source.fetchGate!!.countDown()
+            eventually { assertEquals(setOf("p1", "p2", "p3", "f1", "f2"), source.fetched.toSet()) }
+            settles()
+            assertEquals(5, source.fetched.size)
+            assertTrue("${source.mostFetching} at once", source.mostFetching <= 2)
+        }
+    }
+
+    @Test
+    fun atMostTwoTappedFetchesRunAtOnce() {
+        source.fetchGate = CountDownLatch(1)
+        listOf("one", "two", "three").forEachIndexed { i, name -> deliver("f$i", 1000L + i, file.copy(name = "$name.pdf")) }
+        open().use {
+            shows("one.pdf")
+            for (name in listOf("one", "two", "three")) onView(inRow("$name.pdf", R.id.media_action)).perform(click())
             eventually { assertEquals(2, source.fetched.size) }
             settles()
             assertEquals(2, source.fetched.size)
             source.fetchGate!!.countDown()
-            eventually { assertEquals(setOf("p1", "p2", "p3"), source.fetched.toSet()) }
+            eventually { assertEquals(setOf("f0", "f1", "f2"), source.fetched.toSet()) }
+            assertTrue("${source.mostFetching} at once", source.mostFetching <= 2)
         }
     }
 
@@ -276,17 +403,17 @@ class MediaTest {
         deliver("p2", 2000, photo)
         deliver("p3", 3000, photo)
         open().use { scenario ->
-            eventually { assertEquals(2, source.fetched.size) }
+            eventually { assertEquals(1, source.fetched.size) }
             val running = source.fetched.toSet()
             scenario.recreate()
             // The old rows let go of what they were fetching.
-            eventually { assertEquals(2, source.cancelCalls.size) }
+            eventually { assertEquals(1, source.cancelCalls.size) }
             assertEquals(running, source.cancelCalls.toSet())
             settles()
             source.fetchGate!!.countDown()
             eventually { assertEquals(setOf("p1", "p2", "p3"), source.fetched.toSet()) }
             settles()
-            assertTrue("${source.mostFetching} at once", source.mostFetching <= 2)
+            assertTrue("${source.mostFetching} at once", source.mostFetching <= 1)
             assertFalse(source.fetchedTwiceAtOnce)
         }
     }

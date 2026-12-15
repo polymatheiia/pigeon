@@ -199,6 +199,9 @@ class ThreadActivity : Screen<ThreadState>() {
     override fun show(data: ThreadState) {
         chat = data.chat ?: return finish()
         label = data.label
+        // A message request is not opened for its photos: they wait for a tap, until it is accepted.
+        val wasAutomatic = media.automatic
+        media.automatic = chat?.request != true
         // Keep the older pages already loaded in front of the newest one.
         val newest = data.messages.map { it.id }.toSet()
         val first = data.messages.firstOrNull()?.timestampMS ?: Long.MIN_VALUE
@@ -211,6 +214,7 @@ class ThreadActivity : Screen<ThreadState>() {
         findViewById<View>(R.id.request_box).visibility = if (halted == "" && request) View.VISIBLE else View.GONE
         updateControls()
         markRead()
+        if (media.automatic && !wasAutomatic) list.post { syncVisibleMedia() }
     }
 
     // Sending a file, a picture or a recording
@@ -429,11 +433,15 @@ class ThreadActivity : Screen<ThreadState>() {
                 syncPosted = true
                 view.post {
                     syncPosted = false
-                    val from = list.firstVisiblePosition.coerceIn(0, shown.size)
-                    media.sync(shown.subList(from, (from + list.childCount).coerceAtMost(shown.size)))
+                    syncVisibleMedia()
                 }
             }
         })
+    }
+
+    private fun syncVisibleMedia() {
+        val from = list.firstVisiblePosition.coerceIn(0, shown.size)
+        media.sync(shown.subList(from, (from + list.childCount).coerceAtMost(shown.size)))
     }
 
     /** Only a pull by the owner loads more: never the layout or a new message. */

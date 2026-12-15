@@ -343,6 +343,21 @@ class NotificationTest {
         assertEquals(before + 1, fake.chatReads)
     }
 
+    /** A download reports its progress many times a second; nothing about a notification changes. */
+    @Test
+    fun progressEventsReadNothing() {
+        fake.deliver("c1", "m1", "hello", 1000)
+        expect(BOB)
+        val before = fake.chatReads
+
+        repeat(50) { fake.progress("m1") }
+        // Events are read in order, so this one shows the others are done with.
+        fake.deliver("c2", "m3", "hi", 3000)
+
+        expect(BOB, DAN)
+        assertEquals(before + 1, fake.chatReads)
+    }
+
     /** A post taken back must not leave its turn behind for the next one to jump. */
     @Test
     fun postsStayApartAfterOneIsTakenBack() {

@@ -73,8 +73,8 @@ class Notifier(context: Context) {
 
     fun onEvent(event: SourceEvent) {
         if (event.type == "state") checkStops()
-        // Neither can change what a notification says, and catching up is a flood of them.
-        if (event.type == "send_status") return
+        // None of these can change what a notification says, and catching up is a flood of them.
+        if (event.type == "send_status" || event.type == "progress") return
         val message = event.key to event.messageID
         val silent = event.type == "message" && !event.notify
         if (silent && message !in arriving && lines[event.key]?.any { it.id == event.messageID } != true) return

@@ -142,6 +142,9 @@ class FakeEngineApi : EngineApi {
     /** The network's answer to a send. */
     fun sendStatus(chatID: String, messageID: String) = emit("send_status", chatID, messageID)
 
+    /** A download's progress, as the engine reports it while a file comes in. */
+    fun progress(messageID: String, status: String = "1/10") = emit("progress", "", messageID, status = status)
+
     fun readElsewhere(chatID: String) {
         synchronized(this) { chats[chatID]?.unread = false }
         emit("read", chatID)

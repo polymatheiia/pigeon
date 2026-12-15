@@ -25,6 +25,13 @@ import java.util.concurrent.Executors
 /** Nothing that touches the network or the disk is asked for more often than this. */
 private const val MAX_FETCHES = 2
 
+/**
+ * Of those, at most this many are ones the screen asked for on its own. A photo that is gone from the
+ * network can make the library ask for the whole thread, so these go one at a time; the owner's own
+ * taps may use the other place.
+ */
+private const val MAX_AUTOMATIC = 1
+
 /** The widest a photo is shown, in dp. */
 private const val PHOTO_DP = 240
 
@@ -61,12 +68,22 @@ internal class Job(val id: String, val network: String, val auto: Boolean, val b
  * is still going on: a download the owner tapped keeps running, counts against the limit and is
  * shown by the new rows as running, and its message is not asked for a second time. What a screen
  * asked for on its own is cancelled with it, and the new rows ask again once that has returned.
+ *
+ * A file that could not be had is remembered here, not by the rows: a screen that is turned, left and
+ * opened again does not ask for it again by itself. Only a tap by the owner on that row does.
  */
 internal object Fetches {
     internal var running = 0
     internal val ending = mutableSetOf<String>()
     internal val progress = mutableMapOf<String, Pair<Long, Long>>()
     internal val jobs = LinkedHashMap<String, Job>()
+
+    /** How many of the running fetches are ones that the screen asked for on its own. */
+    internal var automatic = 0
+
+    /** Files whose fetch failed, and files the owner stopped. Neither is asked for again but by the owner. */
+    internal val failed = mutableSetOf<String>()
+    internal val stopped = mutableSetOf<String>()
 
     /** Calls that were started before a reset do not count after it. */
     internal var generation = 0
@@ -78,6 +95,9 @@ internal object Fetches {
     fun reset() {
         generation++
         running = 0
+        automatic = 0
+        failed.clear()
+        stopped.clear()
         ending.clear()
         progress.clear()
         jobs.clear()
@@ -102,8 +122,6 @@ internal class MediaRows(
 
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
-    private val failed = mutableSetOf<String>()
-    private val stopped = mutableSetOf<String>()
     private val retrying = mutableSetOf<String>()
     private val paths = mutableMapOf<String, String>()
     private val views = mutableMapOf<String, MediaView>()
@@ -112,14 +130,22 @@ internal class MediaRows(
     }
     private var closed = false
 
-    init {
-        Fetches.rows = this
-    }
-
     private var player: MediaPlayer? = null
     var playing: String? = null
         private set
     private var saving: Message? = null
+
+    /**
+     * Whether photos and voice are fetched when shown. Not in a message request: they wait for a tap
+     * like any other file.
+     */
+    var automatic = true
+
+    init {
+        Fetches.rows = this
+        // A download the owner tapped on the screen before this one may be waiting for a place.
+        pump()
+    }
 
     fun bind(row: View, message: Message) {
         val view = row.getTag(R.id.media) as? MediaView ?: MediaView(row, this).also { row.setTag(R.id.media, it) }
@@ -140,8 +166,8 @@ internal class MediaRows(
 
     fun state(id: String): State = Fetches.jobs[id]?.let { if (it.started) State.FETCHING else State.WAITING }
         ?: when (id) {
-            in failed -> State.FAILED
-            in stopped -> State.STOPPED
+            in Fetches.failed -> State.FAILED
+            in Fetches.stopped -> State.STOPPED
             else -> State.IDLE
         }
 
@@ -157,8 +183,9 @@ internal class MediaRows(
         if (playing != null && playing !in ids) stopPlayback()
         for (message in visible) {
             val media = message.media ?: continue
-            if (media.kind in AUTOMATIC && path(message).isEmpty() && state(message.id) == State.IDLE) request(message.id, true)
+            if (automatic && media.kind in AUTOMATIC && path(message).isEmpty() && state(message.id) == State.IDLE) request(message.id, true)
         }
+        pump()
     }
 
     /** The owner asks for a file. */
@@ -166,8 +193,8 @@ internal class MediaRows(
 
     private fun request(id: String, auto: Boolean) {
         if (closed || id in Fetches.jobs) return
-        failed.remove(id)
-        stopped.remove(id)
+        Fetches.failed.remove(id)
+        Fetches.stopped.remove(id)
         Fetches.jobs[id] = Job(id, network, auto, this)
         redraw(id)
         pump()
@@ -176,6 +203,8 @@ internal class MediaRows(
     fun pump() {
         for (job in Fetches.jobs.values.toList()) {
             if (Fetches.running >= MAX_FETCHES) return
+            // One that waits for the automatic place lets a tapped one behind it use the other.
+            if (job.auto && Fetches.automatic >= MAX_AUTOMATIC) continue
             if (!job.started && job.id !in Fetches.ending) start(job)
         }
     }
@@ -183,10 +212,12 @@ internal class MediaRows(
     private fun start(job: Job) {
         job.started = true
         Fetches.running++
+        if (job.auto) Fetches.automatic++
         val generation = Fetches.generation
         Engine.call(activity, { Engine.inbox(it).source(job.network).fetch(job.id) }) { result ->
             if (generation != Fetches.generation) return@call
             Fetches.running--
+            if (job.auto) Fetches.automatic--
             Fetches.ending.remove(job.id)
             // The rows that are shown now: the ones that asked may be gone.
             val current = Fetches.rows
@@ -194,6 +225,8 @@ internal class MediaRows(
             if (Fetches.jobs[job.id] === job) {
                 Fetches.jobs.remove(job.id)
                 Fetches.progress.remove(job.id)
+                // Here and not in the rows: they may be gone, and the next ones must not ask again.
+                if (result.isFailure) Fetches.failed += job.id
                 current?.landed(job.id, result)
             }
             current?.pump()
@@ -202,7 +235,7 @@ internal class MediaRows(
     }
 
     private fun landed(id: String, result: Result<String>) {
-        result.fold({ paths[id] = it }, { failed += id })
+        result.onSuccess { paths[id] = it }
         redraw(id)
     }
 
@@ -214,7 +247,7 @@ internal class MediaRows(
             Fetches.ending += id
             Engine.call(activity, { Engine.inbox(it).source(job.network).cancel(id) }) {}
         }
-        if (byOwner) stopped += id
+        if (byOwner) Fetches.stopped += id
         redraw(id)
     }
 
@@ -462,7 +495,7 @@ internal class MediaView(row: View, private val rows: MediaRows) {
                     onNote = { rows.download(message.id) }
                 }
                 MediaRows.State.IDLE ->
-                    if (media.kind !in MediaRows.AUTOMATIC) {
+                    if (media.kind !in MediaRows.AUTOMATIC || !rows.automatic) {
                         actionText = "Download"
                         onAction = { rows.download(message.id) }
                     }
