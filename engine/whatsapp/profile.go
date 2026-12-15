@@ -34,6 +34,9 @@ func Profile(source string) *core.Profile {
 		},
 		RejectedSend: func(err error) bool { return errors.Is(err, whatsmeow.ErrServerReturnedError) },
 		StateHalt:    stateHalt,
+		CheckInput:   checkInput,
+		// The number is the answer that makes WhatsApp send a code.
+		CodeRequestStep: connector.LoginStepIDPhoneNumber,
 	}
 }
 

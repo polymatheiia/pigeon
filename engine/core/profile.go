@@ -41,8 +41,11 @@ type Profile struct {
 	Requests func(*bridgev2.Bridge) localmatrix.RequestPolicy
 	// CheckInput checks the answer to a user_input step before it reaches the
 	// network, and returns what to hand over. Nil: the PIN and history check.
-	// Not used yet.
 	CheckInput func(Step, map[string]string) (map[string]string, error)
+	// CodeRequestStep is the ID of the user_input step whose answer asks the
+	// network for a pairing code. Such an answer is limited, and kept from
+	// reaching the network when it is too soon or too often. "": no step.
+	CodeRequestStep string
 	// NeverLeft says that an error of creating a group means the request never
 	// left. Not used yet.
 	NeverLeft func(error) bool

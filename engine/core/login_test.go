@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
 	"go.mau.fi/mautrix-meta/pkg/messagix/loginerrors"
+	"maunium.net/go/mautrix/bridgev2"
 
 	"unifiedmessenger/engine/fakenet"
 )
@@ -326,4 +327,26 @@ func TestLoggedIn(t *testing.T) {
 	require.True(t, loggedIn(e))
 	e.Close()
 	require.True(t, loggedIn(open(t, dir, fakenet.New(), nil)))
+}
+
+func TestConvertStepShowsACodeAndRefusesAQR(t *testing.T) {
+	step, err := convertStep(&bridgev2.LoginStep{
+		Type: bridgev2.LoginStepTypeDisplayAndWait, StepID: "code",
+		DisplayAndWaitParams: &bridgev2.LoginDisplayAndWaitParams{Type: bridgev2.LoginDisplayTypeCode, Data: "ABCD-1234"},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "display_and_wait", step.Type)
+	assert.Equal(t, "code", step.Display)
+	assert.Equal(t, "ABCD-1234", step.DisplayData)
+
+	for _, kind := range []bridgev2.LoginDisplayType{bridgev2.LoginDisplayTypeQR, bridgev2.LoginDisplayTypeEmoji, bridgev2.LoginDisplayTypeNothing} {
+		_, err = convertStep(&bridgev2.LoginStep{
+			Type:                 bridgev2.LoginStepTypeDisplayAndWait,
+			DisplayAndWaitParams: &bridgev2.LoginDisplayAndWaitParams{Type: kind, Data: "secret-data"},
+		})
+		require.Error(t, err, "display %q", kind)
+		assert.NotContains(t, err.Error(), "secret-data")
+	}
+	_, err = convertStep(&bridgev2.LoginStep{Type: bridgev2.LoginStepTypeDisplayAndWait})
+	require.Error(t, err)
 }
