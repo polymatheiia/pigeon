@@ -31,7 +31,8 @@ object WhatsAppAccounts {
 /** One WhatsApp account, which has an engine of its own. Linking it stays on the engine, as Messenger's does. */
 class WhatsAppSource(
     val slot: String,
-    private val api: EngineApi,
+    /** The account's engine: linking it is done on the engine itself, as Messenger's is. */
+    val api: EngineApi,
     private val labelOf: (() -> String)? = null,
 ) : Source {
     override val network = slot
@@ -88,6 +89,4 @@ fun openWhatsAppEngine(context: Context, slot: String, listener: (String) -> Uni
 
 /** A source for each added account. Nothing opens for a slot that was not added. */
 fun whatsAppSources(context: Context): List<((String) -> Unit) -> Source> =
-    WhatsAppAccounts.added(context).map { slot ->
-        { emit -> WhatsAppSource(slot, openWhatsAppEngine(context, slot, emit)) }
-    }
+    WhatsAppAccounts.added(context).map { slot -> Engine.whatsAppFactory(context, slot) }

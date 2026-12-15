@@ -13,6 +13,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
 import java.text.SimpleDateFormat
@@ -27,7 +28,13 @@ class ChatListState(
     val messenger: SourceState,
     val loggedIn: Boolean,
     val noHistory: Boolean,
+    /** The WhatsApp accounts that were added, and the slot that is still free, if any. */
+    val whatsApp: List<WhatsAppView> = emptyList(),
+    val freeSlot: String? = null,
 )
+
+/** An added WhatsApp account, and whether it is linked yet. */
+class WhatsAppView(val slot: String, val label: String, val linked: Boolean)
 
 private enum class Filter(val button: Int, val title: String, val shows: (Chat) -> Boolean) {
     ALL(R.id.filter_all, "All", { !it.request }),
@@ -41,6 +48,7 @@ class ChatListActivity : Screen<ChatListState>() {
     private lateinit var chats: ChatAdapter
     private var filter = Filter.ALL
     private var all = emptyList<Chat>()
+    private var freeSlot: String? = null
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -78,6 +86,16 @@ class ChatListActivity : Screen<ChatListState>() {
                 Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")),
             )
         }
+        findViewById<Button>(R.id.add_whatsapp).setOnClickListener {
+            val slot = freeSlot ?: return@setOnClickListener
+            // Once: a second tap meanwhile would find the slot added and open the same screen twice.
+            it.isEnabled = false
+            Engine.call(this, { Engine.addWhatsApp(applicationContext, slot) }) { result ->
+                it.isEnabled = true
+                result.fold({ startActivity(WhatsAppLoginActivity.intent(this, slot)) }, ::showError)
+                refresh()
+            }
+        }
         findViewById<Button>(R.id.new_chat).setOnClickListener {
             startActivity(Intent(this, NewChatActivity::class.java))
         }
@@ -105,7 +123,12 @@ class ChatListActivity : Screen<ChatListState>() {
         val inbox = Engine.inbox(api)
         val (chats, failures) = inbox.chats()
         val labels = inbox.sources.associate { it.network to it.label }
-        return ChatListState(chats, labels, failures, inbox.source(network).state(), loggedIn, noHistory)
+        val accounts = inbox.sources.filterIsInstance<WhatsAppSource>().map { source ->
+            WhatsAppView(source.slot, source.label, runCatching { source.api.loggedIn() }.getOrDefault(true))
+        }
+        val added = WhatsAppAccounts.added(applicationContext)
+        val free = WhatsAppAccounts.slots.firstOrNull { it !in added }
+        return ChatListState(chats, labels, failures, inbox.source(network).state(), loggedIn, noHistory, accounts, free)
     }
 
     override fun show(data: ChatListState) {
@@ -125,6 +148,20 @@ class ChatListActivity : Screen<ChatListState>() {
         findViewById<Button>(R.id.log_in).apply {
             text = if (unfinished) "Continue login" else "Log in"
             visibility = if (halted == "" && (!data.loggedIn || unfinished)) View.VISIBLE else View.GONE
+        }
+        freeSlot = data.freeSlot
+        findViewById<Button>(R.id.add_whatsapp).visibility = if (data.freeSlot != null) View.VISIBLE else View.GONE
+        findViewById<LinearLayout>(R.id.whatsapp_links).apply {
+            removeAllViews()
+            // An account that was added and not linked yet: the way back to its screen.
+            for (account in data.whatsApp.filter { !it.linked }) {
+                addView(
+                    Button(context).apply {
+                        text = "Link ${account.label}"
+                        setOnClickListener { startActivity(WhatsAppLoginActivity.intent(context, account.slot)) }
+                    },
+                )
+            }
         }
         val exempt = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
         findViewById<View>(R.id.allow_background).visibility = if (exempt) View.GONE else View.VISIBLE
