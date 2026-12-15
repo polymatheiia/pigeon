@@ -214,15 +214,121 @@ class MediaTest {
         source.retryGate = CountDownLatch(1)
         open().use { scenario ->
             shows("failed")
-            onView(withId(R.id.retry)).check(matches(isDisplayed())).perform(click())
+            onView(withId(R.id.retry)).check(matches(isDisplayed()))
+            // Two taps in the same frame: nothing can have disabled the button between them.
+            scenario.onActivity {
+                val button = it.all(R.id.retry).single()
+                button.performClick()
+                button.performClick()
+            }
             eventually { assertEquals(1, source.retried.size) }
-            // Running: it cannot be tapped again.
+            settles()
+            assertEquals(1, source.retried.size)
+            // Running: the button is off until it has answered.
             scenario.onActivity { assertFalse(it.all(R.id.retry).single().isEnabled) }
-            onView(withId(R.id.retry)).perform(click())
             source.retryGate!!.countDown()
             eventually { scenario.onActivity { assertEquals(0, it.all(R.id.retry).size) } }
             assertEquals(1, source.retried.size)
         }
+    }
+
+    private fun ThreadActivity.rowsSaying(text: String) = all(R.id.body).count { (it as TextView).text.toString() == text }
+
+    @Test
+    fun aRetriedMessageLeavesNoOldRow() {
+        source.sendStatus = "failed"
+        source.send("c1", "lost")
+        source.sendStatus = "sent"
+        open().use { scenario ->
+            shows("failed")
+            onView(withId(R.id.retry)).perform(click())
+            eventually { assertEquals(1, source.retried.size) }
+            // The resent message has a new ID, and the failed one is not left in front of it.
+            eventually {
+                scenario.onActivity {
+                    assertEquals(1, it.rowsSaying("lost"))
+                    assertEquals(0, it.all(R.id.retry).size)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aRetryThatKeepsTheIDHidesNothing() {
+        source.sendStatus = "failed"
+        source.send("c1", "lost")
+        source.sendStatus = "sent"
+        source.retryKeepsID = true
+        open().use { scenario ->
+            shows("failed")
+            onView(withId(R.id.retry)).perform(click())
+            eventually { assertEquals(1, source.retried.size) }
+            eventually { scenario.onActivity { assertEquals(0, it.all(R.id.retry).size) } }
+            settles()
+            scenario.onActivity { assertEquals(1, it.rowsSaying("lost")) }
+        }
+    }
+
+    @Test
+    fun recreatingMidFetchKeepsTheLimitAndAsksOnce() {
+        source.fetchGate = CountDownLatch(1)
+        deliver("p1", 1000, photo)
+        deliver("p2", 2000, photo)
+        deliver("p3", 3000, photo)
+        open().use { scenario ->
+            eventually { assertEquals(2, source.fetched.size) }
+            val running = source.fetched.toSet()
+            scenario.recreate()
+            // The old rows let go of what they were fetching.
+            eventually { assertEquals(2, source.cancelCalls.size) }
+            assertEquals(running, source.cancelCalls.toSet())
+            settles()
+            source.fetchGate!!.countDown()
+            eventually { assertEquals(setOf("p1", "p2", "p3"), source.fetched.toSet()) }
+            settles()
+            assertTrue("${source.mostFetching} at once", source.mostFetching <= 2)
+            assertFalse(source.fetchedTwiceAtOnce)
+        }
+    }
+
+    @Test
+    fun aVoiceMessageStopsWhenItScrollsAway() {
+        val path = stored("hash-voice2", silence())
+        deliver("v1", 1000, voice.copy(path = path, mime = "audio/wav"))
+        repeat(60) { source.deliver("c1", "t$it", "line $it", 2000L + it, notify = false) }
+        open().use { scenario ->
+            scenario.onActivity { it.findViewById<ListView>(R.id.messages).setSelection(0) }
+            eventually { onView(allOf(withId(R.id.media_action), isDisplayed())).check(matches(withText("Play"))) }
+            onView(allOf(withId(R.id.media_action), isDisplayed())).perform(click())
+            eventually { onView(allOf(withId(R.id.media_action), isDisplayed())).check(matches(withText("Stop"))) }
+            eventually { scenario.onActivity { assertEquals("v1", it.media.playing) } }
+
+            scenario.onActivity { it.findViewById<ListView>(R.id.messages).setSelection(60) }
+            eventually { scenario.onActivity { assertEquals(null, it.media.playing) } }
+            scenario.onActivity { it.findViewById<ListView>(R.id.messages).setSelection(0) }
+            eventually { onView(allOf(withId(R.id.media_action), isDisplayed())).check(matches(withText("Play"))) }
+        }
+    }
+
+    private fun loneSurrogates(text: String) = text.codePoints().toArray().any { it < 0x10000 && Character.isSurrogate(it.toChar()) }
+
+    @Test
+    fun hostileNamesLoseTheirInvisibleCharacters() {
+        val hostile = "a\u202Eexe.txt\u2028b\u2029c\u2066d\u200Be\u0007f"
+        assertEquals("a exe.txt b c d e f", displayName(hostile))
+        assertEquals("a_exe.txt_b_c_d_e_f", safeFileName(hostile))
+
+        // A cut never splits a pair, and a long name keeps its extension.
+        val emoji = "\uD83D\uDE00"
+        assertEquals(300, displayName(emoji.repeat(200)).length)
+        assertEquals(299, displayName("a" + emoji.repeat(200)).length)
+        assertFalse(loneSurrogates(displayName("a" + emoji.repeat(200))))
+        val cut = safeFileName(emoji.repeat(60) + ".jpeg")
+        assertFalse(loneSurrogates(cut))
+        assertTrue(cut, cut.endsWith(".jpeg") && cut.length <= 100)
+        val long = safeFileName("x".repeat(300) + ".mp4")
+        assertEquals(100, long.length)
+        assertTrue(long.endsWith(".mp4"))
     }
 
     @Test
