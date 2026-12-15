@@ -48,6 +48,12 @@ android {
 
     buildFeatures { buildConfig = true }
 
+    // Built by scripts/build-tdlib.sh (git-ignored). The app builds without it.
+    sourceSets.getByName("main") {
+        if (file("tdlib/libs").exists()) jniLibs.srcDir("tdlib/libs")
+        if (file("tdlib/java").exists()) java.srcDir("tdlib/java")
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

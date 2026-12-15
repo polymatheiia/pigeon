@@ -6,3 +6,4 @@ local.properties
 .gradle/
 *.jks
 __pycache__/
+android/app/tdlib/
