@@ -142,4 +142,46 @@ class ThreadTest {
             onView(withId(R.id.error)).check(matches(withEffectiveVisibility(Visibility.GONE)))
         }
     }
+
+    private val textJSON = """{"id":"m1","chatID":"c1","senderID":"bob","senderName":"Bob","body":"hi","status":"","timestampMS":5,"fromMe":false}"""
+
+    @Test
+    fun aTextMessageHasNoMedia() {
+        val message = parseMessages("[$textJSON]").single()
+        assertEquals("hi", message.body)
+        assertEquals(null, message.media)
+    }
+
+    @Test
+    fun aMessageCarriesItsMedia() {
+        val json = """{"id":"m2","chatID":"c1","senderID":"bob","senderName":"Bob","body":"holiday.jpg","status":"sent",
+            "timestampMS":6,"fromMe":true,
+            "media":{"kind":"voice","name":"v.ogg","mime":"audio/ogg","size":1234,"path":"/data/media/ab","width":0,"height":0,"durationMS":4500}}"""
+        val (text, voice) = parseMessages("[$textJSON,$json]")
+        assertEquals(null, text.media)
+        assertEquals(
+            Media(MediaKind.VOICE, "v.ogg", "audio/ogg", 1234, "/data/media/ab", durationMS = 4500),
+            voice.media,
+        )
+        assertEquals("holiday.jpg", voice.body)
+    }
+
+    @Test
+    fun mediaWithoutAFileYetHasNoPathAndKindsMapOneToOne() {
+        val json = """{"id":"m3","chatID":"c1","senderID":"bob","senderName":"Bob","body":"","status":"","timestampMS":7,"fromMe":false,
+            "media":{"kind":"photo","name":"a.jpg","mime":"image/jpeg","size":10,"path":"","width":640,"height":480,"durationMS":0}}"""
+        val media = parseMessages("[$json]").single().media!!
+        assertEquals("", media.path)
+        assertEquals(640, media.width)
+        assertEquals(480, media.height)
+        for (kind in listOf("photo", "video", "voice", "audio", "file")) {
+            assertEquals(kind, MediaKind.valueOf(kind.uppercase()).name.lowercase())
+        }
+    }
+
+    @Test
+    fun theGroupWarningIsToldByItsPrefix() {
+        assertEquals(true, IllegalStateException("$GROUP_MAYBE_CREATED the group may exist already").groupMaybeCreated())
+        assertEquals(false, IllegalStateException("no connection").groupMaybeCreated())
+    }
 }
