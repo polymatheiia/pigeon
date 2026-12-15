@@ -205,6 +205,12 @@ func (s *Store) SetRequest(ctx context.Context, chatID string, request bool) err
 	return err
 }
 
+// HasOwnMessage says whether the owner has a message in the chat.
+func (s *Store) HasOwnMessage(ctx context.Context, chatID string) (has bool, err error) {
+	err = s.db.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM um_message WHERE chat_id = $1 AND from_me)", chatID).Scan(&has)
+	return
+}
+
 // DeleteChat removes the chat, its messages and its person link, and returns
 // the cached files its messages had.
 func (s *Store) DeleteChat(ctx context.Context, chatID string) (paths []string, err error) {

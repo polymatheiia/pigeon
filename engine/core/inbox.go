@@ -21,11 +21,30 @@ var ErrRequest = errors.New("accept the request before replying")
 // ErrNotRequest means only a message request can be deleted here.
 var ErrNotRequest = errors.New("only a message request can be deleted here")
 
+// requestsByPolicy says that the network has no requests of its own: the
+// profile's policy decides which chats are one, and they are accepted and
+// deleted here, with nothing sent.
+func (e *Engine) requestsByPolicy() bool {
+	return e.cfg.Profile != nil && e.cfg.Profile.Requests != nil
+}
+
 // AcceptRequest accepts a message request. An accepted chat is left alone.
 func (e *Engine) AcceptRequest(ctx context.Context, chatID string) error {
-	chat, _, err := e.st.Chat(ctx, chatID)
+	chat, found, err := e.st.Chat(ctx, chatID)
 	if err != nil {
 		return err
+	}
+	if e.requestsByPolicy() {
+		if !found {
+			return ErrUnknownChat
+		} else if !chat.Request {
+			return nil
+		}
+		if err = e.st.SetRequest(ctx, chatID, false); err != nil {
+			return fmt.Errorf("accept request: %w", err)
+		}
+		e.sink(localmatrix.Event{Type: "chat", ChatID: chatID})
+		return nil
 	}
 	err = e.queueRequestEvent(ctx, chat, chatID, event.BeeperAcceptMessageRequest,
 		&event.BeeperAcceptMessageRequestEventContent{})
@@ -56,9 +75,19 @@ func (e *Engine) DeleteRequest(ctx context.Context, chatID string) error {
 	} else if found && !chat.Request {
 		return ErrNotRequest
 	}
-	err = e.queueRequestEvent(ctx, chat, chatID, event.BeeperDeleteChat, &event.BeeperChatDeleteEventContent{})
-	// Deleted on another device, a request is left only here.
-	if err != nil && !(chat.Request && errors.Is(err, ErrUnknownChat)) {
+	if e.requestsByPolicy() {
+		if !found {
+			return ErrUnknownChat
+		}
+		err = e.dropPortal(ctx, chatID)
+	} else {
+		err = e.queueRequestEvent(ctx, chat, chatID, event.BeeperDeleteChat, &event.BeeperChatDeleteEventContent{})
+		// Deleted on another device, a request is left only here.
+		if err != nil && chat.Request && errors.Is(err, ErrUnknownChat) {
+			err = nil
+		}
+	}
+	if err != nil {
 		return fmt.Errorf("delete request: %w", err)
 	}
 	// The network has deleted it, so finish even if the caller gives up.
@@ -74,6 +103,22 @@ func (e *Engine) DeleteRequest(ctx context.Context, chatID string) error {
 	}
 	e.sink(localmatrix.Event{Type: "chat", ChatID: chatID})
 	return nil
+}
+
+// dropPortal makes the bridge forget a chat, as it does when the network deletes
+// one, without telling the network. The next message from them makes it anew.
+func (e *Engine) dropPortal(ctx context.Context, chatID string) error {
+	br, err := e.bridge()
+	if err != nil {
+		return err
+	}
+	portal, err := br.GetPortalByMXID(ctx, id.RoomID(chatID))
+	if err != nil {
+		return fmt.Errorf("find chat: %w", err)
+	} else if portal == nil {
+		return nil
+	}
+	return portal.Delete(context.WithoutCancel(ctx))
 }
 
 // queueRequestEvent hands the bridge something the owner did with a chat and

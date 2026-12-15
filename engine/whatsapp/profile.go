@@ -7,6 +7,7 @@ import (
 
 	"go.mau.fi/mautrix-whatsapp/pkg/connector"
 	"go.mau.fi/whatsmeow"
+	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/status"
 
 	"unifiedmessenger/engine/core"
@@ -35,6 +36,8 @@ func Profile(source string) *core.Profile {
 		RejectedSend: func(err error) bool { return errors.Is(err, whatsmeow.ErrServerReturnedError) },
 		StateHalt:    stateHalt,
 		CheckInput:   checkInput,
+		// WhatsApp has no folder for requests: a stranger's chat is one.
+		Requests: func(br *bridgev2.Bridge) localmatrix.RequestPolicy { return NewRequests(br, contactsOf) },
 		// The number is the answer that makes WhatsApp send a code.
 		CodeRequestStep: connector.LoginStepIDPhoneNumber,
 	}
