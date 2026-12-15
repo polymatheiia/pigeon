@@ -28,6 +28,9 @@ interface EngineApi {
     fun fetch(messageID: String): String
     fun cancel(messageID: String)
 
+    /** Notes that the files of these messages (a JSON array of IDs) were just seen. */
+    fun touch(messageIDs: String)
+
     /** The people found, as JSON. */
     fun search(query: String): String
     fun startChat(personID: String): String
@@ -76,6 +79,7 @@ class RealEngine(private val session: Session) : EngineApi {
     override fun retry(messageID: String): String = session.retry(messageID)
     override fun fetch(messageID: String): String = session.fetch(messageID)
     override fun cancel(messageID: String) = session.cancel(messageID)
+    override fun touch(messageIDs: String) = session.touch(messageIDs)
     override fun search(query: String): String = session.search(query)
     override fun startChat(personID: String): String = session.startChat(personID)
     override fun createGroup(name: String, personIDs: String): String = session.createGroup(name, personIDs)

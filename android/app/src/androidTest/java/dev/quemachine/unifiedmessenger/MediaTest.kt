@@ -617,4 +617,20 @@ class MediaTest {
         return "RIFF".toByteArray() + le(36 + data.size, 4) + "WAVEfmt ".toByteArray() + le(16, 4) + le(1, 2) + le(1, 2) +
             le(8000, 4) + le(16000, 4) + le(2, 2) + le(16, 2) + "data".toByteArray() + le(data.size, 4) + data
     }
+
+    @Test
+    fun filesOnScreenCountAsUsedOnceAndWithoutARequest() {
+        val path = stored("hash-seen", "notes".toByteArray())
+        deliver("f1", 1000, Media(MediaKind.FILE, "seen.txt", "text/plain", 5, path))
+        deliver("f2", 2000, file) // not downloaded: nothing to touch
+        open().use {
+            shows("seen.txt")
+            shows("report.pdf")
+            val deadline = SystemClock.uptimeMillis() + 5000
+            while (synchronized(source) { source.touched.isEmpty() } && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(50)
+            SystemClock.sleep(300) // a second touch would have come by now
+            assertEquals(listOf("f1"), synchronized(source) { source.touched.toList() })
+            assertTrue(synchronized(source) { source.fetched.isEmpty() })
+        }
+    }
 }

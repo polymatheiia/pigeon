@@ -439,9 +439,21 @@ class ThreadActivity : Screen<ThreadState>() {
         })
     }
 
+    private val touchedFiles = HashSet<String>()
+
     private fun syncVisibleMedia() {
         val from = list.firstVisiblePosition.coerceIn(0, shown.size)
-        media.sync(shown.subList(from, (from + list.childCount).coerceAtMost(shown.size)))
+        val visible = shown.subList(from, (from + list.childCount).coerceAtMost(shown.size))
+        media.sync(visible)
+        touchSeenFiles(visible)
+    }
+
+    /** Files on screen count as used, so the cache evicts what nobody looks at first. Once per message per screen. */
+    private fun touchSeenFiles(visible: List<Message>) {
+        val seen = visible.filter { it.media != null && media.path(it).isNotEmpty() && touchedFiles.add(it.id) }.map { it.id }
+        if (seen.isEmpty()) return
+        // Best effort: a failed touch only means a file may be evicted a little early.
+        Engine.call(this, { source(it).touch(seen) }) { }
     }
 
     /** Only a pull by the owner loads more: never the layout or a new message. */
