@@ -31,7 +31,11 @@ class ChatListState(
     /** The WhatsApp accounts that were added, and the slot that is still free, if any. */
     val whatsApp: List<WhatsAppView> = emptyList(),
     val freeSlot: String? = null,
+    /** The networks beside Messenger, with why each is not connected if it is not. */
+    val others: List<OtherState> = emptyList(),
 )
+
+class OtherState(val network: String, val label: String, val state: SourceState)
 
 /** An added WhatsApp account, and whether it is linked yet. */
 class WhatsAppView(val slot: String, val label: String, val linked: Boolean)
@@ -128,7 +132,10 @@ class ChatListActivity : Screen<ChatListState>() {
         }
         val added = WhatsAppAccounts.added(applicationContext)
         val free = WhatsAppAccounts.slots.firstOrNull { it !in added }
-        return ChatListState(chats, labels, failures, inbox.source(network).state(), loggedIn, noHistory, accounts, free)
+        val others = inbox.sources.filter { it.network != network }.map { source ->
+            OtherState(source.network, source.label, runCatching { source.state() }.getOrDefault(SourceState()))
+        }
+        return ChatListState(chats, labels, failures, inbox.source(network).state(), loggedIn, noHistory, accounts, free, others)
     }
 
     override fun show(data: ChatListState) {
@@ -150,6 +157,7 @@ class ChatListActivity : Screen<ChatListState>() {
             visibility = if (halted == "" && (!data.loggedIn || unfinished)) View.VISIBLE else View.GONE
         }
         freeSlot = data.freeSlot
+        showOthers(data.others)
         findViewById<Button>(R.id.add_whatsapp).visibility = if (data.freeSlot != null) View.VISIBLE else View.GONE
         findViewById<LinearLayout>(R.id.whatsapp_links).apply {
             removeAllViews()
@@ -166,6 +174,37 @@ class ChatListActivity : Screen<ChatListState>() {
         val exempt = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
         findViewById<View>(R.id.allow_background).visibility = if (exempt) View.GONE else View.VISIBLE
         findViewById<TextView>(R.id.notice).visibility = if (data.noHistory) View.VISIBLE else View.GONE
+    }
+
+    /** Why each network beside Messenger is stopped or waiting, if it is. Each has its own: one does not stop the others. */
+    private fun showOthers(others: List<OtherState>) {
+        findViewById<LinearLayout>(R.id.source_banners).apply {
+            removeAllViews()
+            for (other in others) {
+                val state = other.state
+                if (state.stopped != "") {
+                    addView(TextView(context).apply { text = "Stopped: ${state.stopped}. Nothing more is sent to ${other.label}." })
+                }
+                if (state.waitingUntilMS > 0) {
+                    val time = SimpleDateFormat("HH:mm", Locale.US).format(Date(state.waitingUntilMS))
+                    addView(TextView(context).apply { text = "${other.label} connects again at $time." })
+                }
+                if (state.reconnectable) {
+                    addView(
+                        Button(context).apply {
+                            text = "Reconnect ${other.label}"
+                            setOnClickListener {
+                                showError(null)
+                                Engine.call(context, { Engine.inbox(it).source(other.network).reconnect() }) { result ->
+                                    result.onFailure { showError(it) }
+                                    refresh()
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+        }
     }
 
     private fun showFiltered() {
