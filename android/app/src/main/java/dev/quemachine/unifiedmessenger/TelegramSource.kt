@@ -129,7 +129,7 @@ class TelegramSource(
     // restart: end
 
     /** Stops its threads and listening; the session is the owner's. */
-    fun close() {
+    override fun close() {
         if (!closed.compareAndSet(false, true)) return
         session.offUpdate(onUpdate)
         session.unlisten(onAuth)
@@ -199,7 +199,7 @@ class TelegramSource(
     }
 
     /** True while a screen of the app is shown: the owner is online, and the chat on screen is open in TDLib. */
-    fun foreground(on: Boolean) {
+    override fun foreground(on: Boolean) {
         val toClose = locked {
             foreground = on
             if (on) emptyList() else opened.toList().also { opened.clear() }
@@ -364,7 +364,9 @@ class TelegramSource(
             "updateChatReadInbox" -> {
                 val id = update.optLong("chat_id")
                 val before = chats[id]?.let(::tgUnread) == true
-                change(update) { it.copy(unreadCount = update.optInt("unread_count"), arrived = 0) }
+                change(update) {
+                    it.copy(unreadCount = update.optInt("unread_count"), arrived = 0, lastRead = update.optLong("last_read_inbox_message_id"))
+                }
                 // Read here or on another device: a screen may be showing it as unread, and a notification for it.
                 if (before && chats[id]?.let(::tgUnread) != true) afterwards += { announce("read", id.toString(), "") }
             }
@@ -381,17 +383,54 @@ class TelegramSource(
                 update.optJSONObject("notification_settings")?.let { scopes[scope] = tgScope(it) }
                 recomputeWhere { true }
             }
-            "updateNewMessage" -> update.optJSONObject("message")?.let { message ->
-                // Something the owner wrote, from this phone or another one, means the chat is not a stranger's.
-                if (message.optBoolean("is_outgoing")) {
-                    val id = message.optLong("chat_id")
-                    if (wrote.add(id)) recompute(id)
+            "updateNewMessage" -> update.optJSONObject("message")?.let(::newMessage)
+            // An edit, or a message gone for good: the thread shows it as it is now. Never with text, never a notification.
+            "updateMessageContent", "updateMessageEdited" -> {
+                val chat = update.optLong("chat_id")
+                val id = tgMessageID(chat, update.optLong("message_id"))
+                afterwards += { announce("message", chat.toString(), id) }
+            }
+            "updateDeleteMessages" -> if (update.optBoolean("is_permanent") && !update.optBoolean("from_cache")) {
+                val chat = update.optLong("chat_id")
+                val gone = update.optJSONArray("message_ids")
+                for (i in 0 until minOf(gone?.length() ?: 0, MAX_GONE)) {
+                    val id = tgMessageID(chat, gone?.optLong(i) ?: 0)
+                    afterwards += { announce("message", chat.toString(), id) }
                 }
             }
         }
     }
 
-    /** Applies [edit] to the chat the update names, if it is known. */
+    /**
+     * A message that arrived. What it says is for the thread to read; this keeps the chat's unread mark true from
+     * the first update (TDLib's count follows in a second one) and tells the screens and the notifier. It is news
+     * only when it is incoming, newer than what the owner has read, and in a chat the list shows and is no request:
+     * the notifier then still leaves out muted chats and the thread on screen. TDLib sends this for new messages,
+     * never for a page of history that was asked for.
+     */
+    private fun newMessage(message: JSONObject) {
+        val chatID = message.optLong("chat_id")
+        val number = message.optLong("id")
+        val id = tgMessageID(chatID, number)
+        if (message.optBoolean("is_outgoing")) {
+            // Something the owner wrote, from this phone or another one, means the chat is not a stranger's.
+            if (wrote.add(chatID)) recompute(chatID)
+            afterwards += { announce("message", chatID.toString(), id) }
+            return
+        }
+        val chat = chats[chatID]
+        val news = chat != null && number > chat.lastRead
+        if (chat != null && news) {
+            val mention = message.optBoolean("contains_unread_mention")
+            chats[chatID] = chat.copy(arrived = chat.arrived + 1, mentions = if (mention) maxOf(chat.mentions, 1) else chat.mentions)
+            recompute(chatID)
+        }
+        val listed = shown[chatID]?.let { !it.request } == true
+        val notify = news && listed
+        afterwards += { announce("message", chatID.toString(), id, notify = notify) }
+    }
+
+    /** Applies [edit], if it is known. */
     private fun change(update: JSONObject, edit: (TgChat) -> TgChat) {
         val id = update.optLong("chat_id")
         val chat = chats[id] ?: return
@@ -660,6 +699,7 @@ class TelegramSource(
         const val GROUP_SCOPE = "notificationSettingsScopeGroupChats"
         const val PAGE = 100
         const val MAX_PAGES = 100_000
+        const val MAX_GONE = 100
         const val PAGE_SIZE = 50
         const val FIRST_FETCH = 30
         const val OLDER_TRIES = 3

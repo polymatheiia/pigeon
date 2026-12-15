@@ -45,6 +45,8 @@ data class TgChat(
      * the new count as two updates, in an order that is not promised; this makes the chat unread from the first.
      */
     val arrived: Int = 0,
+    /** The newest incoming message the owner has read; what is not newer than it is not news. */
+    val lastRead: Long = 0,
 )
 
 data class TgUser(val id: Long, val bot: Boolean, val contact: Boolean, val name: String = "")
@@ -91,6 +93,7 @@ fun tgChat(json: JSONObject): TgChat {
         unreadCount = json.optInt("unread_count"),
         markedUnread = json.optBoolean("is_marked_as_unread"),
         mentions = json.optInt("unread_mention_count"),
+        lastRead = json.optLong("last_read_inbox_message_id"),
     ).withSettings(settings).withLastMessage(json.optJSONObject("last_message"))
 }
 
