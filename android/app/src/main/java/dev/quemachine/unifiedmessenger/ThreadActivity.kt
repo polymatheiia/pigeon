@@ -31,7 +31,8 @@ import org.json.JSONObject
 import java.io.File
 
 /** chat is null once it is gone. */
-class ThreadState(val chat: Chat?, val label: String, val messages: List<Message>)
+/** [complete] means [messages] reaches back over everything the screen has loaded, so nothing older is kept. */
+class ThreadState(val chat: Chat?, val label: String, val messages: List<Message>, val complete: Boolean = false)
 
 class ThreadActivity : Screen<ThreadState>() {
     private lateinit var key: ChatKey
@@ -184,8 +185,14 @@ class ThreadActivity : Screen<ThreadState>() {
 
     /** Progress changes one row: it must not reload the thread. */
     override fun onEvent(event: JSONObject) {
-        if (event.optString("type") == "progress") media.progress(event.optString("messageID"), event.optString("status"))
-        else super.onEvent(event)
+        if (event.optString("type") == "progress") {
+            media.progress(event.optString("messageID"), event.optString("status"))
+            return
+        }
+        // An unsend or an edit of a message in an older page: only a look at that range shows it.
+        val id = event.optString("messageID")
+        if (id.isNotEmpty() && shown.any { it.id == id }) rereadLoaded = true
+        super.onEvent(event)
     }
 
     private fun source(api: EngineApi) = Engine.inbox(api).source(key.network)
@@ -193,8 +200,21 @@ class ThreadActivity : Screen<ThreadState>() {
     override fun load(api: EngineApi, halted: String): ThreadState {
         val source = source(api)
         val chat = source.chats().firstOrNull { it.key == key }
-        return ThreadState(chat, source.label, source.messages(key.id, 0))
+        val newest = source.messages(key.id, 0)
+        if (!rereadLoaded) return ThreadState(chat, source.label, newest)
+        rereadLoaded = false
+        // Page back until the oldest message the screen shows is covered.
+        val oldest = shown.firstOrNull()?.timestampMS ?: return ThreadState(chat, source.label, newest)
+        var all = newest
+        while (all.isNotEmpty() && all.first().timestampMS > oldest) {
+            val page = source.messages(key.id, all.first().timestampMS, all.first().id)
+            if (page.isEmpty()) break
+            all = page + all
+        }
+        return ThreadState(chat, source.label, all, complete = true)
     }
+
+    @Volatile private var rereadLoaded = false
 
     override fun show(data: ThreadState) {
         chat = data.chat ?: return finish()
@@ -205,7 +225,7 @@ class ThreadActivity : Screen<ThreadState>() {
         // Keep the older pages already loaded in front of the newest one.
         val newest = data.messages.map { it.id }.toSet()
         val first = data.messages.firstOrNull()?.timestampMS ?: Long.MIN_VALUE
-        display(shown.filter { it.timestampMS <= first && it.id !in newest } + data.messages)
+        display(if (data.complete) data.messages else shown.filter { it.timestampMS <= first && it.id !in newest } + data.messages)
         val request = chat?.request == true
         canSend = halted == "" && !request
         // Nothing is recorded for a chat that cannot be sent to.
