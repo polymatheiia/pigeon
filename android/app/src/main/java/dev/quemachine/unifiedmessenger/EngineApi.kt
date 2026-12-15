@@ -17,7 +17,10 @@ interface EngineApi {
     fun send(chatID: String, text: String): String
     fun markRead(chatID: String)
 
-    /** Blocks until the upload is done. The three numbers are 0 where the app does not know them. */
+    /**
+     * Returns once the file is copied and the message queued, pending; the upload runs after that.
+     * The three numbers are 0 where the app does not know them.
+     */
     fun sendFile(chatID: String, path: String, kind: String, mime: String, name: String, width: Long, height: Long, durationMS: Long): String
     fun retry(messageID: String): String
 

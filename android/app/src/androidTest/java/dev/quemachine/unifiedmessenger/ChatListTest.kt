@@ -20,6 +20,7 @@ import org.hamcrest.CoreMatchers.allOf
 import org.hamcrest.Description
 import org.hamcrest.TypeSafeMatcher
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -57,6 +58,23 @@ class ChatListTest {
 
             onView(withText("Bob Example")).perform(click())
             eventually { onView(withId(R.id.send)).check(visible) }
+        }
+    }
+
+    @Test
+    fun progressEventsDoNotReloadAScreen() {
+        useFake(fake)
+        launch<ChatListActivity>().use {
+            shows("Bob Example")
+            val before = fake.chatReads
+
+            repeat(50) { fake.progress("m1") }
+            // The next real event is read, and it comes after the others.
+            fake.deliver("c1", "m2", "and again", 2000)
+            shows("and again")
+
+            // The notifier reads once for it, and so does the screen: no more for the fifty.
+            assertTrue("${fake.chatReads - before} reads", fake.chatReads - before <= 3)
         }
     }
 

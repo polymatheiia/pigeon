@@ -333,11 +333,50 @@ class NewChatTest {
             settles()
             assertEquals(1, engine.groups.size)
         }
-        // Leaving and coming back is the owner's own choice, and it works.
+        // Leaving and coming back does not lift it: only the labelled action does.
         engine.groupFailure = null
-        open().use {
+        open().use { scenario ->
+            eventually { assertTrue(scenario.text(R.id.error).contains("may already have created")) }
+            onView(withId(R.id.make_again)).check(matches(isDisplayed())).perform(click())
+            eventually { assertEquals("", scenario.text(R.id.error)) }
             group("Weekend", "Ann Example", "Bob Example")
             onView(withId(R.id.create_group)).perform(click())
+            eventually { assertEquals(2, engine.groups.size) }
+        }
+    }
+
+    /** The answer can come after the owner has gone: it still counts. */
+    @Test
+    fun aGroupThatMayExistIsRememberedWhenTheScreenWasLeft() {
+        val gate = CountDownLatch(1)
+        engine.groupGate = gate
+        engine.groupFailure = GROUP_MAYBE_CREATED + " no answer"
+        open().use { scenario ->
+            group("Weekend", "Ann Example", "Bob Example")
+            onView(withId(R.id.create_group)).perform(click())
+            eventually { assertEquals(1, engine.groups.size) }
+            scenario.onActivity { it.finish() }
+            eventually { assertEquals(androidx.lifecycle.Lifecycle.State.DESTROYED, scenario.state) }
+        }
+        gate.countDown()
+        eventually { assertTrue(NewChat.groupMaybeCreated != 0L) }
+
+        // A new screen starts locked, and says why.
+        ActivityScenario.launch(NewChatActivity::class.java).use { scenario ->
+            eventually { assertTrue(scenario.text(R.id.error).contains("may already have created")) }
+            onView(withId(R.id.create_group)).check(matches(not(isEnabled())))
+            onView(withId(R.id.make_again)).check(matches(isDisplayed()))
+            scenario.onActivity { it.create() }
+            settles()
+            assertEquals(1, engine.groups.size)
+
+            // Only the labelled action lifts it.
+            engine.groupFailure = null
+            onView(withText("Make it again")).perform(click())
+            eventually { assertEquals(0L, NewChat.groupMaybeCreated) }
+            onView(withId(R.id.make_again)).check(matches(not(isDisplayed())))
+            group("Weekend", "Ann Example", "Bob Example")
+            onView(withId(R.id.create_group)).check(matches(isEnabled())).perform(click())
             eventually { assertEquals(2, engine.groups.size) }
         }
     }
