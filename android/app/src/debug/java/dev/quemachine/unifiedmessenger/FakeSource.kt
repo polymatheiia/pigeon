@@ -26,6 +26,9 @@ class FakeSource(override val network: String = "fake", override val label: Stri
     /** While set, a sendFile waits for it to open. */
     var sendGate: CountDownLatch? = null
 
+    /** While set, a retry waits for it to open. */
+    var retryGate: CountDownLatch? = null
+
     /** What fetch reports as progress events, as done to total, before it ends. */
     var fetchProgress = listOf<Pair<Long, Long>>()
 
@@ -167,6 +170,7 @@ class FakeSource(override val network: String = "fake", override val label: Stri
 
     override fun retry(messageID: String): String {
         synchronized(this) { retried.add(messageID) }
+        retryGate?.let { check(it.await(10, TimeUnit.SECONDS)) { "the retry was never released" } }
         retryError?.let { error(it) }
         val (chatID, id) = synchronized(this) {
             val (chatID, list) = stored.entries.first { (_, list) -> list.any { it.id == messageID } }

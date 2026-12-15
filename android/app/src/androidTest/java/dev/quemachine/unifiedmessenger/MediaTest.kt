@@ -1,0 +1,361 @@
+package dev.quemachine.unifiedmessenger
+
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.ListView
+import android.widget.ProgressBar
+import android.widget.TextView
+import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.ViewAssertion
+import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.assertion.ViewAssertions.matches
+import androidx.test.espresso.matcher.ViewMatchers.Visibility
+import androidx.test.espresso.matcher.ViewMatchers.hasDescendant
+import androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom
+import androidx.test.espresso.matcher.ViewMatchers.isDescendantOfA
+import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
+import androidx.test.espresso.matcher.ViewMatchers.withEffectiveVisibility
+import androidx.test.espresso.matcher.ViewMatchers.withId
+import androidx.test.espresso.matcher.ViewMatchers.withParent
+import androidx.test.espresso.matcher.ViewMatchers.withText
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import org.hamcrest.Matcher
+import org.hamcrest.Matchers.allOf
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+class MediaTest {
+    @get:Rule val permission = notifications()
+
+    private val engine = FakeEngineApi()
+    private val source = FakeSource().apply { addChat("c1", "Carol Example") }
+    private val key = ChatKey("fake", "c1")
+    private val made = mutableListOf<File>()
+
+    @After
+    fun cleanUp() {
+        made.forEach { it.delete() }
+    }
+
+    private fun open(): ActivityScenario<ThreadActivity> {
+        useFake(engine, source)
+        return ActivityScenario.launch(ThreadActivity.intent(context, key, "Carol Example"))
+    }
+
+    /** A file where the engine keeps them, so that the provider covers it. */
+    private fun stored(name: String, bytes: ByteArray): String {
+        val dir = File(context.filesDir, "engine/media").apply { mkdirs() }
+        return File(dir, name).also { it.writeBytes(bytes); made += it }.path
+    }
+
+    private fun deliver(id: String, ts: Long, media: Media) = source.deliver("c1", id, "", ts, notify = false, media = media)
+
+    private val photo = Media(MediaKind.PHOTO, "p.jpg", "image/jpeg", 1000, "", 640, 480)
+    private val voice = Media(MediaKind.VOICE, "v.ogg", "audio/ogg", 100, "", durationMS = 4500)
+    private val video = Media(MediaKind.VIDEO, "clip.mp4", "video/mp4", 5_000_000, "")
+    private val file = Media(MediaKind.FILE, "report.pdf", "application/pdf", 20_000, "")
+
+    /** A view in the row of the message that shows this text. */
+    private fun inRow(text: String, id: Int): Matcher<View> =
+        allOf(withId(id), isDescendantOfA(allOf(withParent(isAssignableFrom(ListView::class.java)), hasDescendant(withText(text)))))
+
+    private fun ThreadActivity.all(id: Int): List<View> {
+        val found = mutableListOf<View>()
+        fun walk(view: View) {
+            if (view.id == id) found += view
+            if (view is ViewGroup) (0 until view.childCount).forEach { walk(view.getChildAt(it)) }
+        }
+        walk(findViewById(R.id.messages))
+        return found.filter { it.visibility == View.VISIBLE }
+    }
+
+    private val notShown = ViewAssertion { view, _ -> assertFalse(view?.isShown == true) }
+
+    private fun settles() = SystemClock.sleep(600)
+
+    @Test
+    fun photoAndVoiceFetchWhenShown() {
+        deliver("p1", 1000, photo)
+        deliver("v1", 2000, voice)
+        open().use {
+            eventually { assertEquals(setOf("p1", "v1"), source.fetched.toSet()) }
+            settles()
+            assertEquals(2, source.fetched.size)
+        }
+    }
+
+    @Test
+    fun offScreenPhotoIsNotFetched() {
+        deliver("p0", 1000, photo)
+        repeat(60) { source.deliver("c1", "t$it", "line $it", 2000L + it, notify = false) }
+        deliver("p1", 9000, photo)
+        open().use { scenario ->
+            eventually { assertEquals(listOf("p1"), source.fetched.toList()) }
+            settles()
+            assertEquals(listOf("p1"), source.fetched.toList())
+
+            scenario.onActivity { it.findViewById<ListView>(R.id.messages).setSelection(0) }
+            eventually { assertTrue("p0" in source.fetched) }
+        }
+    }
+
+    @Test
+    fun videoAndFileWaitForTap() {
+        deliver("v1", 1000, video)
+        deliver("f1", 2000, file)
+        open().use {
+            shows("clip.mp4")
+            shows("report.pdf")
+            settles()
+            assertEquals(emptyList<String>(), source.fetched.toList())
+
+            onView(inRow("clip.mp4", R.id.media_action)).check(matches(withText("Download"))).perform(click())
+            eventually { assertEquals(listOf("v1"), source.fetched.toList()) }
+            eventually { onView(inRow("clip.mp4", R.id.media_action)).check(matches(withText("Open"))) }
+            settles()
+            assertEquals(listOf("v1"), source.fetched.toList())
+
+            onView(inRow("report.pdf", R.id.media_action)).perform(click())
+            eventually { assertEquals(listOf("v1", "f1"), source.fetched.toList()) }
+        }
+    }
+
+    @Test
+    fun failedFetchShowsRetryAndDoesNotRepeat() {
+        source.fetchError = "boom"
+        deliver("p1", 1000, photo)
+        open().use {
+            shows("Unavailable. Tap to retry")
+            settles()
+            assertEquals(1, source.fetched.size)
+
+            source.fetchError = null
+            onView(withText("Unavailable. Tap to retry")).perform(click())
+            eventually { assertEquals(2, source.fetched.size) }
+            eventually { onView(withText("Unavailable. Tap to retry")).check(notShown) }
+        }
+    }
+
+    @Test
+    fun progressAndCancel() {
+        source.fetchGate = CountDownLatch(1)
+        source.fetchProgress = listOf(3L to 10L)
+        deliver("v1", 1000, video)
+        open().use { scenario ->
+            shows("clip.mp4")
+            onView(inRow("clip.mp4", R.id.media_action)).perform(click())
+            eventually {
+                scenario.onActivity {
+                    val bar = it.all(R.id.media_progress).single() as ProgressBar
+                    assertFalse(bar.isIndeterminate)
+                    assertEquals(30, bar.progress * 100 / bar.max)
+                }
+            }
+            onView(withId(R.id.media_cancel)).check(matches(isDisplayed())).perform(click())
+            eventually { assertEquals(listOf("v1"), source.cancelled.toList()) }
+            // Cancelled by its owner: no failure, no new request, and a tap starts it again.
+            eventually { onView(inRow("clip.mp4", R.id.media_action)).check(matches(withText("Download"))) }
+            onView(withText("Unavailable. Tap to retry")).check(notShown)
+            settles()
+            assertEquals(1, source.fetched.size)
+        }
+    }
+
+    @Test
+    fun progressWithoutATotalIsIndeterminate() {
+        source.fetchGate = CountDownLatch(1)
+        source.fetchProgress = listOf(3L to 0L)
+        deliver("v1", 1000, video)
+        open().use { scenario ->
+            shows("clip.mp4")
+            onView(inRow("clip.mp4", R.id.media_action)).perform(click())
+            eventually {
+                scenario.onActivity { assertTrue((it.all(R.id.media_progress).single() as ProgressBar).isIndeterminate) }
+            }
+            source.fetchGate!!.countDown()
+        }
+    }
+
+    @Test
+    fun atMostTwoFetchesRunAtOnce() {
+        source.fetchGate = CountDownLatch(1)
+        deliver("p1", 1000, photo)
+        deliver("p2", 2000, photo)
+        deliver("p3", 3000, photo)
+        open().use {
+            eventually { assertEquals(2, source.fetched.size) }
+            settles()
+            assertEquals(2, source.fetched.size)
+            source.fetchGate!!.countDown()
+            eventually { assertEquals(setOf("p1", "p2", "p3"), source.fetched.toSet()) }
+        }
+    }
+
+    @Test
+    fun failedSendHasRetryButton() {
+        source.sendStatus = "failed"
+        source.send("c1", "lost")
+        source.sendStatus = "sent"
+        source.retryGate = CountDownLatch(1)
+        open().use { scenario ->
+            shows("failed")
+            onView(withId(R.id.retry)).check(matches(isDisplayed())).perform(click())
+            eventually { assertEquals(1, source.retried.size) }
+            // Running: it cannot be tapped again.
+            scenario.onActivity { assertFalse(it.all(R.id.retry).single().isEnabled) }
+            onView(withId(R.id.retry)).perform(click())
+            source.retryGate!!.countDown()
+            eventually { scenario.onActivity { assertEquals(0, it.all(R.id.retry).size) } }
+            assertEquals(1, source.retried.size)
+        }
+    }
+
+    @Test
+    fun aSentMessageHasNoRetryButton() {
+        source.send("c1", "fine")
+        open().use {
+            shows("fine")
+            onView(withId(R.id.retry)).check(matches(withEffectiveVisibility(Visibility.GONE)))
+        }
+    }
+
+    @Test
+    fun longOrEmptyNameIsOneLine() {
+        val long = "../../" + "x".repeat(400) + ".pdf"
+        deliver("f1", 1000, file.copy(name = long))
+        deliver("f2", 2000, file.copy(name = ""))
+        deliver("f3", 3000, file.copy(name = "a/b/c.txt"))
+        deliver("f4", 4000, file.copy(name = "line one\nline two"))
+        open().use { scenario ->
+            shows("File")
+            shows("a/b/c.txt")
+            eventually {
+                scenario.onActivity {
+                    val names = it.all(R.id.media_name).map { name -> name as TextView }
+                    assertEquals(4, names.size)
+                    for (name in names) {
+                        assertEquals(name.text.toString(), 1, name.layout.lineCount)
+                    }
+                    val shown = names.first { name -> name.text.startsWith("../../") }
+                    assertTrue(shown.layout.getEllipsisCount(0) > 0)
+                    assertFalse(names.any { name -> name.text.contains('\n') })
+                }
+            }
+            settles()
+            assertEquals(emptyList<String>(), source.fetched.toList())
+        }
+        assertEquals("File", displayName(""))
+        assertEquals("File", displayName("   "))
+        assertEquals(300, displayName("y".repeat(900)).length)
+        assertFalse(safeFileName("../../etc/passwd").contains('/'))
+        assertFalse(safeFileName("../../etc/passwd").startsWith("."))
+        assertEquals("File", safeFileName(""))
+        assertEquals("File", safeFileName(".."))
+    }
+
+    @Test
+    fun saveAndShareOnlyOnTap() {
+        val path = stored("hash-notes", "notes".toByteArray())
+        deliver("f1", 1000, Media(MediaKind.FILE, "notes.txt", "text/plain", 5, path))
+        deliver("f2", 2000, file)
+
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val target = File(context.cacheDir, "saved.txt").also { made += it; it.delete() }
+        open().use {
+            shows("notes.txt")
+            shows("report.pdf")
+            // Added once the screen is up: a monitor present at the launch stops the launch.
+            val saveFilter = IntentFilter(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                addDataType("text/plain")
+            }
+            val saved = instrumentation.addMonitor(
+                saveFilter,
+                Instrumentation.ActivityResult(Activity.RESULT_OK, Intent().setData(Uri.fromFile(target))),
+                true,
+            )
+            val shared = instrumentation.addMonitor(
+                IntentFilter(Intent.ACTION_CHOOSER),
+                Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null),
+                true,
+            )
+            try {
+                // Only a file that is here can be saved or shared.
+                onView(inRow("notes.txt", R.id.media_save)).check(matches(isDisplayed()))
+                onView(inRow("notes.txt", R.id.media_share)).check(matches(isDisplayed()))
+                onView(inRow("report.pdf", R.id.media_save)).check(matches(withEffectiveVisibility(Visibility.GONE)))
+                onView(inRow("report.pdf", R.id.media_share)).check(matches(withEffectiveVisibility(Visibility.GONE)))
+                settles()
+                assertEquals(0, saved.hits)
+                assertEquals(0, shared.hits)
+                assertFalse(target.exists())
+
+                onView(inRow("notes.txt", R.id.media_share)).perform(click())
+                eventually { assertEquals(1, shared.hits) }
+                assertEquals(0, saved.hits)
+
+                onView(inRow("notes.txt", R.id.media_save)).perform(click())
+                eventually { assertEquals(1, saved.hits) }
+                eventually { assertEquals("notes", target.readText()) }
+            } finally {
+                instrumentation.removeMonitor(saved)
+                instrumentation.removeMonitor(shared)
+            }
+        }
+    }
+
+    @Test
+    fun aPresentPhotoIsDecodedAtViewSize() {
+        val big = Bitmap.createBitmap(3000, 2000, Bitmap.Config.RGB_565)
+        val bytes = java.io.ByteArrayOutputStream().also { big.compress(Bitmap.CompressFormat.JPEG, 50, it) }.toByteArray()
+        val path = stored("hash-photo", bytes)
+        deliver("p1", 1000, photo.copy(path = path, width = 3000, height = 2000))
+        open().use { scenario ->
+            eventually {
+                scenario.onActivity {
+                    val image = it.all(R.id.photo).single() as ImageView
+                    val shown = (image.drawable as android.graphics.drawable.BitmapDrawable).bitmap
+                    assertTrue("${shown.width}", shown.width in 1 until 3000)
+                }
+            }
+            assertEquals(emptyList<String>(), source.fetched.toList())
+        }
+    }
+
+    @Test
+    fun aVoiceMessageCanBePlayedAndStopped() {
+        val path = stored("hash-voice", silence())
+        deliver("v1", 1000, voice.copy(path = path, mime = "audio/wav"))
+        open().use {
+            eventually { onView(withId(R.id.media_action)).check(matches(withText("Play"))) }
+            onView(withId(R.id.media_action)).perform(click())
+            eventually { onView(withId(R.id.media_action)).check(matches(withText("Stop"))) }
+            onView(withId(R.id.media_action)).perform(click())
+            eventually { onView(withId(R.id.media_action)).check(matches(withText("Play"))) }
+            assertEquals(emptyList<String>(), source.fetched.toList())
+        }
+    }
+
+    /** Eight seconds of silence as a WAV file. */
+    private fun silence(): ByteArray {
+        val data = ByteArray(8000 * 2 * 8)
+        fun le(value: Int, bytes: Int) = ByteArray(bytes) { (value shr (8 * it)).toByte() }
+        return "RIFF".toByteArray() + le(36 + data.size, 4) + "WAVEfmt ".toByteArray() + le(16, 4) + le(1, 2) + le(1, 2) +
+            le(8000, 4) + le(16000, 4) + le(2, 2) + le(16, 2) + "data".toByteArray() + le(data.size, 4) + data
+    }
+}

@@ -1,0 +1,491 @@
+package dev.quemachine.unifiedmessenger
+
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaPlayer
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.text.format.Formatter
+import android.util.LruCache
+import android.view.View
+import android.widget.Button
+import android.widget.ImageView
+import android.widget.ProgressBar
+import android.widget.TextView
+import android.widget.Toast
+import androidx.core.content.FileProvider
+import java.io.File
+import java.util.concurrent.Executors
+
+/** Nothing that touches the network or the disk is asked for more often than this. */
+private const val MAX_FETCHES = 2
+
+/** The widest a photo is shown, in dp. */
+private const val PHOTO_DP = 240
+
+private const val REQUEST_SAVE = 4001
+
+private val CONTROL = Regex("\\p{Cntrl}+")
+private val UNSAFE_IN_NAMES = Regex("[/\\\\:\\p{Cntrl}]+")
+
+/** A label for a file's name: one line of at most 300 characters. It is never used as a path. */
+fun displayName(name: String): String = name.replace(CONTROL, " ").trim().take(300).ifEmpty { "File" }
+
+/** A name for another app to show or suggest: it has no separator and does not hide. */
+fun safeFileName(name: String): String =
+    name.replace(UNSAFE_IN_NAMES, "_").trimStart('.', ' ').trim().take(100).ifEmpty { "File" }
+
+/**
+ * What the media rows of a thread know: which files are being fetched, which failed,
+ * what plays. It runs on the main thread. Files are asked for only when a row on
+ * screen needs one, or the owner taps.
+ */
+internal class MediaRows(
+    private val activity: Activity,
+    private val network: String,
+    private val showError: (Throwable?) -> Unit,
+    private val refresh: () -> Unit,
+    /** The failed message is another one now: it is not the one on screen any more. */
+    private val replaced: (String) -> Unit,
+) {
+    enum class State { IDLE, WAITING, FETCHING, FAILED, STOPPED }
+
+    /** A wanted file. auto means that the screen wanted it: it is dropped when the row leaves. */
+    private class Job(val id: String, val auto: Boolean) {
+        var started = false
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+    private val io = Executors.newSingleThreadExecutor()
+    private val jobs = LinkedHashMap<String, Job>()
+
+    /** Messages whose fetch was cancelled and has not returned yet: they are not asked for again before it does. */
+    private val ending = mutableSetOf<String>()
+    private val failed = mutableSetOf<String>()
+    private val stopped = mutableSetOf<String>()
+    private val retrying = mutableSetOf<String>()
+    private val paths = mutableMapOf<String, String>()
+    private val progress = mutableMapOf<String, Pair<Long, Long>>()
+    private val views = mutableMapOf<String, MediaView>()
+    private val photos = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    }
+    private var running = 0
+    private var closed = false
+
+    private var player: MediaPlayer? = null
+    var playing: String? = null
+        private set
+    private var saving: Message? = null
+
+    fun bind(row: View, message: Message) {
+        val view = row.getTag(R.id.media) as? MediaView ?: MediaView(row, this).also { row.setTag(R.id.media, it) }
+        view.bind(message)
+    }
+
+    fun attach(view: MediaView, old: String?, new: String) {
+        if (old != null && views[old] === view) views.remove(old)
+        views[new] = view
+    }
+
+    /** Messages are shown on a row by their ID, so a message refreshed is drawn at once. */
+    fun redraw(id: String) {
+        views[id]?.render()
+    }
+
+    fun path(message: Message): String = paths[message.id] ?: message.media?.path.orEmpty()
+
+    fun state(id: String): State = jobs[id]?.let { if (it.started) State.FETCHING else State.WAITING }
+        ?: when (id) {
+            in failed -> State.FAILED
+            in stopped -> State.STOPPED
+            else -> State.IDLE
+        }
+
+    fun counted(id: String) = progress[id]
+
+    fun retrying(id: String) = id in retrying
+
+    /** What the rows on screen are: photos and voice are asked for, and what left the screen is let go. */
+    fun sync(visible: List<Message>) {
+        val ids = visible.map { it.id }.toSet()
+        for (job in jobs.values.filter { it.auto && it.id !in ids }) cancel(job.id, byOwner = false)
+        for (message in visible) {
+            val media = message.media ?: continue
+            if (media.kind in AUTOMATIC && path(message).isEmpty() && state(message.id) == State.IDLE) request(message.id, true)
+        }
+    }
+
+    /** The owner asks for a file. */
+    fun download(id: String) = request(id, false)
+
+    private fun request(id: String, auto: Boolean) {
+        if (closed || id in jobs) return
+        failed.remove(id)
+        stopped.remove(id)
+        jobs[id] = Job(id, auto)
+        redraw(id)
+        pump()
+    }
+
+    private fun pump() {
+        for (job in jobs.values.toList()) {
+            if (running >= MAX_FETCHES) return
+            if (!job.started && job.id !in ending) start(job)
+        }
+    }
+
+    private fun start(job: Job) {
+        job.started = true
+        running++
+        Engine.call(activity, { Engine.inbox(it).source(network).fetch(job.id) }) { result ->
+            running--
+            ending.remove(job.id)
+            if (closed) return@call
+            // A job that was cancelled meanwhile is no longer the one of its message.
+            if (jobs[job.id] === job) {
+                jobs.remove(job.id)
+                progress.remove(job.id)
+                result.fold({ paths[job.id] = it }, { failed += job.id })
+                redraw(job.id)
+            }
+            pump()
+        }
+        redraw(job.id)
+    }
+
+    /** The owner stops a download, or the screen no longer needs it. */
+    fun cancel(id: String, byOwner: Boolean) {
+        val job = jobs.remove(id) ?: return
+        progress.remove(id)
+        if (job.started) {
+            ending += id
+            Engine.call(activity, { Engine.inbox(it).source(network).cancel(id) }) {}
+        }
+        if (byOwner) stopped += id
+        redraw(id)
+    }
+
+    /** The engine reports done/total; total is 0 while it does not know. */
+    fun progress(id: String, status: String) {
+        if (id !in jobs) return
+        val done = status.substringBefore('/').toLongOrNull() ?: return
+        val total = status.substringAfter('/', "0").toLongOrNull() ?: 0
+        progress[id] = done to total
+        redraw(id)
+    }
+
+    /** Sends a failed message again, once however often it is tapped. */
+    fun retry(id: String) {
+        if (closed || !retrying.add(id)) return
+        showError(null)
+        redraw(id)
+        Engine.call(activity, { Engine.inbox(it).source(network).retry(id) }) { result ->
+            retrying -= id
+            if (closed) return@call
+            result.onFailure(showError)
+            if (result.isSuccess) replaced(id)
+            redraw(id)
+            refresh()
+        }
+    }
+
+    // Photos
+
+    fun cached(path: String): Bitmap? = photos.get(path)
+
+    /** Decodes at the size it is shown, off the main thread: never the full picture. */
+    fun decode(path: String, done: (Bitmap?) -> Unit) {
+        val target = (PHOTO_DP * activity.resources.displayMetrics.density).toInt()
+        io.execute {
+            val bitmap = runCatching { decodeScaled(path, target) }.getOrNull()
+            main.post {
+                if (closed) return@post
+                bitmap?.let { photos.put(path, it) }
+                done(bitmap)
+            }
+        }
+    }
+
+    // Playing
+
+    fun togglePlay(message: Message) {
+        val was = playing
+        stopPlayback()
+        if (was == message.id) return
+        val file = presentFile(message) ?: return
+        val next = MediaPlayer()
+        try {
+            next.setOnPreparedListener { it.start() }
+            next.setOnCompletionListener { if (player === it) stopPlayback() }
+            next.setOnErrorListener { failing, _, _ ->
+                if (player === failing) {
+                    stopPlayback()
+                    showError(IllegalStateException("This file cannot be played"))
+                }
+                true
+            }
+            next.setDataSource(file.path)
+            next.prepareAsync()
+        } catch (e: Exception) {
+            next.release()
+            showError(IllegalStateException("This file cannot be played"))
+            return
+        }
+        player = next
+        playing = message.id
+        redraw(message.id)
+    }
+
+    fun stopPlayback() {
+        val was = playing
+        player?.release()
+        player = null
+        playing = null
+        was?.let(::redraw)
+    }
+
+    // Opening, sharing, saving: only on a tap by the owner
+
+    private fun presentFile(message: Message): File? {
+        val file = File(path(message))
+        if (path(message).isEmpty() || !file.isFile) {
+            showError(IllegalStateException("This file is no longer on the phone"))
+            return null
+        }
+        return file
+    }
+
+    /** The provider shows the receiving app the label, not the name the file is stored under. */
+    private fun uri(message: Message): Uri? {
+        val file = presentFile(message) ?: return null
+        val name = safeFileName(message.media?.name.orEmpty())
+        return try {
+            FileProvider.getUriForFile(activity, "${activity.packageName}.media", file, name)
+        } catch (e: IllegalArgumentException) {
+            showError(IllegalStateException("This file cannot be handed to another app"))
+            null
+        }
+    }
+
+    private fun mimeOf(message: Message) = message.media?.mime?.ifEmpty { null } ?: "application/octet-stream"
+
+    fun open(message: Message) {
+        val uri = uri(message) ?: return
+        start(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mimeOf(message)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+    }
+
+    fun share(message: Message) {
+        val uri = uri(message) ?: return
+        val send = Intent(Intent.ACTION_SEND).setType(mimeOf(message)).putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        send.clipData = ClipData.newRawUri("", uri)
+        start(Intent.createChooser(send, null))
+    }
+
+    fun save(message: Message) {
+        presentFile(message) ?: return
+        saving = message
+        val create = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mimeOf(message))
+            .putExtra(Intent.EXTRA_TITLE, safeFileName(message.media?.name.orEmpty()))
+        start(create, REQUEST_SAVE)
+    }
+
+    private fun start(intent: Intent, request: Int = -1) {
+        try {
+            if (request >= 0) activity.startActivityForResult(intent, request) else activity.startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            showError(IllegalStateException("No app can do this"))
+        }
+    }
+
+    /** The owner chose where to save: the file is copied there. */
+    fun onResult(request: Int, result: Int, data: Intent?) {
+        if (request != REQUEST_SAVE) return
+        val message = saving ?: return
+        saving = null
+        val target = data?.data
+        if (result != Activity.RESULT_OK || target == null) return
+        val from = File(path(message))
+        io.execute {
+            val saved = runCatching {
+                activity.contentResolver.openOutputStream(target, "wt")!!.use { out -> from.inputStream().use { it.copyTo(out) } }
+            }
+            main.post {
+                if (closed) return@post
+                if (saved.isSuccess) Toast.makeText(activity, "Saved", Toast.LENGTH_SHORT).show()
+                else showError(IllegalStateException("The file could not be saved"))
+            }
+        }
+    }
+
+    fun close() {
+        closed = true
+        stopPlayback()
+        io.shutdown()
+        photos.evictAll()
+        views.clear()
+        jobs.clear()
+    }
+
+    companion object {
+        /** Photos and voice load when scrolled to; the rest wait for a tap. */
+        val AUTOMATIC = setOf(MediaKind.PHOTO, MediaKind.VOICE)
+    }
+}
+
+/** The part of a message row that shows its file. A row is reused for other messages. */
+internal class MediaView(row: View, private val rows: MediaRows) {
+    private val group = row.findViewById<View>(R.id.media)
+    private val photo = row.findViewById<ImageView>(R.id.photo)
+    private val name = row.findViewById<TextView>(R.id.media_name)
+    private val status = row.findViewById<TextView>(R.id.media_status)
+    private val progress = row.findViewById<ProgressBar>(R.id.media_progress)
+    private val action = row.findViewById<Button>(R.id.media_action)
+    private val cancel = row.findViewById<Button>(R.id.media_cancel)
+    private val save = row.findViewById<Button>(R.id.media_save)
+    private val share = row.findViewById<Button>(R.id.media_share)
+    private val retry = row.findViewById<Button>(R.id.retry)
+
+    private var message: Message? = null
+
+    /** The path of the photo being decoded or shown, and the one that could not be. */
+    private var requested: String? = null
+    private var broken: String? = null
+
+    fun bind(message: Message) {
+        val old = this.message
+        this.message = message
+        rows.attach(this, old?.id, message.id)
+        if (old?.id != message.id) {
+            photo.setImageDrawable(null)
+            requested = null
+            broken = null
+        }
+        render()
+    }
+
+    fun render() {
+        val message = message ?: return
+        retry.visibility = if (message.fromMe && message.status == "failed") View.VISIBLE else View.GONE
+        retry.isEnabled = !rows.retrying(message.id)
+        retry.setOnClickListener { rows.retry(message.id) }
+
+        val media = message.media
+        group.visibility = if (media == null) View.GONE else View.VISIBLE
+        if (media == null) return
+
+        val context = group.context
+        val path = rows.path(message)
+        val present = path.isNotEmpty()
+        val state = rows.state(message.id)
+        val size = if (media.size > 0) Formatter.formatShortFileSize(context, media.size) else ""
+
+        var label = if (media.kind == MediaKind.VOICE) "Voice message" else displayName(media.name)
+        var note = if (media.kind == MediaKind.VOICE) duration(media.durationMS) else size
+        var actionText: String? = null
+        var onAction: () -> Unit = {}
+        var onNote: (() -> Unit)? = null
+        val showPhoto = media.kind == MediaKind.PHOTO && present
+
+        if (present) {
+            when (media.kind) {
+                MediaKind.VOICE, MediaKind.AUDIO -> {
+                    actionText = if (rows.playing == message.id) "Stop" else "Play"
+                    onAction = { rows.togglePlay(message) }
+                }
+                MediaKind.PHOTO -> {}
+                else -> {
+                    actionText = "Open"
+                    onAction = { rows.open(message) }
+                }
+            }
+        } else {
+            when (state) {
+                MediaRows.State.FAILED -> {
+                    note = "Unavailable. Tap to retry"
+                    onNote = { rows.download(message.id) }
+                }
+                MediaRows.State.IDLE ->
+                    if (media.kind !in MediaRows.AUTOMATIC) {
+                        actionText = "Download"
+                        onAction = { rows.download(message.id) }
+                    }
+                MediaRows.State.STOPPED -> {
+                    actionText = "Download"
+                    onAction = { rows.download(message.id) }
+                }
+                MediaRows.State.WAITING, MediaRows.State.FETCHING -> {}
+            }
+        }
+
+        val busy = !present && (state == MediaRows.State.WAITING || state == MediaRows.State.FETCHING)
+        val counted = rows.counted(message.id)?.takeIf { it.second > 0 }
+        progress.visibility = if (busy) View.VISIBLE else View.GONE
+        // The engine reports a total of 0 until it knows it, and for encrypted files until done.
+        progress.isIndeterminate = counted == null
+        counted?.let { progress.progress = (it.first * 100 / it.second).coerceIn(0, 100).toInt() }
+        if (busy) note = counted?.let { "${progress.progress}%" } ?: "Downloading"
+        cancel.visibility = if (busy) View.VISIBLE else View.GONE
+        cancel.setOnClickListener { rows.cancel(message.id, byOwner = true) }
+
+        photo.visibility = View.GONE
+        if (showPhoto) showPhoto(message, path)
+        // A photo is its own label, unless it cannot be shown.
+        if (media.kind == MediaKind.PHOTO && broken != path) label = ""
+
+        name.text = label
+        name.visibility = if (label.isEmpty()) View.GONE else View.VISIBLE
+        status.text = note
+        status.visibility = if (note.isEmpty()) View.GONE else View.VISIBLE
+        status.setOnClickListener(onNote?.let { tap -> View.OnClickListener { tap() } })
+        status.isClickable = onNote != null
+        action.visibility = if (actionText == null) View.GONE else View.VISIBLE
+        action.text = actionText
+        action.setOnClickListener { onAction() }
+        // Only a file that is here can be saved or shared.
+        save.visibility = if (present) View.VISIBLE else View.GONE
+        share.visibility = if (present) View.VISIBLE else View.GONE
+        save.setOnClickListener { rows.save(message) }
+        share.setOnClickListener { rows.share(message) }
+    }
+
+    private fun showPhoto(message: Message, path: String) {
+        if (broken == path) return
+        if (requested != path) {
+            requested = path
+            val ready = rows.cached(path)
+            if (ready != null) {
+                photo.setImageBitmap(ready)
+            } else {
+                rows.decode(path) { bitmap ->
+                    if (this.message?.id != message.id || requested != path) return@decode
+                    if (bitmap == null) broken = path else photo.setImageBitmap(bitmap)
+                    render()
+                }
+            }
+        }
+        if (photo.drawable != null) {
+            photo.visibility = View.VISIBLE
+            photo.setOnClickListener { rows.open(message) }
+        }
+    }
+
+    private fun duration(ms: Long): String =
+        if (ms <= 0) "" else (ms / 1000).let { "%d:%02d".format(it / 60, it % 60) }
+}
+
+/** The picture at about the size it is shown: a power of two down from the file's own. */
+private fun decodeScaled(path: String, target: Int): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (bounds.outWidth / (sample * 2) >= target && bounds.outHeight / (sample * 2) >= target) sample *= 2
+    return BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
+}

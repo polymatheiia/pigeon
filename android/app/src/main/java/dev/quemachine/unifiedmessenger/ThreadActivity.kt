@@ -9,12 +9,14 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.widget.AbsListView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
+import org.json.JSONObject
 
 /** chat is null once it is gone. */
 class ThreadState(val chat: Chat?, val label: String, val messages: List<Message>)
@@ -23,8 +25,11 @@ class ThreadActivity : Screen<ThreadState>() {
     private lateinit var key: ChatKey
     private lateinit var messages: MessageAdapter
     private lateinit var list: ListView
+    private lateinit var media: MediaRows
+    private var syncPosted = false
 
     private var shown = emptyList<Message>()
+    private val replaced = mutableSetOf<String>()
     private var loadingOlder = false
     private var atStart = false
     private var markedRead: String? = null
@@ -51,10 +56,12 @@ class ThreadActivity : Screen<ThreadState>() {
         }
         findViewById<Button>(R.id.delete_request).setOnClickListener { confirmDelete() }
 
-        messages = MessageAdapter(this)
+        media = MediaRows(this, key.network, ::showError, ::refresh, ::dropReplaced)
+        messages = MessageAdapter(this, media)
         list = findViewById(R.id.messages)
         list.adapter = messages
         loadOlderOnPullAtTop()
+        syncMediaWithScreen()
 
         val input = findViewById<EditText>(R.id.text)
         // Read now: opening the thread reads the chat, which takes the notification away.
@@ -87,6 +94,27 @@ class ThreadActivity : Screen<ThreadState>() {
         resumed = false
         if (Engine.onScreen == key) Engine.onScreen = null
         super.onPause()
+    }
+
+    override fun onStop() {
+        media.stopPlayback()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        media.close()
+        super.onDestroy()
+    }
+
+    @Deprecated("The only result is the place a file was saved to.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        media.onResult(requestCode, resultCode, data)
+    }
+
+    /** Progress changes one row: it must not reload the thread. */
+    override fun onEvent(event: JSONObject) {
+        if (event.optString("type") == "progress") media.progress(event.optString("messageID"), event.optString("status"))
+        else super.onEvent(event)
     }
 
     private fun source(api: EngineApi) = Engine.inbox(api).source(key.network)
@@ -124,11 +152,17 @@ class ThreadActivity : Screen<ThreadState>() {
             .show()
     }
 
+    /** A retried message has a new ID: the pages kept in front of the newest one must not keep the old. */
+    private fun dropReplaced(id: String) {
+        replaced += id
+        display(shown)
+    }
+
     private fun display(all: List<Message>) {
-        shown = all
+        shown = all.filter { it.id !in replaced }
         messages.setNotifyOnChange(false)
         messages.clear()
-        messages.addAll(all)
+        messages.addAll(shown)
         messages.notifyDataSetChanged()
     }
 
@@ -148,6 +182,24 @@ class ThreadActivity : Screen<ThreadState>() {
                 showError(it)
             }
         }
+    }
+
+    /** What is on screen, once the list has settled: only that is asked for, and what scrolled away is let go. */
+    private fun syncMediaWithScreen() {
+        list.setOnScrollListener(object : AbsListView.OnScrollListener {
+            override fun onScrollStateChanged(view: AbsListView, state: Int) {}
+
+            override fun onScroll(view: AbsListView, first: Int, count: Int, total: Int) {
+                // Not while the list is laying out: the rows change their own size.
+                if (syncPosted) return
+                syncPosted = true
+                view.post {
+                    syncPosted = false
+                    val from = list.firstVisiblePosition.coerceIn(0, shown.size)
+                    media.sync(shown.subList(from, (from + list.childCount).coerceAtMost(shown.size)))
+                }
+            }
+        })
     }
 
     /** Only a pull by the owner loads more: never the layout or a new message. */
@@ -220,7 +272,8 @@ class ThreadActivity : Screen<ThreadState>() {
     }
 }
 
-private class MessageAdapter(context: Context) : ArrayAdapter<Message>(context, R.layout.message) {
+private class MessageAdapter(context: Context, private val media: MediaRows) :
+    ArrayAdapter<Message>(context, R.layout.message) {
     override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
         val view = (convertView ?: View.inflate(context, R.layout.message, null)) as LinearLayout
         val message = getItem(position)!!
@@ -229,11 +282,16 @@ private class MessageAdapter(context: Context) : ArrayAdapter<Message>(context, 
             text = message.senderName
             visibility = if (message.fromMe) View.GONE else View.VISIBLE
         }
-        view.findViewById<TextView>(R.id.body).text = message.body
+        view.findViewById<TextView>(R.id.body).apply {
+            text = message.body
+            // A file's name is already shown with the file.
+            visibility = if (message.media != null && (message.body.isEmpty() || message.body == message.media.name)) View.GONE else View.VISIBLE
+        }
         view.findViewById<TextView>(R.id.status).apply {
             text = message.status
             visibility = if (message.status == "") View.GONE else View.VISIBLE
         }
+        media.bind(view, message)
         return view
     }
 }
