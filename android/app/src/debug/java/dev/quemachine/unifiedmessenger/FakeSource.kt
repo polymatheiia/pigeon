@@ -26,6 +26,9 @@ class FakeSource(override val network: String = "fake", override val label: Stri
     /** While set, a sendFile waits for it to open. */
     var sendGate: CountDownLatch? = null
 
+    /** Makes retry keep the message's ID, which the engine does not. */
+    var retryKeepsID = false
+
     /** While set, a retry waits for it to open. */
     var retryGate: CountDownLatch? = null
 
@@ -56,7 +59,17 @@ class FakeSource(override val network: String = "fake", override val label: Stri
     val sentFiles = mutableListOf<SentFile>()
     val retried = mutableListOf<String>()
     val fetched = mutableListOf<String>()
+
+    /** The fetches that are running, the most there were at once, and whether one message was fetched twice at once. */
+    private val fetching = mutableSetOf<String>()
+    var mostFetching = 0
+        private set
+    var fetchedTwiceAtOnce = false
+        private set
     val cancelled = mutableListOf<String>()
+
+    /** Every cancel call, kept even when the message is fetched again. */
+    val cancelCalls = mutableListOf<String>()
     val searched = mutableListOf<String>()
     val started = mutableListOf<String>()
     val groups = mutableListOf<Pair<String, List<String>>>()
@@ -174,7 +187,7 @@ class FakeSource(override val network: String = "fake", override val label: Stri
         retryError?.let { error(it) }
         val (chatID, id) = synchronized(this) {
             val (chatID, list) = stored.entries.first { (_, list) -> list.any { it.id == messageID } }
-            val id = "retry-${retried.size}"
+            val id = if (retryKeepsID) messageID else "retry-${retried.size}"
             list.replaceAll { if (it.id == messageID) it.copy(id = id, status = sendStatus) else it }
             chatID to id
         }
@@ -186,7 +199,17 @@ class FakeSource(override val network: String = "fake", override val label: Stri
         synchronized(this) {
             fetched.add(messageID)
             cancelled.remove(messageID)
+            if (!fetching.add(messageID)) fetchedTwiceAtOnce = true
+            mostFetching = maxOf(mostFetching, fetching.size)
         }
+        try {
+            return fetchNow(messageID)
+        } finally {
+            synchronized(this) { fetching.remove(messageID) }
+        }
+    }
+
+    private fun fetchNow(messageID: String): String {
         fetchProgress.forEach { (done, total) -> announce("progress", "", messageID, status = "$done/$total") }
         fetchGate?.let { gate ->
             while (!gate.await(10, TimeUnit.MILLISECONDS)) {
@@ -213,6 +236,7 @@ class FakeSource(override val network: String = "fake", override val label: Stri
     @Synchronized
     override fun cancel(messageID: String) {
         cancelled.add(messageID)
+        cancelCalls.add(messageID)
     }
 
     override fun search(query: String): List<Person> {

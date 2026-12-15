@@ -30,15 +30,39 @@ private const val PHOTO_DP = 240
 
 private const val REQUEST_SAVE = 4001
 
-private val CONTROL = Regex("\\p{Cntrl}+")
-private val UNSAFE_IN_NAMES = Regex("[/\\\\:\\p{Cntrl}]+")
+// Control, format (which holds the bidi overrides), private-use and surrogate characters, and the
+// line and paragraph separators. Not "any other": a newer emoji is unassigned here, and is a name too.
+private const val INVISIBLE = "\\p{Cc}\\p{Cf}\\p{Co}\\p{Cs}\\u2028\\u2029"
+private val CONTROL = Regex("[$INVISIBLE]+")
+private val UNSAFE_IN_NAMES = Regex("[/\\\\:$INVISIBLE]+")
+
+/** At most max characters, without splitting a surrogate pair. */
+private fun String.cut(max: Int): String = take(max).let { if (it.isNotEmpty() && it.last().isHighSurrogate()) it.dropLast(1) else it }
 
 /** A label for a file's name: one line of at most 300 characters. It is never used as a path. */
-fun displayName(name: String): String = name.replace(CONTROL, " ").trim().take(300).ifEmpty { "File" }
+fun displayName(name: String): String = name.replace(CONTROL, " ").trim().cut(300).trim().ifEmpty { "File" }
 
-/** A name for another app to show or suggest: it has no separator and does not hide. */
-fun safeFileName(name: String): String =
-    name.replace(UNSAFE_IN_NAMES, "_").trimStart('.', ' ').trim().take(100).ifEmpty { "File" }
+/** A name for another app to show or suggest: it has no separator and does not hide. The extension survives a cut. */
+fun safeFileName(name: String): String {
+    val clean = name.replace(UNSAFE_IN_NAMES, "_").trimStart('.', ' ').trim()
+    val dot = clean.lastIndexOf('.')
+    val extension = if (dot > 0 && clean.length - dot <= 11) clean.substring(dot) else ""
+    val cut = if (clean.length <= 100) clean else clean.dropLast(extension.length).cut(100 - extension.length) + extension
+    return cut.ifEmpty { "File" }
+}
+
+/**
+ * The fetches in flight in this process. A recreated thread has new rows, and the fetches of the old
+ * ones are still ending: they count against the limit, and their messages are not asked for again
+ * until they have returned.
+ */
+private object Fetches {
+    var running = 0
+    val ending = mutableSetOf<String>()
+
+    /** The rows that are shown, and so wait for a free place. */
+    var rows: MediaRows? = null
+}
 
 /**
  * What the media rows of a thread know: which files are being fetched, which failed,
@@ -64,8 +88,6 @@ internal class MediaRows(
     private val io = Executors.newSingleThreadExecutor()
     private val jobs = LinkedHashMap<String, Job>()
 
-    /** Messages whose fetch was cancelled and has not returned yet: they are not asked for again before it does. */
-    private val ending = mutableSetOf<String>()
     private val failed = mutableSetOf<String>()
     private val stopped = mutableSetOf<String>()
     private val retrying = mutableSetOf<String>()
@@ -75,8 +97,11 @@ internal class MediaRows(
     private val photos = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
-    private var running = 0
     private var closed = false
+
+    init {
+        Fetches.rows = this
+    }
 
     private var player: MediaPlayer? = null
     var playing: String? = null
@@ -115,6 +140,8 @@ internal class MediaRows(
     fun sync(visible: List<Message>) {
         val ids = visible.map { it.id }.toSet()
         for (job in jobs.values.filter { it.auto && it.id !in ids }) cancel(job.id, byOwner = false)
+        // Nothing plays that is not on screen.
+        if (playing != null && playing !in ids) stopPlayback()
         for (message in visible) {
             val media = message.media ?: continue
             if (media.kind in AUTOMATIC && path(message).isEmpty() && state(message.id) == State.IDLE) request(message.id, true)
@@ -133,20 +160,24 @@ internal class MediaRows(
         pump()
     }
 
-    private fun pump() {
+    fun pump() {
         for (job in jobs.values.toList()) {
-            if (running >= MAX_FETCHES) return
-            if (!job.started && job.id !in ending) start(job)
+            if (Fetches.running >= MAX_FETCHES) return
+            if (!job.started && job.id !in Fetches.ending) start(job)
         }
     }
 
     private fun start(job: Job) {
         job.started = true
-        running++
+        Fetches.running++
         Engine.call(activity, { Engine.inbox(it).source(network).fetch(job.id) }) { result ->
-            running--
-            ending.remove(job.id)
-            if (closed) return@call
+            Fetches.running--
+            Fetches.ending.remove(job.id)
+            if (closed) {
+                // The new rows may have been waiting for this place.
+                Fetches.rows?.pump()
+                return@call
+            }
             // A job that was cancelled meanwhile is no longer the one of its message.
             if (jobs[job.id] === job) {
                 jobs.remove(job.id)
@@ -164,7 +195,7 @@ internal class MediaRows(
         val job = jobs.remove(id) ?: return
         progress.remove(id)
         if (job.started) {
-            ending += id
+            Fetches.ending += id
             Engine.call(activity, { Engine.inbox(it).source(network).cancel(id) }) {}
         }
         if (byOwner) stopped += id
@@ -189,7 +220,8 @@ internal class MediaRows(
             retrying -= id
             if (closed) return@call
             result.onFailure(showError)
-            if (result.isSuccess) replaced(id)
+            // The engine gives the resent message a new ID; one that kept its own is still the one on screen.
+            result.onSuccess { if (it != id) replaced(id) }
             redraw(id)
             refresh()
         }
@@ -324,8 +356,14 @@ internal class MediaRows(
         }
     }
 
+    /** Whatever is being fetched is let go: the next rows ask again for what they show. */
     fun close() {
+        for (job in jobs.values.filter { it.started }) {
+            Fetches.ending += job.id
+            Engine.call(activity, { Engine.inbox(it).source(network).cancel(job.id) }) {}
+        }
         closed = true
+        if (Fetches.rows === this) Fetches.rows = null
         stopPlayback()
         io.shutdown()
         photos.evictAll()

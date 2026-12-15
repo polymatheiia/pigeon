@@ -25,7 +25,8 @@ class ThreadActivity : Screen<ThreadState>() {
     private lateinit var key: ChatKey
     private lateinit var messages: MessageAdapter
     private lateinit var list: ListView
-    private lateinit var media: MediaRows
+    internal lateinit var media: MediaRows
+        private set
     private var syncPosted = false
 
     private var shown = emptyList<Message>()
