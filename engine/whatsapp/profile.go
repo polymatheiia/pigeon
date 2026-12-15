@@ -27,8 +27,10 @@ func Profile(source string) *core.Profile {
 		AccountErrors: []core.AccountError{
 			{Err: whatsmeow.ErrIQRateOverLimit, Code: "rate-limited"},
 			{Err: connector.ErrRateLimitedByWhatsApp, Code: "rate-limited"},
-			{Err: whatsmeow.ErrIQForbidden, Code: "forbidden"},
-			{Err: whatsmeow.ErrIQNotAuthorized, Code: "forbidden"},
+			// whatsmeow logs these for group info after a removal and for hidden
+			// profile pictures: only a returned one halts.
+			{Err: whatsmeow.ErrIQForbidden, Code: "forbidden", NotInLogs: true},
+			{Err: whatsmeow.ErrIQNotAuthorized, Code: "forbidden", NotInLogs: true},
 		},
 		RejectedSend: func(err error) bool { return errors.Is(err, whatsmeow.ErrServerReturnedError) },
 		StateHalt:    stateHalt,

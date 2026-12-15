@@ -59,17 +59,21 @@ type Profile struct {
 type AccountError struct {
 	Err  error
 	Code string
+	// NotInLogs keeps the error from halting when it is only logged. The network
+	// logs it for harmless things too, so only an error that an operation
+	// returns counts.
+	NotInLogs bool
 }
 
 // accountErrors are the errors after which nothing more may be sent to Meta.
 var accountErrors = []AccountError{
-	{httpclient.ErrCheckpointRequired, "checkpoint"},
-	{httpclient.ErrChallengeRequired, "challenge"},
-	{httpclient.ErrConsentRequired, "consent"},
-	{httpclient.ErrAccountSuspended, "suspended"},
-	{httpclient.ErrTokenInvalidated, "logged-out"},
-	{httpclient.ErrRateLimited, "rate-limited"},
-	{whatsmeow.ErrIQRateOverLimit, "rate-limited"},
+	{Err: httpclient.ErrCheckpointRequired, Code: "checkpoint"},
+	{Err: httpclient.ErrChallengeRequired, Code: "challenge"},
+	{Err: httpclient.ErrConsentRequired, Code: "consent"},
+	{Err: httpclient.ErrAccountSuspended, Code: "suspended"},
+	{Err: httpclient.ErrTokenInvalidated, Code: "logged-out"},
+	{Err: httpclient.ErrRateLimited, Code: "rate-limited"},
+	{Err: whatsmeow.ErrIQRateOverLimit, Code: "rate-limited"},
 }
 
 func (e *Engine) accountErrors() []AccountError {

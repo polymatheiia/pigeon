@@ -100,10 +100,11 @@ func (e *Engine) haltIfSendWarning(err error) {
 	}
 }
 
-// haltIfAccountLog is for the errors that are only logged.
+// haltIfAccountLog is for the errors that are only logged, except those that
+// the network also logs for harmless things.
 func (e *Engine) haltIfAccountLog(text string) {
 	for _, account := range e.accountErrors() {
-		if strings.Contains(text, account.Err.Error()) {
+		if !account.NotInLogs && strings.Contains(text, account.Err.Error()) {
 			e.halt(account.Code)
 			return
 		}

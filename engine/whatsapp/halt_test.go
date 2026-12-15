@@ -258,6 +258,34 @@ func TestForbiddenSendHalts(t *testing.T) {
 	}
 }
 
+// whatsmeow logs these errors for harmless things too (the info of a group one
+// was removed from, a contact's hidden picture), so the log never halts for
+// them. What a send returns does.
+func TestForbiddenInTheLogDoesNotHalt(t *testing.T) {
+	for _, forbidden := range []error{whatsmeow.ErrIQForbidden, whatsmeow.ErrIQNotAuthorized} {
+		a := newAccount(t, "whatsapp1")
+		chat := a.chat(t)
+		a.net.LogError(fmt.Errorf("get group info: %w", forbidden), "Failed to get group info")
+		a.settle(t)
+		is, code := a.e.Halted()
+		require.False(t, is, "a logged %v halted with %q", forbidden, code)
+		assert.False(t, a.recorded())
+
+		// The same error returned by a send is the account's.
+		a.net.FailSendsWith(fmt.Errorf("sending: %w", forbidden))
+		_, err := a.e.Send(ctx, chat, "yo")
+		require.NoError(t, err)
+		a.waitHalted(t, "forbidden")
+	}
+}
+
+// The errors that do halt from the log still do.
+func TestRateLimitInTheLogHalts(t *testing.T) {
+	a := newAccount(t, "whatsapp1")
+	a.net.LogError(fmt.Errorf("sync: %w", whatsmeow.ErrIQRateOverLimit), "Failed to sync")
+	a.waitHalted(t, "rate-limited")
+}
+
 func TestRefusedSendHalts(t *testing.T) {
 	a := newAccount(t, "whatsapp1")
 	chat := a.chat(t)
