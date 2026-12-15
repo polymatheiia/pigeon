@@ -2,6 +2,7 @@ package localmatrix
 
 import (
 	"context"
+	"errors"
 	"io"
 	"path/filepath"
 	"strconv"
@@ -818,4 +819,181 @@ func TestArrivedUnknownSendShowsOnce(t *testing.T) {
 	require.Len(t, messages, 1)
 	require.Equal(t, string(echo), messages[0].ID)
 	require.Contains(t, f.events, Event{Type: "message", ChatID: string(roomID), MessageID: "local"})
+}
+
+// policy is a RequestPolicy that answers what it is told and records what it
+// was asked.
+type policy struct {
+	request bool
+	err     error
+	asked   []asked
+}
+
+type asked struct {
+	roomID id.RoomID
+	key    networkid.PortalKey
+	chat   store.Chat
+	own    bool
+}
+
+func (p *policy) IsRequest(_ context.Context, roomID id.RoomID, key networkid.PortalKey, chat store.Chat, own bool) (bool, error) {
+	p.asked = append(p.asked, asked{roomID, key, chat, own})
+	return p.request, p.err
+}
+
+// bridgeInfo is what the bridge says about portalKey's chat.
+func bridgeInfo(request bool) *event.Event {
+	return &event.Event{
+		Type: event.StateBridge,
+		Content: event.Content{Parsed: &event.BridgeEventContent{
+			Protocol: event.BridgeInfoSection{ID: "whatsapp"},
+			Channel:  event.BridgeInfoSection{ID: string(portalKey.ID), Receiver: string(portalKey.Receiver), MessageRequest: request},
+		}},
+	}
+}
+
+// bridged tells the room's bridge info again.
+func (f *fixture) bridged(t *testing.T, roomID id.RoomID, request bool) {
+	t.Helper()
+	_, err := f.c.BotIntent().SendState(context.Background(), roomID, event.StateBridge, "", &bridgeInfo(request).Content, time.Time{})
+	require.NoError(t, err)
+}
+
+// withPolicy makes a room as the bridge does, with its bridge info in the
+// initial state, so that the chat is first stored under the policy. The bridge
+// says it is no request.
+func (f *fixture) withPolicy(t *testing.T, p *policy) id.RoomID {
+	t.Helper()
+	f.c.RequestPolicy = p
+	roomID, err := f.c.BotIntent().CreateRoom(context.Background(), &mautrix.ReqCreateRoom{
+		IsDirect:          true,
+		BeeperLocalRoomID: f.c.GenerateDeterministicRoomID(portalKey),
+		InitialState:      []*event.Event{bridgeInfo(false)},
+	})
+	require.NoError(t, err)
+	return roomID
+}
+
+func TestPolicyDecidesWhenAChatIsFirstStored(t *testing.T) {
+	f := setup(t)
+	p := &policy{request: true}
+	roomID := f.withPolicy(t, p)
+	// The bridge says it is no request: the policy has the say.
+	require.True(t, f.chat(t, roomID).Request)
+	require.NotEmpty(t, p.asked)
+	require.Equal(t, roomID, p.asked[0].roomID)
+	require.Equal(t, portalKey, p.asked[0].key)
+	require.False(t, p.asked[0].own)
+}
+
+func TestPolicyIsNotAskedAgainAboutAStoredChat(t *testing.T) {
+	f := setup(t)
+	p := &policy{request: true}
+	roomID := f.withPolicy(t, p)
+	asks := len(p.asked)
+	require.NoError(t, f.st.SetRequest(context.Background(), string(roomID), false))
+	p.request = true
+	f.bridged(t, roomID, true)
+	require.False(t, f.chat(t, roomID).Request, "an accepted chat stays accepted")
+	require.Len(t, p.asked, asks)
+}
+
+func TestPolicyAnswerNoMakesNoRequest(t *testing.T) {
+	f := setup(t)
+	roomID := f.withPolicy(t, &policy{})
+	require.False(t, f.chat(t, roomID).Request)
+}
+
+func TestPolicyErrorKeepsARequest(t *testing.T) {
+	f := setup(t)
+	roomID := f.withPolicy(t, &policy{err: errors.New("no store")})
+	require.True(t, f.chat(t, roomID).Request)
+}
+
+func TestWithoutInfoThePolicyGetsNoKey(t *testing.T) {
+	f := setup(t)
+	p := &policy{request: true}
+	f.c.RequestPolicy = p
+	roomID := f.room(t)
+	require.True(t, f.chat(t, roomID).Request)
+	require.Equal(t, networkid.PortalKey{}, p.asked[0].key)
+}
+
+func TestIncomingMessageAsksAgainWhileARequest(t *testing.T) {
+	f := setup(t)
+	p := &policy{request: true}
+	roomID := f.withPolicy(t, p)
+	p.asked = nil
+
+	send(t, f.c.GhostIntent("42"), roomID, textContent("hi"), nil)
+	require.True(t, f.chat(t, roomID).Request)
+	require.Len(t, p.asked, 1)
+
+	p.request = false
+	send(t, f.c.GhostIntent("42"), roomID, textContent("hello"), nil)
+	require.False(t, f.chat(t, roomID).Request)
+	require.Len(t, p.asked, 2)
+
+	// Cleared once: an accepted or ordinary chat is not asked about.
+	p.request = true
+	send(t, f.c.GhostIntent("42"), roomID, textContent("again"), nil)
+	require.False(t, f.chat(t, roomID).Request)
+	require.Len(t, p.asked, 2)
+}
+
+func TestOwnMessageInHistoryClearsARequest(t *testing.T) {
+	f := setup(t)
+	roomID := f.withPolicy(t, &policy{request: true})
+	batch := f.batch(roomID, 1)
+	batch.Events[0].Sender = me
+	f.batchSend(t, roomID, batch)
+	require.False(t, f.chat(t, roomID).Request)
+}
+
+func TestPolicyIsToldWhenTheOwnerHasWritten(t *testing.T) {
+	f := setup(t)
+	p := &policy{request: true}
+	roomID := f.withPolicy(t, p)
+	_, err := f.st.UpsertMessage(context.Background(), store.Message{ID: "own", ChatID: string(roomID), FromMe: true, TimestampMS: 1})
+	require.NoError(t, err)
+	p.asked = nil
+	send(t, f.c.GhostIntent("42"), roomID, textContent("hi"), nil)
+	require.Len(t, p.asked, 1)
+	require.True(t, p.asked[0].own)
+}
+
+func TestOwnMessageClearsARequestAndSaysSo(t *testing.T) {
+	f := setup(t)
+	roomID := f.withPolicy(t, &policy{request: true})
+	f.events = nil
+	send(t, f.ownIntent(t), roomID, textContent("mine"), nil)
+	require.False(t, f.chat(t, roomID).Request)
+	require.Equal(t, []Event{
+		{Type: "chat", ChatID: string(roomID)},
+		{Type: "message", ChatID: string(roomID), MessageID: f.events[1].MessageID},
+	}, f.events)
+}
+
+// The app asks the chat when it hears of a message: the flag must be there.
+func TestRequestFlagIsSetBeforeTheMessageIsSunk(t *testing.T) {
+	f := setup(t)
+	roomID := f.withPolicy(t, &policy{request: true})
+	var seen []bool
+	f.c.sink = func(e Event) {
+		if e.Type == "message" {
+			chat, _, err := f.st.Chat(context.Background(), string(roomID))
+			require.NoError(t, err)
+			seen = append(seen, chat.Request)
+		}
+	}
+	send(t, f.c.GhostIntent("42"), roomID, textContent("hi"), nil)
+	require.Equal(t, []bool{true}, seen)
+}
+
+func TestWithoutAPolicyTheBridgeInfoDecides(t *testing.T) {
+	f := setup(t)
+	roomID := f.room(t)
+	f.bridged(t, roomID, true)
+	send(t, f.ownIntent(t), roomID, textContent("mine"), nil)
+	require.True(t, f.chat(t, roomID).Request, "Messenger's requests are the bridge's to clear")
 }

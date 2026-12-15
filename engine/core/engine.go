@@ -242,6 +242,9 @@ func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, error) {
 	matrix.OnSendError = e.haltIfSendWarning
 	matrix.MediaDir = filepath.Join(e.cfg.DataDir, mediaDir)
 	br := bridgev2.NewBridge("um", e.db, e.log, bridgeConfig(e.cfg.HistoryDelaySeconds), matrix, e.cfg.Network, commands.NewProcessor)
+	if e.requestsByPolicy() {
+		matrix.RequestPolicy = e.cfg.Profile.Requests(br)
+	}
 	// The network otherwise requests every attachment, and the engine keeps none.
 	// Here, after NewBridge: initializing the network makes a new converter.
 	if network, ok := e.cfg.Network.(bridgev2.DirectMediableNetwork); ok {

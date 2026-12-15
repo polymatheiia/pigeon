@@ -36,8 +36,9 @@ type Profile struct {
 	// Backfill replaces the bridge's history settings. Nil: no initial messages.
 	// Not used yet.
 	Backfill *bridgeconfig.BackfillConfig
-	// Requests makes the policy that says which chats are message requests. Not
-	// used yet.
+	// Requests makes the policy that says which chats are message requests, for a
+	// network that has no such folder. Accepting and deleting one then needs
+	// no network. Nil: the network's own flag, which Messenger has.
 	Requests func(*bridgev2.Bridge) localmatrix.RequestPolicy
 	// CheckInput checks the answer to a user_input step before it reaches the
 	// network, and returns what to hand over. Nil: the PIN and history check.
