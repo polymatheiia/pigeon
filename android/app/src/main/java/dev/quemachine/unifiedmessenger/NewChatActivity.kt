@@ -5,10 +5,12 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ListView
+import android.widget.Spinner
 import android.widget.TextView
 import java.util.UUID
 
@@ -27,7 +29,11 @@ private const val CHECKED = "✓ "
  * Every search, chat and group is a request on the owner's account, so each runs once for each
  * thing the owner does: a search only when it is submitted, and never while another is out.
  */
-internal class NewChat private constructor(val token: String, private val network: String) {
+internal class NewChat private constructor(val token: String, network: String) {
+    /** The account the searches and chats are made on. */
+    var network = network
+        private set
+
     enum class Mode { PERSON, GROUP }
 
     /** What to open, once, when a chat has been made. */
@@ -64,6 +70,25 @@ internal class NewChat private constructor(val token: String, private val networ
     var listener: (() -> Unit)? = null
 
     private fun changed() = listener?.invoke()
+
+    /**
+     * Moves to another account. What was found on the first is no use on the second, so it goes; nothing is
+     * asked of the network. Refused while something is out, as any second thing is.
+     */
+    fun useNetwork(next: String): Boolean {
+        if (next == network) return true
+        if (searching || making) {
+            refuse("Something is still going on. Try again in a moment.")
+            return false
+        }
+        network = next
+        results = emptyList()
+        searched = null
+        picked.clear()
+        error = null
+        changed()
+        return true
+    }
 
     /** Says why nothing was done. */
     fun refuse(message: String) {
@@ -187,11 +212,25 @@ internal class NewChat private constructor(val token: String, private val networ
     }
 }
 
-class NewChatState(val notice: String)
+/** accounts is each network that takes chats, as network to name, when there is more than one. */
+class NewChatState(val notice: String, val accounts: List<Pair<String, String>> = emptyList())
+
+private const val NETWORK = "network"
 
 /** Finds people by a search the owner submits, and starts a chat with one or a group with several. */
 class NewChatActivity : Screen<NewChatState>() {
+    companion object {
+        /** Opens with an account already chosen. */
+        fun intent(context: android.content.Context, network: String) =
+            android.content.Intent(context, NewChatActivity::class.java).putExtra(NETWORK, network)
+    }
+
     private var chat: NewChat? = null
+    private var accounts = emptyList<Pair<String, String>>()
+    private var settingAccount = false
+
+    override val network get() = chat?.network ?: intent.getStringExtra(NETWORK) ?: "messenger"
+
     private var notice: String? = null
     private var errorShown: String? = null
     private lateinit var rows: ArrayAdapter<String>
@@ -203,13 +242,23 @@ class NewChatActivity : Screen<NewChatState>() {
         super.onCreate(state)
         content(R.layout.new_chat)
         // Turned over, or brought back after the process was killed: the first finds where it was.
-        chat = state?.getString(TOKEN)?.let(NewChat::find) ?: NewChat.start(network)
+        chat = state?.getString(TOKEN)?.let(NewChat::find) ?: NewChat.start(intent.getStringExtra(NETWORK) ?: "messenger")
         val chat = chat!!
 
         rows = ArrayAdapter(this, android.R.layout.simple_list_item_1)
         findViewById<ListView>(R.id.results).apply {
             adapter = rows
             setOnItemClickListener { _, _, position, _ -> choose(shown[position]) }
+        }
+        findViewById<Spinner>(R.id.account).onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (settingAccount) return
+                val next = accounts.getOrNull(position)?.first ?: return
+                val before = chat?.network
+                if (chat?.useNetwork(next) != true) showAccount() else if (next != before) refresh()
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
         findViewById<Button>(R.id.mode_person).setOnClickListener { setMode(NewChat.Mode.PERSON) }
         findViewById<Button>(R.id.mode_group).setOnClickListener { setMode(NewChat.Mode.GROUP) }
@@ -251,12 +300,37 @@ class NewChatActivity : Screen<NewChatState>() {
         super.onDestroy()
     }
 
-    override fun load(api: EngineApi, halted: String) =
-        NewChatState(Engine.inbox(api).source(network).groupNotice)
+    override fun load(api: EngineApi, halted: String): NewChatState {
+        val sources = Engine.inbox(api).sources
+        return NewChatState(
+            Engine.inbox(api).source(network).groupNotice,
+            if (sources.size > 1) sources.map { it.network to it.label } else emptyList(),
+        )
+    }
 
     override fun show(data: NewChatState) {
         notice = data.notice
+        accounts = data.accounts
+        showAccount()
         render()
+    }
+
+    /** The choice of account is there only when there is a choice. */
+    private fun showAccount() {
+        val spinner = findViewById<Spinner>(R.id.account)
+        spinner.visibility = if (accounts.size > 1) View.VISIBLE else View.GONE
+        if (accounts.size <= 1) return
+        val names = accounts.map { it.second }
+        val current = accounts.indexOfFirst { it.first == network }.coerceAtLeast(0)
+        val shownNames = (0 until (spinner.adapter?.count ?: 0)).map { spinner.adapter.getItem(it) }
+        if (shownNames == names && spinner.selectedItemPosition == current) return
+        settingAccount = true
+        if (shownNames != names) {
+            spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, names)
+        }
+        spinner.setSelection(current)
+        // The selection is reported after this returns.
+        spinner.post { settingAccount = false }
     }
 
     private fun setMode(mode: NewChat.Mode) {
@@ -269,7 +343,7 @@ class NewChatActivity : Screen<NewChatState>() {
     /** True, with the reason on screen, if the network does not take requests. */
     private fun blocked(): Boolean {
         if (halted == "") return false
-        chat?.refuse("Stopped: $halted. Nothing is searched or made on Messenger.")
+        chat?.refuse("Stopped: $halted. Nothing is searched or made on ${accounts.firstOrNull { it.first == network }?.second ?: "Messenger"}.")
         return true
     }
 

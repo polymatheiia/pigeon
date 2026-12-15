@@ -54,11 +54,24 @@ type Event struct {
 	MessageID string `json:"messageID"`
 	Status    string `json:"status"`
 	Detail    string `json:"detail"`
+	// Network tells which account the event is from, when there are several.
+	// Empty on Messenger's.
+	Network string `json:"network,omitempty"`
 	// Notify marks a message event that is new to the owner.
 	Notify bool `json:"notify,omitempty"`
 	// GoError is the error behind a state. It can hold URLs, so the app does
 	// not get it.
 	GoError string `json:"-"`
+}
+
+// RequestPolicy says which chats are message requests, for a network that has no
+// such folder of its own.
+type RequestPolicy interface {
+	// IsRequest is asked when a chat is first stored, and for each incoming
+	// message while it is one. key is the chat's on the network: while a chat is
+	// first stored the bridge does not know its room yet, so the room ID cannot
+	// say which chat it is. ownMessageStored says that the owner wrote in it.
+	IsRequest(ctx context.Context, roomID id.RoomID, key networkid.PortalKey, chat store.Chat, ownMessageStored bool) (bool, error)
 }
 
 //go:embed *.sql
@@ -78,6 +91,9 @@ type Connector struct {
 	OnSendError func(error)
 	// MediaDir holds the files being sent. Set it before the bridge starts.
 	MediaDir string
+	// RequestPolicy decides which chats are message requests. Nil: the bridge's
+	// own message-request flag decides. Set it before the bridge starts.
+	RequestPolicy RequestPolicy
 }
 
 func New(st *store.Store, me id.UserID, sink func(Event)) *Connector {
@@ -294,6 +310,10 @@ func (c *Connector) storeMessage(ctx context.Context, roomID id.RoomID, eventID 
 			c.sink(Event{Type: "message", ChatID: string(roomID), MessageID: absorbed})
 		}
 	}
+	// Before the event is sunk: it makes the app look at the chat.
+	if err = c.reviewRequest(ctx, roomID, sender == c.me); err != nil {
+		return err
+	}
 	notify := live && inserted && sender != c.me
 	if notify {
 		if _, err = c.st.SetUnread(ctx, string(roomID), true); err != nil {
@@ -420,27 +440,95 @@ func (c *Connector) syncChat(ctx context.Context, roomID id.RoomID) error {
 		return err
 	}
 	chat := store.Chat{ID: string(roomID), Name: name.Name, IsGroup: isGroup}
-	var request, hasInfo bool
-	var data string
-	err = c.db.QueryRow(ctx, "SELECT content FROM um_mx_state WHERE room_id = $1 AND type = $2 LIMIT 1",
-		roomID, event.StateBridge.Type).Scan(&data)
-	if err == nil {
-		var info event.BridgeEventContent
-		if err = json.Unmarshal([]byte(data), &info); err != nil {
-			return fmt.Errorf("decode bridge info: %w", err)
-		}
-		chat.Network, chat.AccountID = info.Protocol.ID, info.Channel.Receiver
-		request, hasInfo = info.Channel.MessageRequest, true
-	} else if !errors.Is(err, sql.ErrNoRows) {
+	info, hasInfo, err := c.bridgeInfo(ctx, roomID)
+	if err != nil {
 		return err
+	}
+	if hasInfo {
+		chat.Network, chat.AccountID = info.Protocol.ID, info.Channel.Receiver
+	}
+	request := info.Channel.MessageRequest
+	// Only a chat that is new is up to the policy: a request that was accepted
+	// stays accepted.
+	setRequest := hasInfo
+	if c.RequestPolicy != nil {
+		_, stored, err := c.st.Chat(ctx, chat.ID)
+		if err != nil {
+			return fmt.Errorf("read chat: %w", err)
+		}
+		setRequest = !stored
+		if setRequest {
+			request = c.asPolicy(ctx, roomID, info, chat, false)
+		}
 	}
 	if err = c.st.UpsertChat(ctx, chat); err != nil {
 		return fmt.Errorf("store chat: %w", err)
 	}
-	if hasInfo {
+	if setRequest {
 		if err = c.st.SetRequest(ctx, chat.ID, request); err != nil {
 			return fmt.Errorf("store request flag: %w", err)
 		}
+	}
+	c.sink(Event{Type: "chat", ChatID: string(roomID)})
+	return nil
+}
+
+// bridgeInfo returns what the bridge says about the room's chat on the network.
+func (c *Connector) bridgeInfo(ctx context.Context, roomID id.RoomID) (info event.BridgeEventContent, found bool, err error) {
+	var data string
+	err = c.db.QueryRow(ctx, "SELECT content FROM um_mx_state WHERE room_id = $1 AND type = $2 LIMIT 1",
+		roomID, event.StateBridge.Type).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return info, false, nil
+	} else if err != nil {
+		return info, false, err
+	}
+	if err = json.Unmarshal([]byte(data), &info); err != nil {
+		return info, false, fmt.Errorf("decode bridge info: %w", err)
+	}
+	return info, true, nil
+}
+
+// asPolicy asks the policy whether a chat is a message request. Without an
+// answer it is one: that is the side where nothing is sent and no one is told
+// that the owner read it.
+func (c *Connector) asPolicy(ctx context.Context, roomID id.RoomID, info event.BridgeEventContent, chat store.Chat, ownMessageStored bool) bool {
+	// Without bridge info the key is empty, which a policy cannot place.
+	key := networkid.PortalKey{ID: networkid.PortalID(info.Channel.ID), Receiver: networkid.UserLoginID(info.Channel.Receiver)}
+	request, err := c.RequestPolicy.IsRequest(ctx, roomID, key, chat, ownMessageStored)
+	if err != nil {
+		c.log.Err(err).Msg("Failed to decide whether a chat is a message request")
+		return true
+	}
+	return request
+}
+
+// reviewRequest lets what arrived in a chat that is a request end it: the owner
+// writing, or the policy no longer holding it a request. Without a policy the
+// bridge's flag stands.
+func (c *Connector) reviewRequest(ctx context.Context, roomID id.RoomID, fromMe bool) error {
+	if c.RequestPolicy == nil {
+		return nil
+	}
+	chat, found, err := c.st.Chat(ctx, string(roomID))
+	if err != nil || !found || !chat.Request {
+		return err
+	}
+	if !fromMe {
+		own, err := c.st.HasOwnMessage(ctx, chat.ID)
+		if err != nil {
+			return fmt.Errorf("look for own messages: %w", err)
+		}
+		info, _, err := c.bridgeInfo(ctx, roomID)
+		if err != nil {
+			return err
+		}
+		if c.asPolicy(ctx, roomID, info, chat, own) {
+			return nil
+		}
+	}
+	if err = c.st.SetRequest(ctx, chat.ID, false); err != nil {
+		return fmt.Errorf("store request flag: %w", err)
 	}
 	c.sink(Event{Type: "chat", ChatID: string(roomID)})
 	return nil

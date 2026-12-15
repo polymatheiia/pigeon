@@ -274,3 +274,42 @@ func TestAWaitIsNoLongerThanItWasWhenItStarted(t *testing.T) {
 		t.Fatal("still waiting")
 	}
 }
+
+func TestSlotsKeepTheirOwnFilesLimitsAndGaps(t *testing.T) {
+	dir, now := t.TempDir(), time.Now()
+	// Three in an hour, at least a minute apart.
+	for i := range 3 {
+		retry, err := reserveSlot(dir, "slots", time.Hour, 3, time.Minute, now.Add(time.Duration(i)*61*time.Second))
+		require.NoError(t, err)
+		require.True(t, retry.IsZero(), "slot %d", i)
+	}
+	third := now.Add(2 * 61 * time.Second)
+	// Full: when the first leaves the window.
+	retry, err := reserveSlot(dir, "slots", time.Hour, 3, time.Minute, third.Add(61*time.Second))
+	require.NoError(t, err)
+	require.WithinDuration(t, now.Add(time.Hour), retry, time.Millisecond)
+
+	// Another file is another count, and one too soon says when the gap ends.
+	retry, err = reserveSlot(dir, "other", time.Hour, 3, time.Minute, now)
+	require.NoError(t, err)
+	require.True(t, retry.IsZero())
+	retry, err = reserveSlot(dir, "other", time.Hour, 3, time.Minute, now.Add(10*time.Second))
+	require.NoError(t, err)
+	require.WithinDuration(t, now.Add(time.Minute), retry, time.Millisecond)
+	// Refused records nothing: the gap is from the one that was accepted.
+	retry, err = reserveSlot(dir, "other", time.Hour, 3, time.Minute, now.Add(61*time.Second))
+	require.NoError(t, err)
+	require.True(t, retry.IsZero())
+}
+
+func TestWithoutAGapSlotsMayFollowEachOther(t *testing.T) {
+	dir, now := t.TempDir(), time.Now()
+	for range 3 {
+		retry, err := reserveSlot(dir, "slots", time.Hour, 3, 0, now)
+		require.NoError(t, err)
+		require.True(t, retry.IsZero())
+	}
+	retry, err := reserveSlot(dir, "slots", time.Hour, 3, 0, now)
+	require.NoError(t, err)
+	require.False(t, retry.IsZero())
+}

@@ -23,12 +23,20 @@ const (
 )
 
 // reserveConnect records a connect at now and returns the zero time. When the
-// window is full it records nothing and returns when there is room again. A
-// record that cannot be read counts as full, and a time after now as now.
+// window is full it records nothing and returns when there is room again.
 func reserveConnect(dataDir string, window time.Duration, now time.Time) (time.Time, error) {
-	times, readable := readConnects(dataDir)
+	return reserveSlot(dataDir, connectsFile, window, connectLimit, 0, now)
+}
+
+// reserveSlot records an action at now in the file name of dataDir and returns
+// the zero time. At most limit actions happen in a window, and with minGap set
+// not two closer than that. When there is no room it records nothing and returns
+// when there is. A record that cannot be read counts as full, and a time after
+// now as now.
+func reserveSlot(dataDir, name string, window time.Duration, limit int, minGap time.Duration, now time.Time) (time.Time, error) {
+	times, readable := readSlots(dataDir, name)
 	if !readable {
-		times = []time.Time{now, now, now}
+		times = slices.Repeat([]time.Time{now}, limit)
 	}
 	for i, t := range times {
 		if t.After(now) {
@@ -38,25 +46,32 @@ func reserveConnect(dataDir string, window time.Duration, now time.Time) (time.T
 	times = slices.DeleteFunc(times, func(t time.Time) bool { return now.Sub(t) >= window })
 	slices.SortFunc(times, time.Time.Compare)
 	var retry time.Time
-	if len(times) < connectLimit {
-		times = append(times, now)
-	} else {
-		times = times[len(times)-connectLimit:]
+	if len(times) >= limit {
+		times = times[len(times)-limit:]
 		retry = times[0].Add(window)
+	}
+	// Both rules apply, so the later end counts.
+	if len(times) > 0 {
+		if soonest := times[len(times)-1].Add(minGap); soonest.After(now) && soonest.After(retry) {
+			retry = soonest
+		}
+	}
+	if retry.IsZero() {
+		times = append(times, now)
 	}
 	// Written back even when full, so that a damaged or future record ends.
 	var data bytes.Buffer
 	for _, t := range times {
 		fmt.Fprintln(&data, t.UnixMilli())
 	}
-	if err := writeDurably(dataDir, connectsFile, data.Bytes()); err != nil {
-		return time.Time{}, fmt.Errorf("record connect: %w", err)
+	if err := writeDurably(dataDir, name, data.Bytes()); err != nil {
+		return time.Time{}, fmt.Errorf("record %s: %w", name, err)
 	}
 	return retry, nil
 }
 
-func readConnects(dataDir string) (times []time.Time, readable bool) {
-	data, err := os.ReadFile(filepath.Join(dataDir, connectsFile))
+func readSlots(dataDir, name string) (times []time.Time, readable bool) {
+	data, err := os.ReadFile(filepath.Join(dataDir, name))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, true
 	} else if err != nil {

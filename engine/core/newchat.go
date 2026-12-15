@@ -7,13 +7,13 @@ import (
 	"strings"
 	"time"
 
-	"go.mau.fi/mautrix-meta/pkg/messagix"
-	"go.mau.fi/mautrix-meta/pkg/messagix/dgw"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/networkid"
 	"maunium.net/go/mautrix/bridgev2/simplevent"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
+
+	"unifiedmessenger/engine/localmatrix"
 )
 
 // Person is someone found by a search.
@@ -35,7 +35,8 @@ var (
 const requestTimeout = time.Minute
 
 // Search asks the network for people matching query, once. A blank query asks
-// nothing.
+// nothing. A network whose own search finds nobody may still offer a query that
+// is a phone number, as a person to look up when a chat is started.
 func (e *Engine) Search(ctx context.Context, query string) ([]Person, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
@@ -82,6 +83,14 @@ func (e *Engine) Search(ctx context.Context, query string) ([]Person, error) {
 		}
 		people = append(people, Person{ID: string(result.UserID), Name: name})
 	}
+	if len(people) == 0 {
+		if p := e.cfg.Profile; p != nil && p.Lookup != nil {
+			if personID, ok := p.Lookup(query); ok {
+				e.offerNumber(personID)
+				people = append(people, Person{ID: personID, Name: personID})
+			}
+		}
+	}
 	return people, nil
 }
 
@@ -93,7 +102,14 @@ func (e *Engine) StartChat(ctx context.Context, personID string) (string, error)
 		return "", err
 	}
 	br, userID := login.Bridge, networkid.UserID(personID)
-	if err = knownPerson(ctx, br, userID); err != nil {
+	// A number that a search offered has no one behind it yet: asking the network
+	// is how it becomes a person, and is paced.
+	number := e.offeredNumber(personID)
+	if number {
+		if chatID := e.numberChat(ctx, personID); chatID != "" {
+			return chatID, nil
+		}
+	} else if err = knownPerson(ctx, br, userID); err != nil {
 		return "", err
 	}
 	if chatID, err := e.directChat(ctx, login, userID); err != nil || chatID != "" {
@@ -108,6 +124,11 @@ func (e *Engine) StartChat(ctx context.Context, personID string) (string, error)
 	}
 	defer e.creating.Unlock()
 	// The creation before this one may have been of the same chat.
+	if number {
+		if chatID := e.numberChat(ctx, personID); chatID != "" {
+			return chatID, nil
+		}
+	}
 	if chatID, err := e.directChat(ctx, login, userID); err != nil || chatID != "" {
 		return chatID, err
 	}
@@ -116,6 +137,11 @@ func (e *Engine) StartChat(ctx context.Context, personID string) (string, error)
 	defer cancel()
 	if err = e.stillUp(br); err != nil {
 		return "", err
+	}
+	if number {
+		if err = e.reserveLookup(); err != nil {
+			return "", err
+		}
 	}
 	resp, err := api.ResolveIdentifier(requestCtx, personID, true)
 	if err != nil {
@@ -129,7 +155,30 @@ func (e *Engine) StartChat(ctx context.Context, personID string) (string, error)
 	if resp == nil || resp.Chat == nil {
 		return "", errors.New("start chat: the network returned no chat")
 	}
-	return storeChat(context.WithoutCancel(ctx), login, resp.Chat)
+	chatID, err := storeChat(context.WithoutCancel(ctx), login, resp.Chat)
+	if err != nil {
+		return "", err
+	}
+	if number {
+		e.rememberNumberChat(personID, chatID)
+	}
+	return chatID, e.acceptStarted(context.WithoutCancel(ctx), chatID)
+}
+
+// acceptStarted takes a chat that the owner started out of the requests: where
+// a policy decides what a request is, the stranger's chat it made is not one.
+func (e *Engine) acceptStarted(ctx context.Context, chatID string) error {
+	if !e.requestsByPolicy() {
+		return nil
+	}
+	if chat, found, err := e.st.Chat(ctx, chatID); err != nil || !found || !chat.Request {
+		return err
+	}
+	if err := e.st.SetRequest(ctx, chatID, false); err != nil {
+		return fmt.Errorf("start chat: %w", err)
+	}
+	e.sink(localmatrix.Event{Type: "chat", ChatID: chatID})
+	return nil
 }
 
 // CreateGroup creates an unencrypted group with people from a search. It never
@@ -181,7 +230,7 @@ func (e *Engine) CreateGroup(ctx context.Context, name string, personIDs []strin
 	if err != nil {
 		e.haltIfAccountError(err)
 		// Only these say that the request never left.
-		if errors.Is(err, dgw.ErrSocketNotOpen) || errors.Is(err, messagix.ErrClientIsNil) {
+		if e.neverLeft(err) {
 			return "", fmt.Errorf("create group: %w", err)
 		}
 		return "", fmt.Errorf("%w: %w", ErrGroupMaybeCreated, err)
@@ -200,7 +249,9 @@ func (e *Engine) CreateGroup(ctx context.Context, name string, personIDs []strin
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrGroupMaybeCreated, err)
 	}
-	e.nameGroup(ctx, login, chatID, name)
+	if p := e.cfg.Profile; p == nil || !p.GroupNamed {
+		e.nameGroup(ctx, login, chatID, name)
+	}
 	return chatID, nil
 }
 

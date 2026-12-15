@@ -32,7 +32,14 @@ import java.io.File
 
 /** chat is null once it is gone. */
 /** [complete] means [messages] reaches back over everything the screen has loaded, so nothing older is kept. */
-class ThreadState(val chat: Chat?, val label: String, val messages: List<Message>, val complete: Boolean = false)
+class ThreadState(
+    val chat: Chat?,
+    val label: String,
+    val messages: List<Message>,
+    val complete: Boolean = false,
+    /** What a voice message is recorded as in this chat. */
+    val voice: VoiceFormat = VoiceFormat.M4A,
+)
 
 class ThreadActivity : Screen<ThreadState>() {
     private lateinit var key: ChatKey
@@ -69,6 +76,10 @@ class ThreadActivity : Screen<ThreadState>() {
     /** What the last load said; nothing is marked read before the first one. */
     private var chat: Chat? = null
     private var label = ""
+    private var voice = VoiceFormat.M4A
+
+    /** What the recording that is going on is made as, whatever the chat says by the time it ends. */
+    private var recordingAs = VoiceFormat.M4A
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -201,17 +212,17 @@ class ThreadActivity : Screen<ThreadState>() {
         val source = source(api)
         val chat = source.chats().firstOrNull { it.key == key }
         val newest = source.messages(key.id, 0)
-        if (!rereadLoaded) return ThreadState(chat, source.label, newest)
+        if (!rereadLoaded) return ThreadState(chat, source.label, newest, voice = source.voice)
         rereadLoaded = false
         // Page back until the oldest message the screen shows is covered.
-        val oldest = shown.firstOrNull()?.timestampMS ?: return ThreadState(chat, source.label, newest)
+        val oldest = shown.firstOrNull()?.timestampMS ?: return ThreadState(chat, source.label, newest, voice = source.voice)
         var all = newest
         while (all.isNotEmpty() && all.first().timestampMS > oldest) {
             val page = source.messages(key.id, all.first().timestampMS, all.first().id)
             if (page.isEmpty()) break
             all = page + all
         }
-        return ThreadState(chat, source.label, all, complete = true)
+        return ThreadState(chat, source.label, all, complete = true, voice = source.voice)
     }
 
     @Volatile private var rereadLoaded = false
@@ -219,6 +230,11 @@ class ThreadActivity : Screen<ThreadState>() {
     override fun show(data: ThreadState) {
         chat = data.chat ?: return finish()
         label = data.label
+        voice = data.voice
+        findViewById<TextView>(R.id.via).apply {
+            text = "via $label"
+            visibility = View.VISIBLE
+        }
         // A message request is not opened for its photos: they wait for a tap, until it is accepted.
         val wasAutomatic = media.automatic
         media.automatic = chat?.request != true
@@ -364,7 +380,8 @@ class ThreadActivity : Screen<ThreadState>() {
         }
         showError(null)
         try {
-            recorder.start()
+            recorder.start(voice)
+            recordingAs = voice
         } catch (e: IllegalStateException) {
             showError(e)
             return
@@ -385,7 +402,7 @@ class ThreadActivity : Screen<ThreadState>() {
         }
         showError(null)
         deliver(null) {
-            Prepared(recorded.file.path, MediaKind.VOICE, "audio/mp4", "voice.m4a", durationMS = recorded.durationMS)
+            Prepared(recorded.file.path, MediaKind.VOICE, recordingAs.mime, recordingAs.fileName, durationMS = recorded.durationMS)
         }
     }
 
