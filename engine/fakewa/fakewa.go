@@ -257,6 +257,12 @@ func (n *Network) SetState(state status.BridgeState) {
 	n.bridge().GetCachedUserLoginByID(loginID).BridgeState.Send(state)
 }
 
+// LogError writes an error line to the engine's log, the way the connector logs
+// the failures it only reports.
+func (n *Network) LogError(err error, msg string) {
+	n.bridge().Log.Error().Err(err).Msg(msg)
+}
+
 // HoldSends keeps messages from leaving until release is called.
 func (n *Network) HoldSends() (release func()) {
 	n.mu.Lock()
