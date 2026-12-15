@@ -5,10 +5,12 @@
 package fakewa
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"sort"
 	"strings"
@@ -20,6 +22,7 @@ import (
 	"go.mau.fi/util/configupgrade"
 	"go.mau.fi/util/ptr"
 	"go.mau.fi/whatsmeow/types"
+	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/database"
 	"maunium.net/go/mautrix/bridgev2/networkid"
@@ -27,6 +30,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2/status"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
+	"maunium.net/go/mautrix/mediaproxy"
 )
 
 const (
@@ -56,6 +60,8 @@ type Network struct {
 	ended        map[string]bool
 	pages        map[string][][]string
 	seeded       map[string][]string
+	served       map[string][]byte
+	downloads    []string
 	contacts     map[string]string
 	ownerWrote   map[string]bool
 	lookups      []string
@@ -79,7 +85,7 @@ type SentFile struct {
 // Media is a file that arrives. Ref is the network's ID of it, which the
 // engine keeps to ask for the file later.
 type Media struct {
-	Kind, Name, MIME string // Kind: photo, video, voice, audio or file
+	Kind, Name, MIME string // Kind: photo, video, voice, audio, file or sticker
 	Size             int64
 	Ref              []byte
 }
@@ -101,7 +107,7 @@ var (
 
 func New() *Network {
 	n := &Network{
-		fetches: map[string]int{}, ended: map[string]bool{}, pages: map[string][][]string{}, seeded: map[string][]string{},
+		fetches: map[string]int{}, ended: map[string]bool{}, pages: map[string][][]string{}, seeded: map[string][]string{}, served: map[string][]byte{},
 		contacts: map[string]string{}, ownerWrote: map[string]bool{},
 	}
 	n.resetPairing()
@@ -171,7 +177,11 @@ func (n *Network) deliver(chatID, msgID string, sender bridgev2.EventSender, tex
 		Data: text,
 		ConvertMessageFunc: func(ctx context.Context, portal *bridgev2.Portal, _ bridgev2.MatrixAPI, body string) (*bridgev2.ConvertedMessage, error) {
 			content := &event.MessageEventContent{MsgType: event.MsgText, Body: body}
+			eventType := event.EventMessage
 			if media != nil {
+				if media.Kind == "sticker" {
+					eventType = event.EventSticker
+				}
 				uri, err := portal.Bridge.Matrix.GenerateContentURI(ctx, networkid.MediaID(media.Ref))
 				if err != nil {
 					return nil, err
@@ -180,7 +190,7 @@ func (n *Network) deliver(chatID, msgID string, sender bridgev2.EventSender, tex
 			}
 			return &bridgev2.ConvertedMessage{
 				Parts: []*bridgev2.ConvertedMessagePart{{
-					Type: event.EventMessage, Content: content, DBMetadata: &waid.MessageMetadata{},
+					Type: eventType, Content: content, DBMetadata: &waid.MessageMetadata{},
 				}},
 				Disappear: disappear,
 			}, nil
@@ -197,7 +207,7 @@ func fileContent(m *Media, uri id.ContentURIString) *event.MessageEventContent {
 		Info:     &event.FileInfo{MimeType: m.MIME, Size: int(m.Size)},
 	}
 	switch m.Kind {
-	case "photo":
+	case "photo", "sticker":
 		content.MsgType = event.MsgImage
 	case "video":
 		content.MsgType = event.MsgVideo
@@ -365,6 +375,37 @@ func (n *Network) SeedHistory(chatID string, texts ...string) {
 	if texts == nil {
 		n.seeded[chatID] = []string{}
 	}
+}
+
+// Serve makes the network hand out data for a file reference.
+func (n *Network) Serve(ref string, data []byte) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.served[ref] = data
+}
+
+// Downloads returns the references the engine asked for, in order.
+func (n *Network) Downloads() []string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return slices.Clone(n.downloads)
+}
+
+// Download is the network's file service, as the real connector's: it answers
+// for a reference that Serve gave data for, and says the file is gone for any
+// other, as WhatsApp does for a file it no longer keeps.
+func (n *Network) Download(_ context.Context, mediaID networkid.MediaID, _ map[string]string) (mediaproxy.GetMediaResponse, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.downloads = append(n.downloads, string(mediaID))
+	data, ok := n.served[string(mediaID)]
+	if !ok {
+		return nil, mautrix.RespError{ErrCode: "COM.BEEPER.MEDIA_RELOAD_NEEDED", StatusCode: 404}
+	}
+	return &mediaproxy.GetMediaResponseData{
+		Reader:        io.NopCloser(bytes.NewReader(data)),
+		ContentLength: int64(len(data)),
+	}, nil
 }
 
 // LookupCalls returns what the network was asked to look up: the numbers that

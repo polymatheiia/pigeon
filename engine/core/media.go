@@ -123,8 +123,8 @@ func (e *Engine) SendFile(ctx context.Context, chatID, sourcePath, kind, mime, n
 }
 
 // fileKind returns the kind a file is sent as in a chat that takes these, and the
-// largest size it may have. A type the chat does not take as its kind is sent as
-// a file.
+// largest size it may have: the chat's, but never over what the engine copies.
+// A type the chat does not take as its kind is sent as a file.
 func fileKind(features *event.RoomFeatures, kind, mime string) (string, int64, error) {
 	feature := features.File[sendKinds[kind].capability]
 	if feature == nil || feature.GetMimeSupport(mime).Reject() {
@@ -133,7 +133,8 @@ func fileKind(features *event.RoomFeatures, kind, mime string) (string, int64, e
 	if feature == nil {
 		return "", 0, errors.New("this chat takes no files")
 	}
-	return kind, feature.MaxSize, nil
+	// A network may take more than the engine will copy and hold.
+	return kind, min(feature.MaxSize, maxFileBytes), nil
 }
 
 // sentName is the name a file is sent under. It comes from whichever app shared
