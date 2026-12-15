@@ -10,6 +10,12 @@ import java.util.concurrent.TimeUnit
 class FakeEngineApi : EngineApi {
     var listener: (String) -> Unit = {}
 
+    /** What the engine tags its events with. Messenger's names none. */
+    var network = ""
+
+    /** The phone number the account is linked as, "+digits", or "". */
+    var accountName = ""
+
     var haltedCode = ""
     var isLoggedIn = true
     var hasHistory = true
@@ -173,7 +179,8 @@ class FakeEngineApi : EngineApi {
         status: String = "",
     ) = listener(
         JSONObject().put("type", type).put("chatID", chatID)
-            .put("messageID", messageID).put("notify", notify).put("status", status).toString(),
+            .put("messageID", messageID).put("notify", notify).put("status", status)
+            .apply { if (network.isNotEmpty()) put("network", network) }.toString(),
     )
 
     private fun checkNotHalted() {
@@ -206,6 +213,19 @@ class FakeEngineApi : EngineApi {
         loginAnswers.add(payload)
         return nextStep()
     }
+
+    /** How many times waitLogin was called, and what it does: by default it returns the next scripted step. */
+    var loginWaits = 0
+        private set
+    var whileWaiting: () -> Unit = {}
+
+    override fun waitLogin(): String {
+        synchronized(this) { loginWaits++ }
+        whileWaiting()
+        return nextStep()
+    }
+
+    override fun accountName() = accountName
 
     override fun loggedIn() = isLoggedIn
     override fun historySetUp(): Boolean {

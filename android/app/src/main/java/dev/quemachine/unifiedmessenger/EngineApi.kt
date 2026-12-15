@@ -10,6 +10,12 @@ interface EngineApi {
     fun startLogin(flowID: String): String
     fun submitCookies(payload: String, userAgent: String): String
     fun submitInput(payload: String): String
+
+    /** Waits for the code a display_and_wait step shows to be entered on the phone; returns the next step. */
+    fun waitLogin(): String
+
+    /** The account's phone number as "+digits", or "" when there is none. */
+    fun accountName(): String
     fun loggedIn(): Boolean
     fun historySetUp(): Boolean
     fun chats(): String
@@ -60,6 +66,8 @@ class RealEngine(private val session: Session) : EngineApi {
     override fun submitCookies(payload: String, userAgent: String): String =
         session.submitCookies(payload, userAgent)
     override fun submitInput(payload: String): String = session.submitInput(payload)
+    override fun waitLogin(): String = session.waitLogin()
+    override fun accountName(): String = session.accountName()
     override fun loggedIn(): Boolean = session.loggedIn()
     override fun historySetUp(): Boolean = session.historySetUp()
     override fun chats(): String = session.chats()

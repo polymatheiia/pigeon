@@ -76,7 +76,9 @@ object Engine {
     private fun api(context: Context): EngineApi = (
         session ?: runCatching {
             notifier = Notifier(context)
-            open(context.applicationContext, emit).also { others = extraSources.map { it(emit) } }
+            open(context.applicationContext, emit).also {
+                others = (extraSources + whatsAppSources(context.applicationContext)).map { it(emit) }
+            }
         }.also {
             session = it
             // It may open already stopped, and then no event says so.
