@@ -22,6 +22,10 @@ android {
         versionCode = 1
         versionName = "0.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // The owner's own Telegram API id and hash (local.properties, never committed). Without
+        // them the app builds and Telegram is not offered.
+        buildConfigField("int", "TELEGRAM_API_ID", (local.getProperty("telegramApiId")?.trim()?.toIntOrNull() ?: 0).toString())
+        buildConfigField("String", "TELEGRAM_API_HASH", "\"" + (local.getProperty("telegramApiHash")?.trim() ?: "").replace("\\", "\\\\").replace("\"", "\\\"") + "\"")
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
