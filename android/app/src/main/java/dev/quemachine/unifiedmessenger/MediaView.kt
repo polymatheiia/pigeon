@@ -51,17 +51,38 @@ fun safeFileName(name: String): String {
     return cut.ifEmpty { "File" }
 }
 
+/** A wanted file. auto means that the screen wanted it: it is let go when its rows are. */
+internal class Job(val id: String, val network: String, val auto: Boolean, val by: MediaRows) {
+    var started = false
+}
+
 /**
- * The fetches in flight in this process. A recreated thread has new rows, and the fetches of the old
- * ones are still ending: they count against the limit, and their messages are not asked for again
- * until they have returned.
+ * The fetches of this process. A recreated thread has new rows, and what the old ones asked for
+ * is still going on: a download the owner tapped keeps running, counts against the limit and is
+ * shown by the new rows as running, and its message is not asked for a second time. What a screen
+ * asked for on its own is cancelled with it, and the new rows ask again once that has returned.
  */
-private object Fetches {
-    var running = 0
-    val ending = mutableSetOf<String>()
+internal object Fetches {
+    internal var running = 0
+    internal val ending = mutableSetOf<String>()
+    internal val progress = mutableMapOf<String, Pair<Long, Long>>()
+    internal val jobs = LinkedHashMap<String, Job>()
+
+    /** Calls that were started before a reset do not count after it. */
+    internal var generation = 0
 
     /** The rows that are shown, and so wait for a free place. */
-    var rows: MediaRows? = null
+    internal var rows: MediaRows? = null
+
+    /** For tests. */
+    fun reset() {
+        generation++
+        running = 0
+        ending.clear()
+        progress.clear()
+        jobs.clear()
+        rows = null
+    }
 }
 
 /**
@@ -79,20 +100,12 @@ internal class MediaRows(
 ) {
     enum class State { IDLE, WAITING, FETCHING, FAILED, STOPPED }
 
-    /** A wanted file. auto means that the screen wanted it: it is dropped when the row leaves. */
-    private class Job(val id: String, val auto: Boolean) {
-        var started = false
-    }
-
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
-    private val jobs = LinkedHashMap<String, Job>()
-
     private val failed = mutableSetOf<String>()
     private val stopped = mutableSetOf<String>()
     private val retrying = mutableSetOf<String>()
     private val paths = mutableMapOf<String, String>()
-    private val progress = mutableMapOf<String, Pair<Long, Long>>()
     private val views = mutableMapOf<String, MediaView>()
     private val photos = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
@@ -125,21 +138,21 @@ internal class MediaRows(
 
     fun path(message: Message): String = paths[message.id] ?: message.media?.path.orEmpty()
 
-    fun state(id: String): State = jobs[id]?.let { if (it.started) State.FETCHING else State.WAITING }
+    fun state(id: String): State = Fetches.jobs[id]?.let { if (it.started) State.FETCHING else State.WAITING }
         ?: when (id) {
             in failed -> State.FAILED
             in stopped -> State.STOPPED
             else -> State.IDLE
         }
 
-    fun counted(id: String) = progress[id]
+    fun counted(id: String) = Fetches.progress[id]
 
     fun retrying(id: String) = id in retrying
 
     /** What the rows on screen are: photos and voice are asked for, and what left the screen is let go. */
     fun sync(visible: List<Message>) {
         val ids = visible.map { it.id }.toSet()
-        for (job in jobs.values.filter { it.auto && it.id !in ids }) cancel(job.id, byOwner = false)
+        for (job in Fetches.jobs.values.filter { it.auto && it.by === this && it.id !in ids }) cancel(job.id, byOwner = false)
         // Nothing plays that is not on screen.
         if (playing != null && playing !in ids) stopPlayback()
         for (message in visible) {
@@ -152,16 +165,16 @@ internal class MediaRows(
     fun download(id: String) = request(id, false)
 
     private fun request(id: String, auto: Boolean) {
-        if (closed || id in jobs) return
+        if (closed || id in Fetches.jobs) return
         failed.remove(id)
         stopped.remove(id)
-        jobs[id] = Job(id, auto)
+        Fetches.jobs[id] = Job(id, network, auto, this)
         redraw(id)
         pump()
     }
 
     fun pump() {
-        for (job in jobs.values.toList()) {
+        for (job in Fetches.jobs.values.toList()) {
             if (Fetches.running >= MAX_FETCHES) return
             if (!job.started && job.id !in Fetches.ending) start(job)
         }
@@ -170,33 +183,36 @@ internal class MediaRows(
     private fun start(job: Job) {
         job.started = true
         Fetches.running++
-        Engine.call(activity, { Engine.inbox(it).source(network).fetch(job.id) }) { result ->
+        val generation = Fetches.generation
+        Engine.call(activity, { Engine.inbox(it).source(job.network).fetch(job.id) }) { result ->
+            if (generation != Fetches.generation) return@call
             Fetches.running--
             Fetches.ending.remove(job.id)
-            if (closed) {
-                // The new rows may have been waiting for this place.
-                Fetches.rows?.pump()
-                return@call
-            }
+            // The rows that are shown now: the ones that asked may be gone.
+            val current = Fetches.rows
             // A job that was cancelled meanwhile is no longer the one of its message.
-            if (jobs[job.id] === job) {
-                jobs.remove(job.id)
-                progress.remove(job.id)
-                result.fold({ paths[job.id] = it }, { failed += job.id })
-                redraw(job.id)
+            if (Fetches.jobs[job.id] === job) {
+                Fetches.jobs.remove(job.id)
+                Fetches.progress.remove(job.id)
+                current?.landed(job.id, result)
             }
-            pump()
+            current?.pump()
         }
         redraw(job.id)
     }
 
+    private fun landed(id: String, result: Result<String>) {
+        result.fold({ paths[id] = it }, { failed += id })
+        redraw(id)
+    }
+
     /** The owner stops a download, or the screen no longer needs it. */
     fun cancel(id: String, byOwner: Boolean) {
-        val job = jobs.remove(id) ?: return
-        progress.remove(id)
+        val job = Fetches.jobs.remove(id) ?: return
+        Fetches.progress.remove(id)
         if (job.started) {
             Fetches.ending += id
-            Engine.call(activity, { Engine.inbox(it).source(network).cancel(id) }) {}
+            Engine.call(activity, { Engine.inbox(it).source(job.network).cancel(id) }) {}
         }
         if (byOwner) stopped += id
         redraw(id)
@@ -204,10 +220,10 @@ internal class MediaRows(
 
     /** The engine reports done/total; total is 0 while it does not know. */
     fun progress(id: String, status: String) {
-        if (id !in jobs) return
+        if (id !in Fetches.jobs) return
         val done = status.substringBefore('/').toLongOrNull() ?: return
         val total = status.substringAfter('/', "0").toLongOrNull() ?: 0
-        progress[id] = done to total
+        Fetches.progress[id] = done to total
         redraw(id)
     }
 
@@ -356,19 +372,15 @@ internal class MediaRows(
         }
     }
 
-    /** Whatever is being fetched is let go: the next rows ask again for what they show. */
+    /** What this screen asked for is let go: the next rows ask again for what they show. A tapped download goes on. */
     fun close() {
-        for (job in jobs.values.filter { it.started }) {
-            Fetches.ending += job.id
-            Engine.call(activity, { Engine.inbox(it).source(network).cancel(job.id) }) {}
-        }
+        for (job in Fetches.jobs.values.filter { it.auto && it.by === this }) cancel(job.id, byOwner = false)
         closed = true
         if (Fetches.rows === this) Fetches.rows = null
         stopPlayback()
         io.shutdown()
         photos.evictAll()
         views.clear()
-        jobs.clear()
     }
 
     companion object {

@@ -292,6 +292,32 @@ class MediaTest {
     }
 
     @Test
+    fun aTappedDownloadSurvivesRecreation() {
+        source.fetchGate = CountDownLatch(1)
+        deliver("v1", 1000, video)
+        deliver("p1", 2000, photo)
+        open().use { scenario ->
+            shows("clip.mp4")
+            onView(inRow("clip.mp4", R.id.media_action)).perform(click())
+            eventually { assertTrue("v1" in source.fetched) }
+            scenario.recreate()
+
+            // The new screen shows it as running, and does not ask for it again or stop it.
+            eventually { onView(inRow("clip.mp4", R.id.media_cancel)).check(matches(isDisplayed())) }
+            settles()
+            assertFalse("v1" in source.cancelCalls)
+            assertEquals(1, source.fetched.count { it == "v1" })
+            assertTrue("${source.mostFetching} at once", source.mostFetching <= 2)
+            assertFalse(source.fetchedTwiceAtOnce)
+
+            source.fetchGate!!.countDown()
+            eventually { onView(inRow("clip.mp4", R.id.media_action)).check(matches(withText("Open"))) }
+            assertEquals(1, source.fetched.count { it == "v1" })
+            assertFalse("v1" in source.cancelCalls)
+        }
+    }
+
+    @Test
     fun aVoiceMessageStopsWhenItScrollsAway() {
         val path = stored("hash-voice2", silence())
         deliver("v1", 1000, voice.copy(path = path, mime = "audio/wav"))
