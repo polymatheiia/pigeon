@@ -495,11 +495,18 @@ func (e *Engine) downloadTo(f *mediaFetch, media store.Media, file *os.File) err
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, mautrix.MNotFound), errors.Is(err, bridgev2.ErrDirectMediaMessageNotFound):
+	case errors.Is(err, mautrix.MNotFound), errors.Is(err, bridgev2.ErrDirectMediaMessageNotFound), reloadNeeded(err):
 		return ErrMediaGone
 	}
 	e.haltIfAccountError(err)
 	return fetchError{err}
+}
+
+// reloadNeeded is WhatsApp's answer for a file that its servers no longer have
+// and that only the phone could send again, which this app never asks for.
+func reloadNeeded(err error) bool {
+	var resp mautrix.RespError
+	return errors.As(err, &resp) && resp.ErrCode == "COM.BEEPER.MEDIA_RELOAD_NEEDED"
 }
 
 // keepFile moves a downloaded file into the cache and trims the cache.
