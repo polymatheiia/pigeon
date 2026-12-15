@@ -69,7 +69,7 @@ func (f *fixture) room(t *testing.T) id.RoomID {
 
 func (f *fixture) messages(t *testing.T, roomID id.RoomID) []store.Message {
 	t.Helper()
-	messages, err := f.st.Messages(context.Background(), string(roomID), 1<<62, 100)
+	messages, err := f.st.Messages(context.Background(), string(roomID), 1<<62, "", 100)
 	require.NoError(t, err)
 	return messages
 }

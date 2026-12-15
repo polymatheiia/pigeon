@@ -144,10 +144,11 @@ func (s *Session) Chats() (string, error) {
 	return toJSON(list(chats), err)
 }
 
-// Messages returns a page of stored messages older than beforeMS as JSON,
-// oldest first. Zero means the newest page.
-func (s *Session) Messages(chatID string, beforeMS int64) (string, error) {
-	messages, err := s.engine.Messages(context.Background(), chatID, beforeMS)
+// Messages returns a page of stored messages before the one with time beforeMS
+// and ID beforeID as JSON, oldest first. A zero beforeMS means the newest page;
+// an empty beforeID, everything strictly older than beforeMS.
+func (s *Session) Messages(chatID string, beforeMS int64, beforeID string) (string, error) {
+	messages, err := s.engine.Messages(context.Background(), chatID, beforeMS, beforeID)
 	return toJSON(list(messages), err)
 }
 
