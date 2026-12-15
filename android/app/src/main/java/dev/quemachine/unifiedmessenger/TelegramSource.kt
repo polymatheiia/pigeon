@@ -14,10 +14,16 @@ import java.util.concurrent.atomic.AtomicBoolean
  * source's own threads, because a call made on the update thread would wait for an answer that thread delivers.
  */
 class TelegramSource(
-    val session: TelegramSession,
+    first: TelegramSession,
     private val context: Context,
+    /** Makes a fresh session for [restart]; without it the source cannot log in again once its session has ended. */
+    private val newSession: (() -> TelegramSession)? = null,
     private val link: (chatID: String, isGroup: Boolean) -> Unit = { _, _ -> },
 ) : Source {
+    /** The current session: [restart] replaces it, because an ended session is never reused. */
+    @Volatile var session: TelegramSession = first
+        private set
+
     override val network = "telegram"
     override val label = "Telegram"
     override val groupNotice = "not end-to-end encrypted: Telegram keeps group messages on its servers"
@@ -48,7 +54,7 @@ class TelegramSource(
     private val started = AtomicBoolean()
     private val closed = AtomicBoolean()
 
-    @Volatile private var lastReason = session.stoppedReason()
+    @Volatile private var lastReason = first.stoppedReason()
 
     private val onAuth: (TgAuthState) -> Unit = { state ->
         if (state.auth == TgAuth.READY && started.compareAndSet(false, true)) loader.execute(::load)
@@ -66,6 +72,44 @@ class TelegramSource(
         // A session that was ready before this source existed.
         if (session.auth.auth == TgAuth.READY && started.compareAndSet(false, true)) loader.execute(::load)
     }
+
+    // restart: begin
+    /**
+     * Replaces a session that has ended (or been closed) with a fresh one from the factory, so that the owner
+     * can log in again, and forgets the chats of the old one. The old session is closed. Does nothing while
+     * the session is still running, and cannot be called without a factory.
+     */
+    fun restart() {
+        val make = checkNotNull(newSession) { "Telegram cannot start a new session here" }
+        synchronized(restarting) {
+            val old = session
+            if (closed.get() || (old.auth.auth != TgAuth.ENDED && !old.isClosed)) return
+            old.offUpdate(onUpdate)
+            old.unlisten(onAuth)
+            old.close()
+            val fresh = make()
+            locked {
+                chats.clear()
+                users.clear()
+                channels.clear()
+                forums.clear()
+                scopes.clear()
+                wrote.clear()
+                probed.clear()
+                shown.clear()
+            }
+            session = fresh
+            started.set(false)
+            fresh.onUpdate(onUpdate)
+            fresh.listen(onAuth)
+            lastReason = fresh.stoppedReason()
+            if (fresh.auth.auth == TgAuth.READY && started.compareAndSet(false, true)) loader.execute(::load)
+            announce("state", "", fresh.auth.auth.name.lowercase())
+        }
+    }
+
+    private val restarting = Any()
+    // restart: end
 
     /** Stops its threads and listening; the session is the owner's. */
     fun close() {
@@ -301,6 +345,8 @@ class TelegramSource(
 
     /** After login: who the owner is, what is muted by default, then every page of the main chat list. */
     private fun load() {
+        // A restart may replace the session meanwhile; this load belongs to the one it started with.
+        val session = this.session
         try {
             if (session.myID == 0L) session.myID = session.td.call(obj("getMe")).optLong("id")
             for (scope in listOf(PRIVATE_SCOPE, GROUP_SCOPE)) {
@@ -328,6 +374,7 @@ class TelegramSource(
 
     /** Whether the owner ever wrote in the chat, from the newest messages TDLib has on the phone. */
     private fun probe(id: Long) {
+        val session = this.session
         val found = try {
             session.td.call(
                 obj("getChatHistory", "chat_id" to id, "from_message_id" to 0, "offset" to 0, "limit" to 100, "only_local" to true),

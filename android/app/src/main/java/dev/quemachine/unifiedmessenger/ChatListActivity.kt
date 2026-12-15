@@ -27,6 +27,8 @@ class ChatListState(
     val messenger: SourceState,
     val loggedIn: Boolean,
     val noHistory: Boolean,
+    /** What the Telegram login button says, or null when it is not shown. */
+    val telegramLogin: String? = null,
 )
 
 private enum class Filter(val button: Int, val title: String, val shows: (Chat) -> Boolean) {
@@ -73,6 +75,9 @@ class ChatListActivity : Screen<ChatListState>() {
         findViewById<Button>(R.id.log_in).setOnClickListener {
             startActivity(Intent(this, LoginActivity::class.java))
         }
+        findViewById<Button>(R.id.log_in_telegram).setOnClickListener {
+            startActivity(Intent(this, TelegramLoginActivity::class.java))
+        }
         findViewById<Button>(R.id.allow_background).setOnClickListener {
             startActivity(
                 Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")),
@@ -105,7 +110,15 @@ class ChatListActivity : Screen<ChatListState>() {
         val inbox = Engine.inbox(api)
         val (chats, failures) = inbox.chats()
         val labels = inbox.sources.associate { it.network to it.label }
-        return ChatListState(chats, labels, failures, inbox.source(network).state(), loggedIn, noHistory)
+        val telegram = inbox.sources.filterIsInstance<TelegramSource>().firstOrNull()?.let { source ->
+            val stopped = source.state().stopped
+            when {
+                source.session.auth.auth == TgAuth.READY -> null
+                stopped != "" -> "Telegram stopped: $stopped. Log in again"
+                else -> "Log in to Telegram"
+            }
+        }
+        return ChatListState(chats, labels, failures, inbox.source(network).state(), loggedIn, noHistory, telegram)
     }
 
     override fun show(data: ChatListState) {
@@ -125,6 +138,10 @@ class ChatListActivity : Screen<ChatListState>() {
         findViewById<Button>(R.id.log_in).apply {
             text = if (unfinished) "Continue login" else "Log in"
             visibility = if (halted == "" && (!data.loggedIn || unfinished)) View.VISIBLE else View.GONE
+        }
+        findViewById<Button>(R.id.log_in_telegram).apply {
+            text = data.telegramLogin ?: "Log in to Telegram"
+            visibility = if (data.telegramLogin != null) View.VISIBLE else View.GONE
         }
         val exempt = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
         findViewById<View>(R.id.allow_background).visibility = if (exempt) View.GONE else View.VISIBLE
