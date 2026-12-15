@@ -54,6 +54,8 @@ dependencies {
     // Built by engine/build-aar.sh.
     implementation(files("libs/engine.aar"))
     implementation("androidx.webkit:webkit:1.18.0")
+    // FileProvider, to hand a file to another app under its label.
+    implementation("androidx.core:core:1.16.0")
 
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test:rules:1.7.0")
