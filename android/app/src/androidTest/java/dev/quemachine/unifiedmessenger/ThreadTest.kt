@@ -114,6 +114,28 @@ class ThreadTest {
         }
     }
 
+    /** An unsend or an edit reaches a message that sits in an older page, not just in the newest one. */
+    @Test
+    fun unsendAndEditReachOlderPages() {
+        fake.add("c1", "m2", "two", 2000)
+        fake.add("c1", "m3", "three", 3000)
+        fake.add("c1", "m4", "four", 4000)
+        openThread().use {
+            shows("four")
+            onView(withText("two")).check(doesNotExist())
+            onView(withId(R.id.messages)).perform(swipeDown())
+            shows("two")
+            shows("hello there")
+
+            fake.unsend("c1", "m1")
+            eventually { onView(withText("hello there")).check(doesNotExist()) }
+            fake.edit("c1", "m2", "two, fixed")
+            shows("two, fixed")
+            onView(withText("two")).check(doesNotExist())
+            shows("four")
+        }
+    }
+
     @Test
     fun aHaltedSessionShowsTheReasonAndNoSendBox() {
         fake.haltedCode = "checkpoint"
