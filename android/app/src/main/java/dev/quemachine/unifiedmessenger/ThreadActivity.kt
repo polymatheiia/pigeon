@@ -32,7 +32,14 @@ import java.io.File
 
 /** chat is null once it is gone. */
 /** [complete] means [messages] reaches back over everything the screen has loaded, so nothing older is kept. */
-class ThreadState(val chat: Chat?, val label: String, val messages: List<Message>, val complete: Boolean = false)
+class ThreadState(
+    val chat: Chat?,
+    val label: String,
+    val messages: List<Message>,
+    val complete: Boolean = false,
+    /** What deleting this chat's request does, in the network's own words. */
+    val deleteNote: String = "",
+)
 
 class ThreadActivity : Screen<ThreadState>() {
     private lateinit var key: ChatKey
@@ -69,6 +76,7 @@ class ThreadActivity : Screen<ThreadState>() {
     /** What the last load said; nothing is marked read before the first one. */
     private var chat: Chat? = null
     private var label = ""
+    private var deleteNote = ""
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -201,17 +209,17 @@ class ThreadActivity : Screen<ThreadState>() {
         val source = source(api)
         val chat = source.chats().firstOrNull { it.key == key }
         val newest = source.messages(key.id, 0)
-        if (!rereadLoaded) return ThreadState(chat, source.label, newest)
+        if (!rereadLoaded) return ThreadState(chat, source.label, newest, deleteNote = source.requestDeleteNote)
         rereadLoaded = false
         // Page back until the oldest message the screen shows is covered.
-        val oldest = shown.firstOrNull()?.timestampMS ?: return ThreadState(chat, source.label, newest)
+        val oldest = shown.firstOrNull()?.timestampMS ?: return ThreadState(chat, source.label, newest, deleteNote = source.requestDeleteNote)
         var all = newest
         while (all.isNotEmpty() && all.first().timestampMS > oldest) {
             val page = source.messages(key.id, all.first().timestampMS, all.first().id)
             if (page.isEmpty()) break
             all = page + all
         }
-        return ThreadState(chat, source.label, all, complete = true)
+        return ThreadState(chat, source.label, all, complete = true, deleteNote = source.requestDeleteNote)
     }
 
     @Volatile private var rereadLoaded = false
@@ -219,6 +227,7 @@ class ThreadActivity : Screen<ThreadState>() {
     override fun show(data: ThreadState) {
         chat = data.chat ?: return finish()
         label = data.label
+        deleteNote = data.deleteNote.ifEmpty { "It is deleted on ${data.label} too." }
         // A message request is not opened for its photos: they wait for a tap, until it is accepted.
         val wasAutomatic = media.automatic
         media.automatic = chat?.request != true
@@ -399,7 +408,7 @@ class ThreadActivity : Screen<ThreadState>() {
     private fun confirmDelete() {
         val leave = if (chat?.isGroup == true) " You will leave the group." else ""
         AlertDialog.Builder(this)
-            .setMessage("Delete this request? It is deleted on $label too.$leave")
+            .setMessage("Delete this request? $deleteNote$leave")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Delete") { _, _ ->
                 showError(null)

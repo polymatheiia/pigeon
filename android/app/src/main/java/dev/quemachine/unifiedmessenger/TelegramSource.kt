@@ -32,6 +32,7 @@ class TelegramSource(
     override val network = "telegram"
     override val label = "Telegram"
     override val groupNotice = "not end-to-end encrypted: Telegram keeps group messages on its servers"
+    override val requestDeleteNote = "It is deleted from this phone only. The sender is not told."
     override val maxFileBytes = 2_000_000_000L
 
     /** Where this source's events go (see [parseEvent]); set by whoever owns the source. */
@@ -54,6 +55,8 @@ class TelegramSource(
     private val oldest = HashMap<Long, Long>()
     private val retrying = HashSet<String>()
     private val outbox = HashMap<String, File>()
+    /** Chats the owner started here: listed before they have a message, which TDLib does not list. */
+    private val begun = HashSet<Long>()
     private val waiters = HashMap<String, CompletableFuture<TgSent>>()
     private val outcomes = object : LinkedHashMap<String, TgSent>() {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, TgSent>?) = size > MAX_OUTCOMES
@@ -114,6 +117,7 @@ class TelegramSource(
                 scopes.clear()
                 wrote.clear()
                 probed.clear()
+                begun.clear()
                 opened.clear()
                 fetched.clear()
                 oldest.clear()
@@ -175,6 +179,7 @@ class TelegramSource(
         session.td.call(obj("deleteChatHistory", "chat_id" to id, "remove_from_chat_list" to true, "revoke" to false))
         locked {
             chats[id]?.let { chats[id] = it.copy(mainOrder = 0) }
+            begun.remove(id)
             recompute(id)
         }
     }
@@ -388,13 +393,106 @@ class TelegramSource(
 
     /** TDLib keeps its own record of when each file was used. */
     override fun touch(messageIDs: List<String>) {}
-    override fun search(query: String): List<Person> = later("search")
-    override fun startChat(personID: String): String = later("startChat")
-    override fun createGroup(name: String, personIDs: List<String>): String = later("createGroup")
+    /**
+     * People by name among the owner's contacts, or one user by public @username. A blank query asks nothing.
+     * A channel, a group or a bot found by username is not a person and is not returned.
+     */
+    override fun search(query: String): List<Person> {
+        val text = query.trim()
+        if (text.isEmpty()) return emptyList()
+        val ids = if (text.startsWith("@")) {
+            val username = text.removePrefix("@").trim()
+            if (username.isEmpty()) return emptyList()
+            val found = try {
+                session.td.call(obj("searchPublicChat", "username" to username))
+            } catch (e: TdError) {
+                // A name nobody has.
+                if (e.code == 400 || e.code == 404) return emptyList()
+                throw e
+            }
+            if (found.optJSONObject("type")?.optString("@type") != "chatTypePrivate") return emptyList()
+            listOf(found.optJSONObject("type")!!.optLong("user_id"))
+        } else {
+            val found = session.td.call(obj("searchContacts", "query" to text, "limit" to SEARCH_LIMIT))
+            val array = found.optJSONArray("user_ids")
+            (0 until (array?.length() ?: 0)).map { array!!.optLong(it) }
+        }
+        return ids.mapNotNull { id -> userOf(id)?.takeIf { !it.bot && it.id != session.myID }?.let { Person(it.id.toString(), it.name) } }
+    }
+
+    /** The user, from what is known or from TDLib. */
+    private fun userOf(id: Long): TgUser? {
+        locked { users[id] }?.let { return it }
+        return try {
+            val found = session.td.call(obj("getUser", "user_id" to id))
+            locked { handle(obj("updateUser", "user" to found)) }
+            tgUser(found)
+        } catch (e: TdError) {
+            null
+        }
+    }
+
+    /** The chat with the person, made if there is none. It is the owner's own choice, so it is no request. */
+    override fun startChat(personID: String): String {
+        val user = personID.toLongOrNull() ?: throw IllegalArgumentException("Not a Telegram person")
+        mayAsk()
+        userOf(user) ?: throw IllegalStateException("Telegram does not know that person")
+        val chat = session.td.call(obj("createPrivateChat", "user_id" to user, "force" to false))
+        val id = chat.optLong("id")
+        if (id == 0L) throw IllegalStateException("Telegram did not make the chat")
+        locked {
+            if (chats[id] == null) handle(obj("updateNewChat", "chat" to chat))
+            begun.add(id)
+            if (id !in accepted) {
+                val next = accepted + id
+                writeAccepted(next)
+                accepted = next
+            }
+            recompute(id)
+        }
+        return id.toString()
+    }
+
+    /**
+     * A basic group of the people. Members Telegram would not add (privacy settings) do not stop it. When Telegram
+     * did not answer, the group may exist: that is said so, and nothing asks again.
+     */
+    override fun createGroup(name: String, personIDs: List<String>): String {
+        val title = name.trim()
+        val users = personIDs.map { it.toLongOrNull() ?: throw IllegalArgumentException("Not a Telegram person") }.distinct()
+        if (title.isEmpty() || users.size < 2) throw IllegalArgumentException("A group needs a name and two people")
+        mayAsk()
+        val made = try {
+            session.td.call(obj("createNewBasicGroupChat", "user_ids" to users, "title" to title, "message_auto_delete_time" to 0))
+        } catch (e: TdError) {
+            throw IllegalStateException(e.message?.let { "Telegram refused: ${it.lowercase().replace('_', ' ')}" } ?: "Telegram refused")
+        } catch (e: IllegalStateException) {
+            throw IllegalStateException("$GROUP_MAYBE_CREATED Telegram did not answer, so the group may exist already")
+        }
+        val id = made.optLong("chat_id")
+        if (id == 0L) throw IllegalStateException("$GROUP_MAYBE_CREATED Telegram did not say which group it made")
+        try {
+            val chat = session.td.call(obj("getChat", "chat_id" to id))
+            locked {
+                if (chats[id] == null) handle(obj("updateNewChat", "chat" to chat))
+                begun.add(id)
+                recompute(id)
+            }
+        } catch (e: Exception) {
+            // The group exists; the list finds it with TDLib's own updates.
+            locked { begun.add(id) }
+        }
+        return id.toString()
+    }
+
+    private fun mayAsk() {
+        if (session.stoppedReason().isNotEmpty() || session.auth.auth != TgAuth.READY) {
+            throw IllegalStateException("Telegram is not connected")
+        }
+    }
     /** Telegram is never reconnected from here: its state says "not reconnectable", so nothing asks. */
     override fun reconnect(): Unit = throw UnsupportedOperationException("Telegram is not reconnected from here")
 
-    private fun later(name: String): Nothing = throw UnsupportedOperationException("Telegram: $name comes in a later task")
 
     // The chat list's memory.
 
@@ -550,7 +648,7 @@ class TelegramSource(
 
     /** The chat as the screens see it, or null when they do not. */
     private fun build(chat: TgChat): Chat? {
-        if (chat.mainOrder == 0L) return null
+        if (chat.mainOrder == 0L && chat.id !in begun) return null
         val me = session.myID
         val user = if (chat.kind == TgKind.PRIVATE) users[chat.peer] else null
         when (chat.kind) {
@@ -922,6 +1020,7 @@ class TelegramSource(
         const val PAGE = 100
         const val MAX_PAGES = 100_000
         const val MAX_GONE = 100
+        const val SEARCH_LIMIT = 20
         const val OUTBOX = "outbox"
         const val OUTBOX_DAYS = 7L
         const val UNAVAILABLE = "Unavailable"

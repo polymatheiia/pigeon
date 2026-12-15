@@ -53,6 +53,13 @@
         android:text="Log in to Telegram"
         android:visibility="gone" />
 
+    <Button
+        android:id="@+id/new_chat_telegram"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="New Telegram chat"
+        android:visibility="gone" />
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
