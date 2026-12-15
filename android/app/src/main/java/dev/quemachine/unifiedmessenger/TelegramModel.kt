@@ -1,0 +1,138 @@
+package dev.quemachine.unifiedmessenger
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+// TDLib JSON to the app's own terms. Pure: no state, no TDLib calls.
+
+/** A Telegram message's id here: its number is only unique within its chat. */
+fun tgMessageID(chat: Long, message: Long) = "$chat:$message"
+
+/** The chat and message number of [id], or null when it is not one [tgMessageID] made. */
+fun parseTgMessageID(id: String): Pair<Long, Long>? {
+    val colon = id.lastIndexOf(':')
+    if (colon <= 0) return null
+    val chat = id.substring(0, colon).toLongOrNull() ?: return null
+    val message = id.substring(colon + 1).toLongOrNull() ?: return null
+    // "+1:2" and "01:2" read as numbers but are not ids this app made.
+    return (chat to message).takeIf { tgMessageID(chat, message) == id }
+}
+
+enum class TgKind { PRIVATE, BASIC_GROUP, SUPERGROUP, CHANNEL, SECRET, OTHER }
+
+/** What the chat list needs of a TDLib chat; peer is the user, basic group or supergroup id. */
+data class TgChat(
+    val id: Long,
+    val kind: TgKind,
+    val peer: Long,
+    val title: String,
+    val preview: String = "",
+    val lastMS: Long = 0,
+    val lastOutgoing: Boolean = false,
+    /** The position in the main chat list; 0 means it is not in it. */
+    val mainOrder: Long = 0,
+    val unreadCount: Int = 0,
+    val markedUnread: Boolean = false,
+    val mentions: Int = 0,
+    val useDefaultMute: Boolean = true,
+    val muteFor: Int = 0,
+    val useDefaultNoMentions: Boolean = true,
+    val noMentions: Boolean = false,
+)
+
+data class TgUser(val id: Long, val bot: Boolean, val contact: Boolean)
+
+/** What Telegram says for all chats of one kind (private, group). */
+data class TgScope(val muteFor: Int = 0, val noMentions: Boolean = false)
+
+fun tgUser(json: JSONObject) = TgUser(
+    json.optLong("id"),
+    json.optJSONObject("type")?.optString("@type") == "userTypeBot",
+    json.optBoolean("is_contact"),
+)
+
+fun tgScope(json: JSONObject) = TgScope(json.optInt("mute_for"), json.optBoolean("disable_mention_notifications"))
+
+/** The order of the chat in the main list, 0 when [positions] has none. */
+fun mainOrder(positions: JSONArray?): Long {
+    if (positions == null) return 0
+    for (i in 0 until positions.length()) {
+        val position = positions.optJSONObject(i) ?: continue
+        if (position.optJSONObject("list")?.optString("@type") == "chatListMain") return position.optLong("order")
+    }
+    return 0
+}
+
+fun tgChat(json: JSONObject): TgChat {
+    val type = json.optJSONObject("type") ?: JSONObject()
+    val (kind, peer) = when (type.optString("@type")) {
+        "chatTypePrivate" -> TgKind.PRIVATE to type.optLong("user_id")
+        "chatTypeBasicGroup" -> TgKind.BASIC_GROUP to type.optLong("basic_group_id")
+        "chatTypeSupergroup" ->
+            (if (type.optBoolean("is_channel")) TgKind.CHANNEL else TgKind.SUPERGROUP) to type.optLong("supergroup_id")
+        "chatTypeSecret" -> TgKind.SECRET to type.optLong("user_id")
+        else -> TgKind.OTHER to 0L
+    }
+    val settings = json.optJSONObject("notification_settings") ?: JSONObject()
+    return TgChat(
+        id = json.getLong("id"),
+        kind = kind,
+        peer = peer,
+        title = json.optString("title"),
+        mainOrder = mainOrder(json.optJSONArray("positions")),
+        unreadCount = json.optInt("unread_count"),
+        markedUnread = json.optBoolean("is_marked_as_unread"),
+        mentions = json.optInt("unread_mention_count"),
+    ).withSettings(settings).withLastMessage(json.optJSONObject("last_message"))
+}
+
+fun TgChat.withSettings(settings: JSONObject) = copy(
+    useDefaultMute = settings.optBoolean("use_default_mute_for", true),
+    muteFor = settings.optInt("mute_for"),
+    useDefaultNoMentions = settings.optBoolean("use_default_disable_mention_notifications", true),
+    noMentions = settings.optBoolean("disable_mention_notifications"),
+)
+
+/** [message] is the chat's newest message, or null when it has none. */
+fun TgChat.withLastMessage(message: JSONObject?) = if (message == null) {
+    copy(preview = "", lastMS = 0, lastOutgoing = false)
+} else {
+    copy(
+        preview = previewOf(message.optJSONObject("content")),
+        lastMS = message.optLong("date") * 1000,
+        lastOutgoing = message.optBoolean("is_outgoing"),
+    )
+}
+
+/** Text as it is, anything else by its kind: the list never shows more than the owner would see in a notification. */
+fun previewOf(content: JSONObject?): String = when (content?.optString("@type")) {
+    "messageText" -> content.optJSONObject("text")?.optString("text").orEmpty()
+    "messagePhoto" -> "Photo"
+    "messageVideo" -> "Video"
+    "messageVoiceNote" -> "Voice message"
+    "messageAudio" -> "Audio"
+    "messageDocument" -> "File"
+    "messageSticker" -> "Sticker"
+    "messageAnimation" -> "GIF"
+    else -> "Message"
+}
+
+fun tgUnread(chat: TgChat) = chat.unreadCount > 0 || chat.markedUnread
+
+/**
+ * Muted by the chat's own setting, or by the scope's when the chat uses the default. A muted chat with an unread
+ * mention is not muted, as long as mentions are not switched off: Telegram still notifies for those.
+ */
+fun tgMuted(chat: TgChat, scope: TgScope): Boolean {
+    val mutedFor = if (chat.useDefaultMute) scope.muteFor else chat.muteFor
+    if (mutedFor <= 0) return false
+    val noMentions = if (chat.useDefaultNoMentions) scope.noMentions else chat.noMentions
+    return !(chat.mentions > 0 && !noMentions)
+}
+
+/**
+ * A stranger's chat: a person who is no contact, not a bot, not the owner, whom the owner never wrote to and
+ * whose chat the owner did not accept. [wrote] is whether an outgoing message is known.
+ */
+fun tgIsRequest(chat: TgChat, user: TgUser?, myID: Long, wrote: Boolean, accepted: Boolean): Boolean =
+    chat.kind == TgKind.PRIVATE && user != null && !user.bot && user.id != myID && !user.contact && !wrote && !accepted
