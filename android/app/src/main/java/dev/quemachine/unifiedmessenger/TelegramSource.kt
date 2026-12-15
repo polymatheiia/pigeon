@@ -58,6 +58,8 @@ class TelegramSource(
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, TgSent>?) = size > MAX_OUTCOMES
     }
     private var foreground = false
+    private val downloads = HashMap<Int, Download>()
+    private val downloading = HashMap<String, Int>()
 
     /** What [chats] returns. */
     private val shown = ConcurrentHashMap<Long, Chat>()
@@ -113,6 +115,9 @@ class TelegramSource(
                 opened.clear()
                 fetched.clear()
                 oldest.clear()
+                downloads.values.forEach { fail(it, "$UNAVAILABLE: Telegram stopped") }
+                downloads.clear()
+                downloading.clear()
                 shown.clear()
             }
             session = fresh
@@ -302,13 +307,13 @@ class TelegramSource(
         height: Int,
         durationMS: Long,
     ): String = later("sendFile")
-    override fun fetch(messageID: String): String = later("fetch")
-    override fun cancel(messageID: String): Unit = later("cancel")
-    override fun touch(messageIDs: List<String>): Unit = later("touch")
+    /** TDLib keeps its own record of when each file was used. */
+    override fun touch(messageIDs: List<String>) {}
     override fun search(query: String): List<Person> = later("search")
     override fun startChat(personID: String): String = later("startChat")
     override fun createGroup(name: String, personIDs: List<String>): String = later("createGroup")
-    override fun reconnect(): Unit = later("reconnect")
+    /** Telegram is never reconnected from here: its state says "not reconnectable", so nothing asks. */
+    override fun reconnect(): Unit = throw UnsupportedOperationException("Telegram is not reconnected from here")
 
     private fun later(name: String): Nothing = throw UnsupportedOperationException("Telegram: $name comes in a later task")
 
@@ -370,6 +375,7 @@ class TelegramSource(
                 // Read here or on another device: a screen may be showing it as unread, and a notification for it.
                 if (before && chats[id]?.let(::tgUnread) != true) afterwards += { announce("read", id.toString(), "") }
             }
+            "updateFile" -> update.optJSONObject("file")?.let(::fileChanged)
             "updateMessageSendSucceeded" -> sendEnded(update, ok = true)
             "updateMessageSendFailed" -> sendEnded(update, ok = false)
             "updateChatIsMarkedAsUnread" -> change(update) { it.copy(markedUnread = update.optBoolean("is_marked_as_unread")) }
@@ -622,6 +628,140 @@ class TelegramSource(
         afterwards += { announce("send_status", chat.toString(), id, if (ok) "sent" else "failed") }
     }
 
+    // Files.
+
+    /** One file being downloaded, and every message that waits for it. */
+    private class Download(val fileID: Int) {
+        val done = CompletableFuture<String>()
+        val messages = LinkedHashMap<String, Long>()
+        @Volatile var cancelled = false
+        @Volatile var lastUpdate = System.nanoTime()
+    }
+
+    /**
+     * The path of the message's file. A file TDLib has already is returned without a request; otherwise one
+     * download is asked for, however many fetches wait for it, and progress is reported as it comes. A file
+     * Telegram no longer has, or a download that fails, is "Unavailable".
+     */
+    override fun fetch(messageID: String): String {
+        val (chat, number) = parseTgMessageID(messageID) ?: throw IllegalArgumentException("Not a Telegram message")
+        mayFetch()
+        val file = fileOf(chat, number)
+        tgPath(file).takeIf { it.isNotEmpty() }?.let { return it }
+        val fileID = file.optInt("id")
+        val (download, first) = locked {
+            val running = downloads[fileID]
+            val download = running ?: Download(fileID).also { downloads[fileID] = it }
+            download.messages[messageID] = chat
+            downloading[messageID] = fileID
+            download to (running == null)
+        }
+        try {
+            if (first) start(download)
+            val path = await(download)
+            if (first) help { optimize() }
+            return path
+        } finally {
+            locked {
+                download.messages.remove(messageID)
+                downloading.remove(messageID)
+                if (download.messages.isEmpty() && downloads[fileID] === download) downloads.remove(fileID)
+            }
+        }
+    }
+
+    private fun mayFetch() {
+        if (session.auth.auth == TgAuth.ENDED || session.isClosed) throw IllegalStateException("$UNAVAILABLE: Telegram stopped")
+    }
+
+    /** The file object of the message now, as TDLib has it. */
+    private fun fileOf(chat: Long, number: Long): JSONObject {
+        val message = try {
+            session.td.call(obj("getMessage", "chat_id" to chat, "message_id" to number))
+        } catch (e: TdError) {
+            throw IllegalStateException("$UNAVAILABLE: the message is gone")
+        }
+        return tgContentFile(message.optJSONObject("content")) ?: throw IllegalStateException("This message has no file")
+    }
+
+    private fun start(download: Download) {
+        try {
+            val answer = session.td.call(
+                obj("downloadFile", "file_id" to download.fileID, "priority" to 1, "offset" to 0, "limit" to 0, "synchronous" to false),
+            )
+            locked { fileChanged(answer) }
+        } catch (e: TdError) {
+            locked { fail(download, "$UNAVAILABLE: Telegram refused it") }
+        }
+    }
+
+    private fun await(download: Download): String {
+        while (true) {
+            try {
+                return download.done.get(1, TimeUnit.SECONDS)
+            } catch (e: TimeoutException) {
+                if (System.nanoTime() - download.lastUpdate > STALL_NS) {
+                    locked { fail(download, "$UNAVAILABLE: the download stalled") }
+                }
+            } catch (e: java.util.concurrent.ExecutionException) {
+                throw IllegalStateException(e.cause?.message ?: UNAVAILABLE)
+            }
+        }
+    }
+
+    /** Stops the download of the message's file; the fetches waiting for it fail. */
+    override fun cancel(messageID: String) {
+        val (chat, number) = parseTgMessageID(messageID) ?: throw IllegalArgumentException("Not a Telegram message")
+        val fileID = locked { downloading[messageID] } ?: fileOf(chat, number).optInt("id")
+        locked { downloads[fileID]?.let { it.cancelled = true; fail(it, "Cancelled") } }
+        session.td.call(obj("cancelDownloadFile", "file_id" to fileID, "only_if_pending" to false))
+    }
+
+    /** TDLib reported a file: say how far it is, and finish the download that waits for it. */
+    private fun fileChanged(file: JSONObject) {
+        val download = downloads[file.optInt("id")] ?: return
+        val local = file.optJSONObject("local")
+        download.lastUpdate = System.nanoTime()
+        val path = tgPath(file)
+        when {
+            path.isNotEmpty() -> {
+                report(download, tgSize(file), tgSize(file))
+                download.done.complete(path)
+            }
+            local?.optBoolean("is_downloading_active") == false -> fail(download, "$UNAVAILABLE: the download failed")
+            else -> report(download, local?.optLong("downloaded_size") ?: 0L, tgSize(file))
+        }
+    }
+
+    private fun report(download: Download, done: Long, total: Long) {
+        for ((messageID, chat) in download.messages) {
+            afterwards += { announce("progress", chat.toString(), messageID, "$done/$total") }
+        }
+    }
+
+    private fun fail(download: Download, why: String) {
+        download.done.completeExceptionally(IllegalStateException(why))
+        if (downloads[download.fileID] === download) downloads.remove(download.fileID)
+    }
+
+    /** Keeps Telegram's files within what is left of the 1 GB cache once Messenger's share is taken off. */
+    private fun optimize() {
+        val used = File(Engine.dataDir(context), "media").walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        val size = maxOf(MIN_CACHE, CACHE - used)
+        try {
+            session.td.call(
+                obj(
+                    "optimizeStorage",
+                    "size" to size, "ttl" to -1, "count" to -1, "immunity_delay" to -1,
+                    "file_types" to emptyList<Any>(), "chat_ids" to emptyList<Any>(), "exclude_chat_ids" to emptyList<Any>(),
+                    "return_deleted_file_statistics" to false, "chat_limit" to 0,
+                ),
+            )
+        } catch (e: Exception) {
+            // What is on the phone stays until the next download.
+        }
+    }
+
     // Asking TDLib.
 
     /** After login: who the owner is, what is muted by default, then every page of the main chat list. */
@@ -700,6 +840,10 @@ class TelegramSource(
         const val PAGE = 100
         const val MAX_PAGES = 100_000
         const val MAX_GONE = 100
+        const val UNAVAILABLE = "Unavailable"
+        const val STALL_NS = 120_000_000_000L
+        const val CACHE = 1L shl 30
+        const val MIN_CACHE = 256L shl 20
         const val PAGE_SIZE = 50
         const val FIRST_FETCH = 30
         const val OLDER_TRIES = 3

@@ -1,6 +1,8 @@
 package dev.quemachine.unifiedmessenger
 
+import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -133,7 +135,7 @@ class FakeTd(script: FakeTd.() -> Unit = {}) : TdTransport {
                 .filter { from == 0L || it.getLong("id") <= from }
                 .take(request.optInt("limit", 100))
             if (!local) history[chat] = (have + page).distinctBy { it.getLong("id") }.sortedByDescending { it.getLong("id") }
-            obj("messages", "total_count" to page.size, "messages" to page)
+            refreshed(obj("messages", "total_count" to page.size, "messages" to page))
         }
         on("deleteChatHistory") { request ->
             update(obj("updateChatPosition", "chat_id" to request.getLong("chat_id"), "position" to position(order = 0)))
@@ -141,6 +143,61 @@ class FakeTd(script: FakeTd.() -> Unit = {}) : TdTransport {
         }
     }
 
+
+
+    /** The state of every file a download has finished, by id: messages show it from then on. */
+    val files = ConcurrentHashMap<Int, JSONObject>()
+
+    /** [json] with the files in it as they are now. */
+    private fun refreshed(json: JSONObject): JSONObject {
+        fun walk(value: Any?): Any? {
+            when (value) {
+                is JSONArray -> for (i in 0 until value.length()) value.put(i, walk(value.get(i)))
+                is JSONObject -> {
+                    if (value.optString("@type") == "file") files[value.optInt("id")]?.let { return copy(it) }
+                    for (name in value.keys().asSequence().toList()) value.put(name, walk(value.get(name)))
+                }
+            }
+            return value
+        }
+        return walk(copy(json)) as JSONObject
+    }
+
+    /**
+     * downloadFile as TDLib does it: answers with the file downloading, then reports each of [steps] (bytes so
+     * far) and completes it at [path]; or, with [failsLater], reports that it stopped. [failWith] makes the request
+     * itself fail with that code. A download waits for [gate] before it reports anything. cancelDownloadFile and
+     * optimizeStorage are answered, and their requests kept.
+     */
+    fun scriptDownloads(
+        size: Long = 1000,
+        path: (Int) -> String = { "/data/tdlib/files/f$it" },
+        steps: List<Long> = emptyList(),
+        failWith: Int? = null,
+        failsLater: Boolean = false,
+        gate: CountDownLatch? = null,
+    ) {
+        onAsync("downloadFile") { request, reply ->
+            val id = request.getInt("file_id")
+            if (failWith != null) {
+                reply(error(failWith, "Not Found"))
+                return@onAsync
+            }
+            reply(file(id, size, active = true))
+            Thread {
+                if (gate != null && !gate.await(10, TimeUnit.SECONDS)) return@Thread
+                for (done in steps) update(obj("updateFile", "file" to file(id, size, active = true, downloaded = done)))
+                if (failsLater) {
+                    update(obj("updateFile", "file" to file(id, size, active = false)))
+                } else {
+                    files[id] = file(id, size, path(id), complete = true, downloaded = size)
+                    update(obj("updateFile", "file" to files[id]))
+                }
+            }.apply { isDaemon = true }.start()
+        }
+        on("cancelDownloadFile") { ok() }
+        on("optimizeStorage") { obj("storageStatistics", "size" to 0, "count" to 0, "by_chat" to emptyList<Any>()) }
+    }
 
     private val nextTemporary = AtomicLong(1_000_000)
     private val nextServer = AtomicLong(5_000)
@@ -184,7 +241,7 @@ class FakeTd(script: FakeTd.() -> Unit = {}) : TdTransport {
         }
         on("getMessage") { request ->
             history[request.getLong("chat_id")].orEmpty().firstOrNull { it.getLong("id") == request.getLong("message_id") }
-                ?: error(404, "Message not found")
+                ?.let(::refreshed) ?: error(404, "Message not found")
         }
         on("getUser") { request -> users[request.getLong("user_id")] ?: error(404, "User not found") }
         for (type in listOf("viewMessages", "openChat", "closeChat")) on(type) { ok() }
@@ -354,6 +411,63 @@ class FakeTd(script: FakeTd.() -> Unit = {}) : TdTransport {
         /** A chat with one person. */
         fun privateChat(id: Long, title: String, unread: Int = 0) =
             obj("chat", "id" to id, "type" to obj("chatTypePrivate", "user_id" to id), "title" to title, "unread_count" to unread)
+
+
+        /** A TDLib file; its path is only good once [complete]. */
+        fun file(id: Int, size: Long = 1000, path: String = "", complete: Boolean = false, active: Boolean = false, downloaded: Long = 0) =
+            obj(
+                "file", "id" to id, "size" to size, "expected_size" to size,
+                "local" to obj(
+                    "localFile", "path" to path, "can_be_downloaded" to true, "is_downloading_active" to active,
+                    "is_downloading_completed" to complete, "downloaded_size" to downloaded,
+                ),
+                "remote" to obj("remoteFile", "id" to "remote$id"),
+            )
+
+        fun caption(text: String) = obj("formattedText", "text" to text, "entities" to emptyList<Any>())
+
+        /** A photo with a small size and [file] as its largest. */
+        fun photoContent(largest: JSONObject, width: Int = 1280, height: Int = 720, caption: String = "") = obj(
+            "messagePhoto",
+            "photo" to obj(
+                "photo",
+                "sizes" to listOf(
+                    obj("photoSize", "type" to "s", "photo" to file(900_000 + largest.getInt("id")), "width" to width / 10, "height" to height / 10),
+                    obj("photoSize", "type" to "x", "photo" to largest, "width" to width, "height" to height),
+                ),
+            ),
+            "caption" to caption(caption),
+        )
+
+        fun videoContent(file: JSONObject, seconds: Int = 12, width: Int = 640, height: Int = 360, name: String = "clip.mp4", mime: String = "video/mp4", caption: String = "") =
+            obj(
+                "messageVideo",
+                "video" to obj("video", "duration" to seconds, "width" to width, "height" to height, "file_name" to name, "mime_type" to mime, "video" to file),
+                "caption" to caption(caption),
+            )
+
+        fun voiceContent(file: JSONObject, seconds: Int = 5, mime: String = "audio/ogg") =
+            obj("messageVoiceNote", "voice_note" to obj("voiceNote", "duration" to seconds, "mime_type" to mime, "voice" to file), "caption" to caption(""))
+
+        fun audioContent(file: JSONObject, seconds: Int = 200, name: String = "song.mp3", mime: String = "audio/mpeg", caption: String = "") =
+            obj(
+                "messageAudio",
+                "audio" to obj("audio", "duration" to seconds, "file_name" to name, "mime_type" to mime, "audio" to file),
+                "caption" to caption(caption),
+            )
+
+        fun documentContent(file: JSONObject, name: String = "report.pdf", mime: String = "application/pdf", caption: String = "") =
+            obj("messageDocument", "document" to obj("document", "file_name" to name, "mime_type" to mime, "document" to file), "caption" to caption(caption))
+
+        fun stickerContent(file: JSONObject, format: String = "stickerFormatWebp") =
+            obj("messageSticker", "sticker" to obj("sticker", "width" to 512, "height" to 512, "format" to obj(format), "sticker" to file))
+
+        fun animationContent(file: JSONObject, seconds: Int = 3, caption: String = "") =
+            obj(
+                "messageAnimation",
+                "animation" to obj("animation", "duration" to seconds, "width" to 320, "height" to 240, "file_name" to "funny.mp4", "mime_type" to "video/mp4", "animation" to file),
+                "caption" to caption(caption),
+            )
 
         fun textContent(text: String) = obj("messageText", "text" to obj("formattedText", "text" to text, "entities" to emptyList<Any>()))
 

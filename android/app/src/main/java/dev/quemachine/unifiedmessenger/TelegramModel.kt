@@ -167,8 +167,82 @@ fun tgStatus(message: JSONObject): String {
     }
 }
 
-/** What the thread shows as text: the text itself, anything else as its kind. */
-fun tgBody(content: JSONObject?): String = previewOf(content)
+/** The file object of a message's content (a photo's largest size), or null when the content has none. */
+fun tgContentFile(content: JSONObject?): JSONObject? = when (content?.optString("@type")) {
+    "messagePhoto" -> largest(content.optJSONObject("photo"))?.optJSONObject("photo")
+    "messageVideo" -> content.optJSONObject("video")?.optJSONObject("video")
+    "messageVoiceNote" -> content.optJSONObject("voice_note")?.optJSONObject("voice")
+    "messageAudio" -> content.optJSONObject("audio")?.optJSONObject("audio")
+    "messageDocument" -> content.optJSONObject("document")?.optJSONObject("document")
+    "messageAnimation" -> content.optJSONObject("animation")?.optJSONObject("animation")
+    "messageSticker" -> content.optJSONObject("sticker")?.takeIf(::staticSticker)?.optJSONObject("sticker")
+    else -> null
+}
+
+private fun staticSticker(sticker: JSONObject) = sticker.optJSONObject("format")?.optString("@type") == "stickerFormatWebp"
+
+private fun largest(photo: JSONObject?): JSONObject? {
+    val sizes = photo?.optJSONArray("sizes") ?: return null
+    return (0 until sizes.length()).mapNotNull { sizes.optJSONObject(it) }
+        .maxByOrNull { it.optInt("width").toLong() * it.optInt("height") }
+}
+
+/** The caption of a message that carries a file, or its text, or what kind of message it is. */
+fun tgBody(content: JSONObject?): String = when (content?.optString("@type")) {
+    "messagePhoto", "messageVideo", "messageVoiceNote", "messageAudio", "messageDocument", "messageAnimation" ->
+        content.optJSONObject("caption")?.optString("text").orEmpty()
+    "messageSticker" -> if (tgContentFile(content) != null) "" else previewOf(content)
+    else -> previewOf(content)
+}
+
+/** A downloaded file's path, or "": TDLib's path is there from the start, but the file is not until it is complete. */
+fun tgPath(file: JSONObject?): String {
+    val local = file?.optJSONObject("local") ?: return ""
+    return if (local.optBoolean("is_downloading_completed")) local.optString("path") else ""
+}
+
+fun tgSize(file: JSONObject?): Long = file?.let { maxOf(it.optLong("size"), it.optLong("expected_size")) } ?: 0L
+
+/** The file a message carries, in the app's terms, or null for a message without one. */
+fun tgMedia(content: JSONObject?): Media? {
+    val file = tgContentFile(content) ?: return null
+    val path = tgPath(file)
+    val size = tgSize(file)
+    return when (content?.optString("@type")) {
+        "messagePhoto" -> {
+            val best = largest(content.optJSONObject("photo"))
+            Media(MediaKind.PHOTO, "photo.jpg", "image/jpeg", size, path, best?.optInt("width") ?: 0, best?.optInt("height") ?: 0)
+        }
+        "messageVideo" -> content.optJSONObject("video")!!.let {
+            Media(MediaKind.VIDEO, it.optString("file_name").ifEmpty { "video.mp4" }, it.optString("mime_type").ifEmpty { "video/mp4" }, size, path, it.optInt("width"), it.optInt("height"), it.optLong("duration") * 1000)
+        }
+        "messageVoiceNote" -> content.optJSONObject("voice_note")!!.let {
+            val mime = it.optString("mime_type").ifEmpty { "audio/ogg" }
+            Media(MediaKind.VOICE, "voice." + extensionOf(mime), mime, size, path, durationMS = it.optLong("duration") * 1000)
+        }
+        "messageAudio" -> content.optJSONObject("audio")!!.let {
+            val mime = it.optString("mime_type").ifEmpty { "audio/mpeg" }
+            Media(MediaKind.AUDIO, it.optString("file_name").ifEmpty { "audio." + extensionOf(mime) }, mime, size, path, durationMS = it.optLong("duration") * 1000)
+        }
+        "messageDocument" -> content.optJSONObject("document")!!.let {
+            Media(MediaKind.FILE, it.optString("file_name").ifEmpty { "file" }, it.optString("mime_type").ifEmpty { "application/octet-stream" }, size, path)
+        }
+        "messageAnimation" -> content.optJSONObject("animation")!!.let {
+            Media(MediaKind.VIDEO, it.optString("file_name").ifEmpty { "animation.mp4" }, it.optString("mime_type").ifEmpty { "video/mp4" }, size, path, it.optInt("width"), it.optInt("height"), it.optLong("duration") * 1000)
+        }
+        "messageSticker" -> content.optJSONObject("sticker")!!.let {
+            Media(MediaKind.PHOTO, "sticker.webp", "image/webp", size, path, it.optInt("width"), it.optInt("height"))
+        }
+        else -> null
+    }
+}
+
+private fun extensionOf(mime: String) = when (mime.lowercase()) {
+    "audio/ogg", "audio/opus" -> "ogg"
+    "audio/mpeg", "audio/mp3" -> "mp3"
+    "audio/mp4", "audio/aac", "audio/x-m4a" -> "m4a"
+    else -> "bin"
+}
 
 fun tgMessage(message: JSONObject, senderName: String): Message = Message(
     id = tgMessageID(message.optLong("chat_id"), message.optLong("id")),
@@ -177,4 +251,5 @@ fun tgMessage(message: JSONObject, senderName: String): Message = Message(
     status = tgStatus(message),
     timestampMS = message.optLong("date") * 1000,
     fromMe = message.optBoolean("is_outgoing"),
+    media = tgMedia(message.optJSONObject("content")),
 )
