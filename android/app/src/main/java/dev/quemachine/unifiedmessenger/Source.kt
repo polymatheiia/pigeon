@@ -34,8 +34,11 @@ interface Source {
     val label: String
     fun chats(): List<Chat>
 
-    /** A page of stored messages older than beforeMS, oldest first. Zero means the newest page. */
-    fun messages(chatID: String, beforeMS: Long): List<Message>
+    /**
+     * A page of stored messages before the one with time beforeMS and ID beforeID, oldest first. Zero means the
+     * newest page. Messages the network stamped alike are told apart by ID, so none is skipped between pages.
+     */
+    fun messages(chatID: String, beforeMS: Long, beforeID: String = ""): List<Message>
 
     /** True means there is nothing older. */
     fun loadOlder(chatID: String): Boolean
@@ -97,7 +100,7 @@ class MessengerSource(private val api: EngineApi) : Source {
     override val network = MESSENGER
     override val label = "Messenger"
     override fun chats() = parseChats(api.chats(), network)
-    override fun messages(chatID: String, beforeMS: Long) = parseMessages(api.messages(chatID, beforeMS))
+    override fun messages(chatID: String, beforeMS: Long, beforeID: String) = parseMessages(api.messages(chatID, beforeMS, beforeID))
     override fun loadOlder(chatID: String) = api.loadOlder(chatID)
     override fun send(chatID: String, text: String) = api.send(chatID, text)
     override fun sendFile(

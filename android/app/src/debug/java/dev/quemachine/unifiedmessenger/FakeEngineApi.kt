@@ -226,9 +226,12 @@ class FakeEngineApi : EngineApi {
 
     /** Pages of two, like the engine's pages of fifty. */
     @Synchronized
-    override fun messages(chatID: String, beforeMS: Long): String = JSONArray(
+    override fun messages(chatID: String, beforeMS: Long, beforeID: String): String = JSONArray(
         stored[chatID].orEmpty()
-            .filter { beforeMS <= 0 || it.getLong("timestampMS") < beforeMS }
+            .filter {
+                beforeMS <= 0 || it.getLong("timestampMS") < beforeMS ||
+                    (it.getLong("timestampMS") == beforeMS && beforeID.isNotEmpty() && it.getString("id") < beforeID)
+            }
             .takeLast(2),
     ).toString()
 

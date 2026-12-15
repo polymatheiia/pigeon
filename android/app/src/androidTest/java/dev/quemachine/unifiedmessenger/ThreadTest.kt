@@ -100,6 +100,20 @@ class ThreadTest {
         }
     }
 
+    /** Messages the network stamped alike must not be skipped between two pages. */
+    @Test
+    fun scrollingUpSkipsNothingStampedAlike() {
+        for (id in listOf("m2", "m3", "m4", "m5")) fake.add("c1", id, "same $id", 2000)
+        openThread().use {
+            shows("same m5")
+            onView(withText("same m3")).check(doesNotExist())
+
+            onView(withId(R.id.messages)).perform(swipeDown())
+            shows("same m3")
+            shows("same m2")
+        }
+    }
+
     @Test
     fun aHaltedSessionShowsTheReasonAndNoSendBox() {
         fake.haltedCode = "checkpoint"

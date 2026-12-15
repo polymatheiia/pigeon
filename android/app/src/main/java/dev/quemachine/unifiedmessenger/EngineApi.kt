@@ -13,7 +13,7 @@ interface EngineApi {
     fun loggedIn(): Boolean
     fun historySetUp(): Boolean
     fun chats(): String
-    fun messages(chatID: String, beforeMS: Long): String
+    fun messages(chatID: String, beforeMS: Long, beforeID: String): String
     fun send(chatID: String, text: String): String
     fun markRead(chatID: String)
 
@@ -63,7 +63,7 @@ class RealEngine(private val session: Session) : EngineApi {
     override fun loggedIn(): Boolean = session.loggedIn()
     override fun historySetUp(): Boolean = session.historySetUp()
     override fun chats(): String = session.chats()
-    override fun messages(chatID: String, beforeMS: Long): String = session.messages(chatID, beforeMS)
+    override fun messages(chatID: String, beforeMS: Long, beforeID: String): String = session.messages(chatID, beforeMS, beforeID)
     override fun send(chatID: String, text: String): String = session.send(chatID, text)
     override fun markRead(chatID: String) = session.markRead(chatID)
     override fun sendFile(
