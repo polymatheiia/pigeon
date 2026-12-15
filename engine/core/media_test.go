@@ -256,3 +256,36 @@ func TestLateDecryptedMessageKeepsReference(t *testing.T) {
 		})
 	}
 }
+
+// Receiving a photo in a plain chat keeps a reference and asks the CDN for nothing.
+func TestReceivingAPhotoMakesNoRequest(t *testing.T) {
+	var requests atomic.Int32
+	cdn := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		_, _ = w.Write([]byte("jpeg"))
+	}))
+	t.Cleanup(cdn.Close)
+	e := openMeta(t)
+	converter := e.cfg.Network.(*connector.MetaConnector).MsgConv
+	portal := &bridgev2.Portal{
+		Portal: &database.Portal{PortalKey: networkid.PortalKey{ID: "1", Receiver: "2"}, MXID: "!chat:local"},
+		Bridge: e.br,
+	}
+	login := &bridgev2.UserLogin{UserLogin: &database.UserLogin{ID: "2"}}
+
+	converted, err := converter.ToMatrix(ctx, portal, nil, login, e.br.Bot, "mid.9", &table.WrappedMessage{
+		LSInsertMessage: &table.LSInsertMessage{},
+		BlobAttachments: []*table.LSInsertBlobAttachment{{
+			AttachmentFbid:     "7",
+			AttachmentType:     table.AttachmentTypeImage,
+			PreviewUrl:         cdn.URL + "/p.jpg",
+			PreviewUrlMimeType: "image/jpeg",
+			Filename:           "p.jpg",
+		}},
+	})
+
+	require.NoError(t, err)
+	require.Len(t, converted.Parts, 1)
+	assert.Equal(t, event.MsgImage, converted.Parts[0].Content.MsgType)
+	assert.Zero(t, requests.Load(), "the file is fetched when the screen asks, not on arrival")
+}
