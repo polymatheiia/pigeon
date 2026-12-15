@@ -140,8 +140,10 @@ class FakeSource(override val network: String = "fake", override val label: Stri
     }
 
     @Synchronized
-    override fun messages(chatID: String, beforeMS: Long): List<Message> =
-        stored[chatID].orEmpty().filter { beforeMS <= 0 || it.timestampMS < beforeMS }
+    override fun messages(chatID: String, beforeMS: Long, beforeID: String): List<Message> =
+        stored[chatID].orEmpty().filter {
+            beforeMS <= 0 || it.timestampMS < beforeMS || (it.timestampMS == beforeMS && beforeID.isNotEmpty() && it.id < beforeID)
+        }
 
     override fun loadOlder(chatID: String) = true
 

@@ -475,14 +475,16 @@ class ThreadActivity : Screen<ThreadState>() {
         loadingOlder = true
         showError(null)
         showHistoryState("Loading older messages…")
-        val oldest = shown.firstOrNull()?.timestampMS ?: 0
+        val oldestMessage = shown.firstOrNull()
+        val oldest = oldestMessage?.timestampMS ?: 0
+        val oldestID = oldestMessage?.id.orEmpty()
         Engine.call(this, { api ->
             val source = source(api)
-            var page = if (oldest > 0) source.messages(key.id, oldest) else emptyList()
+            var page = if (oldest > 0) source.messages(key.id, oldest, oldestID) else emptyList()
             var end = false
             if (page.isEmpty()) {
                 end = source.loadOlder(key.id)
-                page = source.messages(key.id, oldest)
+                page = source.messages(key.id, oldest, oldestID)
             }
             page to end
         }) { result ->
