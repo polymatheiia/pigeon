@@ -451,4 +451,34 @@ class TelegramMessagesTest {
             assertEquals(before + listOf(true, false), states)
         }
     }
+
+    private fun newMessage(message: JSONObject) = obj("updateNewMessage", "message" to message)
+
+    /** The flag the notifier relies on: only a new incoming message in a listed chat that is no request says notify. */
+    @Test
+    fun theNotifyFlagIsTrueOnlyForNewIncomingMessagesInListedChats() {
+        val w = start(
+            listOf(
+                aliceChat(),
+                chat(5, privateType(5), "Stranger", unread = 1, last = said(5, 3)),
+            ),
+        )
+        eventually { assertTrue(w.source.chats().first { it.key.id == "5" }.request) }
+        w.td.update(obj("updateChatReadInbox", "chat_id" to 1, "last_read_inbox_message_id" to 20, "unread_count" to 0))
+        eventually { assertFalse(w.source.chats().first { it.key.id == "1" }.unread) }
+        events.clear()
+        w.td.update(newMessage(said(1, 15, "already read")))
+        w.td.update(newMessage(said(1, 21, "new")))
+        w.td.update(newMessage(said(1, 22, "mine", outgoing = true)))
+        w.td.update(newMessage(said(5, 9, "from a stranger")))
+        w.td.update(newMessage(said(777, 9, "in a chat nobody lists", from = 777)))
+        eventually { assertEquals(5, events("message").size) }
+        val flags = events("message").map { it.key.id + ":" + it.messageID + ":" + it.notify }
+        assertEquals(
+            listOf("1:1:15:false", "1:1:21:true", "1:1:22:false", "5:5:9:false", "777:777:9:false"),
+            flags,
+        )
+        // The chat is unread from the first update, whatever order TDLib sends its count in.
+        assertTrue(w.source.chats().first { it.key.id == "1" }.unread)
+    }
 }
