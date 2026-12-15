@@ -15,6 +15,14 @@
         android:textStyle="bold" />
 
     <TextView
+        android:id="@+id/via"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingLeft="12dp"
+        android:paddingRight="12dp"
+        android:visibility="gone" />
+
+    <TextView
         android:id="@+id/history_state"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

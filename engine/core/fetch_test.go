@@ -394,6 +394,17 @@ func TestNotFoundIsErrMediaGone(t *testing.T) {
 	}
 }
 
+// WhatsApp says that the file must be asked from the phone again, which this
+// app never does.
+func TestReloadNeededIsMediaGone(t *testing.T) {
+	e, _, dir := withFile(t, fail(mautrix.RespError{ErrCode: "COM.BEEPER.MEDIA_RELOAD_NEEDED", StatusCode: 404}))
+
+	_, err := e.FetchMedia(ctx, "$f1", nil)
+
+	require.ErrorIs(t, err, ErrMediaGone)
+	assert.Empty(t, cached(t, dir))
+}
+
 func TestFetchHaltsOnAccountWarning(t *testing.T) {
 	e, _, _ := withFile(t, fail(fmt.Errorf("refresh: %w", httpclient.ErrCheckpointRequired)))
 

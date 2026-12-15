@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
-	"go.mau.fi/mautrix-meta/pkg/connector"
 	"go.mau.fi/util/dbutil"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/bridgeconfig"
@@ -49,10 +48,18 @@ type Config struct {
 	// ConnectWindow is the time in which at most three connects happen. Zero
 	// means an hour.
 	ConnectWindow time.Duration
+	// Profile is what differs between networks. Nil is Messenger.
+	Profile *Profile
+	// PairingWait is how long a pairing code can be entered on the phone. Zero
+	// means five minutes.
+	PairingWait time.Duration
+	// Now is the clock of the limit on pairing codes. Nil means time.Now.
+	Now func() time.Time
 }
 
 type Engine struct {
 	cfg  Config
+	now  func() time.Time
 	log  zerolog.Logger
 	db   *dbutil.Database
 	st   *store.Store
@@ -78,7 +85,9 @@ type Engine struct {
 	historySlot  chan struct{} // held during a history request
 	historyDone  time.Time     // end of the last one, guarded by historySlot
 
-	creating sync.Mutex // held while a chat or group is created
+	creating  sync.Mutex // held while a chat or group is created
+	numbersMu sync.Mutex
+	numbers   numbers
 
 	// download asks the network for a file.
 	download   func(context.Context, networkid.MediaID, map[string]string) (mediaproxy.GetMediaResponse, error)
@@ -90,8 +99,8 @@ type Engine struct {
 	mediaFiles  sync.Mutex // held while cached files are recorded, used or evicted
 }
 
-func bridgeConfig(historyDelaySeconds int) *bridgeconfig.BridgeConfig {
-	return &bridgeconfig.BridgeConfig{
+func bridgeConfig(historyDelaySeconds int, profile *Profile) *bridgeconfig.BridgeConfig {
+	cfg := &bridgeconfig.BridgeConfig{
 		// Every outgoing text is checked against this prefix. An empty one
 		// would turn all messages into commands; NUL cannot be typed.
 		CommandPrefix: "\x00um",
@@ -116,6 +125,13 @@ func bridgeConfig(historyDelaySeconds int) *bridgeconfig.BridgeConfig {
 			},
 		},
 	}
+	// A network that hands over history gets its own settings: the queue's delay
+	// is still the engine's.
+	if profile != nil && profile.Backfill != nil {
+		cfg.Backfill = *profile.Backfill
+		cfg.Backfill.Queue.BatchDelay = historyDelaySeconds
+	}
+	return cfg
 }
 
 // Open starts the engine on the data in cfg.DataDir. A halted engine opens too,
@@ -130,12 +146,20 @@ func Open(ctx context.Context, cfg Config) (_ *Engine, err error) {
 	if cfg.ConnectWindow == 0 {
 		cfg.ConnectWindow = time.Hour
 	}
+	if cfg.PairingWait == 0 {
+		cfg.PairingWait = pairingWait
+	}
+	now := cfg.Now
+	if now == nil {
+		now = time.Now
+	}
 	idle := make(chan struct{})
 	close(idle)
 	// Not the result, which a failing return sets to nil before the cleanup runs.
 	e := &Engine{
 		started:      idle,
 		cfg:          cfg,
+		now:          now,
 		sink:         cfg.Sink,
 		stopBridge:   func() {},
 		historyDelay: time.Duration(cfg.HistoryDelaySeconds) * time.Second,
@@ -143,16 +167,21 @@ func Open(ctx context.Context, cfg Config) (_ *Engine, err error) {
 		mediaLimit:   maxCacheBytes,
 		fetches:      map[string]*mediaFetch{},
 	}
-	if network, ok := cfg.Network.(*connector.MetaConnector); ok {
+	// Messenger's and WhatsApp's connectors both serve their files this way.
+	if network, ok := cfg.Network.(interface {
+		Download(context.Context, networkid.MediaID, map[string]string) (mediaproxy.GetMediaResponse, error)
+	}); ok {
 		e.download = network.Download
 	}
 	if e.sink == nil {
 		e.sink = func(localmatrix.Event) {}
 	}
+	// Once, here: everything the engine reports goes through e.sink.
+	e.sink = cfg.Profile.stamped(e.sink)
 	if e.haltCode, err = readHalt(cfg.DataDir); err != nil {
 		return nil, err
 	}
-	log, closeLog := openLog(cfg.DataDir, e.haltIfAccountLog)
+	log, closeLog := openLog(cfg.DataDir, e.haltIfAccountLog, cfg.Profile != nil && cfg.Profile.SharedProcess)
 	e.log = log
 	if e.db, err = store.OpenDB(filepath.Join(cfg.DataDir, "um.db"), cfg.Key); err != nil {
 		closeLog()
@@ -221,7 +250,10 @@ func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, error) {
 	matrix := localmatrix.New(e.st, owner, e.onEvent)
 	matrix.OnSendError = e.haltIfSendWarning
 	matrix.MediaDir = filepath.Join(e.cfg.DataDir, mediaDir)
-	br := bridgev2.NewBridge("um", e.db, e.log, bridgeConfig(e.cfg.HistoryDelaySeconds), matrix, e.cfg.Network, commands.NewProcessor)
+	br := bridgev2.NewBridge("um", e.db, e.log, bridgeConfig(e.cfg.HistoryDelaySeconds, e.cfg.Profile), matrix, e.cfg.Network, commands.NewProcessor)
+	if e.requestsByPolicy() {
+		matrix.RequestPolicy = e.cfg.Profile.Requests(br)
+	}
 	// The network otherwise requests every attachment, and the engine keeps none.
 	// Here, after NewBridge: initializing the network makes a new converter.
 	if network, ok := e.cfg.Network.(bridgev2.DirectMediableNetwork); ok {
