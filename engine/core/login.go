@@ -301,3 +301,24 @@ func (e *Engine) LoggedIn(ctx context.Context) (bool, error) {
 	}
 	return len(logins) > 0, nil
 }
+
+// AccountName returns the name the network gave the login if it is a phone
+// number, "+" and digits, and "" otherwise.
+func (e *Engine) AccountName(ctx context.Context) string {
+	e.mu.Lock()
+	br := e.br
+	e.mu.Unlock()
+	if br == nil {
+		return ""
+	}
+	logins, err := br.DB.UserLogin.GetAllForUser(ctx, owner)
+	if err != nil || len(logins) == 0 {
+		return ""
+	}
+	name := logins[0].RemoteName
+	digits := strings.TrimPrefix(name, "+")
+	if digits == name || digits == "" || strings.Trim(digits, "0123456789") != "" {
+		return ""
+	}
+	return name
+}
