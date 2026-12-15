@@ -55,6 +55,7 @@ type Network struct {
 	fetches      map[string]int
 	ended        map[string]bool
 	pages        map[string][][]string
+	seeded       map[string][]string
 	contacts     map[string]string
 	ownerWrote   map[string]bool
 	lookups      []string
@@ -100,7 +101,7 @@ var (
 
 func New() *Network {
 	n := &Network{
-		fetches: map[string]int{}, ended: map[string]bool{}, pages: map[string][][]string{},
+		fetches: map[string]int{}, ended: map[string]bool{}, pages: map[string][][]string{}, seeded: map[string][]string{},
 		contacts: map[string]string{}, ownerWrote: map[string]bool{},
 	}
 	n.resetPairing()
@@ -351,6 +352,21 @@ func (n *Network) HistoryPages(chatID string, pages ...[]string) {
 	n.pages[chatID] = pages
 }
 
+// SeedHistory stores the history that the phone handed over for a chat, oldest
+// first, as the real connector keeps it in its tables. FetchMessages then serves
+// it by the request's direction and anchor: the newest messages without an
+// anchor, the ones before the anchor with one. No texts seeds a chat that has
+// nothing yet. Seeded history replaces
+// HistoryPages and the generated pages for that chat.
+func (n *Network) SeedHistory(chatID string, texts ...string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.seeded[chatID] = slices.Clone(texts)
+	if texts == nil {
+		n.seeded[chatID] = []string{}
+	}
+}
+
 // LookupCalls returns what the network was asked to look up: the numbers that
 // were resolved to start a chat.
 func (n *Network) LookupCalls() []string {
@@ -560,7 +576,15 @@ func (c *client) FetchMessages(_ context.Context, params bridgev2.FetchMessagesP
 	c.n.fetches[chatID]++
 	page := c.n.fetches[chatID]
 	ended, scripted := c.n.ended[chatID], c.n.pages[chatID]
+	seeded, isSeeded := c.n.seeded[chatID]
 	c.n.mu.Unlock()
+	if isSeeded {
+		return serveSeeded(chatID, seeded, ended, params), nil
+	}
+	// The phone handed over nothing for this chat: a new chat starts empty.
+	if params.Forward {
+		return &bridgev2.FetchMessagesResponse{}, nil
+	}
 
 	var texts []string
 	more := !ended
@@ -681,4 +705,38 @@ func (c *client) chatInfo(direct bool, name string, others ...string) *bridgev2.
 		info.Name = &name
 	}
 	return info
+}
+
+// serveSeeded answers a request from the history a test stored for a chat. The
+// message of seed i is stamped i minutes before the newest, which is a minute
+// ago, so the stamps order them and nothing is newer than a live message.
+func serveSeeded(chatID string, texts []string, ended bool, params bridgev2.FetchMessagesParams) *bridgev2.FetchMessagesResponse {
+	newest := time.Now().Add(-time.Minute)
+	stamp := func(i int) time.Time { return newest.Add(-time.Duration(len(texts)-1-i) * time.Minute) }
+	// The messages older than the anchor are the candidates; a forward request
+	// after a message has nothing newer in the history.
+	end := len(texts)
+	if params.Forward && params.AnchorMessage != nil {
+		end = 0
+	} else if params.AnchorMessage != nil {
+		end = 0
+		for end < len(texts) && stamp(end).Before(params.AnchorMessage.Timestamp) {
+			end++
+		}
+	}
+	start := max(0, end-max(params.Count, 1))
+	resp := &bridgev2.FetchMessagesResponse{HasMore: start > 0 && !ended}
+	for i := start; i < end; i++ {
+		resp.Messages = append(resp.Messages, &bridgev2.BackfillMessage{
+			ConvertedMessage: &bridgev2.ConvertedMessage{Parts: []*bridgev2.ConvertedMessagePart{{
+				Type:       event.EventMessage,
+				Content:    &event.MessageEventContent{MsgType: event.MsgText, Body: texts[i]},
+				DBMetadata: &waid.MessageMetadata{},
+			}}},
+			Sender:    bridgev2.EventSender{Sender: "bob"},
+			ID:        networkid.MessageID(fmt.Sprintf("%s-seed-%d", chatID, i)),
+			Timestamp: stamp(i),
+		})
+	}
+	return resp
 }

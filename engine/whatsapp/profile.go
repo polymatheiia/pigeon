@@ -8,6 +8,7 @@ import (
 	"go.mau.fi/mautrix-whatsapp/pkg/connector"
 	"go.mau.fi/whatsmeow"
 	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/bridgeconfig"
 	"maunium.net/go/mautrix/bridgev2/status"
 
 	"unifiedmessenger/engine/core"
@@ -36,6 +37,7 @@ func Profile(source string) *core.Profile {
 		RejectedSend: func(err error) bool { return errors.Is(err, whatsmeow.ErrServerReturnedError) },
 		StateHalt:    stateHalt,
 		CheckInput:   checkInput,
+		Backfill:     backfill(),
 		// WhatsApp has no folder for requests: a stranger's chat is one.
 		Requests: func(br *bridgev2.Bridge) localmatrix.RequestPolicy { return NewRequests(br, contactsOf) },
 		// The number is the answer that makes WhatsApp send a code.
@@ -71,4 +73,22 @@ func stateHalt(evt localmatrix.Event) (code string, record, halt bool) {
 		return cmp.Or(evt.Detail, evt.Status), true, true
 	}
 	return "", false, false
+}
+
+// backfill is how much of the history the phone handed over a chat shows when
+// it is created, and how Load older pages through the rest. Both read the
+// connector's own tables, so neither asks the phone for anything. The queue
+// fetches nothing by itself: MaxBatches is 0.
+func backfill() *bridgeconfig.BackfillConfig {
+	return &bridgeconfig.BackfillConfig{
+		Enabled:            true,
+		MaxInitialMessages: 30,
+		MaxCatchupMessages: 50,
+		Queue: bridgeconfig.BackfillQueueConfig{
+			Enabled:    true,
+			Manual:     true,
+			BatchSize:  30,
+			MaxBatches: 0,
+		},
+	}
 }
