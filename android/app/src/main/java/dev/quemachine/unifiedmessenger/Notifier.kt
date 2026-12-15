@@ -40,6 +40,9 @@ class Notifier(context: Context) {
     /** What each chat's notification shows. */
     private val lines = mutableMapOf<ChatKey, MutableList<Message>>()
     private val names = mutableMapOf<ChatKey, String>()
+
+    /** What each network is called, for the notifications of networks beside Messenger. */
+    private val labels = mutableMapOf<String, String>()
     private var closed = false
 
     /** The newest version of each chat's notification that is still to be posted. */
@@ -56,6 +59,7 @@ class Notifier(context: Context) {
 
     /** chats has no entry for a network that could not be asked. */
     private class Seen(
+        val labels: Map<String, String>,
         val chats: Map<String, Map<ChatKey, Chat>>,
         val arrived: Pair<Chat, Message>?,
         val changed: Changed?,
@@ -245,10 +249,11 @@ class Notifier(context: Context) {
             }
         val changed = event.takeIf { it.type == "message" && !it.notify }
             ?.let { Changed(it.key, it.messageID, inbox.source(it.key.network).messages(it.key.id, 0)) }
-        return Seen(chats, arrived, changed)
+        return Seen(inbox.sources.associate { it.network to it.label }, chats, arrived, changed)
     }
 
     private fun update(seen: Seen) {
+        labels.putAll(seen.labels)
         seen.arrived?.let { (chat, message) ->
             if (chat.unread && !chat.muted && !chat.request && chat.key != Engine.onScreen) post(chat, message)
         }
@@ -313,6 +318,8 @@ class Notifier(context: Context) {
             .setCategory(Notification.CATEGORY_MESSAGE)
             .addAction(replyAction(chat.key))
             .setOnlyAlertOnce(quiet)
+            // Which account the message came to, where there is more than one.
+            .apply { if (chat.key.network != "messenger") labels[chat.key.network]?.let { setSubText(it) } }
             .build()
         shown(chat.key)?.extras?.getCharSequence(UNSENT)?.let { notification.extras.putCharSequence(UNSENT, it) }
         publish(chat.key, notification)

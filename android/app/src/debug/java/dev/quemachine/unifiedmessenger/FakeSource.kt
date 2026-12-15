@@ -37,6 +37,9 @@ class FakeSource(override val network: String = "fake", override val label: Stri
 
     /** Who a search finds. */
     var people = listOf<Person>()
+    /** What the network is said to be doing: stopped, waiting or connected. */
+    @Volatile var currentState = SourceState()
+    override var voice = VoiceFormat.M4A
     override var groupNotice = "not end-to-end encrypted"
     override var maxFileBytes = 100_000_000L
 
@@ -290,6 +293,6 @@ class FakeSource(override val network: String = "fake", override val label: Stri
         stored.remove(chatID)
     }
 
-    override fun state() = SourceState()
+    override fun state() = currentState
     override fun reconnect() {}
 }
