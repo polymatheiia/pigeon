@@ -2,6 +2,9 @@ package dev.quemachine.unifiedmessenger
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** An engine with scripted contents, for tests. Debug builds only. */
 class FakeEngineApi : EngineApi {
@@ -25,6 +28,47 @@ class FakeEngineApi : EngineApi {
     var chatReads = 0
         private set
 
+    /** What a sendFile call was given. */
+    data class SentFile(
+        val chatID: String,
+        val path: String,
+        val kind: String,
+        val mime: String,
+        val name: String,
+        val width: Long,
+        val height: Long,
+        val durationMS: Long,
+    )
+
+    val sentFiles = mutableListOf<SentFile>()
+    val retried = mutableListOf<String>()
+    val fetched = mutableListOf<String>()
+    val cancelled = mutableListOf<String>()
+    val searched = mutableListOf<String>()
+    val started = mutableListOf<String>()
+    val groups = mutableListOf<Pair<String, String>>()
+
+    /** Makes fetch, retry, search, startChat or createGroup fail with this message. */
+    var fetchFailure: String? = null
+    var retryFailure: String? = null
+    var searchFailure: String? = null
+    var startFailure: String? = null
+    var groupFailure: String? = null
+
+    /** While set, a fetch waits for it to open, or for a cancel of its message. */
+    var fetchGate: CountDownLatch? = null
+
+    /** While set, a sendFile waits for it to open. */
+    var sendGate: CountDownLatch? = null
+
+    /** What fetch reports to the listener, as done to total, before it ends. */
+    var fetchProgress = listOf<Pair<Long, Long>>()
+
+    /** Who a search finds. */
+    var people = listOf<Person>()
+
+    private var files = 0
+
     private class Entry(val name: String, var unread: Boolean, val muted: Boolean, var request: Boolean, val isGroup: Boolean)
 
     private val chats = linkedMapOf<String, Entry>()
@@ -44,13 +88,28 @@ class FakeEngineApi : EngineApi {
     }
 
     @Synchronized
-    fun add(chatID: String, id: String, body: String, timestampMS: Long, fromMe: Boolean = false, status: String = "") {
-        stored.getValue(chatID).add(
-            JSONObject()
-                .put("id", id).put("chatID", chatID).put("senderID", if (fromMe) "me" else "bob")
-                .put("senderName", if (fromMe) "" else "Bob").put("body", body).put("status", status)
-                .put("timestampMS", timestampMS).put("fromMe", fromMe),
-        )
+    fun add(
+        chatID: String,
+        id: String,
+        body: String,
+        timestampMS: Long,
+        fromMe: Boolean = false,
+        status: String = "",
+        media: Media? = null,
+    ) {
+        val message = JSONObject()
+            .put("id", id).put("chatID", chatID).put("senderID", if (fromMe) "me" else "bob")
+            .put("senderName", if (fromMe) "" else "Bob").put("body", body).put("status", status)
+            .put("timestampMS", timestampMS).put("fromMe", fromMe)
+        media?.let {
+            message.put(
+                "media",
+                JSONObject().put("kind", it.kind.name.lowercase()).put("name", it.name).put("mime", it.mime)
+                    .put("size", it.size).put("path", it.path).put("width", it.width).put("height", it.height)
+                    .put("durationMS", it.durationMS),
+            )
+        }
+        stored.getValue(chatID).add(message)
         stored.getValue(chatID).sortBy { it.getLong("timestampMS") }
     }
 
@@ -95,9 +154,15 @@ class FakeEngineApi : EngineApi {
         emit("state", "")
     }
 
-    private fun emit(type: String, chatID: String, messageID: String = "", notify: Boolean = false) = listener(
+    private fun emit(
+        type: String,
+        chatID: String,
+        messageID: String = "",
+        notify: Boolean = false,
+        status: String = "",
+    ) = listener(
         JSONObject().put("type", type).put("chatID", chatID)
-            .put("messageID", messageID).put("notify", notify).toString(),
+            .put("messageID", messageID).put("notify", notify).put("status", status).toString(),
     )
 
     private fun checkNotHalted() {
@@ -167,6 +232,105 @@ class FakeEngineApi : EngineApi {
         }
         emit("message", chatID)
         return id
+    }
+
+    override fun sendFile(
+        chatID: String,
+        path: String,
+        kind: String,
+        mime: String,
+        name: String,
+        width: Long,
+        height: Long,
+        durationMS: Long,
+    ): String {
+        checkNotHalted()
+        synchronized(this) { sentFiles.add(SentFile(chatID, path, kind, mime, name, width, height, durationMS)) }
+        sendGate?.let { check(it.await(10, TimeUnit.SECONDS)) { "the upload was never released" } }
+        sendFailure?.let { error(it) }
+        val id = synchronized(this) {
+            val id = "file-${++files}"
+            val media = Media(
+                MediaKind.valueOf(kind.uppercase()), name, mime, File(path).length(), path,
+                width.toInt(), height.toInt(), durationMS,
+            )
+            add(chatID, id, name, System.currentTimeMillis(), fromMe = true, status = "sent", media = media)
+            id
+        }
+        emit("message", chatID, id)
+        return id
+    }
+
+    override fun retry(messageID: String): String {
+        checkNotHalted()
+        synchronized(this) { retried.add(messageID) }
+        retryFailure?.let { error(it) }
+        val (chatID, id) = synchronized(this) {
+            val (chatID, list) = stored.entries.first { (_, list) -> list.any { it.getString("id") == messageID } }
+            val failed = list.first { it.getString("id") == messageID }
+            val id = "retry-${retried.size}"
+            list[list.indexOf(failed)] = JSONObject(failed.toString()).put("id", id).put("status", "sent")
+            chatID to id
+        }
+        emit("message", chatID, messageID)
+        return id
+    }
+
+    override fun fetch(messageID: String): String {
+        checkNotHalted()
+        synchronized(this) {
+            fetched.add(messageID)
+            cancelled.remove(messageID)
+        }
+        fetchProgress.forEach { (done, total) -> emit("progress", "", messageID, status = "$done/$total") }
+        fetchGate?.let { gate ->
+            while (!gate.await(10, TimeUnit.MILLISECONDS)) {
+                check(synchronized(this) { messageID !in cancelled }) { "cancelled" }
+            }
+        }
+        fetchFailure?.let { error(it) }
+        val (chatID, path) = synchronized(this) {
+            val (chatID, list) = stored.entries.first { (_, list) -> list.any { it.getString("id") == messageID } }
+            val media = list.first { it.getString("id") == messageID }.getJSONObject("media")
+            if (media.getString("path").isEmpty()) media.put("path", "/fake/media/$messageID")
+            chatID to media.getString("path")
+        }
+        emit("message", chatID, messageID)
+        return path
+    }
+
+    @Synchronized
+    override fun cancel(messageID: String) {
+        cancelled.add(messageID)
+    }
+
+    override fun search(query: String): String {
+        checkNotHalted()
+        synchronized(this) { searched.add(query) }
+        searchFailure?.let { error(it) }
+        val found = people.filter { query.isNotBlank() && it.name.contains(query.trim(), ignoreCase = true) }
+        return JSONArray(found.map { JSONObject().put("id", it.id).put("name", it.name) }).toString()
+    }
+
+    override fun startChat(personID: String): String {
+        checkNotHalted()
+        synchronized(this) { started.add(personID) }
+        startFailure?.let { error(it) }
+        return synchronized(this) {
+            val name = people.firstOrNull { it.id == personID }?.name ?: personID
+            addChat("chat-$personID", name)
+            "chat-$personID"
+        }
+    }
+
+    override fun createGroup(name: String, personIDs: String): String {
+        checkNotHalted()
+        synchronized(this) { groups.add(name to personIDs) }
+        groupFailure?.let { error(it) }
+        return synchronized(this) {
+            addChat("group-${groups.size}", name, isGroup = true)
+            "group-${groups.size}"
+        }
     }
 
     override fun markRead(chatID: String) {

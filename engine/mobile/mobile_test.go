@@ -1,8 +1,11 @@
 package mobile
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -12,6 +15,7 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/useragent"
 	"maunium.net/go/mautrix/bridgev2/status"
 
+	"unifiedmessenger/engine/core"
 	"unifiedmessenger/engine/fakenet"
 )
 
@@ -338,4 +342,200 @@ func brands(list any, version string) string {
 		parts = append(parts, fmt.Sprintf(`"%s";v="%s"`, brand["brand"], brand[version]))
 	}
 	return strings.Join(parts, ", ")
+}
+
+// picked writes a file the owner picked.
+func picked(t *testing.T, content string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "picked.jpg")
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	return path
+}
+
+func TestMessagesJSONCarriesMedia(t *testing.T) {
+	s, _, _, chatID := loggedInWithChat(t)
+
+	messageID, err := s.SendFile(chatID, picked(t, "picture"), "photo", "image/jpeg", "holiday.jpg", 640, 480, 0)
+	require.NoError(t, err)
+
+	var sent object
+	for _, msg := range messages(t, s, chatID) {
+		if msg["id"] == messageID {
+			sent = msg
+		}
+	}
+	media, ok := sent["media"].(object)
+	require.True(t, ok, "no media in %v", sent)
+	require.Equal(t, "photo", media["kind"])
+	require.Equal(t, "holiday.jpg", media["name"])
+	require.Equal(t, "image/jpeg", media["mime"])
+	require.EqualValues(t, 7, media["size"])
+	require.NotEmpty(t, media["path"])
+	require.EqualValues(t, 640, media["width"])
+	require.EqualValues(t, 480, media["height"])
+	require.EqualValues(t, 0, media["durationMS"])
+}
+
+func TestTextHasNoMediaKey(t *testing.T) {
+	s, _, _, chatID := loggedInWithChat(t)
+	_, err := s.Send(chatID, "yo")
+	require.NoError(t, err)
+
+	list := messages(t, s, chatID)
+	require.Len(t, list, 2)
+	for _, msg := range list {
+		require.NotContains(t, msg, "media")
+	}
+}
+
+func TestSendFileClampsWhatTheAppKnows(t *testing.T) {
+	for _, test := range []struct {
+		name                  string
+		width, height, length int64
+		wantW, wantH, wantD   float64
+	}{
+		{"both known", 100, 50, 7000, 100, 50, 7000},
+		{"negative", -1, -5, -9, 0, 0, 0},
+		{"one side only", 100, 0, 3, 0, 0, 3},
+		{"one negative side", 100, -1, 0, 0, 0, 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s, _, _, chatID := loggedInWithChat(t)
+			messageID, err := s.SendFile(chatID, picked(t, "x"), "voice", "audio/ogg", "v.ogg", test.width, test.height, test.length)
+			require.NoError(t, err)
+			for _, msg := range messages(t, s, chatID) {
+				if msg["id"] == messageID {
+					media := msg["media"].(object)
+					require.Equal(t, test.wantW, media["width"])
+					require.Equal(t, test.wantH, media["height"])
+					require.Equal(t, test.wantD, media["durationMS"])
+				}
+			}
+		})
+	}
+}
+
+func TestFetchOfACachedFileReturnsItsPath(t *testing.T) {
+	s, _, _, chatID := loggedInWithChat(t)
+	messageID, err := s.SendFile(chatID, picked(t, "picture"), "photo", "image/jpeg", "a.jpg", 0, 0, 0)
+	require.NoError(t, err)
+
+	path, err := s.Fetch(messageID)
+
+	require.NoError(t, err)
+	content, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, "picture", string(content))
+	s.Cancel(messageID)
+}
+
+func TestProgressEvent(t *testing.T) {
+	s, _, events, _ := loggedInWithChat(t)
+	s.fetch = func(_ context.Context, messageID string, progress func(done, total int64)) (string, error) {
+		progress(3, 10)
+		progress(10, 0)
+		return "/cached/file", nil
+	}
+
+	path, err := s.Fetch("$f1")
+
+	require.NoError(t, err)
+	require.Equal(t, "/cached/file", path)
+	var got []object
+	for _, payload := range events.all() {
+		if event := decode[object](t, payload, nil); event["type"] == "progress" {
+			got = append(got, event)
+		}
+	}
+	require.Equal(t, []object{
+		{"type": "progress", "chatID": "", "messageID": "$f1", "status": "3/10", "detail": ""},
+		{"type": "progress", "chatID": "", "messageID": "$f1", "status": "10/0", "detail": ""},
+	}, got)
+}
+
+func TestFetchFailureComesBack(t *testing.T) {
+	s, _, _, _ := loggedInWithChat(t)
+	_, err := s.Fetch("$nothing")
+	require.Error(t, err)
+}
+
+func TestRetrySendsAFailedFileOnce(t *testing.T) {
+	s, net, _, chatID := loggedInWithChat(t)
+	net.FailSends(true)
+	messageID, err := s.SendFile(chatID, picked(t, "picture"), "photo", "image/jpeg", "a.jpg", 0, 0, 0)
+	require.NoError(t, err)
+	net.FailSends(false)
+
+	again, err := s.Retry(messageID)
+
+	require.NoError(t, err)
+	require.NotEmpty(t, again)
+	require.Len(t, net.Files(), 1)
+}
+
+func TestSearchAndStartChat(t *testing.T) {
+	s, net, _ := openFake(t)
+	require.NoError(t, net.AddLogin(t.Context()))
+	net.SetPeople(fakenet.Person{ID: "101", Name: "Alice Example"})
+
+	payload, err := s.Search("alice")
+	people := decode[[]object](t, payload, err)
+	require.Equal(t, []object{{"id": "101", "name": "Alice Example"}}, people)
+
+	chatID, err := s.StartChat("101")
+	require.NoError(t, err)
+	chats := decode[[]object](t, mustString(t)(s.Chats()), nil)
+	require.Len(t, chats, 1)
+	require.Equal(t, chatID, chats[0]["id"])
+}
+
+func mustString(t *testing.T) func(string, error) string {
+	return func(value string, err error) string {
+		t.Helper()
+		require.NoError(t, err)
+		return value
+	}
+}
+
+func TestEmptySearchIsAnArray(t *testing.T) {
+	s, net, _ := openFake(t)
+	require.NoError(t, net.AddLogin(t.Context()))
+	payload, err := s.Search("  ")
+	require.NoError(t, err)
+	require.Equal(t, "[]", payload)
+}
+
+func TestCreateGroupTakesAJSONList(t *testing.T) {
+	s, net, _ := openFake(t)
+	require.NoError(t, net.AddLogin(t.Context()))
+	net.SetPeople(fakenet.Person{ID: "101", Name: "Alice Example"}, fakenet.Person{ID: "102", Name: "Bogdan Example"})
+	_, err := s.Search("example")
+	require.NoError(t, err)
+
+	_, err = s.CreateGroup("Trip", "not json")
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "not json")
+	require.Empty(t, net.Groups())
+
+	chatID, err := s.CreateGroup("Trip", `["101","102"]`)
+	require.NoError(t, err)
+	require.NotEmpty(t, chatID)
+	require.Equal(t, [][]string{{"101", "102"}}, net.Groups())
+}
+
+func TestGroupThatMayExistHasAStablePrefix(t *testing.T) {
+	s, net, _ := openFake(t)
+	require.NoError(t, net.AddLogin(t.Context()))
+	net.SetPeople(fakenet.Person{ID: "101", Name: "Alice Example"}, fakenet.Person{ID: "102", Name: "Bogdan Example"})
+	_, err := s.Search("example")
+	require.NoError(t, err)
+	net.FailCreates(context.DeadlineExceeded)
+
+	_, err = s.CreateGroup("Trip", `["101","102"]`)
+	require.Error(t, err)
+	require.True(t, strings.HasPrefix(err.Error(), GroupMaybeCreated), err.Error())
+
+	// Other failures do not carry it.
+	require.NotContains(t, groupError(core.ErrGroupNeeds).Error(), GroupMaybeCreated)
+	require.NoError(t, groupError(nil))
 }
