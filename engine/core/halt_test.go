@@ -3,9 +3,13 @@ package core
 import (
 	"errors"
 	"fmt"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/rs/zerolog"
+	zlog "github.com/rs/zerolog/log"
 	"github.com/stretchr/testify/require"
 	"go.mau.fi/mautrix-meta/pkg/connector"
 	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
@@ -261,4 +265,93 @@ func TestEncryptedSideWarningHalts(t *testing.T) {
 			requireStaysHalted(t, e, net, dir, string(code))
 		})
 	}
+}
+
+// Every event tells which account it is from, when the network has a source.
+func TestEventsCarryTheProfileSource(t *testing.T) {
+	for source, profile := range map[string]*Profile{"whatsapp1": {Source: "whatsapp1"}, "": nil} {
+		t.Run("source "+source, func(t *testing.T) {
+			net, s := fakenet.New(), &sink{}
+			e, err := Open(ctx, Config{DataDir: t.TempDir(), Key: make([]byte, 32), Network: net, Sink: s.add, ConnectWindow: time.Millisecond, Profile: profile})
+			require.NoError(t, err)
+			t.Cleanup(e.Close)
+			<-e.Started()
+			require.NoError(t, net.AddLogin(ctx))
+			net.Deliver("c1", "m1", "bob", "hi")
+			net.SetState(status.BridgeState{StateEvent: status.StateBadCredentials, Error: "fb-checkpoint"})
+			require.Eventually(t, func() bool {
+				return s.has(localmatrix.Event{Type: "state", Status: "halted", Detail: "fb-checkpoint", Network: source})
+			}, 5*time.Second, 10*time.Millisecond)
+
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			types := map[string]bool{}
+			for _, evt := range s.events {
+				require.Equal(t, source, evt.Network, "%+v", evt)
+				types[evt.Type] = true
+			}
+			// The chat and message events were tagged too, not only the state.
+			require.True(t, types["chat"] || types["message"], "no chat or message event came: %v", types)
+			require.True(t, types["state"])
+		})
+	}
+}
+
+// probe is a logger that tells what was written to it.
+type probe struct {
+	mu   sync.Mutex
+	text strings.Builder
+}
+
+func (p *probe) Write(b []byte) (int, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.text.Write(b)
+}
+
+func (p *probe) String() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.text.String()
+}
+
+// Engines of several accounts share the process, and so its logger.
+func TestSharedProcessLeavesTheGlobalLogger(t *testing.T) {
+	// Compared by what it does: reflecting over a logger reads its file's state,
+	// which other goroutines change.
+	install := func() (*probe, *zerolog.Logger) {
+		p := &probe{}
+		logger := zerolog.New(p)
+		zlog.Logger, zerolog.DefaultContextLogger = logger, &logger
+		return p, &logger
+	}
+	saved, savedDefault := zlog.Logger, zerolog.DefaultContextLogger
+	t.Cleanup(func() { zlog.Logger, zerolog.DefaultContextLogger = saved, savedDefault })
+
+	// Without the flag the engine takes the logger over, as Messenger's does.
+	// Closed at once: nothing else may be using the logger while it changes.
+	taken, _ := install()
+	open(t, t.TempDir(), fakenet.New(), nil).Close()
+	zlog.Logger.Info().Msg("probe")
+	require.NotContains(t, taken.String(), "probe", "the unshared engine left the logger as it was: the check below shows nothing")
+
+	kept, keptDefault := install()
+	e, err := Open(ctx, Config{DataDir: t.TempDir(), Key: make([]byte, 32), Network: fakenet.New(), Profile: &Profile{SharedProcess: true}})
+	require.NoError(t, err)
+	t.Cleanup(e.Close)
+	zlog.Logger.Info().Msg("probe")
+	require.Contains(t, kept.String(), "probe")
+	require.Same(t, keptDefault, zerolog.DefaultContextLogger)
+}
+
+// A profile without rules of its own halts as Messenger does.
+func TestProfileWithoutRulesKeepsMessengersRules(t *testing.T) {
+	dir, net, s := t.TempDir(), fakenet.New(), &sink{}
+	e, err := Open(ctx, Config{DataDir: dir, Key: make([]byte, 32), Network: net, Sink: s.add, ConnectWindow: time.Millisecond, Profile: &Profile{Source: "x"}})
+	require.NoError(t, err)
+	t.Cleanup(e.Close)
+	<-e.Started()
+	require.NoError(t, net.AddLogin(ctx))
+	net.SetState(status.BridgeState{StateEvent: status.StateBadCredentials, Error: "fb-checkpoint"})
+	require.Eventually(t, func() bool { return halted(e) }, 5*time.Second, 10*time.Millisecond)
 }

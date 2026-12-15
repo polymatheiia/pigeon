@@ -48,6 +48,8 @@ type Config struct {
 	// ConnectWindow is the time in which at most three connects happen. Zero
 	// means an hour.
 	ConnectWindow time.Duration
+	// Profile is what differs between networks. Nil is Messenger.
+	Profile *Profile
 }
 
 type Engine struct {
@@ -151,10 +153,12 @@ func Open(ctx context.Context, cfg Config) (_ *Engine, err error) {
 	if e.sink == nil {
 		e.sink = func(localmatrix.Event) {}
 	}
+	// Once, here: everything the engine reports goes through e.sink.
+	e.sink = cfg.Profile.stamped(e.sink)
 	if e.haltCode, err = readHalt(cfg.DataDir); err != nil {
 		return nil, err
 	}
-	log, closeLog := openLog(cfg.DataDir, e.haltIfAccountLog)
+	log, closeLog := openLog(cfg.DataDir, e.haltIfAccountLog, cfg.Profile != nil && cfg.Profile.SharedProcess)
 	e.log = log
 	if e.db, err = store.OpenDB(filepath.Join(cfg.DataDir, "um.db"), cfg.Key); err != nil {
 		closeLog()

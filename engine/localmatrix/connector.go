@@ -54,11 +54,22 @@ type Event struct {
 	MessageID string `json:"messageID"`
 	Status    string `json:"status"`
 	Detail    string `json:"detail"`
+	// Network tells which account the event is from, when there are several.
+	// Empty on Messenger's.
+	Network string `json:"network,omitempty"`
 	// Notify marks a message event that is new to the owner.
 	Notify bool `json:"notify,omitempty"`
 	// GoError is the error behind a state. It can hold URLs, so the app does
 	// not get it.
 	GoError string `json:"-"`
+}
+
+// RequestPolicy says which chats are message requests, for a network that has no
+// such folder of its own.
+type RequestPolicy interface {
+	// IsRequest is asked when a chat is first stored, and for each incoming
+	// message while it is one.
+	IsRequest(ctx context.Context, roomID id.RoomID, chat store.Chat, ownMessageStored bool) (bool, error)
 }
 
 //go:embed *.sql

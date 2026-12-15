@@ -33,5 +33,15 @@ func New() (bridgev2.NetworkConnector, *connector.Config, error) {
 	config.HistorySync.RequestFullSync = false
 	// Opening one needs the official app; the chat says so in a line of text.
 	config.DisableViewOnce = true
+	// A connect that fails at the start is not retried by the client behind the
+	// engine's back: the engine allows three connects an hour, and it is the
+	// owner who taps Reconnect.
+	config.InitialAutoReconnect = false
+	// The name as the owner knows it: upstream's default adds " (WA)" to each.
+	config.DisplaynameTemplate = `{{or .FullName .PushName .Phone .RedactedPhone "Unknown user"}}`
+	// Parses the template, which the unmarshalling above did for the old one.
+	if err := config.PostProcess(); err != nil {
+		return nil, nil, fmt.Errorf("read the name template: %w", err)
+	}
 	return network, config, nil
 }

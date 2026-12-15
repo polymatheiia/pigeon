@@ -77,8 +77,10 @@ func (f *logFile) Close() error {
 
 // openLog sends every logger in the process to DataDir/engine.log. Nothing goes
 // to stderr, which ends up in logcat. The level is fixed: debug logs carry
-// message text.
-func openLog(dataDir string, onError func(string)) (zerolog.Logger, func() error) {
+// message text. With shared set, other engines live in this process, so only the
+// returned logger writes there: the process-wide logger, its level and the
+// standard library's log are left to the first engine.
+func openLog(dataDir string, onError func(string), shared bool) (zerolog.Logger, func() error) {
 	file := &logFile{onError: onError, out: &lumberjack.Logger{
 		Filename:   filepath.Join(dataDir, "engine.log"),
 		MaxSize:    1, // megabyte
@@ -86,6 +88,9 @@ func openLog(dataDir string, onError func(string)) (zerolog.Logger, func() error
 	}}
 	zerolog.SetGlobalLevel(zerolog.InfoLevel)
 	logger := zerolog.New(file).Level(zerolog.InfoLevel).With().Timestamp().Logger()
+	if shared {
+		return logger, file.Close
+	}
 	zlog.Logger = logger
 	zerolog.DefaultContextLogger = &logger
 	stdlog.SetOutput(logger)

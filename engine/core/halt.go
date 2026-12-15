@@ -13,11 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"go.mau.fi/mautrix-meta/pkg/connector"
-	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
-	"go.mau.fi/whatsmeow"
 	"maunium.net/go/mautrix/bridgev2"
-	"maunium.net/go/mautrix/bridgev2/status"
 
 	"unifiedmessenger/engine/localmatrix"
 )
@@ -42,20 +38,6 @@ func (stoppedError) Is(target error) bool { return target == ErrHalted }
 
 // ErrStarting means the engine has not finished connecting.
 var ErrStarting = errors.New("still connecting")
-
-// accountErrors are the errors after which nothing more may be sent to Meta.
-var accountErrors = []struct {
-	err  error
-	code string
-}{
-	{httpclient.ErrCheckpointRequired, "checkpoint"},
-	{httpclient.ErrChallengeRequired, "challenge"},
-	{httpclient.ErrConsentRequired, "consent"},
-	{httpclient.ErrAccountSuspended, "suspended"},
-	{httpclient.ErrTokenInvalidated, "logged-out"},
-	{httpclient.ErrRateLimited, "rate-limited"},
-	{whatsmeow.ErrIQRateOverLimit, "rate-limited"},
-}
 
 // Halted reports whether the engine stopped, and why.
 func (e *Engine) Halted() (bool, string) {
@@ -100,9 +82,9 @@ func (e *Engine) connected() (*bridgev2.Bridge, error) {
 }
 
 func (e *Engine) haltIfAccountError(err error) {
-	for _, account := range accountErrors {
-		if errors.Is(err, account.err) {
-			e.halt(account.code)
+	for _, account := range e.accountErrors() {
+		if errors.Is(err, account.Err) {
+			e.halt(account.Code)
 			return
 		}
 	}
@@ -112,7 +94,7 @@ func (e *Engine) haltIfAccountError(err error) {
 // can be the only sign of a restriction.
 func (e *Engine) haltIfSendWarning(err error) {
 	e.haltIfAccountError(err)
-	if errors.Is(err, connector.ErrServerRejectedMessage.InternalError) || errors.Is(err, whatsmeow.ErrServerReturnedError) {
+	if e.rejectedSend(err) {
 		// The account reason above stays, if there was one.
 		e.halt("send-rejected")
 	}
@@ -120,9 +102,9 @@ func (e *Engine) haltIfSendWarning(err error) {
 
 // haltIfAccountLog is for the errors that are only logged.
 func (e *Engine) haltIfAccountLog(text string) {
-	for _, account := range accountErrors {
-		if strings.Contains(text, account.err.Error()) {
-			e.halt(account.code)
+	for _, account := range e.accountErrors() {
+		if strings.Contains(text, account.Err.Error()) {
+			e.halt(account.Code)
 			return
 		}
 	}
@@ -134,28 +116,13 @@ func (e *Engine) onEvent(evt localmatrix.Event) {
 	if evt.Type != "state" {
 		return
 	}
-	// The encrypted side's warnings are shown on whatever status the other side
-	// has.
-	encrypted := evt.Detail == string(connector.WAPermanentError) || evt.Detail == string(connector.WACATError)
-	broken := evt.Status == string(status.StateBadCredentials) || evt.Status == string(status.StateUnknownError)
-	switch {
-	case !encrypted && !broken:
-	case evt.Detail == string(connector.MetaConnectError) && isTransportFailure(evt.GoError):
-		e.haltUntilRestart(evt.Detail)
+	switch code, record, halt := e.stateHalt(evt); {
+	case !halt:
+	case record:
+		e.halt(code)
 	default:
-		e.halt(cmp.Or(evt.Detail, evt.Status))
+		e.haltUntilRestart(code)
 	}
-}
-
-// isTransportFailure tells a connect error that says nothing about the account,
-// such as being offline, from one that may.
-func isTransportFailure(goError string) bool {
-	return goError == "" ||
-		// Our own stop.
-		strings.Contains(goError, context.Canceled.Error()) ||
-		strings.Contains(goError, httpclient.ErrRequestFailed.Error()) ||
-		strings.Contains(goError, httpclient.ErrResponseReadFailed.Error()) ||
-		strings.Contains(goError, httpclient.ErrUnexpectedError.Error()+" 5")
 }
 
 // halt records the reason on disk before anything else, so that a restart stays

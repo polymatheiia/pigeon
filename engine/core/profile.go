@@ -1,0 +1,137 @@
+package core
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"strings"
+
+	"go.mau.fi/mautrix-meta/pkg/connector"
+	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
+	"go.mau.fi/whatsmeow"
+	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/bridgeconfig"
+	"maunium.net/go/mautrix/bridgev2/status"
+
+	"unifiedmessenger/engine/localmatrix"
+)
+
+// Profile is what differs between networks. A nil Profile is Messenger's
+// behaviour, and so is any field left nil or empty.
+type Profile struct {
+	// Source tags every event: Event.Network. "" leaves events untagged.
+	Source string
+	// SharedProcess means that other engines run in this process: this one does
+	// not take over the process-wide logger and level.
+	SharedProcess bool
+	// AccountErrors replaces the list of errors after which nothing more is sent.
+	AccountErrors []AccountError
+	// RejectedSend says that an error is a refusal of a message, which can be the
+	// only sign of a restriction (halt "send-rejected").
+	RejectedSend func(error) bool
+	// StateHalt decides what a connection state means for the account: whether
+	// it stops the engine, and whether the stop is recorded on disk (code is the
+	// reason then). Unrecorded stops end with Reconnect or a restart.
+	StateHalt func(localmatrix.Event) (code string, record, halt bool)
+	// Backfill replaces the bridge's history settings. Nil: no initial messages.
+	// Not used yet.
+	Backfill *bridgeconfig.BackfillConfig
+	// Requests makes the policy that says which chats are message requests. Not
+	// used yet.
+	Requests func(*bridgev2.Bridge) localmatrix.RequestPolicy
+	// CheckInput checks the answer to a user_input step before it reaches the
+	// network, and returns what to hand over. Nil: the PIN and history check.
+	// Not used yet.
+	CheckInput func(Step, map[string]string) (map[string]string, error)
+	// NeverLeft says that an error of creating a group means the request never
+	// left. Not used yet.
+	NeverLeft func(error) bool
+	// GroupNamed says that the network names a group when it creates it. Not
+	// used yet.
+	GroupNamed bool
+	// Lookup recognises a search query as something to look up on the network,
+	// such as a phone number, and returns the person's ID. Not used yet.
+	Lookup func(query string) (personID string, ok bool)
+}
+
+// AccountError is an error after which nothing more may be sent, with the reason
+// to record.
+type AccountError struct {
+	Err  error
+	Code string
+}
+
+// accountErrors are the errors after which nothing more may be sent to Meta.
+var accountErrors = []AccountError{
+	{httpclient.ErrCheckpointRequired, "checkpoint"},
+	{httpclient.ErrChallengeRequired, "challenge"},
+	{httpclient.ErrConsentRequired, "consent"},
+	{httpclient.ErrAccountSuspended, "suspended"},
+	{httpclient.ErrTokenInvalidated, "logged-out"},
+	{httpclient.ErrRateLimited, "rate-limited"},
+	{whatsmeow.ErrIQRateOverLimit, "rate-limited"},
+}
+
+func (e *Engine) accountErrors() []AccountError {
+	if p := e.cfg.Profile; p != nil && p.AccountErrors != nil {
+		return p.AccountErrors
+	}
+	return accountErrors
+}
+
+// rejectedSend is Messenger's: a refusal of a message, from either side.
+func rejectedSend(err error) bool {
+	return errors.Is(err, connector.ErrServerRejectedMessage.InternalError) || errors.Is(err, whatsmeow.ErrServerReturnedError)
+}
+
+func (e *Engine) rejectedSend(err error) bool {
+	if p := e.cfg.Profile; p != nil && p.RejectedSend != nil {
+		return p.RejectedSend(err)
+	}
+	return rejectedSend(err)
+}
+
+// stateHalt is Messenger's: what a connection state says about the account.
+func stateHalt(evt localmatrix.Event) (code string, record, halt bool) {
+	// The encrypted side's warnings are shown on whatever status the other side
+	// has.
+	encrypted := evt.Detail == string(connector.WAPermanentError) || evt.Detail == string(connector.WACATError)
+	broken := evt.Status == string(status.StateBadCredentials) || evt.Status == string(status.StateUnknownError)
+	switch {
+	case !encrypted && !broken:
+		return "", false, false
+	case evt.Detail == string(connector.MetaConnectError) && isTransportFailure(evt.GoError):
+		return evt.Detail, false, true
+	default:
+		return cmp.Or(evt.Detail, evt.Status), true, true
+	}
+}
+
+func (e *Engine) stateHalt(evt localmatrix.Event) (code string, record, halt bool) {
+	if p := e.cfg.Profile; p != nil && p.StateHalt != nil {
+		return p.StateHalt(evt)
+	}
+	return stateHalt(evt)
+}
+
+// isTransportFailure tells a connect error that says nothing about the account,
+// such as being offline, from one that may.
+func isTransportFailure(goError string) bool {
+	return goError == "" ||
+		// Our own stop.
+		strings.Contains(goError, context.Canceled.Error()) ||
+		strings.Contains(goError, httpclient.ErrRequestFailed.Error()) ||
+		strings.Contains(goError, httpclient.ErrResponseReadFailed.Error()) ||
+		strings.Contains(goError, httpclient.ErrUnexpectedError.Error()+" 5")
+}
+
+// stamped wraps a sink so that every event carries the profile's source.
+func (p *Profile) stamped(sink func(localmatrix.Event)) func(localmatrix.Event) {
+	if p == nil || p.Source == "" {
+		return sink
+	}
+	return func(evt localmatrix.Event) {
+		evt.Network = p.Source
+		sink(evt)
+	}
+}
