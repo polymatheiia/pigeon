@@ -3,8 +3,11 @@ package dev.quemachine.unifiedmessenger
 import android.content.Context
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -18,6 +21,8 @@ class TelegramSource(
     private val context: Context,
     /** Makes a fresh session for [restart]; without it the source cannot log in again once its session has ended. */
     private val newSession: (() -> TelegramSession)? = null,
+    /** How long a send waits for Telegram's answer before it says the message is still pending. */
+    private val sendWaitMS: Long = 15_000,
     private val link: (chatID: String, isGroup: Boolean) -> Unit = { _, _ -> },
 ) : Source {
     /** The current session: [restart] replaces it, because an ended session is never reused. */
@@ -44,6 +49,15 @@ class TelegramSource(
     private val linked = HashSet<Long>()
     private var accepted: Set<Long> = readAccepted()
     private val afterwards = ArrayList<() -> Unit>()
+    private val opened = HashSet<Long>()
+    private val fetched = HashSet<Long>()
+    private val oldest = HashMap<Long, Long>()
+    private val retrying = HashSet<String>()
+    private val waiters = HashMap<String, CompletableFuture<TgSent>>()
+    private val outcomes = object : LinkedHashMap<String, TgSent>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, TgSent>?) = size > MAX_OUTCOMES
+    }
+    private var foreground = false
 
     /** What [chats] returns. */
     private val shown = ConcurrentHashMap<Long, Chat>()
@@ -61,7 +75,7 @@ class TelegramSource(
         val reason = session.stoppedReason()
         if (reason != lastReason) {
             lastReason = reason
-            announce("state", "", state.auth.name.lowercase())
+            announce("state", "", "", state.auth.name.lowercase())
         }
     }
     private val onUpdate: (JSONObject) -> Unit = { update -> locked { handle(update) } }
@@ -96,6 +110,9 @@ class TelegramSource(
                 scopes.clear()
                 wrote.clear()
                 probed.clear()
+                opened.clear()
+                fetched.clear()
+                oldest.clear()
                 shown.clear()
             }
             session = fresh
@@ -104,7 +121,7 @@ class TelegramSource(
             fresh.listen(onAuth)
             lastReason = fresh.stoppedReason()
             if (fresh.auth.auth == TgAuth.READY && started.compareAndSet(false, true)) loader.execute(::load)
-            announce("state", "", fresh.auth.auth.name.lowercase())
+            announce("state", "", "", fresh.auth.auth.name.lowercase())
         }
     }
 
@@ -154,16 +171,127 @@ class TelegramSource(
         }
     }
 
-    /** Reading a request sends no receipt: the sender is not told it was seen. */
+    /**
+     * Marks the chat read up to its newest message, for the owner and for the sender. A request is left alone:
+     * a receipt would tell a stranger that it was seen. The chat shows as read at once; a stopped session
+     * still clears the mark here and then fails.
+     */
     override fun markRead(chatID: String) {
-        val id = chatID.toLongOrNull()
-        if (id != null && shown[id]?.request == true) return
-        later("markRead")
+        val id = chatID.toLongOrNull() ?: return
+        val (newest, unread) = locked {
+            val chat = chats[id] ?: return@locked 0L to false
+            if (shown[id]?.request == true) return@locked 0L to false
+            val unread = tgUnread(chat) || chat.mentions > 0
+            chats[id] = chat.copy(unreadCount = 0, markedUnread = false, mentions = 0, arrived = 0)
+            recompute(id)
+            chat.lastID to unread
+        }
+        if (!unread || newest == 0L) return
+        session.td.call(
+            obj(
+                "viewMessages",
+                "chat_id" to id,
+                "message_ids" to listOf(newest),
+                "source" to obj("messageSourceChatHistory"),
+                "force_read" to true,
+            ),
+        )
     }
 
-    override fun messages(chatID: String, beforeMS: Long, beforeID: String): List<Message> = later("messages")
-    override fun loadOlder(chatID: String): Boolean = later("loadOlder")
-    override fun send(chatID: String, text: String): String = later("send")
+    /** True while a screen of the app is shown: the owner is online, and the chat on screen is open in TDLib. */
+    fun foreground(on: Boolean) {
+        val toClose = locked {
+            foreground = on
+            if (on) emptyList() else opened.toList().also { opened.clear() }
+        }
+        try {
+            session.td.send(obj("setOption", "name" to "online", "value" to obj("optionValueBoolean", "value" to on)))
+            for (chat in toClose) session.td.send(obj("closeChat", "chat_id" to chat))
+        } catch (e: Exception) {
+            // Closed or stopped: there is nobody to tell.
+        }
+    }
+
+    /** A page of messages from the phone's own copy, oldest first, strictly before [beforeID] (0 for the newest). */
+    override fun messages(chatID: String, beforeMS: Long, beforeID: String): List<Message> {
+        val chat = chatNumber(chatID)
+        val from = if (beforeID.isEmpty()) 0L else cursor(chat, beforeID)
+        if (beforeID.isEmpty() && beforeMS == 0L) enter(chat)
+        // The message the page starts from comes back too, and is dropped.
+        val asked = if (from == 0L) PAGE_SIZE else PAGE_SIZE + 1
+        val found = history(chat, from, asked, onlyLocal = true)
+        val page = found
+            .filter { from == 0L || it.optLong("id") < from }
+            .filter { beforeID.isNotEmpty() || beforeMS == 0L || it.optLong("date") * 1000 < beforeMS }
+            .sortedByDescending { it.optLong("id") }
+            .take(PAGE_SIZE)
+            .reversed()
+        locked {
+            page.firstOrNull()?.optLong("id")?.let { first -> oldest[chat] = minOf(first, oldest[chat] ?: first) }
+        }
+        return page.map { tgMessage(it, nameOf(it)) }
+    }
+
+    /**
+     * Asks Telegram for messages older than the oldest one this phone has. TDLib often answers a first ask
+     * with less than was wanted, so it asks again, up to three times. True means there was nothing older.
+     */
+    override fun loadOlder(chatID: String): Boolean {
+        val chat = chatNumber(chatID)
+        var from = locked { oldest[chat] ?: 0L }
+        var got = 0
+        repeat(OLDER_TRIES) {
+            val older = history(chat, from, PAGE_SIZE + 1, onlyLocal = false)
+                .filter { from == 0L || it.optLong("id") < from }
+            if (older.isEmpty()) return got == 0
+            got += older.size
+            from = older.minOf { it.optLong("id") }
+            locked { oldest[chat] = minOf(from, oldest[chat] ?: from) }
+            if (got >= PAGE_SIZE) return false
+        }
+        return false
+    }
+
+    override fun send(chatID: String, text: String): String {
+        val chat = chatNumber(chatID)
+        mayWriteTo(chat)
+        val sent = session.td.call(
+            obj(
+                "sendMessage",
+                "chat_id" to chat,
+                "input_message_content" to obj(
+                    "inputMessageText",
+                    "text" to obj("formattedText", "text" to text, "entities" to emptyList<Any>()),
+                    "clear_draft" to false,
+                ),
+            ),
+        )
+        return outcomeOf(chat, sent)
+    }
+
+    /** Sends a failed message again, once; what is not a failed message is refused. */
+    override fun retry(messageID: String): String {
+        val (chat, number) = parseTgMessageID(messageID) ?: throw IllegalArgumentException("Not a Telegram message")
+        mayWriteTo(chat)
+        if (!locked { retrying.add(messageID) }) throw IllegalStateException(NOT_FAILED)
+        try {
+            val message = try {
+                session.td.call(obj("getMessage", "chat_id" to chat, "message_id" to number))
+            } catch (e: TdError) {
+                throw IllegalStateException(NOT_FAILED)
+            }
+            val state = message.optJSONObject("sending_state")
+            if (state?.optString("@type") != "messageSendingStateFailed") throw IllegalStateException(NOT_FAILED)
+            if (!state.optBoolean("can_retry", true)) throw IllegalStateException("Telegram will not send this one again")
+            val answer = session.td.call(obj("resendMessages", "chat_id" to chat, "message_ids" to listOf(number)))
+            val again = answer.optJSONArray("messages")?.optJSONObject(0)
+                ?: throw IllegalStateException("Telegram did not send it again")
+            return outcomeOf(chat, again)
+        } finally {
+            locked { retrying.remove(messageID) }
+        }
+    }
+
     override fun sendFile(
         chatID: String,
         path: String,
@@ -174,7 +302,6 @@ class TelegramSource(
         height: Int,
         durationMS: Long,
     ): String = later("sendFile")
-    override fun retry(messageID: String): String = later("retry")
     override fun fetch(messageID: String): String = later("fetch")
     override fun cancel(messageID: String): Unit = later("cancel")
     override fun touch(messageIDs: List<String>): Unit = later("touch")
@@ -234,7 +361,15 @@ class TelegramSource(
             "updateChatRemovedFromList" -> change(update) {
                 if (update.optJSONObject("chat_list")?.optString("@type") == "chatListMain") it.copy(mainOrder = 0) else it
             }
-            "updateChatReadInbox" -> change(update) { it.copy(unreadCount = update.optInt("unread_count")) }
+            "updateChatReadInbox" -> {
+                val id = update.optLong("chat_id")
+                val before = chats[id]?.let(::tgUnread) == true
+                change(update) { it.copy(unreadCount = update.optInt("unread_count"), arrived = 0) }
+                // Read here or on another device: a screen may be showing it as unread, and a notification for it.
+                if (before && chats[id]?.let(::tgUnread) != true) afterwards += { announce("read", id.toString(), "") }
+            }
+            "updateMessageSendSucceeded" -> sendEnded(update, ok = true)
+            "updateMessageSendFailed" -> sendEnded(update, ok = false)
             "updateChatIsMarkedAsUnread" -> change(update) { it.copy(markedUnread = update.optBoolean("is_marked_as_unread")) }
             "updateChatTitle" -> change(update) { it.copy(title = update.optString("title")) }
             "updateChatUnreadMentionCount", "updateMessageMentionRead" ->
@@ -316,13 +451,13 @@ class TelegramSource(
         )
     }
 
-    private fun announce(type: String, chatID: String, status: String) {
+    private fun announce(type: String, chatID: String, messageID: String, status: String = "", notify: Boolean = false) {
         val event = JSONObject()
             .put("type", type)
             .put("network", network)
             .put("chatID", chatID)
-            .put("messageID", "")
-            .put("notify", false)
+            .put("messageID", messageID)
+            .put("notify", notify)
             .put("status", status)
         emit(event.toString())
     }
@@ -339,6 +474,113 @@ class TelegramSource(
         } catch (e: java.util.concurrent.RejectedExecutionException) {
             // Closed.
         }
+    }
+
+    // Messages.
+
+    /** How a send ended: the number the message has now, and whether it went. */
+    private class TgSent(val number: Long, val ok: Boolean)
+
+    private fun chatNumber(chatID: String) = chatID.toLongOrNull() ?: throw IllegalArgumentException("Not a Telegram chat")
+
+    /** The message number of [id], which has to be one of [chat]'s. */
+    private fun cursor(chat: Long, id: String): Long {
+        val (of, number) = parseTgMessageID(id) ?: throw IllegalArgumentException("Not a Telegram message")
+        if (of != chat) throw IllegalArgumentException("Not a message of this chat")
+        return number
+    }
+
+    /** A thread that is shown: the chat is opened in TDLib, and the newest messages are asked of the network once. */
+    private fun enter(chat: Long) {
+        val (open, firstTime, toClose) = locked {
+            if (!foreground) return@locked Triple(false, false, emptyList<Long>())
+            val others = opened.filter { it != chat }
+            opened.removeAll(others.toSet())
+            // Opening a request is not reading it, but it is left unopened all the same.
+            val open = shown[chat]?.request != true && opened.add(chat)
+            Triple(open, fetched.add(chat), others)
+        }
+        for (other in toClose) session.td.send(obj("closeChat", "chat_id" to other))
+        if (open) session.td.send(obj("openChat", "chat_id" to chat))
+        if (firstTime) {
+            help {
+                if (history(chat, 0, FIRST_FETCH, onlyLocal = false).isNotEmpty()) announce("message", chat.toString(), "")
+            }
+        }
+    }
+
+    private fun history(chat: Long, from: Long, limit: Int, onlyLocal: Boolean): List<JSONObject> {
+        val answer = session.td.call(
+            obj(
+                "getChatHistory",
+                "chat_id" to chat,
+                "from_message_id" to from,
+                "offset" to 0,
+                "limit" to limit,
+                "only_local" to onlyLocal,
+            ),
+        )
+        val found = answer.optJSONArray("messages") ?: return emptyList()
+        return (0 until found.length()).mapNotNull { found.optJSONObject(it) }
+    }
+
+    /** Who wrote the message. A user this app has not heard of is asked for once. */
+    private fun nameOf(message: JSONObject): String {
+        val user = tgSenderUser(message)
+        if (user != 0L) {
+            locked { users[user] }?.let { return it.name }
+            return try {
+                val found = session.td.call(obj("getUser", "user_id" to user))
+                locked { handle(obj("updateUser", "user" to found)) }
+                tgUser(found).name
+            } catch (e: Exception) {
+                ""
+            }
+        }
+        val chat = tgSenderChat(message)
+        return if (chat != 0L) locked { chats[chat]?.title }.orEmpty() else ""
+    }
+
+    private fun mayWriteTo(chat: Long) {
+        if (session.stoppedReason().isNotEmpty()) throw IllegalStateException("Telegram stopped: ${session.stoppedReason()}")
+        val (known, request) = locked { (chats[chat] != null) to (shown[chat]?.request == true) }
+        if (!known) throw IllegalStateException("Not a Telegram chat")
+        if (isForum(chat.toString())) throw IllegalStateException(FORUM)
+        if (request) throw IllegalStateException("Accept the request before replying")
+    }
+
+    /**
+     * What [sent] (TDLib's answer to a send) came to: waits for TDLib to say it went or failed, for up to
+     * [sendWaitMS]. After that the message is still pending and its temporary number is returned.
+     */
+    private fun outcomeOf(chat: Long, sent: JSONObject): String {
+        val temporary = sent.optLong("id")
+        val key = tgMessageID(chat, temporary)
+        val future = locked {
+            outcomes[key]?.let { return@locked CompletableFuture.completedFuture(it) }
+            CompletableFuture<TgSent>().also { waiters[key] = it }
+        }
+        val result = try {
+            future.get(sendWaitMS, TimeUnit.MILLISECONDS)
+        } catch (e: TimeoutException) {
+            null
+        } finally {
+            locked { waiters.remove(key) }
+        }
+        return tgMessageID(chat, result?.number ?: temporary)
+    }
+
+    private fun sendEnded(update: JSONObject, ok: Boolean) {
+        val message = update.optJSONObject("message") ?: return
+        val chat = message.optLong("chat_id")
+        val number = message.optLong("id")
+        val temporary = tgMessageID(chat, update.optLong("old_message_id"))
+        val result = TgSent(number, ok)
+        outcomes[temporary] = result
+        waiters[temporary]?.complete(result)
+        val id = tgMessageID(chat, number)
+        afterwards += { announce("message", chat.toString(), id) }
+        afterwards += { announce("send_status", chat.toString(), id, if (ok) "sent" else "failed") }
     }
 
     // Asking TDLib.
@@ -418,5 +660,11 @@ class TelegramSource(
         const val GROUP_SCOPE = "notificationSettingsScopeGroupChats"
         const val PAGE = 100
         const val MAX_PAGES = 100_000
+        const val PAGE_SIZE = 50
+        const val FIRST_FETCH = 30
+        const val OLDER_TRIES = 3
+        const val MAX_OUTCOMES = 200
+        const val NOT_FAILED = "Not a failed message"
+        const val FORUM = "Topics are not supported yet. Reply in the official Telegram app."
     }
 }

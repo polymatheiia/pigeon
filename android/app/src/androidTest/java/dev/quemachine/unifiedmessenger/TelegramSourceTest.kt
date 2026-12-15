@@ -521,8 +521,8 @@ class TelegramSourceTest {
     fun laterTasksAreNotPretended() {
         val w = start(listOf(aliceChat()))
         w.listed(1)
-        val failure = runCatching { w.source.send("1", "hello") }.exceptionOrNull()
+        val failure = runCatching { w.source.fetch("1:1") }.exceptionOrNull()
         assertTrue(failure is UnsupportedOperationException)
-        assertEquals(0, w.td.requests("sendMessage").size)
+        assertEquals(0, w.td.requests("downloadFile").size)
     }
 }

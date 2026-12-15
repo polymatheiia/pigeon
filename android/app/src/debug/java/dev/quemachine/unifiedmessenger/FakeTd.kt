@@ -2,6 +2,8 @@ package dev.quemachine.unifiedmessenger
 
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -78,6 +80,12 @@ class FakeTd(script: FakeTd.() -> Unit = {}) : TdTransport {
     /** What getChatHistory answers, newest first, per chat id. */
     val history = ConcurrentHashMap<Long, List<JSONObject>>()
 
+    /** What the network has beyond [history]: a getChatHistory that is not only_local brings it onto the phone. */
+    val remote = ConcurrentHashMap<Long, List<JSONObject>>()
+
+    /** What getUser answers. */
+    val users = ConcurrentHashMap<Long, JSONObject>()
+
     /** What getScopeNotificationSettings answers as mute_for, by scope type (e.g. notificationSettingsScopeGroupChats). */
     val scopeMute = ConcurrentHashMap<String, Int>()
 
@@ -115,13 +123,76 @@ class FakeTd(script: FakeTd.() -> Unit = {}) : TdTransport {
             scopeSettings(scopeMute[request.getJSONObject("scope").getString("@type")] ?: 0)
         }
         on("getChatHistory") { request ->
-            val found = history[request.getLong("chat_id")].orEmpty().take(request.optInt("limit", 100))
-            obj("messages", "total_count" to found.size, "messages" to found)
+            val chat = request.getLong("chat_id")
+            val from = request.optLong("from_message_id")
+            val local = request.optBoolean("only_local")
+            val have = history[chat].orEmpty()
+            // What TDLib holds on the phone; a request to the network brings the rest in.
+            val pool = if (local) have else (have + remote[chat].orEmpty()).distinctBy { it.getLong("id") }
+            val page = pool.sortedByDescending { it.getLong("id") }
+                .filter { from == 0L || it.getLong("id") <= from }
+                .take(request.optInt("limit", 100))
+            if (!local) history[chat] = (have + page).distinctBy { it.getLong("id") }.sortedByDescending { it.getLong("id") }
+            obj("messages", "total_count" to page.size, "messages" to page)
         }
         on("deleteChatHistory") { request ->
             update(obj("updateChatPosition", "chat_id" to request.getLong("chat_id"), "position" to position(order = 0)))
             ok()
         }
+    }
+
+
+    private val nextTemporary = AtomicLong(1_000_000)
+    private val nextServer = AtomicLong(5_000)
+    private val attempts = AtomicInteger()
+
+    /**
+     * Sending as TDLib does it: sendMessage and resendMessages answer with the message still pending, and
+     * [delayMS] later (at once when 0) it either went, with a number of its own, or failed. [fails] says, by
+     * the attempt's number (1 for the first), whether that one fails. A failed message stays in [history] with
+     * the failed state; a resend takes it out.
+     */
+    fun scriptSending(me: Long, delayMS: Long = 0, fails: (Int) -> Boolean = { false }) {
+        fun begin(chat: Long, content: JSONObject): JSONObject {
+            val temporary = nextTemporary.incrementAndGet()
+            val pending = message(chat, temporary, "", from = me, outgoing = true, date = 1_700_001_000, content = content, sending = obj("messageSendingStatePending"))
+            history[chat] = listOf(pending) + history[chat].orEmpty()
+            val attempt = attempts.incrementAndGet()
+            val finish = {
+                val ok = !fails(attempt)
+                val number = if (ok) nextServer.incrementAndGet() else temporary
+                val final = message(
+                    chat, number, "", from = me, outgoing = true, date = 1_700_001_000, content = content,
+                    sending = if (ok) null else obj("messageSendingStateFailed", "error" to obj("error", "code" to 500, "message" to "NOPE"), "can_retry" to true),
+                )
+                history[chat] = listOf(final) + history[chat].orEmpty().filter { it.getLong("id") != temporary }
+                update(obj(if (ok) "updateMessageSendSucceeded" else "updateMessageSendFailed", "message" to final, "old_message_id" to temporary))
+            }
+            if (delayMS <= 0) finish() else queue.schedule({ finish() }, delayMS, TimeUnit.MILLISECONDS)
+            return pending
+        }
+        on("sendMessage") { request -> begin(request.getLong("chat_id"), contentOf(request.getJSONObject("input_message_content"))) }
+        on("resendMessages") { request ->
+            val chat = request.getLong("chat_id")
+            val ids = request.getJSONArray("message_ids")
+            val again = (0 until ids.length()).map { i ->
+                val old = history[chat].orEmpty().first { it.getLong("id") == ids.getLong(i) }
+                history[chat] = history[chat].orEmpty().filter { it !== old }
+                begin(chat, old.getJSONObject("content"))
+            }
+            obj("messages", "total_count" to again.size, "messages" to again)
+        }
+        on("getMessage") { request ->
+            history[request.getLong("chat_id")].orEmpty().firstOrNull { it.getLong("id") == request.getLong("message_id") }
+                ?: error(404, "Message not found")
+        }
+        on("getUser") { request -> users[request.getLong("user_id")] ?: error(404, "User not found") }
+        for (type in listOf("viewMessages", "openChat", "closeChat")) on(type) { ok() }
+    }
+
+    private fun contentOf(input: JSONObject): JSONObject = when (input.getString("@type")) {
+        "inputMessageText" -> textContent(input.getJSONObject("text").getString("text"))
+        else -> obj("messageDocument", "caption" to obj("formattedText", "text" to "", "entities" to emptyList<Any>()))
     }
 
     init {
@@ -295,9 +366,13 @@ class FakeTd(script: FakeTd.() -> Unit = {}) : TdTransport {
             outgoing: Boolean = false,
             date: Int = 1_700_000_000,
             content: JSONObject = textContent(text),
+            sending: JSONObject? = null,
+            mention: Boolean = false,
         ) =
             obj(
                 "message",
+                "sending_state" to sending,
+                "contains_unread_mention" to (if (mention) true else null),
                 "id" to id,
                 "chat_id" to chatID,
                 "sender_id" to obj("messageSenderUser", "user_id" to from),
