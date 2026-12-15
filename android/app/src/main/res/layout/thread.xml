@@ -57,7 +57,16 @@
         android:id="@+id/send_box"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:gravity="center_vertical"
         android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/attach"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:contentDescription="Attach"
+            android:minWidth="48dp"
+            android:text="+" />
 
         <EditText
             android:id="@+id/text"
@@ -69,9 +78,46 @@
             android:maxLines="4" />
 
         <Button
+            android:id="@+id/mic"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:contentDescription="Record a voice message"
+            android:minWidth="0dp"
+            android:text="Mic" />
+
+        <Button
             android:id="@+id/send"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:minWidth="0dp"
             android:text="Send" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/recording_box"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/recording_time"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:padding="12dp" />
+
+        <Button
+            android:id="@+id/record_cancel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Discard" />
+
+        <Button
+            android:id="@+id/record_stop"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Send recording" />
     </LinearLayout>
 </LinearLayout>
