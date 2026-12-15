@@ -363,6 +363,27 @@ func (s *Store) DeleteMessage(ctx context.Context, id string) (paths []string, e
 	return paths, nil
 }
 
+// AbsorbUnknownSend removes the text send of the owner that is still "unknown"
+// and says the same as the message exceptID, which the network has just
+// delivered: the send did arrive, and this is it. The nearest in time within
+// windowMS goes, one per call, and the removed ID is returned ("" if none).
+// Sends with a file are left alone.
+func (s *Store) AbsorbUnknownSend(ctx context.Context, chatID, body string, timestampMS int64, exceptID string, windowMS int64) (string, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT id FROM um_message
+		WHERE chat_id = $1 AND from_me AND status = 'unknown' AND body = $2 AND id <> $3
+			AND timestamp_ms BETWEEN $4 AND $5
+			AND NOT EXISTS (SELECT 1 FROM um_media WHERE message_id = um_message.id)
+		ORDER BY ABS(timestamp_ms - $6), id LIMIT 1
+	`, chatID, body, exceptID, timestampMS-windowMS, timestampMS+windowMS, timestampMS)
+	ids, err := dbutil.NewRowIterWithError(rows, dbutil.ScanSingleColumn[string], err).AsList()
+	if err != nil || len(ids) == 0 {
+		return "", err
+	}
+	_, err = s.DeleteMessage(ctx, ids[0])
+	return ids[0], err
+}
+
 // EditMessage replaces the text of a stored message. Unknown IDs are ignored.
 func (s *Store) EditMessage(ctx context.Context, id, body string) error {
 	return s.db.DoTxn(ctx, nil, func(ctx context.Context) error {

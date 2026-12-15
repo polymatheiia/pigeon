@@ -285,6 +285,15 @@ func (c *Connector) storeMessage(ctx context.Context, roomID id.RoomID, eventID 
 	if err != nil {
 		return fmt.Errorf("store message: %w", err)
 	}
+	// A send that ended "unknown" may have arrived: its echo is that message, not a second one.
+	if inserted && sender == c.me && eventType == event.EventMessage && content.MsgType == event.MsgText {
+		absorbed, err := c.st.AbsorbUnknownSend(ctx, string(roomID), content.Body, timestampMS, string(eventID), unknownSendWindowMS)
+		if err != nil {
+			return fmt.Errorf("match an unknown send: %w", err)
+		} else if absorbed != "" {
+			c.sink(Event{Type: "message", ChatID: string(roomID), MessageID: absorbed})
+		}
+	}
 	notify := live && inserted && sender != c.me
 	if notify {
 		if _, err = c.st.SetUnread(ctx, string(roomID), true); err != nil {
@@ -294,6 +303,10 @@ func (c *Connector) storeMessage(ctx context.Context, roomID id.RoomID, eventID 
 	c.sink(Event{Type: "message", ChatID: string(roomID), MessageID: string(eventID), Notify: notify})
 	return nil
 }
+
+// unknownSendWindowMS is how far apart in time an "unknown" send and the
+// message that turns out to be it can be: the phone's clock against the network's.
+const unknownSendWindowMS = 10 * 60 * 1000
 
 // mediaOf returns the reference to a message's file, or nil if the message has
 // none that can be fetched or is a share, which stays a label. It requests
