@@ -43,6 +43,17 @@ object Engine {
     /** Networks beside Messenger, each made from the function it reports changes to. */
     var extraSources: List<((String) -> Unit) -> Source> = emptyList()
 
+    /** Makes the source of a WhatsApp account. Tests put fakes here. */
+    var whatsAppFactory: (Context, String) -> (((String) -> Unit) -> Source) = { context, slot ->
+        { emit -> WhatsAppSource(slot, openWhatsAppEngine(context, slot, emit)) }
+    }
+
+    /** The display_and_wait step each WhatsApp account's login is at, so that a screen left can be opened again. */
+    val pendingWhatsApp = java.util.concurrent.ConcurrentHashMap<String, Step>()
+
+    /** The accounts whose engine is waiting for the code to be entered. Only one such wait runs at a time. */
+    val waitingWhatsApp: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
     /** The chat whose thread is being looked at. */
     var onScreen: ChatKey? = null
 
@@ -77,7 +88,9 @@ object Engine {
         session ?: runCatching {
             notifier = Notifier(context)
             open(context.applicationContext, emit).also {
-                others = (extraSources + whatsAppSources(context.applicationContext)).map { it(emit) }
+                others = extraSources.map { it(emit) } +
+                    // An account whose engine does not open leaves the others running.
+                    whatsAppSources(context.applicationContext).mapNotNull { runCatching { it(emit) }.getOrNull() }
             }
         }.also {
             session = it
@@ -85,6 +98,32 @@ object Engine {
             if (it.isSuccess) main.post { notifier?.checkStops() }
         }
         ).getOrThrow()
+
+    /** Adds the account and opens its engine now, as a start would. */
+    @Synchronized
+    fun addWhatsApp(context: Context, slot: String) {
+        val application = context.applicationContext
+        // The session first: a failure to open it stays.
+        api(application)
+        WhatsAppAccounts.add(application, slot)
+        if (others.none { it.network == slot }) others = others + whatsAppFactory(application, slot)(emit)
+    }
+
+    /**
+     * Waits for the code that an account shows to be entered on the phone. The wait belongs to no screen: leaving
+     * one does not end it, and ending it would end the link. Screens are told when it is over, whatever its result.
+     * Only one wait runs for an account; a second call does nothing.
+     */
+    fun waitWhatsApp(context: Context, slot: String, done: (Result<Step>) -> Unit) {
+        if (!waitingWhatsApp.add(slot)) return
+        call(context, { api -> parseStep((inbox(api).source(slot) as WhatsAppSource).api.waitLogin()) }) { result ->
+            waitingWhatsApp.remove(slot)
+            // The code is spent, entered or not.
+            pendingWhatsApp.remove(slot)
+            done(result)
+            emit(org.json.JSONObject().put("type", "state").put("network", slot).put("chatID", "").toString())
+        }
+    }
 
     @Synchronized
     fun inbox(api: EngineApi) = Inbox(listOf(MessengerSource(api)) + others)
@@ -117,6 +156,9 @@ object Engine {
         notifier = null
         onScreen = null
         pendingStep = null
+        pendingWhatsApp.clear()
+        waitingWhatsApp.clear()
+        whatsAppFactory = { context, slot -> { emit -> WhatsAppSource(slot, openWhatsAppEngine(context, slot, emit)) } }
         listeners.clear()
     }
 }

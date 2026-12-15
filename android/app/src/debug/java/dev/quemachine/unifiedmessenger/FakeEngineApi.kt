@@ -209,8 +209,16 @@ class FakeEngineApi : EngineApi {
         return nextStep()
     }
 
+    /** While set, a submitInput waits for it to open. */
+    var inputGate: CountDownLatch? = null
+
+    /** Makes submitInput fail with this message, after it was counted. */
+    var inputFailure: String? = null
+
     override fun submitInput(payload: String): String {
         loginAnswers.add(payload)
+        inputGate?.let { check(it.await(10, TimeUnit.SECONDS)) { "the answer was never released" } }
+        inputFailure?.let { error(it) }
         return nextStep()
     }
 
