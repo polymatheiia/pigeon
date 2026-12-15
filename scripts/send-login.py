@@ -155,7 +155,10 @@ def send(code: str, cookies: dict[str, str], serial: str, run=subprocess.run) ->
         raise Refused("The code is 6 digits, as shown on the phone.")
     adb = ["adb", "-s", serial, "forward"]
     target = f"localabstract:um-login-{code}"
-    port = int(run([*adb, "tcp:0", target], capture_output=True, text=True, check=True).stdout)
+    try:
+        port = int(run([*adb, "tcp:0", target], capture_output=True, text=True, check=True).stdout)
+    except subprocess.CalledProcessError as error:
+        raise Refused(f"adb could not set up the forward: {(error.stderr or '').strip() or error}") from None
     try:
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=30) as connection:
@@ -167,7 +170,10 @@ def send(code: str, cookies: dict[str, str], serial: str, run=subprocess.run) ->
         except OSError:
             reply = ""
     finally:
-        run([*adb, "--remove", f"tcp:{port}"], capture_output=True, text=True, check=True)
+        # A failed cleanup must not hide what the phone said, so report it and carry on.
+        removal = run([*adb, "--remove", f"tcp:{port}"], capture_output=True, text=True)
+        if removal.returncode != 0:
+            print(f"Warning: could not remove the adb forward tcp:{port}: {(removal.stderr or '').strip()}", file=sys.stderr)
     if not reply:
         raise Refused("The phone closed the connection: nothing is listening for that code.")
     if reply != "ok":

@@ -223,3 +223,112 @@ def test_main_refuses_an_open_browser_first(tmp_path, monkeypatch, capsys):
     assert mod.main(["--profile", str(tmp_path)]) == 1
     assert commands == []
     assert "Close Chromium" in capsys.readouterr().err
+
+
+def test_failed_forward_removal_does_not_hide_the_reply(capsys):
+    phone = Phone(b"ok\n")
+    run, commands = fake_adb(phone.port)
+
+    def failing(command, *args, **kwargs):
+        if "--remove" in command:
+            commands.append(command)
+            return subprocess.CompletedProcess(command, 1, "", "error: listener not found")
+        return run(command, *args, **kwargs)
+
+    mod.send("012345", VALUES, "emulator-5554", failing)
+    phone.close()
+    captured = capsys.readouterr()
+    assert "Sent." in captured.out
+    assert "error: listener not found" in captured.err
+
+
+def test_failed_forward_setup_shows_adb_stderr():
+    def failing(command, *args, **kwargs):
+        raise subprocess.CalledProcessError(1, command, "", "error: device offline")
+
+    with pytest.raises(mod.Refused, match="device offline"):
+        mod.send("012345", VALUES, "emulator-5554", failing)
+
+
+def test_keyring_password(monkeypatch):
+    class Item:
+        def __init__(self, locked, unlocks=True):
+            self.locked, self.unlocks = locked, unlocks
+
+        def is_locked(self):
+            return self.locked
+
+        def unlock(self):
+            return self.unlocks
+
+        def get_secret(self):
+            return b"peanuts"
+
+    class Fake:
+        items = [Item(False)]
+
+        class exceptions:
+            class SecretStorageException(Exception):
+                pass
+
+        dbus_init = staticmethod(lambda: object())
+        search_items = staticmethod(lambda connection, attrs: Fake.items)
+
+    monkeypatch.setitem(__import__("sys").modules, "secretstorage", Fake)
+    assert mod.keyring_password() == b"peanuts"
+    Fake.items = []
+    with pytest.raises(mod.Refused, match="keyring"):
+        mod.keyring_password()
+
+
+def test_keyring_password_unlocks_a_locked_item(monkeypatch):
+    class Item:
+        def __init__(self):
+            self.locked = True
+
+        def is_locked(self):
+            return self.locked
+
+        def unlock(self):
+            # secretstorage answers whether the prompt was dismissed: False means it unlocked.
+            self.locked = False
+            return False
+
+        def get_secret(self):
+            assert not self.locked
+            return b"peanuts"
+
+    class Fake:
+        class exceptions:
+            class SecretStorageException(Exception):
+                pass
+
+        dbus_init = staticmethod(lambda: object())
+        search_items = staticmethod(lambda connection, attrs: [Item()])
+
+    monkeypatch.setitem(__import__("sys").modules, "secretstorage", Fake)
+    assert mod.keyring_password() == b"peanuts"
+
+
+def test_keyring_password_refuses_when_the_unlock_prompt_is_dismissed(monkeypatch):
+    class Item:
+        def is_locked(self):
+            return True
+
+        def unlock(self):
+            return True
+
+        def get_secret(self):
+            raise AssertionError("a locked item must not be read")
+
+    class Fake:
+        class exceptions:
+            class SecretStorageException(Exception):
+                pass
+
+        dbus_init = staticmethod(lambda: object())
+        search_items = staticmethod(lambda connection, attrs: [Item()])
+
+    monkeypatch.setitem(__import__("sys").modules, "secretstorage", Fake)
+    with pytest.raises(mod.Refused, match="keyring"):
+        mod.keyring_password()
