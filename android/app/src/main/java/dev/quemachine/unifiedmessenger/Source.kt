@@ -28,10 +28,19 @@ fun parseEvent(json: String): SourceEvent = JSONObject(json).let {
     )
 }
 
+/** What a voice message is recorded as, and sent under, in a network's chats. */
+enum class VoiceFormat(val mime: String, val fileName: String) {
+    M4A("audio/mp4", "voice.m4a"),
+    OGG_OPUS("audio/ogg; codecs=opus", "voice.ogg"),
+}
+
 /** One network, as the screens use it. Calls block; none belongs on the main thread. */
 interface Source {
     val network: String
     val label: String
+
+    /** The one voice format its chats take without conversion. */
+    val voice: VoiceFormat get() = VoiceFormat.M4A
     fun chats(): List<Chat>
 
     /**

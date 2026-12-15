@@ -58,6 +58,9 @@ data class Step(
     val waitForURLPattern: String,
     val cookies: List<Cookie>,
     val fields: List<Field>,
+    /** "code" on a display_and_wait step, and then displayData is the code. */
+    val display: String = "",
+    val displayData: String = "",
 )
 
 private fun <T> JSONArray.map(read: (Int) -> T): List<T> = (0 until length()).map(read)
@@ -117,5 +120,7 @@ fun parseStep(json: String): Step = JSONObject(json).let { step ->
             val options = field.getJSONArray("options")
             Field(field.getString("id"), field.getString("name"), options.map { options.getString(it) })
         },
+        step.optString("display"),
+        step.optString("displayData"),
     )
 }
