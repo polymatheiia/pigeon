@@ -247,9 +247,25 @@ class FakeTd(script: FakeTd.() -> Unit = {}) : TdTransport {
         for (type in listOf("viewMessages", "openChat", "closeChat")) on(type) { ok() }
     }
 
-    private fun contentOf(input: JSONObject): JSONObject = when (input.getString("@type")) {
-        "inputMessageText" -> textContent(input.getJSONObject("text").getString("text"))
-        else -> obj("messageDocument", "caption" to obj("formattedText", "text" to "", "entities" to emptyList<Any>()))
+    private val nextFile = AtomicInteger(700)
+
+    /** The content a sent input message becomes, with a file of its own. */
+    private fun contentOf(input: JSONObject): JSONObject {
+        fun fileAt(name: String): Pair<JSONObject, java.io.File> {
+            val local = java.io.File(input.getJSONObject(name).getString("path"))
+            return file(nextFile.incrementAndGet(), size = local.length()) to local
+        }
+        return when (input.getString("@type")) {
+            "inputMessageText" -> textContent(input.getJSONObject("text").getString("text"))
+            "inputMessagePhoto" -> photoContent(fileAt("photo").first, input.optInt("width"), input.optInt("height"))
+            "inputMessageVideo" -> fileAt("video").let { (f, local) ->
+                videoContent(f, input.optInt("duration"), input.optInt("width"), input.optInt("height"), name = local.name)
+            }
+            "inputMessageVoiceNote" -> voiceContent(fileAt("voice_note").first, input.optInt("duration"))
+            "inputMessageAudio" -> fileAt("audio").let { (f, local) -> audioContent(f, input.optInt("duration"), name = local.name) }
+            "inputMessageDocument" -> fileAt("document").let { (f, local) -> documentContent(f, name = local.name) }
+            else -> obj("messageUnsupported")
+        }
     }
 
     init {

@@ -37,6 +37,7 @@ class TelegramMediaTest {
     private val sources = mutableListOf<TelegramSource>()
     private val fakes = mutableListOf<FakeTd>()
     private val media = File(Engine.dataDir(context), "media")
+    private val outgoing = File(context.cacheDir, "telegram-media-outgoing")
 
     private class World(val td: FakeTd, val session: TelegramSession, val source: TelegramSource)
 
@@ -44,6 +45,8 @@ class TelegramMediaTest {
     fun clean() {
         dir.deleteRecursively()
         media.deleteRecursively()
+        outgoing.deleteRecursively()
+        outgoing.mkdirs()
     }
 
     @After
@@ -53,6 +56,7 @@ class TelegramMediaTest {
         fakes.forEach { it.close() }
         dir.deleteRecursively()
         media.deleteRecursively()
+        outgoing.deleteRecursively()
     }
 
     private val me = 42L
@@ -60,18 +64,23 @@ class TelegramMediaTest {
     private fun said(id: Long, content: JSONObject, outgoing: Boolean = false) =
         message(1, id, "", from = if (outgoing) me else 1, outgoing = outgoing, content = content)
 
-    private fun start(script: FakeTd.() -> Unit = { scriptDownloads() }): World {
+    private fun start(
+        chats: List<JSONObject> = listOf(chat(1, privateType(1), "Alice A")),
+        entities: List<JSONObject> = listOf(user(1, "Alice", "A", contact = true), user(me, "Me")),
+        sendWaitMS: Long = 2000,
+        script: FakeTd.() -> Unit = { scriptDownloads() },
+    ): World {
         val td = FakeTd {
             scriptReady(me)
-            scriptChats(listOf(chat(1, privateType(1), "Alice A")), listOf(user(1, "Alice", "A", contact = true), user(me, "Me")))
+            scriptChats(chats, entities)
             scriptSending(me)
             script()
         }.also { fakes += it }
         val session = TelegramSession(dir, key, { td }, 12345, "hash-abc", {}).also { sessions += it }
-        val source = TelegramSource(session, context).also { sources += it }
+        val source = TelegramSource(session, context, sendWaitMS = sendWaitMS).also { sources += it }
         source.emit = { events += it }
         td.update(authState("authorizationStateReady"))
-        eventually { assertEquals(1, source.chats().size) }
+        eventually { assertEquals(chats.size, source.chats().size) }
         return World(td, session, source)
     }
 
@@ -288,5 +297,168 @@ class TelegramMediaTest {
         val before = w.td.requests.size
         w.source.touch(listOf("1:1", "1:2"))
         assertEquals(before, w.td.requests.size)
+    }
+
+    // Sending.
+
+    private fun sample(name: String, size: Int = 64): File = File(outgoing, name).apply { writeBytes(ByteArray(size) { (it * 7).toByte() }) }
+
+    private val outbox get() = File(dir, "outbox")
+
+    private fun copies() = outbox.listFiles()?.toList().orEmpty()
+
+    @Test
+    fun eachKindSendsTheRightInputMessage() {
+        // Slow to go, so that the copies are still there to look at.
+        val w = start(sendWaitMS = 50, script = { scriptSending(me, delayMS = 3000) })
+        val sent = listOf(
+            Triple(MediaKind.PHOTO, "image/jpeg", "holiday.jpg"),
+            Triple(MediaKind.VIDEO, "video/mp4", "clip.mp4"),
+            Triple(MediaKind.VOICE, "audio/mp4", "voice.m4a"),
+            Triple(MediaKind.AUDIO, "audio/mpeg", "song.mp3"),
+            Triple(MediaKind.FILE, "application/pdf", "report.pdf"),
+        ).map { (kind, mime, name) ->
+            val original = sample(name)
+            w.source.sendFile("1", original.path, kind, mime, name, width = 800, height = 600, durationMS = 12_400)
+        }
+        assertEquals(5, sent.toSet().size)
+        val requests = w.td.requests("sendMessage").map { it.getJSONObject("input_message_content") }
+        assertEquals(
+            listOf("inputMessagePhoto", "inputMessageVideo", "inputMessageVoiceNote", "inputMessageAudio", "inputMessageDocument"),
+            requests.map { it.getString("@type") },
+        )
+        val (photo, video, voice, audio, document) = requests
+        assertEquals(800, photo.getInt("width"))
+        assertEquals(600, photo.getInt("height"))
+        assertEquals(12, video.getInt("duration"))
+        assertEquals(800, video.getInt("width"))
+        assertTrue(video.getBoolean("supports_streaming"))
+        assertEquals(12, voice.getInt("duration"))
+        assertEquals(12, audio.getInt("duration"))
+        assertTrue(document.getBoolean("disable_content_type_detection"))
+        // Each goes by its own name, from a copy that is Telegram's to use.
+        val paths = listOf(photo.getJSONObject("photo"), video.getJSONObject("video"), voice.getJSONObject("voice_note"), audio.getJSONObject("audio"), document.getJSONObject("document"))
+            .map { assertEquals("inputFileLocal", it.getString("@type")); File(it.getString("path")) }
+        assertEquals(listOf("holiday.jpg", "clip.mp4", "voice.m4a", "song.mp3", "report.pdf"), paths.map { it.name })
+        assertTrue(paths.all { it.path.startsWith(outbox.path) && it.length() == 64L })
+        // And the thread shows them as what they are.
+        eventually {
+            val kinds = w.source.messages("1", 0).mapNotNull { it.media?.kind }
+            assertEquals(listOf(MediaKind.PHOTO, MediaKind.VIDEO, MediaKind.VOICE, MediaKind.AUDIO, MediaKind.FILE), kinds)
+        }
+    }
+
+    private operator fun <T> List<T>.component5() = this[4]
+
+    @Test
+    fun copyIsMadeBeforeTheSourceMayDisappear() {
+        val w = start(sendWaitMS = 50, script = { scriptSending(me, delayMS = 600) })
+        val original = sample("note.pdf", 500)
+        val id = w.source.sendFile("1", original.path, MediaKind.FILE, "application/pdf", "note.pdf")
+        // Still going out: the id is the temporary one. The screen deletes its own copy.
+        assertTrue(id, id.startsWith("1:1000"))
+        original.delete()
+        val path = File(w.td.requests("sendMessage").single().getJSONObject("input_message_content").getJSONObject("document").getString("path"))
+        assertTrue(path.exists())
+        assertEquals(500L, path.length())
+        // It goes, and then the copy is not needed.
+        eventually { assertEquals(emptyList<File>(), copies()) }
+    }
+
+    @Test
+    fun emptyAndUnreadableSendNothing() {
+        val w = start()
+        val empty = File(outgoing, "empty.bin").apply { writeBytes(ByteArray(0)) }
+        assertEquals("The file is empty", assertThrows(IllegalArgumentException::class.java) { w.source.sendFile("1", empty.path, MediaKind.FILE, "x/y", "empty.bin") }.message)
+        assertThrows(IllegalArgumentException::class.java) { w.source.sendFile("1", File(outgoing, "missing").path, MediaKind.FILE, "x/y", "missing") }
+        assertThrows(IllegalArgumentException::class.java) { w.source.sendFile("1", outgoing.path, MediaKind.FILE, "x/y", "folder") }
+        assertThrows(IllegalArgumentException::class.java) { w.source.sendFile("x", sample("a").path, MediaKind.FILE, "x/y", "a") }
+        assertEquals(0, w.td.requests("sendMessage").size)
+        assertEquals(emptyList<File>(), copies())
+    }
+
+    @Test
+    fun oversizeSendsNothing() {
+        val w = start()
+        val big = File(outgoing, "big.bin")
+        RandomAccessFile(big, "rw").use { it.setLength(2_000_000_001L) }
+        assertEquals("The file is too large for Telegram", assertThrows(IllegalArgumentException::class.java) { w.source.sendFile("1", big.path, MediaKind.FILE, "x/y", "big.bin") }.message)
+        assertEquals(0, w.td.requests("sendMessage").size)
+        assertEquals(emptyList<File>(), copies())
+        // Exactly the limit is allowed.
+        RandomAccessFile(big, "rw").use { it.setLength(2_000_000_000L) }
+        assertTrue(w.source.sendFile("1", big.path, MediaKind.FILE, "x/y", "big.bin").startsWith("1:"))
+        assertEquals(1, w.td.requests("sendMessage").size)
+        big.delete()
+    }
+
+    @Test
+    fun outboxCopyRemovedAfterSuccess() {
+        val w = start()
+        w.source.sendFile("1", sample("a.pdf").path, MediaKind.FILE, "application/pdf", "a.pdf")
+        eventually { assertEquals(emptyList<File>(), copies()) }
+    }
+
+    @Test
+    fun keptWhileFailedAndRemovedAfterRetrySucceeds() {
+        val w = start(script = { scriptSending(me, fails = { it == 1 }) })
+        val failed = w.source.sendFile("1", sample("a.pdf").path, MediaKind.FILE, "application/pdf", "a.pdf")
+        assertEquals("failed", w.source.messages("1", 0).single { it.id == failed }.status)
+        Thread.sleep(300)
+        assertEquals(1, copies().size)
+        assertEquals(1, w.td.requests("sendMessage").size)
+
+        val again = w.source.retry(failed)
+        assertEquals("sent", w.source.messages("1", 0).single { it.id == again }.status)
+        // The retry sent the same message again, not a new one from the copy.
+        assertEquals(1, w.td.requests("sendMessage").size)
+        assertEquals(1, w.td.requests("resendMessages").size)
+        eventually { assertEquals(emptyList<File>(), copies()) }
+    }
+
+    @Test
+    fun requestAndForumRefuseFiles() {
+        val forum = FakeTd.supergroupChatID(9)
+        val w = start(
+            chats = listOf(
+                chat(1, privateType(1), "Alice A"),
+                chat(5, privateType(5), "Stranger", unread = 1, last = message(5, 3, "do I know you", from = 5)),
+                chat(forum, FakeTd.supergroupType(9), "Topics"),
+            ),
+            entities = listOf(user(1, "Alice", "A", contact = true), user(me, "Me"), user(5, "Stranger"), FakeTd.supergroup(9, forum = true)),
+        )
+        eventually { assertTrue(w.source.chats().first { it.key.id == "5" }.request) }
+        val file = sample("a.pdf").path
+        assertEquals("Accept the request before replying", assertThrows(IllegalStateException::class.java) { w.source.sendFile("5", file, MediaKind.FILE, "x/y", "a.pdf") }.message)
+        assertEquals(
+            "Topics are not supported yet. Reply in the official Telegram app.",
+            assertThrows(IllegalStateException::class.java) { w.source.sendFile(forum.toString(), file, MediaKind.FILE, "x/y", "a.pdf") }.message,
+        )
+        assertEquals(0, w.td.requests("sendMessage").size)
+        assertEquals(emptyList<File>(), copies())
+    }
+
+    @Test
+    fun doubleCallSendsTwiceOnlyIfCalledTwice() {
+        val w = start()
+        val file = sample("a.pdf").path
+        w.source.sendFile("1", file, MediaKind.FILE, "application/pdf", "a.pdf")
+        assertEquals(1, w.td.requests("sendMessage").size)
+        // The source never dedups: the screens' claim() does.
+        w.source.sendFile("1", file, MediaKind.FILE, "application/pdf", "a.pdf")
+        assertEquals(2, w.td.requests("sendMessage").size)
+    }
+
+    @Test
+    fun oldOutboxCopiesAreSwept() {
+        val old = File(outbox, "old").apply { mkdirs() }
+        File(old, "a.pdf").writeText("old")
+        old.setLastModified(System.currentTimeMillis() - 8L * 24 * 3600 * 1000)
+        val recent = File(outbox, "recent").apply { mkdirs() }
+        File(recent, "b.pdf").writeText("recent")
+        recent.setLastModified(System.currentTimeMillis() - 24L * 3600 * 1000)
+        start()
+        eventually { assertFalse(old.exists()) }
+        assertTrue(File(recent, "b.pdf").exists())
     }
 }

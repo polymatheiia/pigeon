@@ -53,6 +53,7 @@ class TelegramSource(
     private val fetched = HashSet<Long>()
     private val oldest = HashMap<Long, Long>()
     private val retrying = HashSet<String>()
+    private val outbox = HashMap<String, File>()
     private val waiters = HashMap<String, CompletableFuture<TgSent>>()
     private val outcomes = object : LinkedHashMap<String, TgSent>() {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, TgSent>?) = size > MAX_OUTCOMES
@@ -85,6 +86,7 @@ class TelegramSource(
     init {
         session.onUpdate(onUpdate)
         session.listen(onAuth)
+        help { sweepOutbox() }
         // A session that was ready before this source existed.
         if (session.auth.auth == TgAuth.READY && started.compareAndSet(false, true)) loader.execute(::load)
     }
@@ -125,6 +127,7 @@ class TelegramSource(
             fresh.onUpdate(onUpdate)
             fresh.listen(onAuth)
             lastReason = fresh.stoppedReason()
+            help { sweepOutbox() }
             if (fresh.auth.auth == TgAuth.READY && started.compareAndSet(false, true)) loader.execute(::load)
             announce("state", "", "", fresh.auth.auth.name.lowercase())
         }
@@ -291,12 +294,18 @@ class TelegramSource(
             val answer = session.td.call(obj("resendMessages", "chat_id" to chat, "message_ids" to listOf(number)))
             val again = answer.optJSONArray("messages")?.optJSONObject(0)
                 ?: throw IllegalStateException("Telegram did not send it again")
+            locked { outbox.remove(messageID) }?.let { keep(chat, again.optLong("id"), it) }
             return outcomeOf(chat, again)
         } finally {
             locked { retrying.remove(messageID) }
         }
     }
 
+    /**
+     * Sends the file once. It is copied first (the screen deletes its own copy when this returns), under its own
+     * name, because TDLib sends the name of the file it is given. An empty or unreadable file, or one past
+     * [maxFileBytes], sends nothing. The copy stays until the message has gone; a failed one keeps it for [retry].
+     */
     override fun sendFile(
         chatID: String,
         path: String,
@@ -306,7 +315,77 @@ class TelegramSource(
         width: Int,
         height: Int,
         durationMS: Long,
-    ): String = later("sendFile")
+    ): String {
+        val chat = chatNumber(chatID)
+        val original = File(path)
+        val length = try {
+            if (!original.isFile || !original.canRead()) throw java.io.IOException()
+            original.length()
+        } catch (e: java.io.IOException) {
+            throw IllegalArgumentException("The file cannot be read")
+        } catch (e: SecurityException) {
+            throw IllegalArgumentException("The file cannot be read")
+        }
+        if (length == 0L) throw IllegalArgumentException("The file is empty")
+        if (length > maxFileBytes) throw IllegalArgumentException("The file is too large for Telegram")
+        mayWriteTo(chat)
+        val folder = File(File(session.dir, OUTBOX), java.util.UUID.randomUUID().toString())
+        val copy = File(folder, safeName(name.ifEmpty { original.name }))
+        try {
+            folder.mkdirs()
+            original.inputStream().use { input -> copy.outputStream().use { output -> input.copyTo(output) } }
+            if (copy.length() == 0L) throw java.io.IOException()
+        } catch (e: java.io.IOException) {
+            folder.deleteRecursively()
+            throw IllegalArgumentException("The file cannot be read")
+        }
+        val seconds = ((durationMS + 500) / 1000).toInt()
+        val file = obj("inputFileLocal", "path" to copy.path)
+        val content = when (kind) {
+            MediaKind.PHOTO -> obj("inputMessagePhoto", "photo" to file, "width" to width, "height" to height)
+            MediaKind.VIDEO -> obj(
+                "inputMessageVideo", "video" to file, "duration" to seconds, "width" to width, "height" to height,
+                "supports_streaming" to true,
+            )
+            MediaKind.VOICE -> obj("inputMessageVoiceNote", "voice_note" to file, "duration" to seconds)
+            MediaKind.AUDIO -> obj("inputMessageAudio", "audio" to file, "duration" to seconds)
+            MediaKind.FILE -> obj("inputMessageDocument", "document" to file, "disable_content_type_detection" to true)
+        }
+        val sent = try {
+            session.td.call(obj("sendMessage", "chat_id" to chat, "input_message_content" to content))
+        } catch (e: Exception) {
+            folder.deleteRecursively()
+            throw e
+        }
+        keep(chat, sent.optLong("id"), folder)
+        return outcomeOf(chat, sent)
+    }
+
+    private fun safeName(name: String): String {
+        val cleaned = name.substringAfterLast('/').substringAfterLast('\\').filter { !it.isISOControl() }.trim().take(100)
+        return cleaned.ifEmpty { "file" }
+    }
+
+    /** Remembers which copy belongs to a message that is on its way, and drops it if that message has already gone. */
+    private fun keep(chat: Long, temporary: Long, folder: File) {
+        val key = tgMessageID(chat, temporary)
+        val finished = locked {
+            val ended = outcomes[key]
+            when {
+                ended == null -> outbox[key] = folder
+                !ended.ok -> outbox[tgMessageID(chat, ended.number)] = folder
+            }
+            ended
+        }
+        if (finished?.ok == true) folder.deleteRecursively()
+    }
+
+    /** Copies older than a week belong to sends that nobody will retry. */
+    private fun sweepOutbox() {
+        val cutoff = System.currentTimeMillis() - OUTBOX_DAYS * 24 * 3600 * 1000
+        File(session.dir, OUTBOX).listFiles()?.forEach { if (it.lastModified() < cutoff) it.deleteRecursively() }
+    }
+
     /** TDLib keeps its own record of when each file was used. */
     override fun touch(messageIDs: List<String>) {}
     override fun search(query: String): List<Person> = later("search")
@@ -624,6 +703,9 @@ class TelegramSource(
         outcomes[temporary] = result
         waiters[temporary]?.complete(result)
         val id = tgMessageID(chat, number)
+        outbox.remove(temporary)?.let { folder ->
+            if (ok) afterwards += { folder.deleteRecursively() } else outbox[id] = folder
+        }
         afterwards += { announce("message", chat.toString(), id) }
         afterwards += { announce("send_status", chat.toString(), id, if (ok) "sent" else "failed") }
     }
@@ -840,6 +922,8 @@ class TelegramSource(
         const val PAGE = 100
         const val MAX_PAGES = 100_000
         const val MAX_GONE = 100
+        const val OUTBOX = "outbox"
+        const val OUTBOX_DAYS = 7L
         const val UNAVAILABLE = "Unavailable"
         const val STALL_NS = 120_000_000_000L
         const val CACHE = 1L shl 30
