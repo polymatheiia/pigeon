@@ -67,6 +67,13 @@ class FakeEngineApi : EngineApi {
     /** Who a search finds. */
     var people = listOf<Person>()
 
+    /** When set, a search finds exactly these, whatever it asks for. */
+    var found: List<Person>? = null
+
+    /** While set, a search or a createGroup waits for it to open. */
+    var searchGate: CountDownLatch? = null
+    var groupGate: CountDownLatch? = null
+
     private var files = 0
 
     private class Entry(val name: String, var unread: Boolean, val muted: Boolean, var request: Boolean, val isGroup: Boolean)
@@ -307,8 +314,9 @@ class FakeEngineApi : EngineApi {
     override fun search(query: String): String {
         checkNotHalted()
         synchronized(this) { searched.add(query) }
+        searchGate?.let { check(it.await(10, java.util.concurrent.TimeUnit.SECONDS)) { "the search was never released" } }
         searchFailure?.let { error(it) }
-        val found = people.filter { query.isNotBlank() && it.name.contains(query.trim(), ignoreCase = true) }
+        val found = this.found ?: people.filter { query.isNotBlank() && it.name.contains(query.trim(), ignoreCase = true) }
         return JSONArray(found.map { JSONObject().put("id", it.id).put("name", it.name) }).toString()
     }
 
@@ -326,6 +334,7 @@ class FakeEngineApi : EngineApi {
     override fun createGroup(name: String, personIDs: String): String {
         checkNotHalted()
         synchronized(this) { groups.add(name to personIDs) }
+        groupGate?.let { check(it.await(10, java.util.concurrent.TimeUnit.SECONDS)) { "the group was never released" } }
         groupFailure?.let { error(it) }
         return synchronized(this) {
             addChat("group-${groups.size}", name, isGroup = true)

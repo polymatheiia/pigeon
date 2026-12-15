@@ -366,7 +366,7 @@ class ShareActivity : Screen<ShareState>() {
         showError(null)
         confirming?.dismiss()
         confirming = AlertDialog.Builder(this)
-            .setTitle("Send to ${chat.name.ifEmpty { "(no name)" }}?")
+            .setTitle("Send to ${chat.name.ifEmpty { UNNAMED }}?")
             .setMessage(share.shown)
             .setPositiveButton("Send") { _, _ -> sendTo(chat) }
             .setNegativeButton("Cancel") { _, _ ->

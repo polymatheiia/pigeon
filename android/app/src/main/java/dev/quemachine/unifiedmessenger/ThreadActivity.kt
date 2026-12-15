@@ -73,7 +73,7 @@ class ThreadActivity : Screen<ThreadState>() {
         super.onCreate(state)
         content(R.layout.thread)
         key = ChatKey(intent.getStringExtra(NETWORK)!!, intent.getStringExtra(CHAT_ID)!!)
-        findViewById<TextView>(R.id.title).text = intent.getStringExtra(NAME)
+        findViewById<TextView>(R.id.title).text = intent.getStringExtra(NAME).orEmpty().ifEmpty { UNNAMED }
 
         findViewById<Button>(R.id.accept).setOnClickListener { button ->
             button.isEnabled = false
