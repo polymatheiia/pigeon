@@ -150,6 +150,33 @@ func (s *Session) LoadOlder(chatID string) (bool, error) {
 	return s.engine.LoadOlder(context.Background(), chatID)
 }
 
+// AcceptRequest accepts a message request.
+func (s *Session) AcceptRequest(chatID string) error {
+	return s.engine.AcceptRequest(context.Background(), chatID)
+}
+
+// DeleteRequest deletes a message request, on the network and here.
+func (s *Session) DeleteRequest(chatID string) error {
+	return s.engine.DeleteRequest(context.Background(), chatID)
+}
+
+// Reconnectable reports whether the engine stopped for a reason that says
+// nothing about the account.
+func (s *Session) Reconnectable() bool {
+	return s.engine.Reconnectable()
+}
+
+// Reconnect connects once more after such a stop.
+func (s *Session) Reconnect() error {
+	return s.engine.Reconnect()
+}
+
+// WaitingUntil returns when the engine will connect, in unix milliseconds, or 0
+// if it is not waiting for that.
+func (s *Session) WaitingUntil() int64 {
+	return s.engine.WaitingUntil()
+}
+
 // Halted returns why the engine stopped, or "" if it did not.
 func (s *Session) Halted() string {
 	_, code := s.engine.Halted()

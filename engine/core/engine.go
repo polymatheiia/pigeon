@@ -43,6 +43,9 @@ type Config struct {
 	// HistoryDelaySeconds is the least time between two history requests.
 	// Zero means 5.
 	HistoryDelaySeconds int
+	// ConnectWindow is the time in which at most three connects happen. Zero
+	// means an hour.
+	ConnectWindow time.Duration
 }
 
 type Engine struct {
@@ -54,11 +57,15 @@ type Engine struct {
 
 	mu       sync.Mutex // guards br, haltCode, haltInMemory, stopBridge and started
 	br       *bridgev2.Bridge
+	mx       *localmatrix.Connector // br's
 	haltCode string
 	// haltInMemory means the halt is not on disk and ends with a restart.
 	haltInMemory bool
 	stopBridge   func()
 	started      <-chan struct{} // closed once the bridge has connected or given up
+	waitingUntil time.Time       // zero unless waiting for room to connect
+
+	restarting sync.Mutex // held while a stopped bridge is replaced, and to close
 
 	close func()
 
@@ -105,6 +112,9 @@ func Open(ctx context.Context, cfg Config) (e *Engine, err error) {
 	}
 	if cfg.HistoryDelaySeconds == 0 {
 		cfg.HistoryDelaySeconds = 5
+	}
+	if cfg.ConnectWindow == 0 {
+		cfg.ConnectWindow = time.Hour
 	}
 	idle := make(chan struct{})
 	close(idle)
@@ -155,6 +165,8 @@ func Open(ctx context.Context, cfg Config) (e *Engine, err error) {
 		return nil, err
 	}
 	stopAndClose := func() {
+		e.restarting.Lock()
+		defer e.restarting.Unlock()
 		e.mu.Lock()
 		stop := e.stopBridge
 		e.mu.Unlock()
@@ -162,13 +174,20 @@ func Open(ctx context.Context, cfg Config) (e *Engine, err error) {
 		closeAll()
 	}
 	if e.haltCode == "" {
-		if err = e.start(); err != nil {
+		if err = e.start(); err != nil && !errors.Is(err, ErrHalted) {
 			e.stopBridge()
 			return nil, err
 		}
 	}
 	e.close = sync.OnceFunc(stopAndClose)
 	return e, nil
+}
+
+// matrix returns the connector of the current bridge.
+func (e *Engine) matrix() *localmatrix.Connector {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.mx
 }
 
 // newBridge builds a bridge on the open database without starting it.
@@ -186,6 +205,12 @@ func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, error) {
 	if err := br.DB.Upgrade(ctx); err != nil {
 		return nil, fmt.Errorf("upgrade bridge database: %w", err)
 	}
+	if err := e.adoptRequests(ctx); err != nil {
+		return nil, err
+	}
+	e.mu.Lock()
+	e.mx = matrix
+	e.mu.Unlock()
 	return br, nil
 }
 
@@ -195,7 +220,18 @@ func (e *Engine) Close() {
 
 // Chats returns all chats, newest first.
 func (e *Engine) Chats(ctx context.Context) ([]store.Chat, error) {
-	return e.st.Chats(ctx)
+	chats, err := e.st.Chats(ctx)
+	if err != nil {
+		return nil, err
+	}
+	muted, err := e.muted(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range chats {
+		chats[i].Muted = muted[chats[i].ID]
+	}
+	return chats, nil
 }
 
 // Messages returns a page of stored messages older than beforeMS, oldest first.
@@ -228,9 +264,14 @@ func (e *Engine) Send(ctx context.Context, chatID, text string) (string, error) 
 	if err != nil {
 		return "", err
 	}
+	if chat, _, err := e.st.Chat(ctx, chatID); err != nil {
+		return "", err
+	} else if chat.Request {
+		return "", ErrRequest
+	}
 	eventID := id.EventID("$" + rand.Text())
 	now := time.Now().UnixMilli()
-	err = e.st.UpsertMessage(ctx, store.Message{
+	_, err = e.st.UpsertMessage(ctx, store.Message{
 		ID:          string(eventID),
 		ChatID:      chatID,
 		SenderID:    string(owner),
@@ -254,9 +295,17 @@ func (e *Engine) Send(ctx context.Context, chatID, text string) (string, error) 
 	return string(eventID), nil
 }
 
-// MarkRead tells the network that the chat was read up to its newest incoming
-// message.
+// MarkRead marks the chat read here and tells the network that it was read up to
+// its newest incoming message. On a message request the network is not told.
 func (e *Engine) MarkRead(ctx context.Context, chatID string) error {
+	if changed, err := e.st.SetUnread(ctx, chatID, false); err != nil {
+		return fmt.Errorf("mark chat read: %w", err)
+	} else if changed {
+		e.sink(localmatrix.Event{Type: "read", ChatID: chatID})
+	}
+	if chat, _, err := e.st.Chat(ctx, chatID); err != nil || chat.Request {
+		return err
+	}
 	portal, err := e.portal(ctx, chatID)
 	if err != nil {
 		return err

@@ -60,7 +60,7 @@ func (i *intent) SendMessage(ctx context.Context, roomID id.RoomID, eventType ev
 				timestampMS = extra.Timestamp.UnixMilli()
 			}
 		}
-		if err := i.c.storeMessage(ctx, roomID, resp.EventID, i.mxid, message, timestampMS); err != nil {
+		if err := i.c.storeMessage(ctx, roomID, resp.EventID, i.mxid, message, timestampMS, true); err != nil {
 			return nil, err
 		}
 	}
@@ -157,8 +157,16 @@ func (i *intent) SetAvatarURL(context.Context, id.ContentURIString) error { retu
 func (i *intent) SetExtraProfileMeta(context.Context, any) error          { return nil }
 func (i *intent) SetProfile(context.Context, any) error                   { return nil }
 
-func (i *intent) MarkRead(context.Context, id.RoomID, id.EventID, time.Time) error { return nil }
-func (i *intent) MarkUnread(context.Context, id.RoomID, bool) error                { return nil }
+// MarkRead records the owner reading on another device. Other people's
+// receipts are not kept in this milestone.
+func (i *intent) MarkRead(ctx context.Context, roomID id.RoomID, eventID id.EventID, _ time.Time) error {
+	if !i.doublePuppet || i.mxid != i.c.me {
+		return nil
+	}
+	return i.c.markReadUpTo(ctx, roomID, eventID)
+}
+
+func (i *intent) MarkUnread(context.Context, id.RoomID, bool) error { return nil }
 func (i *intent) MarkTyping(context.Context, id.RoomID, bridgev2.TypingType, time.Duration) error {
 	return nil
 }

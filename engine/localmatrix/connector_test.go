@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -312,7 +313,8 @@ func TestSendMessageStatus(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
 			f := setup(t)
-			require.NoError(t, f.st.UpsertMessage(ctx, store.Message{ID: "e1", ChatID: "r1", Status: "pending"}))
+			_, err := f.st.UpsertMessage(ctx, store.Message{ID: "e1", ChatID: "r1", Status: "pending"})
+			require.NoError(t, err)
 			f.c.SendMessageStatus(ctx, &tc.status, &bridgev2.MessageStatusEventInfo{
 				RoomID: "r1", SourceEventID: "e1", EventType: event.EventMessage,
 			})
@@ -352,10 +354,188 @@ func TestUploadStoresNothing(t *testing.T) {
 // Stopping the bridge cancels the context the status arrives with.
 func TestSendStatusStoredAfterCancel(t *testing.T) {
 	f := setup(t)
-	require.NoError(t, f.st.UpsertMessage(context.Background(), store.Message{ID: "e1", ChatID: "r1", Status: "pending"}))
+	_, err := f.st.UpsertMessage(context.Background(), store.Message{ID: "e1", ChatID: "r1", Status: "pending"})
+	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	f.c.SendMessageStatus(ctx, &bridgev2.MessageStatus{Status: event.MessageStatusFail, IsCertain: true},
 		&bridgev2.MessageStatusEventInfo{RoomID: "r1", SourceEventID: "e1", EventType: event.EventMessage})
 	require.Equal(t, "failed", f.messages(t, "r1")[0].Status)
+}
+
+func (f *fixture) chat(t *testing.T, roomID id.RoomID) store.Chat {
+	t.Helper()
+	chat, found, err := f.st.Chat(context.Background(), string(roomID))
+	require.NoError(t, err)
+	require.True(t, found)
+	return chat
+}
+
+// notifies lists the Notify flag of every emitted message event.
+func (f *fixture) notifies() (flags []bool) {
+	for _, e := range f.events {
+		if e.Type == "message" {
+			flags = append(flags, e.Notify)
+		}
+	}
+	return
+}
+
+func (f *fixture) reads() (n int) {
+	for _, e := range f.events {
+		if e.Type == "read" {
+			n++
+		}
+	}
+	return
+}
+
+func (f *fixture) ownIntent(t *testing.T) bridgev2.MatrixAPI {
+	t.Helper()
+	own, _, err := f.c.NewUserIntent(context.Background(), me, "")
+	require.NoError(t, err)
+	return own
+}
+
+// batch is a page with one message from the ghost, numbered n.
+func (f *fixture) batch(roomID id.RoomID, n int) *mautrix.ReqBeeperBatchSend {
+	messageID := networkid.MessageID("m" + strconv.Itoa(n))
+	return &mautrix.ReqBeeperBatchSend{Events: []*event.Event{{
+		ID:        f.c.GenerateDeterministicEventID(roomID, portalKey, messageID, ""),
+		Sender:    f.c.GhostIntent("42").GetMXID(),
+		Type:      event.EventMessage,
+		Timestamp: int64(100 + n),
+		Content:   *textContent(string(messageID)),
+	}}}
+}
+
+func (f *fixture) batchSend(t *testing.T, roomID id.RoomID, batch *mautrix.ReqBeeperBatchSend) {
+	t.Helper()
+	_, err := f.c.BatchSend(context.Background(), roomID, batch, nil)
+	require.NoError(t, err)
+}
+
+func TestIncomingMessageNotifies(t *testing.T) {
+	f := setup(t)
+	roomID := f.room(t)
+	send(t, f.c.GhostIntent("42"), roomID, textContent("hi"), nil)
+	require.True(t, f.chat(t, roomID).Unread)
+	require.Equal(t, []bool{true}, f.notifies())
+}
+
+func TestOwnAndEditedMessagesDoNotNotify(t *testing.T) {
+	f := setup(t)
+	roomID := f.room(t)
+	ghost := f.c.GhostIntent("42")
+	send(t, f.ownIntent(t), roomID, textContent("mine"), nil)
+	require.False(t, f.chat(t, roomID).Unread)
+
+	first := send(t, ghost, roomID, textContent("a"), nil)
+	_, err := f.st.SetUnread(context.Background(), string(roomID), false)
+	require.NoError(t, err)
+	edit := &event.MessageEventContent{MsgType: event.MsgText, Body: "b"}
+	edit.SetEdit(first)
+	send(t, ghost, roomID, &event.Content{Parsed: edit}, nil)
+	send(t, ghost, roomID, &event.Content{Parsed: &event.RedactionEventContent{Redacts: first}}, nil)
+
+	require.False(t, f.chat(t, roomID).Unread)
+	require.Equal(t, []bool{false, true, false, false}, f.notifies())
+}
+
+func TestRedeliveryDoesNotNotify(t *testing.T) {
+	f := setup(t)
+	roomID := f.room(t)
+	extra := &bridgev2.MatrixSendExtra{MessageMeta: &database.Message{ID: "m1", Room: portalKey}}
+	send(t, f.c.GhostIntent("42"), roomID, textContent("hi"), extra)
+	_, err := f.st.SetUnread(context.Background(), string(roomID), false)
+	require.NoError(t, err)
+	send(t, f.c.GhostIntent("42"), roomID, textContent("hi"), extra)
+	require.False(t, f.chat(t, roomID).Unread)
+	require.Equal(t, []bool{true, false}, f.notifies())
+}
+
+func TestOnlyANotifyingForwardBatchNotifies(t *testing.T) {
+	f := setup(t)
+	roomID := f.room(t)
+
+	history := f.batch(roomID, 1)
+	history.SendNotification = true
+	f.batchSend(t, roomID, history)
+	quiet := f.batch(roomID, 2)
+	quiet.Forward = true
+	f.batchSend(t, roomID, quiet)
+	require.False(t, f.chat(t, roomID).Unread)
+
+	loud := f.batch(roomID, 3)
+	loud.Forward, loud.SendNotification = true, true
+	f.batchSend(t, roomID, loud)
+	require.True(t, f.chat(t, roomID).Unread)
+	require.Equal(t, []bool{false, false, true}, f.notifies())
+}
+
+func TestOwnReceiptClearsUnread(t *testing.T) {
+	ctx := context.Background()
+	f := setup(t)
+	roomID := f.room(t)
+	theirs := send(t, f.c.GhostIntent("42"), roomID, textContent("hi"), nil)
+	own := f.ownIntent(t)
+
+	require.NoError(t, own.MarkRead(ctx, roomID, theirs, time.Now()))
+	require.False(t, f.chat(t, roomID).Unread)
+	require.Contains(t, f.events, Event{Type: "read", ChatID: string(roomID)})
+
+	require.NoError(t, own.MarkRead(ctx, roomID, theirs, time.Now()))
+	require.Equal(t, 1, f.reads(), "nothing changed the second time")
+}
+
+func TestAnotherPersonsReceiptClearsNothing(t *testing.T) {
+	f := setup(t)
+	roomID := f.room(t)
+	ghost := f.c.GhostIntent("42")
+	theirs := send(t, ghost, roomID, textContent("hi"), nil)
+	require.NoError(t, ghost.MarkRead(context.Background(), roomID, theirs, time.Now()))
+	require.True(t, f.chat(t, roomID).Unread)
+	require.Zero(t, f.reads())
+}
+
+func TestAReadBatchStaysRead(t *testing.T) {
+	f := setup(t)
+	roomID := f.room(t)
+	send(t, f.c.GhostIntent("42"), roomID, textContent("hi"), nil)
+	read := f.batch(roomID, 9_000_000_000_000_000)
+	read.Forward, read.MarkReadBy = true, me
+	f.batchSend(t, roomID, read)
+	require.False(t, f.chat(t, roomID).Unread)
+	require.Equal(t, []bool{true, false}, f.notifies())
+	require.Equal(t, 1, f.reads())
+}
+
+func TestRequestFlagFollowsBridgeInfo(t *testing.T) {
+	f := setup(t)
+	roomID := f.room(t)
+	for _, request := range []bool{true, false} {
+		_, err := f.c.BotIntent().SendState(context.Background(), roomID, event.StateBridge, "",
+			&event.Content{Parsed: &event.BridgeEventContent{
+				Protocol: event.BridgeInfoSection{ID: "facebook"},
+				Channel:  event.BridgeInfoSection{ID: "c1", MessageRequest: request},
+			}}, time.Time{})
+		require.NoError(t, err)
+		require.Equal(t, request, f.chat(t, roomID).Request)
+	}
+}
+
+func TestForgetRoom(t *testing.T) {
+	ctx := context.Background()
+	f := setup(t)
+	roomID := f.room(t)
+	require.NoError(t, f.c.ForgetRoom(ctx, roomID))
+	members, err := f.c.GetMembers(ctx, roomID)
+	require.NoError(t, err)
+	require.Empty(t, members)
+
+	require.NoError(t, f.st.DeleteChat(ctx, string(roomID)))
+	_, err = f.c.BotIntent().SendState(ctx, roomID, event.StateRoomName, "",
+		&event.Content{Parsed: &event.RoomNameEventContent{Name: "Late"}}, time.Time{})
+	require.NoError(t, err)
+	require.Empty(t, f.chats(t), "a forgotten room does not come back from a late state event")
 }

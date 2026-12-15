@@ -22,6 +22,15 @@ interface EngineApi {
 
     /** Why the engine stopped, or "" if it did not. */
     fun halted(): String
+    fun acceptRequest(chatID: String)
+    fun deleteRequest(chatID: String)
+
+    /** True after a stop that says nothing about the account. */
+    fun reconnectable(): Boolean
+    fun reconnect()
+
+    /** When the engine will connect, in unix milliseconds, or 0. */
+    fun waitingUntil(): Long
     fun close()
 }
 
@@ -38,5 +47,10 @@ class RealEngine(private val session: Session) : EngineApi {
     override fun markRead(chatID: String) = session.markRead(chatID)
     override fun loadOlder(chatID: String): Boolean = session.loadOlder(chatID)
     override fun halted(): String = session.halted()
+    override fun acceptRequest(chatID: String) = session.acceptRequest(chatID)
+    override fun deleteRequest(chatID: String) = session.deleteRequest(chatID)
+    override fun reconnectable(): Boolean = session.reconnectable()
+    override fun reconnect() = session.reconnect()
+    override fun waitingUntil(): Long = session.waitingUntil()
     override fun close() = session.close()
 }

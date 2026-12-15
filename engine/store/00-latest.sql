@@ -1,4 +1,4 @@
--- v0 -> v1: Latest schema
+-- v0 -> v2: Latest schema
 
 CREATE TABLE um_chat (
 	id               TEXT    PRIMARY KEY,
@@ -7,7 +7,9 @@ CREATE TABLE um_chat (
 	network          TEXT    NOT NULL,
 	account_id       TEXT    NOT NULL,
 	is_group         BOOLEAN NOT NULL,
-	last_activity_ms BIGINT  NOT NULL
+	last_activity_ms BIGINT  NOT NULL,
+	unread           BOOLEAN NOT NULL DEFAULT false,
+	request          BOOLEAN NOT NULL DEFAULT false
 );
 
 CREATE TABLE um_message (
@@ -22,3 +24,11 @@ CREATE TABLE um_message (
 );
 
 CREATE INDEX um_message_chat_idx ON um_message (chat_id, timestamp_ms);
+
+CREATE TABLE um_person (id INTEGER PRIMARY KEY);
+CREATE TABLE um_person_chat (
+	network   TEXT   NOT NULL,
+	chat_id   TEXT   NOT NULL,
+	person_id BIGINT NOT NULL REFERENCES um_person (id) ON DELETE CASCADE,
+	PRIMARY KEY (network, chat_id)
+);

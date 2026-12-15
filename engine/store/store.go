@@ -3,12 +3,18 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"embed"
+	"errors"
 	"fmt"
 	"slices"
 
 	"go.mau.fi/util/dbutil"
 )
+
+// NetworkMessenger is the network of every chat in this store's person links.
+// It is not Chat.Network, which holds the bridge's protocol ID.
+const NetworkMessenger = "messenger"
 
 type Chat struct {
 	ID             string `json:"id"`
@@ -18,6 +24,9 @@ type Chat struct {
 	AccountID      string `json:"accountID"`
 	IsGroup        bool   `json:"isGroup"`
 	LastActivityMS int64  `json:"lastActivityMS"`
+	Unread         bool   `json:"unread"`
+	Muted          bool   `json:"muted"` // never stored: the engine asks the network's record
+	Request        bool   `json:"request"`
 }
 
 type Message struct {
@@ -61,8 +70,18 @@ func (s *Store) DB() *dbutil.Database {
 }
 
 // UpsertChat adds or updates a chat. Blank fields and older previews never
-// overwrite what is already stored.
+// overwrite what is already stored, and unread and request are never written.
+// Every chat that is not a group gets a person of its own.
 func (s *Store) UpsertChat(ctx context.Context, c Chat) error {
+	return s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
+		if err := s.writeChat(ctx, c); err != nil {
+			return err
+		}
+		return s.syncPerson(ctx, c.ID, c.IsGroup)
+	})
+}
+
+func (s *Store) writeChat(ctx context.Context, c Chat) error {
 	_, err := s.db.Exec(ctx, `
 		INSERT INTO um_chat (id, name, preview, network, account_id, is_group, last_activity_ms)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -79,23 +98,126 @@ func (s *Store) UpsertChat(ctx context.Context, c Chat) error {
 	return err
 }
 
+func (s *Store) syncPerson(ctx context.Context, chatID string, isGroup bool) error {
+	_, found, err := s.Person(ctx, NetworkMessenger, chatID)
+	if err != nil || found != isGroup {
+		return err
+	}
+	if isGroup {
+		return s.unlinkPerson(ctx, chatID)
+	}
+	var personID int64
+	if err = s.db.QueryRow(ctx, "INSERT INTO um_person DEFAULT VALUES RETURNING id").Scan(&personID); err != nil {
+		return err
+	}
+	_, err = s.db.Exec(ctx, "INSERT INTO um_person_chat (network, chat_id, person_id) VALUES ($1, $2, $3)",
+		NetworkMessenger, chatID, personID)
+	return err
+}
+
+// unlinkPerson removes the chat from its person, and the person if that was
+// their last chat.
+func (s *Store) unlinkPerson(ctx context.Context, chatID string) error {
+	_, err := s.db.Exec(ctx, "DELETE FROM um_person_chat WHERE network = $1 AND chat_id = $2", NetworkMessenger, chatID)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(ctx, "DELETE FROM um_person WHERE id NOT IN (SELECT person_id FROM um_person_chat)")
+	return err
+}
+
+// Person returns who a chat belongs to. Group chats belong to nobody.
+func (s *Store) Person(ctx context.Context, network, chatID string) (personID int64, found bool, err error) {
+	err = s.db.QueryRow(ctx, "SELECT person_id FROM um_person_chat WHERE network = $1 AND chat_id = $2",
+		network, chatID).Scan(&personID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	return personID, err == nil, err
+}
+
+const chatColumns = "id, name, preview, network, account_id, is_group, last_activity_ms, unread, request"
+
+func scanChat(row dbutil.Scannable) (c Chat, err error) {
+	err = row.Scan(&c.ID, &c.Name, &c.Preview, &c.Network, &c.AccountID, &c.IsGroup, &c.LastActivityMS,
+		&c.Unread, &c.Request)
+	return
+}
+
+// Chat returns one chat.
+func (s *Store) Chat(ctx context.Context, chatID string) (c Chat, found bool, err error) {
+	c, err = scanChat(s.db.QueryRow(ctx, "SELECT "+chatColumns+" FROM um_chat WHERE id = $1", chatID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Chat{}, false, nil
+	}
+	return c, err == nil, err
+}
+
+// SetUnread reports whether the chat's unread mark was different before.
+func (s *Store) SetUnread(ctx context.Context, chatID string, unread bool) (changed bool, err error) {
+	return s.changedOne(ctx, "UPDATE um_chat SET unread = $2 WHERE id = $1 AND unread <> $2", chatID, unread)
+}
+
+// MarkReadUpTo clears unread only if no incoming message is newer than
+// messageID. An unknown messageID changes nothing.
+func (s *Store) MarkReadUpTo(ctx context.Context, chatID, messageID string) (changed bool, err error) {
+	return s.changedOne(ctx, `
+		UPDATE um_chat SET unread = false WHERE id = $1 AND unread AND EXISTS (
+			SELECT 1 FROM um_message seen WHERE seen.id = $2 AND seen.chat_id = $1 AND NOT EXISTS (
+				SELECT 1 FROM um_message newer
+				WHERE newer.chat_id = $1 AND NOT newer.from_me AND newer.timestamp_ms > seen.timestamp_ms))
+	`, chatID, messageID)
+}
+
+func (s *Store) changedOne(ctx context.Context, query string, args ...any) (bool, error) {
+	result, err := s.db.Exec(ctx, query, args...)
+	if err != nil {
+		return false, err
+	}
+	rows, err := result.RowsAffected()
+	return rows > 0, err
+}
+
+func (s *Store) SetRequest(ctx context.Context, chatID string, request bool) error {
+	_, err := s.db.Exec(ctx, "UPDATE um_chat SET request = $2 WHERE id = $1", chatID, request)
+	return err
+}
+
+// DeleteChat removes the chat, its messages and its person link.
+func (s *Store) DeleteChat(ctx context.Context, chatID string) error {
+	return s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
+		for _, query := range []string{
+			"DELETE FROM um_message WHERE chat_id = $1",
+			"DELETE FROM um_chat WHERE id = $1",
+		} {
+			if _, err := s.db.Exec(ctx, query, chatID); err != nil {
+				return err
+			}
+		}
+		return s.unlinkPerson(ctx, chatID)
+	})
+}
+
 // Chats returns all chats, newest first.
 func (s *Store) Chats(ctx context.Context) ([]Chat, error) {
 	rows, err := s.db.Query(ctx, `
-		SELECT id, name, preview, network, account_id, is_group, last_activity_ms
+		SELECT `+chatColumns+`
 		FROM um_chat ORDER BY last_activity_ms DESC, id
 	`)
-	return dbutil.NewRowIterWithError(rows, func(row dbutil.Scannable) (c Chat, err error) {
-		err = row.Scan(&c.ID, &c.Name, &c.Preview, &c.Network, &c.AccountID, &c.IsGroup, &c.LastActivityMS)
-		return
-	}, err).AsList()
+	return dbutil.NewRowIterWithError(rows, scanChat, err).AsList()
 }
 
-// UpsertMessage stores a message, creating its chat if needed. An empty status
-// keeps the stored one.
-func (s *Store) UpsertMessage(ctx context.Context, m Message) error {
-	return s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
-		_, err := s.db.Exec(ctx, `
+// UpsertMessage stores a message, creating its chat if needed, and reports
+// whether it was not stored before. An empty status keeps the stored one.
+func (s *Store) UpsertMessage(ctx context.Context, m Message) (inserted bool, err error) {
+	err = s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
+		var existed bool
+		err := s.db.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM um_message WHERE id = $1)", m.ID).Scan(&existed)
+		if err != nil {
+			return err
+		}
+		inserted = !existed
+		_, err = s.db.Exec(ctx, `
 			INSERT INTO um_message (id, chat_id, sender_id, sender_name, body, status, timestamp_ms, from_me)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 			ON CONFLICT (id) DO UPDATE SET
@@ -120,6 +242,7 @@ func (s *Store) UpsertMessage(ctx context.Context, m Message) error {
 		}
 		return s.refreshPreview(ctx, m.ChatID)
 	})
+	return inserted && err == nil, err
 }
 
 // refreshPreview sets the preview to the newest stored message, so that edited
