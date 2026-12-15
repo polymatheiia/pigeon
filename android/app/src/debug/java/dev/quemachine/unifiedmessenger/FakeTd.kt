@@ -199,6 +199,46 @@ class FakeTd(script: FakeTd.() -> Unit = {}) : TdTransport {
         on("optimizeStorage") { obj("storageStatistics", "size" to 0, "count" to 0, "by_chat" to emptyList<Any>()) }
     }
 
+
+    /** What searchPublicChat answers, by username (without the @). */
+    val publicChats = ConcurrentHashMap<String, JSONObject>()
+
+    /** The chats createPrivateChat and createNewBasicGroupChat made, which getChat answers. They are in no list yet. */
+    val madeChats = ConcurrentHashMap<Long, JSONObject>()
+
+    /** What createNewBasicGroupChat answers instead of making the group, when set; and who it could not add. */
+    @Volatile var groupError: JSONObject? = null
+    @Volatile var groupFailedMembers: List<Long> = emptyList()
+    private val nextGroup = AtomicLong(100)
+
+    /** The requests of Task 11: searching, making a chat with one person and a group. Users come from [users]. */
+    fun scriptNewChats() {
+        fun nameOf(user: JSONObject) = listOf(user.optString("first_name"), user.optString("last_name")).filter { it.isNotBlank() }.joinToString(" ")
+        on("searchContacts") { request ->
+            val query = request.getString("query").lowercase()
+            val ids = users.values
+                .filter { it.optBoolean("is_contact") && nameOf(it).lowercase().contains(query) }
+                .map { it.getLong("id") }
+                .take(request.optInt("limit", 20))
+            obj("users", "total_count" to ids.size, "user_ids" to ids)
+        }
+        on("searchPublicChat") { request -> publicChats[request.getString("username")] ?: error(400, "USERNAME_NOT_OCCUPIED") }
+        on("createPrivateChat") { request ->
+            val id = request.getLong("user_id")
+            val user = users[id] ?: return@on error(404, "User not found")
+            madeChats.getOrPut(id) { chat(id, privateType(id), nameOf(user), positions = emptyList()) }
+        }
+        on("createNewBasicGroupChat") { request ->
+            groupError ?: run {
+                val group = nextGroup.incrementAndGet()
+                val id = basicGroupChatID(group)
+                madeChats[id] = chat(id, basicGroupType(group), request.getString("title"), positions = emptyList())
+                obj("createdBasicGroupChat", "chat_id" to id, "failed_to_add_members" to groupFailedMembers.map { obj("failedToAddMember", "user_id" to it) })
+            }
+        }
+        on("getChat") { request -> madeChats[request.getLong("chat_id")] ?: error(404, "Chat not found") }
+    }
+
     private val nextTemporary = AtomicLong(1_000_000)
     private val nextServer = AtomicLong(5_000)
     private val attempts = AtomicInteger()

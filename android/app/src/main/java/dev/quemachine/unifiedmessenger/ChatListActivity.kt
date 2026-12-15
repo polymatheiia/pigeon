@@ -29,6 +29,8 @@ class ChatListState(
     val noHistory: Boolean,
     /** What the Telegram login button says, or null when it is not shown. */
     val telegramLogin: String? = null,
+    /** A Telegram account is logged in, so a chat can be made on it. */
+    val telegramReady: Boolean = false,
 )
 
 private enum class Filter(val button: Int, val title: String, val shows: (Chat) -> Boolean) {
@@ -86,6 +88,9 @@ class ChatListActivity : Screen<ChatListState>() {
         findViewById<Button>(R.id.new_chat).setOnClickListener {
             startActivity(Intent(this, NewChatActivity::class.java))
         }
+        findViewById<Button>(R.id.new_chat_telegram).setOnClickListener {
+            startActivity(NewChatActivity.intent(this, "telegram"))
+        }
         findViewById<Button>(R.id.show_log).setOnClickListener {
             startActivity(Intent(this, LogActivity::class.java))
         }
@@ -118,7 +123,8 @@ class ChatListActivity : Screen<ChatListState>() {
                 else -> "Log in to Telegram"
             }
         }
-        return ChatListState(chats, labels, failures, inbox.source(network).state(), loggedIn, noHistory, telegram)
+        val ready = inbox.sources.filterIsInstance<TelegramSource>().any { it.session.auth.auth == TgAuth.READY }
+        return ChatListState(chats, labels, failures, inbox.source(network).state(), loggedIn, noHistory, telegram, ready)
     }
 
     override fun show(data: ChatListState) {
@@ -143,6 +149,7 @@ class ChatListActivity : Screen<ChatListState>() {
             text = data.telegramLogin ?: "Log in to Telegram"
             visibility = if (data.telegramLogin != null) View.VISIBLE else View.GONE
         }
+        findViewById<View>(R.id.new_chat_telegram).visibility = if (data.telegramReady) View.VISIBLE else View.GONE
         val exempt = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
         findViewById<View>(R.id.allow_background).visibility = if (exempt) View.GONE else View.VISIBLE
         findViewById<TextView>(R.id.notice).visibility = if (data.noHistory) View.VISIBLE else View.GONE

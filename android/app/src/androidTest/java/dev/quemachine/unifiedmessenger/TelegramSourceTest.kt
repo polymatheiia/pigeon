@@ -516,13 +516,4 @@ class TelegramSourceTest {
         assertEquals(0, w.td.requests("loadChats").size)
         assertEquals(0, w.td.requests("getScopeNotificationSettings").size)
     }
-
-    @Test
-    fun laterTasksAreNotPretended() {
-        val w = start(listOf(aliceChat()))
-        w.listed(1)
-        val failure = runCatching { w.source.search("alice") }.exceptionOrNull()
-        assertTrue(failure is UnsupportedOperationException)
-        assertEquals(0, w.td.requests("searchContacts").size)
-    }
 }
