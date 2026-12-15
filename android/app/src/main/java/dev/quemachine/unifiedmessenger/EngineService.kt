@@ -46,7 +46,12 @@ object Engine {
     /** The chat whose thread is being looked at. */
     var onScreen: ChatKey? = null
 
-    private var others: List<Source> = emptyList()
+    /** Told true when the first screen starts listening and false when the last one has stopped, as well as the sources. */
+    var onForeground: (Boolean) -> Unit = {}
+
+    @Volatile private var others: List<Source> = emptyList()
+    private val shown = Any()
+    private var foreground = false
     var notifier: Notifier? = null
         private set
     private var session: Result<EngineApi>? = null
@@ -67,16 +72,45 @@ object Engine {
 
     fun dataDir(context: Context) = File(context.filesDir, "engine")
 
-    fun listen(listener: (String) -> Unit) = listeners.add(listener)
+    fun listen(listener: (String) -> Unit): Boolean {
+        main.removeCallbacks(leave)
+        val added = listeners.add(listener)
+        setForeground(true)
+        return added
+    }
 
-    fun unlisten(listener: (String) -> Unit) = listeners.remove(listener)
+    fun unlisten(listener: (String) -> Unit): Boolean {
+        val removed = listeners.remove(listener)
+        // Moving from one screen to the next stops one listener a moment before the other starts.
+        if (listeners.isEmpty()) main.postDelayed(leave, LEAVE_DELAY_MS)
+        return removed
+    }
+
+    private val leave = Runnable { if (listeners.isEmpty()) setForeground(false) }
+
+    private fun setForeground(on: Boolean) {
+        val targets = synchronized(shown) {
+            if (foreground == on) return
+            foreground = on
+            others
+        }
+        onForeground(on)
+        for (source in targets) runCatching { source.foreground(on) }
+    }
+
+    private const val LEAVE_DELAY_MS = 1500L
 
     /** A failure to open stays: trying again could not go better. */
     @Synchronized
     private fun api(context: Context): EngineApi = (
         session ?: runCatching {
             notifier = Notifier(context)
-            open(context.applicationContext, emit).also { others = extraSources.map { it(emit) } }
+            open(context.applicationContext, emit).also {
+                val made = (extraSources + builtInSources(context.applicationContext)).map { make -> make(emit) }
+                others = made
+                // A screen may have been shown before the networks were made.
+                if (synchronized(shown) { foreground }) made.forEach { source -> runCatching { source.foreground(true) } }
+            }
         }.also {
             session = it
             // It may open already stopped, and then no event says so.
@@ -109,7 +143,10 @@ object Engine {
         Fetches.reset()
         session?.getOrNull()?.close()
         session = null
+        main.removeCallbacks(leave)
+        others.forEach { runCatching { it.close() } }
         others = emptyList()
+        synchronized(shown) { foreground = false }
         extraSources = emptyList()
         notifier?.close()
         notifier = null

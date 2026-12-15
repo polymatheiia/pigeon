@@ -93,6 +93,12 @@ interface Source {
     fun deleteRequest(chatID: String)
     fun state(): SourceState
     fun reconnect()
+
+    /** Stops what the source runs in the background. */
+    fun close() {}
+
+    /** True while a screen of the app is shown, false once none is: for a network that shows the owner as online. */
+    fun foreground(on: Boolean) {}
 }
 
 /** Logging in stays on the engine. */
