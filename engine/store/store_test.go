@@ -628,3 +628,40 @@ func TestMessagesPageThroughSameMillisecond(t *testing.T) {
 	}
 	require.Equal(t, []string{"f", "e", "d", "c", "b", "a"}, seen, "no message is skipped at a page boundary")
 }
+
+func TestAbsorbUnknownSendRemovesTheOneThatArrived(t *testing.T) {
+	s := open(t)
+	insert(t, s, Message{ID: "local1", ChatID: "c1", Body: "hi", FromMe: true, Status: "unknown", TimestampMS: 1_000})
+	insert(t, s, Message{ID: "local2", ChatID: "c1", Body: "hi", FromMe: true, Status: "unknown", TimestampMS: 2_000})
+	insert(t, s, Message{ID: "other", ChatID: "c1", Body: "different", FromMe: true, Status: "unknown", TimestampMS: 2_000})
+	insert(t, s, Message{ID: "failed", ChatID: "c1", Body: "hi", FromMe: true, Status: "failed", TimestampMS: 2_000})
+	insert(t, s, Message{ID: "theirs", ChatID: "c1", Body: "hi", FromMe: false, TimestampMS: 2_000})
+	insert(t, s, Message{ID: "old", ChatID: "c1", Body: "hi", FromMe: true, Status: "unknown", TimestampMS: -100_000})
+	insert(t, s, Message{ID: "echo", ChatID: "c1", Body: "hi", FromMe: true, TimestampMS: 3_000})
+
+	// The echo takes the place of one unknown send, the nearest in time.
+	removed, err := s.AbsorbUnknownSend(ctx, "c1", "hi", 3_000, "echo", 60_000)
+	require.NoError(t, err)
+	require.Equal(t, "local2", removed)
+	removed, err = s.AbsorbUnknownSend(ctx, "c1", "hi", 3_000, "echo", 60_000)
+	require.NoError(t, err)
+	require.Equal(t, "local1", removed)
+	removed, err = s.AbsorbUnknownSend(ctx, "c1", "hi", 3_000, "echo", 60_000)
+	require.NoError(t, err)
+	require.Empty(t, removed, "a failed send, someone else's message and a far-off one stay")
+
+	var ids []string
+	for _, m := range messages(t, s, "c1") {
+		ids = append(ids, m.ID)
+	}
+	require.ElementsMatch(t, []string{"other", "failed", "theirs", "old", "echo"}, ids)
+}
+
+func TestAbsorbUnknownSendLeavesFilesAlone(t *testing.T) {
+	s := open(t)
+	insert(t, s, Message{ID: "photo", ChatID: "c1", Body: "a.jpg", FromMe: true, Status: "unknown", TimestampMS: 1_000,
+		Media: &Media{Kind: "photo"}})
+	removed, err := s.AbsorbUnknownSend(ctx, "c1", "a.jpg", 1_500, "echo", 60_000)
+	require.NoError(t, err)
+	require.Empty(t, removed)
+}

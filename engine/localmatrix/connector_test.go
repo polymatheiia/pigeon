@@ -799,3 +799,23 @@ func TestEditNamesItsOwnPart(t *testing.T) {
 	require.NotNil(t, media)
 	require.Equal(t, []byte(metaid.MakeMediaID(metaid.DirectMediaTypeWhatsAppV2, "1", "mid.1", "1")), media.Ref)
 }
+
+// A send that ended "unknown" and then arrived shows once.
+func TestArrivedUnknownSendShowsOnce(t *testing.T) {
+	f := setup(t)
+	roomID := f.room(t)
+	own, _, err := f.c.NewUserIntent(context.Background(), me, "token")
+	require.NoError(t, err)
+	_, err = f.st.UpsertMessage(context.Background(), store.Message{
+		ID: "local", ChatID: string(roomID), SenderID: string(me), Body: "hello", FromMe: true,
+		Status: "unknown", TimestampMS: time.Now().UnixMilli(),
+	})
+	require.NoError(t, err)
+
+	echo := send(t, own, roomID, textContent("hello"), nil)
+
+	messages := f.messages(t, roomID)
+	require.Len(t, messages, 1)
+	require.Equal(t, string(echo), messages[0].ID)
+	require.Contains(t, f.events, Event{Type: "message", ChatID: string(roomID), MessageID: "local"})
+}
