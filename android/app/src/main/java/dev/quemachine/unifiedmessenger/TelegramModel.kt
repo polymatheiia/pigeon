@@ -29,6 +29,8 @@ data class TgChat(
     val preview: String = "",
     val lastMS: Long = 0,
     val lastOutgoing: Boolean = false,
+    /** The number of the chat's newest message, 0 when it has none. */
+    val lastID: Long = 0,
     /** The position in the main chat list; 0 means it is not in it. */
     val mainOrder: Long = 0,
     val unreadCount: Int = 0,
@@ -38,9 +40,14 @@ data class TgChat(
     val muteFor: Int = 0,
     val useDefaultNoMentions: Boolean = true,
     val noMentions: Boolean = false,
+    /**
+     * Messages that arrived live since TDLib last gave the chat's unread count. TDLib sends the new message and
+     * the new count as two updates, in an order that is not promised; this makes the chat unread from the first.
+     */
+    val arrived: Int = 0,
 )
 
-data class TgUser(val id: Long, val bot: Boolean, val contact: Boolean)
+data class TgUser(val id: Long, val bot: Boolean, val contact: Boolean, val name: String = "")
 
 /** What Telegram says for all chats of one kind (private, group). */
 data class TgScope(val muteFor: Int = 0, val noMentions: Boolean = false)
@@ -49,6 +56,7 @@ fun tgUser(json: JSONObject) = TgUser(
     json.optLong("id"),
     json.optJSONObject("type")?.optString("@type") == "userTypeBot",
     json.optBoolean("is_contact"),
+    listOf(json.optString("first_name"), json.optString("last_name")).filter { it.isNotBlank() }.joinToString(" "),
 )
 
 fun tgScope(json: JSONObject) = TgScope(json.optInt("mute_for"), json.optBoolean("disable_mention_notifications"))
@@ -95,9 +103,10 @@ fun TgChat.withSettings(settings: JSONObject) = copy(
 
 /** [message] is the chat's newest message, or null when it has none. */
 fun TgChat.withLastMessage(message: JSONObject?) = if (message == null) {
-    copy(preview = "", lastMS = 0, lastOutgoing = false)
+    copy(preview = "", lastMS = 0, lastOutgoing = false, lastID = 0)
 } else {
     copy(
+        lastID = message.optLong("id"),
         preview = previewOf(message.optJSONObject("content")),
         lastMS = message.optLong("date") * 1000,
         lastOutgoing = message.optBoolean("is_outgoing"),
@@ -117,7 +126,7 @@ fun previewOf(content: JSONObject?): String = when (content?.optString("@type"))
     else -> "Message"
 }
 
-fun tgUnread(chat: TgChat) = chat.unreadCount > 0 || chat.markedUnread
+fun tgUnread(chat: TgChat) = chat.unreadCount > 0 || chat.markedUnread || chat.arrived > 0
 
 /**
  * Muted by the chat's own setting, or by the scope's when the chat uses the default. A muted chat with an unread
@@ -136,3 +145,33 @@ fun tgMuted(chat: TgChat, scope: TgScope): Boolean {
  */
 fun tgIsRequest(chat: TgChat, user: TgUser?, myID: Long, wrote: Boolean, accepted: Boolean): Boolean =
     chat.kind == TgKind.PRIVATE && user != null && !user.bot && user.id != myID && !user.contact && !wrote && !accepted
+
+/** The user whose message it is, or 0 when it is a chat's (an anonymous admin, a channel). */
+fun tgSenderUser(message: JSONObject): Long =
+    message.optJSONObject("sender_id")?.takeIf { it.optString("@type") == "messageSenderUser" }?.optLong("user_id") ?: 0L
+
+/** The chat whose message it is when no user wrote it, or 0. */
+fun tgSenderChat(message: JSONObject): Long =
+    message.optJSONObject("sender_id")?.takeIf { it.optString("@type") == "messageSenderChat" }?.optLong("chat_id") ?: 0L
+
+/** Incoming messages have no status; the owner's own are pending, failed or sent. */
+fun tgStatus(message: JSONObject): String {
+    if (!message.optBoolean("is_outgoing")) return ""
+    return when (message.optJSONObject("sending_state")?.optString("@type")) {
+        "messageSendingStatePending" -> "pending"
+        "messageSendingStateFailed" -> "failed"
+        else -> "sent"
+    }
+}
+
+/** What the thread shows as text: the text itself, anything else as its kind. */
+fun tgBody(content: JSONObject?): String = previewOf(content)
+
+fun tgMessage(message: JSONObject, senderName: String): Message = Message(
+    id = tgMessageID(message.optLong("chat_id"), message.optLong("id")),
+    senderName = senderName,
+    body = tgBody(message.optJSONObject("content")),
+    status = tgStatus(message),
+    timestampMS = message.optLong("date") * 1000,
+    fromMe = message.optBoolean("is_outgoing"),
+)
