@@ -53,11 +53,28 @@ abstract class Screen<T> : Activity() {
         super.onPause()
     }
 
-    protected fun refresh() = Engine.read(this, { api ->
+    private var refreshing = false
+    private var refreshAgain = false
+
+    /**
+     * Loads and shows the screen. A burst of events makes one load and one more after it, not one load each: the
+     * loads share one thread, and a queue of them would hold the halt banner back behind all the others.
+     */
+    protected fun refresh() {
+        if (refreshing) {
+            refreshAgain = true
+            return
+        }
+        refreshing = true
+        startLoad()
+    }
+
+    private fun startLoad() = Engine.read(this, { api ->
         val source = Engine.inbox(api).source(network)
         val code = source.state().stopped
         Triple(code, source.label, load(api, code))
     }) { result ->
+        refreshing = false
         if (isDestroyed) return@read
         result.fold({ (code, label, data) ->
             halted = code
@@ -67,6 +84,10 @@ abstract class Screen<T> : Activity() {
             }
             show(data)
         }, ::showError)
+        if (refreshAgain) {
+            refreshAgain = false
+            refresh()
+        }
     }
 
     protected fun showError(error: Throwable?) {
