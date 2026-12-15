@@ -40,9 +40,25 @@ object Engine {
     @Volatile
     var pendingStep: Step? = null
 
+    /** Networks beside Messenger, each made from the function it reports changes to. */
+    var extraSources: List<((String) -> Unit) -> Source> = emptyList()
+
+    /** The chat whose thread is being looked at. */
+    var onScreen: ChatKey? = null
+
+    private var others: List<Source> = emptyList()
+    var notifier: Notifier? = null
+        private set
     private var session: Result<EngineApi>? = null
     private val listeners = CopyOnWriteArraySet<(String) -> Unit>()
     private val main = Handler(Looper.getMainLooper())
+    private val emit: (String) -> Unit = { payload ->
+        main.post {
+            // Screen or no screen.
+            notifier?.onEvent(parseEvent(payload))
+            listeners.forEach { it(payload) }
+        }
+    }
 
     // One thread for reading, so that a newer state is never overtaken by an
     // older one. Calls that wait for the network must not hold it up.
@@ -59,9 +75,17 @@ object Engine {
     @Synchronized
     private fun api(context: Context): EngineApi = (
         session ?: runCatching {
-            open(context.applicationContext) { payload -> main.post { listeners.forEach { it(payload) } } }
-        }.also { session = it }
+            notifier = Notifier(context)
+            open(context.applicationContext, emit).also { others = extraSources.map { it(emit) } }
+        }.also {
+            session = it
+            // It may open already stopped, and then no event says so.
+            if (it.isSuccess) main.post { notifier?.checkStops() }
+        }
         ).getOrThrow()
+
+    @Synchronized
+    fun inbox(api: EngineApi) = Inbox(listOf(MessengerSource(api)) + others)
 
     private fun <T> run(on: Executor, context: Context, work: (EngineApi) -> T, done: (Result<T>) -> Unit) {
         val application = context.applicationContext
@@ -84,6 +108,11 @@ object Engine {
     fun reset() {
         session?.getOrNull()?.close()
         session = null
+        others = emptyList()
+        extraSources = emptyList()
+        notifier?.close()
+        notifier = null
+        onScreen = null
         pendingStep = null
         listeners.clear()
     }
@@ -106,7 +135,7 @@ class EngineService : Service() {
             startForeground(1, notification)
         }
         Engine.call(this, {}) {}
-        // Not sticky: after a kill nothing connects until the owner opens the app.
-        return START_NOT_STICKY
+        // Started again after a kill. The engine's connect limit holds back a loop.
+        return START_STICKY
     }
 }

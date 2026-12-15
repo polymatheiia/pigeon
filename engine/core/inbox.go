@@ -1,0 +1,123 @@
+package core
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"time"
+
+	"go.mau.fi/util/dbutil"
+	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/id"
+
+	"unifiedmessenger/engine/localmatrix"
+	"unifiedmessenger/engine/store"
+)
+
+// ErrRequest means the chat is a message request, which takes no reply.
+var ErrRequest = errors.New("accept the request before replying")
+
+// ErrNotRequest means only a message request can be deleted here.
+var ErrNotRequest = errors.New("only a message request can be deleted here")
+
+// AcceptRequest accepts a message request. An accepted chat is left alone.
+func (e *Engine) AcceptRequest(ctx context.Context, chatID string) error {
+	chat, _, err := e.st.Chat(ctx, chatID)
+	if err != nil {
+		return err
+	}
+	err = e.queueRequestEvent(ctx, chat, chatID, event.BeeperAcceptMessageRequest,
+		&event.BeeperAcceptMessageRequestEventContent{})
+	if err != nil {
+		return fmt.Errorf("accept request: %w", err)
+	}
+	return nil
+}
+
+// adoptRequests marks the requests stored before chats recorded it. The bridge
+// does not tell again what it already has.
+func (e *Engine) adoptRequests(ctx context.Context) error {
+	_, err := e.db.Exec(ctx, `
+		UPDATE um_chat SET request = true
+		WHERE NOT request AND id IN (SELECT mxid FROM portal WHERE message_request AND mxid IS NOT NULL)
+	`)
+	if err != nil {
+		return fmt.Errorf("read stored requests: %w", err)
+	}
+	return nil
+}
+
+// DeleteRequest deletes a message request, on the network and here.
+func (e *Engine) DeleteRequest(ctx context.Context, chatID string) error {
+	chat, found, err := e.st.Chat(ctx, chatID)
+	if err != nil {
+		return err
+	} else if found && !chat.Request {
+		return ErrNotRequest
+	}
+	err = e.queueRequestEvent(ctx, chat, chatID, event.BeeperDeleteChat, &event.BeeperChatDeleteEventContent{})
+	// Deleted on another device, a request is left only here.
+	if err != nil && !(chat.Request && errors.Is(err, ErrUnknownChat)) {
+		return fmt.Errorf("delete request: %w", err)
+	}
+	// The network has deleted it, so finish even if the caller gives up.
+	ctx = context.WithoutCancel(ctx)
+	if err = e.st.DeleteChat(ctx, chatID); err != nil {
+		return fmt.Errorf("delete chat: %w", err)
+	}
+	// The bridge's own room deletion keeps everything.
+	if err = e.matrix().ForgetRoom(ctx, id.RoomID(chatID)); err != nil {
+		return fmt.Errorf("forget room: %w", err)
+	}
+	e.sink(localmatrix.Event{Type: "chat", ChatID: chatID})
+	return nil
+}
+
+// queueRequestEvent hands the bridge something the owner did with a chat and
+// waits until it is done.
+func (e *Engine) queueRequestEvent(ctx context.Context, chat store.Chat, chatID string, eventType event.Type, content any) error {
+	portal, err := e.portal(ctx, chatID)
+	if err != nil {
+		return err
+	}
+	if !chat.Request {
+		return nil
+	}
+	// No Timestamp: before handling an event the bridge marks what is older than
+	// it as read, which would tell the sender that the request was seen.
+	result := portal.Bridge.QueueMatrixEvent(ctx, &event.Event{
+		ID:      id.EventID("$" + rand.Text()),
+		Type:    eventType,
+		Sender:  owner,
+		RoomID:  id.RoomID(chatID),
+		Content: event.Content{Parsed: content},
+	})
+	switch {
+	case result.Success && !result.Queued:
+		return nil
+	case result.Error != nil:
+		return result.Error
+	default:
+		return errors.New("the network did not handle it")
+	}
+}
+
+// muted returns the chats the network says are muted now.
+func (e *Engine) muted(ctx context.Context) (map[string]bool, error) {
+	rows, err := e.db.Query(ctx, `
+		SELECT portal.mxid FROM user_portal
+		JOIN portal ON portal.bridge_id = user_portal.bridge_id
+			AND portal.id = user_portal.portal_id AND portal.receiver = user_portal.portal_receiver
+		WHERE user_portal.muted_until > $1 AND portal.mxid IS NOT NULL
+	`, time.Now().UnixMilli())
+	ids, err := dbutil.NewRowIterWithError(rows, dbutil.ScanSingleColumn[string], err).AsList()
+	if err != nil {
+		return nil, fmt.Errorf("read muted chats: %w", err)
+	}
+	muted := make(map[string]bool, len(ids))
+	for _, chatID := range ids {
+		muted[chatID] = true
+	}
+	return muted, nil
+}

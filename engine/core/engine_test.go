@@ -42,7 +42,7 @@ func (s *sink) has(want localmatrix.Event) bool {
 
 func open(t *testing.T, dir string, net *fakenet.Network, s *sink) *Engine {
 	t.Helper()
-	cfg := Config{DataDir: dir, Key: make([]byte, 32), Network: net}
+	cfg := Config{DataDir: dir, Key: make([]byte, 32), Network: net, ConnectWindow: time.Millisecond}
 	if s != nil {
 		cfg.Sink = s.add
 	}

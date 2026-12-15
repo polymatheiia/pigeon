@@ -215,6 +215,79 @@ func TestHaltAndResume(t *testing.T) {
 	require.Empty(t, s.Halted())
 }
 
+func TestChatsCarryUnreadMuteAndRequest(t *testing.T) {
+	s, net, _, _ := loggedInWithChat(t)
+	net.AddChat("c2", fakenet.ChatSpec{Direct: true, Request: true, MutedUntil: time.Now().Add(time.Hour)})
+
+	byName := map[string]object{}
+	require.Eventually(t, func() bool {
+		payload, err := s.Chats()
+		for _, chat := range decode[[]object](t, payload, err) {
+			byName[chat["name"].(string)] = chat
+		}
+		return byName["c2"] != nil && byName["c2"]["muted"] == true
+	}, 5*time.Second, 10*time.Millisecond)
+
+	for name, want := range map[string]object{
+		"c1": {"unread": true, "muted": false, "request": false},
+		"c2": {"unread": false, "muted": true, "request": true},
+	} {
+		for key, value := range want {
+			require.Equal(t, value, byName[name][key], "%s of %s", key, name)
+		}
+	}
+}
+
+func TestIncomingMessageEventSaysNotify(t *testing.T) {
+	s, _, events, chatID := loggedInWithChat(t)
+	messageID := messages(t, s, chatID)[0]["id"]
+
+	require.Eventually(t, func() bool {
+		for _, payload := range events.all() {
+			event := decode[object](t, payload, nil)
+			if event["type"] == "message" && event["messageID"] == messageID {
+				return event["notify"] == true
+			}
+		}
+		return false
+	}, 5*time.Second, 10*time.Millisecond)
+}
+
+func TestAnsweringARequest(t *testing.T) {
+	s, net, _ := openFake(t)
+	require.NoError(t, net.AddLogin(t.Context()))
+	net.AddChat("c1", fakenet.ChatSpec{Direct: true, Request: true})
+	net.AddChat("c2", fakenet.ChatSpec{Direct: true, Request: true})
+	ids := map[string]string{}
+	require.Eventually(t, func() bool {
+		payload, err := s.Chats()
+		for _, chat := range decode[[]object](t, payload, err) {
+			if chat["request"] == true {
+				ids[chat["name"].(string)] = chat["id"].(string)
+			}
+		}
+		return len(ids) == 2
+	}, 5*time.Second, 10*time.Millisecond)
+
+	require.NoError(t, s.AcceptRequest(ids["c1"]))
+	require.Equal(t, []string{"c1"}, net.Accepted())
+	require.NoError(t, s.DeleteRequest(ids["c2"]))
+	require.Equal(t, []string{"c2"}, net.Deleted())
+}
+
+func TestReconnectAndWaitingPassThrough(t *testing.T) {
+	s, net, _, _ := loggedInWithChat(t)
+	require.False(t, s.Reconnectable())
+	require.Zero(t, s.WaitingUntil())
+	require.NoError(t, s.Reconnect())
+
+	net.SetState(status.BridgeState{StateEvent: status.StateBadCredentials, Error: "fake-checkpoint"})
+	require.Eventually(t, func() bool { return s.Halted() != "" }, 5*time.Second, 10*time.Millisecond)
+	require.False(t, s.Reconnectable())
+	require.Error(t, s.Reconnect())
+	require.Equal(t, "fake-checkpoint", s.Halted())
+}
+
 // The real network with no login: nothing is contacted.
 func TestOpenWithMessenger(t *testing.T) {
 	dir, key := t.TempDir(), make([]byte, 32)
