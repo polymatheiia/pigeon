@@ -7,3 +7,4 @@ local.properties
 *.jks
 __pycache__/
 android/app/tdlib/
+android/.kotlin/
