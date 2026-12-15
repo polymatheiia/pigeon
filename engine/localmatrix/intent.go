@@ -221,7 +221,8 @@ func (i *intent) DownloadMediaToFile(_ context.Context, uri id.ContentURIString,
 	return callback(file)
 }
 
-// UploadMedia stores nothing: no attachment may reach the disk in plaintext.
+// UploadMedia stores nothing: the engine keeps received and sent files itself,
+// in its media directory, and an attachment here is only a reference.
 func (i *intent) UploadMedia(context.Context, id.RoomID, []byte, string, string) (id.ContentURIString, *event.EncryptedFileInfo, error) {
 	return placeholderURI, nil, nil
 }

@@ -32,8 +32,10 @@ type chats struct {
 	lookups   []string
 	searchErr error
 	createErr error
-	renameErr error
-	onCreate  func()
+	// emptyGroup makes CreateGroup answer with no response and no error.
+	emptyGroup bool
+	renameErr  error
+	onCreate   func()
 }
 
 // Person is someone a search can find.
@@ -87,6 +89,14 @@ func (n *Network) FailSearches(err error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.chats.searchErr = err
+}
+
+// EmptyGroupAnswer makes CreateGroup answer with nothing at all, no error
+// either, which the real network does not do.
+func (n *Network) EmptyGroupAnswer() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.chats.emptyGroup = true
 }
 
 // FailCreates makes creating a chat or a group fail with a given error.
@@ -163,11 +173,13 @@ func (c *client) CreateGroup(ctx context.Context, params *bridgev2.GroupCreatePa
 		members[i] = string(p)
 	}
 	var number int
+	var empty bool
 	err := c.created(func() {
 		c.n.chats.groups = append(c.n.chats.groups, members)
 		number = len(c.n.chats.groups)
+		empty = c.n.chats.emptyGroup
 	})
-	if err != nil {
+	if err != nil || empty {
 		return nil, err
 	}
 	// As mautrix-meta does when the chat has not arrived by itself. It takes no

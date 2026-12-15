@@ -328,3 +328,15 @@ func TestNamesAndQueriesAreNotLogged(t *testing.T) {
 		require.NotContains(t, string(log), secret)
 	}
 }
+
+func TestGroupAnswerWithNothingMayBeCreated(t *testing.T) {
+	e, net, _ := found(t)
+	net.EmptyGroupAnswer()
+
+	_, err := e.CreateGroup(ctx, "Trip", []string{alice.ID, bogdan.ID})
+
+	require.ErrorIs(t, err, ErrGroupMaybeCreated)
+	require.Len(t, net.Groups(), 1)
+	require.Empty(t, net.Renames())
+	requireNoChat(t, e)
+}

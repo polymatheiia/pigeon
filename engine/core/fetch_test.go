@@ -658,3 +658,33 @@ func TestDownloadOfUndeclaredLengthIsKept(t *testing.T) {
 	require.NoError(t, err)
 	assert.FileExists(t, path)
 }
+
+func TestEmptyDownloadIsNotKept(t *testing.T) {
+	for name, length := range map[string]int64{"declared empty": 0, "undeclared": -1} {
+		t.Run(name, func(t *testing.T) {
+			e, fake, dir := withFile(t, func(context.Context) (mediaproxy.GetMediaResponse, error) {
+				response := fileData("")
+				response.ContentLength = length
+				return response, nil
+			})
+
+			_, err := e.FetchMedia(ctx, "$f1", nil)
+
+			require.Error(t, err)
+			assert.Empty(t, cached(t, dir))
+			assert.Empty(t, stored(t, e, "$f1").Path)
+			assert.EqualValues(t, 1, fake.calls.Load(), "not retried on its own")
+		})
+	}
+}
+
+func TestEmptyFileFromCallbackIsNotKept(t *testing.T) {
+	e, _, dir := withFile(t, func(context.Context) (mediaproxy.GetMediaResponse, error) {
+		return &mediaproxy.GetMediaResponseFile{Callback: func(*os.File) (*mediaproxy.FileMeta, error) { return &mediaproxy.FileMeta{}, nil }}, nil
+	})
+
+	_, err := e.FetchMedia(ctx, "$f1", nil)
+
+	require.Error(t, err)
+	assert.Empty(t, cached(t, dir))
+}

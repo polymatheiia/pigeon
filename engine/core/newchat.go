@@ -186,6 +186,11 @@ func (e *Engine) CreateGroup(ctx context.Context, name string, personIDs []strin
 		}
 		return "", fmt.Errorf("%w: %w", ErrGroupMaybeCreated, err)
 	}
+	// The library does not answer with nothing, but there is nothing to store
+	// from it if it did, and the group may exist.
+	if resp == nil {
+		return "", ErrGroupMaybeCreated
+	}
 	// From here on the group exists.
 	if err = e.stillUp(br); err != nil {
 		return "", fmt.Errorf("%w: %w", ErrGroupMaybeCreated, err)
