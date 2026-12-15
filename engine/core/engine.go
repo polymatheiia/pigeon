@@ -97,8 +97,8 @@ type Engine struct {
 	mediaFiles  sync.Mutex // held while cached files are recorded, used or evicted
 }
 
-func bridgeConfig(historyDelaySeconds int) *bridgeconfig.BridgeConfig {
-	return &bridgeconfig.BridgeConfig{
+func bridgeConfig(historyDelaySeconds int, profile *Profile) *bridgeconfig.BridgeConfig {
+	cfg := &bridgeconfig.BridgeConfig{
 		// Every outgoing text is checked against this prefix. An empty one
 		// would turn all messages into commands; NUL cannot be typed.
 		CommandPrefix: "\x00um",
@@ -123,6 +123,13 @@ func bridgeConfig(historyDelaySeconds int) *bridgeconfig.BridgeConfig {
 			},
 		},
 	}
+	// A network that hands over history gets its own settings: the queue's delay
+	// is still the engine's.
+	if profile != nil && profile.Backfill != nil {
+		cfg.Backfill = *profile.Backfill
+		cfg.Backfill.Queue.BatchDelay = historyDelaySeconds
+	}
+	return cfg
 }
 
 // Open starts the engine on the data in cfg.DataDir. A halted engine opens too,
@@ -241,7 +248,7 @@ func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, error) {
 	matrix := localmatrix.New(e.st, owner, e.onEvent)
 	matrix.OnSendError = e.haltIfSendWarning
 	matrix.MediaDir = filepath.Join(e.cfg.DataDir, mediaDir)
-	br := bridgev2.NewBridge("um", e.db, e.log, bridgeConfig(e.cfg.HistoryDelaySeconds), matrix, e.cfg.Network, commands.NewProcessor)
+	br := bridgev2.NewBridge("um", e.db, e.log, bridgeConfig(e.cfg.HistoryDelaySeconds, e.cfg.Profile), matrix, e.cfg.Network, commands.NewProcessor)
 	if e.requestsByPolicy() {
 		matrix.RequestPolicy = e.cfg.Profile.Requests(br)
 	}

@@ -34,7 +34,7 @@ type Profile struct {
 	// reason then). Unrecorded stops end with Reconnect or a restart.
 	StateHalt func(localmatrix.Event) (code string, record, halt bool)
 	// Backfill replaces the bridge's history settings. Nil: no initial messages.
-	// Not used yet.
+	// The queue's delay stays the engine's.
 	Backfill *bridgeconfig.BackfillConfig
 	// Requests makes the policy that says which chats are message requests, for a
 	// network that has no such folder. Accepting and deleting one then needs
