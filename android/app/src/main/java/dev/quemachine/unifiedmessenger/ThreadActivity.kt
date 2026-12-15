@@ -223,25 +223,25 @@ class ThreadActivity : Screen<ThreadState>() {
 
     /** Nothing new is started while a file is prepared or sent, or something is open. */
     private fun updateControls() {
-        val free = !asking && key !in sending
+        val free = !asking && key !in Sending
         findViewById<View>(R.id.attach).isEnabled = free
         findViewById<View>(R.id.mic).isEnabled = free
     }
 
     /** True once for the one who gets to send; the second of two taps in one frame finds it taken. */
     private fun claim(): Boolean {
-        if (!sending.add(key)) return false
+        if (!Sending.claim(key)) return false
         updateControls()
         return true
     }
 
     private fun release() {
-        sending -= key
+        Sending.release(key)
         if (!isDestroyed) updateControls()
     }
 
     private fun chooseAttachment() {
-        if (asking || key in sending) return
+        if (asking || key in Sending) return
         AlertDialog.Builder(this)
             .setItems(arrayOf("Photo or video", "File", "Camera")) { _, which ->
                 when (which) {
@@ -330,7 +330,7 @@ class ThreadActivity : Screen<ThreadState>() {
     }
 
     private fun startRecording() {
-        if (recorder.recording || asking || key in sending || !canSend) return
+        if (recorder.recording || asking || key in Sending || !canSend) return
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             // Asked for now, at the first use: never at startup.
             asking = true
@@ -504,9 +504,6 @@ class ThreadActivity : Screen<ThreadState>() {
         private const val REQUEST_FILE = 4102
         private const val REQUEST_CAMERA = 4103
         private const val REQUEST_MIC = 4104
-
-        /** The chats a file is being prepared or sent to. A recreated screen sees it too. Main thread only. */
-        private val sending = mutableSetOf<ChatKey>()
 
         fun intent(context: Context, key: ChatKey, name: String): Intent =
             Intent(context, ThreadActivity::class.java)

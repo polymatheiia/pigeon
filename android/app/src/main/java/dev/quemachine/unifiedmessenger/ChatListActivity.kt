@@ -142,7 +142,7 @@ class ChatListActivity : Screen<ChatListState>() {
     }
 }
 
-private class ChatAdapter(context: Context) : ArrayAdapter<Chat>(context, R.layout.chat_row) {
+internal class ChatAdapter(context: Context) : ArrayAdapter<Chat>(context, R.layout.chat_row) {
     var labels = emptyMap<String, String>()
 
     override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
