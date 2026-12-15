@@ -36,7 +36,7 @@ type Field struct {
 }
 
 // Step is what the app has to do next to log in. Type is "cookies",
-// "user_input" or "complete".
+// "user_input", "display_and_wait" or "complete".
 type Step struct {
 	Type         string `json:"type"`
 	ID           string `json:"id"`
@@ -48,6 +48,10 @@ type Step struct {
 	Cookies           []Cookie `json:"cookies"`
 	// Set on user_input steps.
 	Fields []Field `json:"fields"`
+	// Set on display_and_wait steps: what to show, and the thing itself. Display
+	// is "code", the code to enter on the phone.
+	Display     string `json:"display"`
+	DisplayData string `json:"displayData"`
 }
 
 // loginState is the login being done. The network's steps after the cookies
@@ -127,8 +131,18 @@ func (e *Engine) SubmitInput(ctx context.Context, input map[string]string) (Step
 	if !ok || e.login.br != br || e.login.step.Type != string(bridgev2.LoginStepTypeUserInput) {
 		return Step{}, errors.New("no input is expected now")
 	}
-	if input, err = checkInput(e.login.step, input); err != nil {
+	check := checkInput
+	if p := e.cfg.Profile; p != nil && p.CheckInput != nil {
+		check = p.CheckInput
+	}
+	if input, err = check(e.login.step, input); err != nil {
 		return Step{}, err
+	}
+	// After the check, so that a mistake spends nothing, and before the network.
+	if p := e.cfg.Profile; p != nil && p.CodeRequestStep != "" && e.login.step.ID == p.CodeRequestStep {
+		if err = e.reservePairing(); err != nil {
+			return Step{}, err
+		}
 	}
 	return e.runLoginStep(ctx, func(ctx context.Context) (*bridgev2.LoginStep, error) {
 		return process.SubmitUserInput(ctx, input)
@@ -202,8 +216,13 @@ func (e *Engine) runLoginStep(ctx context.Context, call func(context.Context) (*
 		_, halted := e.bridge()
 		return Step{}, fmt.Errorf("%w: %w", halted, err)
 	}
+	return e.nextStep(next)
+}
+
+// nextStep takes the network's answer to a login step.
+func (e *Engine) nextStep(next *bridgev2.LoginStep) (Step, error) {
 	// A warning that was only logged halts too.
-	if _, err = e.bridge(); err != nil {
+	if _, err := e.bridge(); err != nil {
 		e.dropLogin()
 		return Step{}, err
 	}
@@ -257,6 +276,12 @@ func convertStep(next *bridgev2.LoginStep) (Step, error) {
 			}
 			step.Fields = append(step.Fields, out)
 		}
+	case next.Type == bridgev2.LoginStepTypeDisplayAndWait && next.DisplayAndWaitParams != nil:
+		// A QR code is not for a phone that is the one scanning it.
+		if next.DisplayAndWaitParams.Type != bridgev2.LoginDisplayTypeCode {
+			return Step{}, fmt.Errorf("unsupported display %q", next.DisplayAndWaitParams.Type)
+		}
+		step.Display, step.DisplayData = string(next.DisplayAndWaitParams.Type), next.DisplayAndWaitParams.Data
 	case next.Type == bridgev2.LoginStepTypeComplete:
 	default:
 		return Step{}, fmt.Errorf("unsupported login step %q", next.Type)

@@ -50,10 +50,16 @@ type Config struct {
 	ConnectWindow time.Duration
 	// Profile is what differs between networks. Nil is Messenger.
 	Profile *Profile
+	// PairingWait is how long a pairing code can be entered on the phone. Zero
+	// means five minutes.
+	PairingWait time.Duration
+	// Now is the clock of the limit on pairing codes. Nil means time.Now.
+	Now func() time.Time
 }
 
 type Engine struct {
 	cfg  Config
+	now  func() time.Time
 	log  zerolog.Logger
 	db   *dbutil.Database
 	st   *store.Store
@@ -131,12 +137,20 @@ func Open(ctx context.Context, cfg Config) (_ *Engine, err error) {
 	if cfg.ConnectWindow == 0 {
 		cfg.ConnectWindow = time.Hour
 	}
+	if cfg.PairingWait == 0 {
+		cfg.PairingWait = pairingWait
+	}
+	now := cfg.Now
+	if now == nil {
+		now = time.Now
+	}
 	idle := make(chan struct{})
 	close(idle)
 	// Not the result, which a failing return sets to nil before the cleanup runs.
 	e := &Engine{
 		started:      idle,
 		cfg:          cfg,
+		now:          now,
 		sink:         cfg.Sink,
 		stopBridge:   func() {},
 		historyDelay: time.Duration(cfg.HistoryDelaySeconds) * time.Second,
