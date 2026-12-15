@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sync"
+	"time"
 
 	"go.mau.fi/mautrix-meta/pkg/messagix/useragent"
 	"maunium.net/go/mautrix/bridgev2"
@@ -33,7 +35,12 @@ type Session struct {
 	emit func(localmatrix.Event)
 	// fetch is the engine's FetchMedia, where tests put another.
 	fetch func(ctx context.Context, messageID string, progress func(done, total int64)) (string, error)
+	// now is the clock of the progress pacing, where tests put another.
+	now func() time.Time
 }
+
+// progressEvery is the least time between two progress events of a download.
+const progressEvery = 250 * time.Millisecond
 
 // Open starts the engine on the data in dataDir. key is the 32 byte database
 // key. l may be nil.
@@ -61,7 +68,7 @@ func open(dataDir string, key []byte, l Listener, network bridgev2.NetworkConnec
 	if err != nil {
 		return nil, err
 	}
-	return &Session{engine: engine, emit: emit, fetch: engine.FetchMedia}, nil
+	return &Session{engine: engine, emit: emit, fetch: engine.FetchMedia, now: time.Now}, nil
 }
 
 func (s *Session) Close() {
@@ -152,7 +159,9 @@ func (s *Session) Send(chatID, text string) (string, error) {
 // SendFile sends the file at path once and returns the stored message's ID. kind
 // is photo, video, voice, audio or file. width and height are the picture's, in
 // pixels, and durationMS the recording's: zero where the app does not know them.
-// It blocks until the upload is done, and holds the chat's send until then.
+// It returns once the file is copied into the engine's media directory and the
+// message is queued, pending: the upload runs afterwards, and the message turns
+// sent or failed when it ends.
 func (s *Session) SendFile(chatID, path, kind, mime, name string, width, height, durationMS int64) (string, error) {
 	info := store.MediaInfo{DurationMS: max(durationMS, 0)}
 	// A size has two sides: with only one there is nothing to lay out.
@@ -169,11 +178,38 @@ func (s *Session) Retry(messageID string) (string, error) {
 
 // Fetch returns the path of a message's file, downloading it unless it is
 // cached. While it downloads the listener gets progress events: messageID, and
-// status as "done/total" in bytes, with a total of 0 while that is unknown.
+// status as "done/total" in bytes, with a total of 0 while that is unknown. They
+// come about four times a second at most, and the last one always does.
 func (s *Session) Fetch(messageID string) (string, error) {
-	return s.fetch(context.Background(), messageID, func(done, total int64) {
-		s.emit(localmatrix.Event{Type: "progress", MessageID: messageID, Status: fmt.Sprintf("%d/%d", done, total)})
+	var (
+		mu      sync.Mutex
+		last    time.Time
+		sent    bool
+		pending string // the newest status that was held back
+	)
+	send := func(status string) {
+		s.emit(localmatrix.Event{Type: "progress", MessageID: messageID, Status: status})
+	}
+	path, err := s.fetch(context.Background(), messageID, func(done, total int64) {
+		status := fmt.Sprintf("%d/%d", done, total)
+		mu.Lock()
+		now := s.now()
+		if sent && now.Sub(last) < progressEvery {
+			pending = status
+			mu.Unlock()
+			return
+		}
+		sent, last, pending = true, now, ""
+		mu.Unlock()
+		send(status)
 	})
+	mu.Lock()
+	held := pending
+	mu.Unlock()
+	if held != "" {
+		send(held)
+	}
+	return path, err
 }
 
 // Cancel stops the download of a message's file. The Fetch calls for it return

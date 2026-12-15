@@ -3,6 +3,7 @@ package mobile
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -451,6 +452,58 @@ func TestProgressEvent(t *testing.T) {
 		{"type": "progress", "chatID": "", "messageID": "$f1", "status": "3/10", "detail": ""},
 		{"type": "progress", "chatID": "", "messageID": "$f1", "status": "10/0", "detail": ""},
 	}, got)
+}
+
+func progressStatuses(t *testing.T, events *listener) []string {
+	t.Helper()
+	var got []string
+	for _, payload := range events.all() {
+		if event := decode[object](t, payload, nil); event["type"] == "progress" {
+			got = append(got, event["status"].(string))
+		}
+	}
+	return got
+}
+
+func TestProgressFloodEmitsFewEventsAndTheLast(t *testing.T) {
+	s, _, events, _ := loggedInWithChat(t)
+	clock := time.Unix(1000, 0)
+	s.now = func() time.Time { return clock }
+	s.fetch = func(_ context.Context, _ string, progress func(done, total int64)) (string, error) {
+		// 1000 callbacks over two seconds.
+		for i := int64(1); i <= 1000; i++ {
+			clock = clock.Add(2 * time.Millisecond)
+			progress(i, 1000)
+		}
+		return "/cached/file", nil
+	}
+
+	_, err := s.Fetch("$f1")
+
+	require.NoError(t, err)
+	got := progressStatuses(t, events)
+	require.Equal(t, "1000/1000", got[len(got)-1], "the last one is always sent")
+	require.GreaterOrEqual(t, len(got), 6)
+	require.LessOrEqual(t, len(got), 12, "about four a second")
+}
+
+func TestProgressHeldBackIsSentWhenTheFetchEnds(t *testing.T) {
+	s, _, events, _ := loggedInWithChat(t)
+	clock := time.Unix(1000, 0)
+	s.now = func() time.Time { return clock }
+	s.fetch = func(_ context.Context, _ string, progress func(done, total int64)) (string, error) {
+		progress(1, 10)
+		clock = clock.Add(time.Millisecond)
+		progress(2, 10)
+		clock = clock.Add(time.Millisecond)
+		progress(10, 10)
+		return "", errors.New("cut off")
+	}
+
+	_, err := s.Fetch("$f1")
+
+	require.Error(t, err)
+	require.Equal(t, []string{"1/10", "10/10"}, progressStatuses(t, events))
 }
 
 func TestFetchFailureComesBack(t *testing.T) {

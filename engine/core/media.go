@@ -448,6 +448,9 @@ func (e *Engine) fetch(messageID string, f *mediaFetch) (path string, err error)
 	if f.ctx.Err() != nil {
 		return "", context.Cause(f.ctx)
 	}
+	if info.Size() == 0 {
+		return "", fetchError{io.ErrUnexpectedEOF}
+	}
 	f.received.Store(info.Size())
 	f.total.Store(info.Size())
 	return e.keepFile(context.WithoutCancel(f.ctx), messageID, file.Name(), info.Size())
@@ -469,6 +472,10 @@ func (e *Engine) downloadTo(f *mediaFetch, media store.Media, file *os.File) err
 			copied, err = io.Copy(&progressWriter{e: e, f: f, out: file}, response.Reader)
 			// A stream can end early without an error.
 			if err == nil && response.ContentLength > 0 && copied != response.ContentLength {
+				err = io.ErrUnexpectedEOF
+			}
+			// With no length to compare, an empty body is still no file.
+			if err == nil && copied == 0 {
 				err = io.ErrUnexpectedEOF
 			}
 		case *mediaproxy.GetMediaResponseFile:
