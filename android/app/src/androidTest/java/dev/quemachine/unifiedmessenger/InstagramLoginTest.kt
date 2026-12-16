@@ -1,0 +1,325 @@
+package dev.quemachine.unifiedmessenger
+
+import android.content.Intent
+import android.os.Process
+import android.os.SystemClock
+import android.webkit.CookieManager
+import android.widget.TextView
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.assertion.ViewAssertions.matches
+import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
+import org.hamcrest.Matchers.not
+import androidx.test.espresso.matcher.ViewMatchers.withId
+import androidx.test.espresso.matcher.ViewMatchers.withText
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+
+/**
+ * Logging in to Instagram against fakes only: its web page is served by this device and nothing reaches Meta.
+ */
+class InstagramLoginTest {
+    @get:Rule val permission = notifications()
+
+    private val messenger = FakeEngineApi()
+    private val instagram = FakeEngineApi().apply {
+        isLoggedIn = false
+        hasHistory = false
+    }
+
+    @Before
+    fun fresh() {
+        wipeInstagram()
+        LoginActivity.allowSender = ::isAdb
+    }
+
+    @After
+    fun clean() {
+        LoginActivity.allowSender = ::isAdb
+        Engine.reset()
+        wipeInstagram()
+    }
+
+    private fun cookieStep(url: String, done: String = "") = JSONObject()
+        .put("type", "cookies").put("id", "cookies").put("instructions", "")
+        .put("url", url).put("userAgent", "Agent/1.0").put("waitForURLPattern", done)
+        .put(
+            "cookies",
+            JSONArray().apply {
+                for (name in listOf("sessionid", "csrftoken", "ds_user_id")) {
+                    put(JSONObject().put("id", name).put("name", name).put("domain", "127.0.0.1").put("required", true))
+                }
+            },
+        )
+        .put("fields", JSONArray())
+        .toString()
+
+    private val complete = JSONObject()
+        .put("type", "complete").put("id", "complete").put("instructions", "").put("url", "").put("userAgent", "")
+        .put("waitForURLPattern", "").put("cookies", JSONArray()).put("fields", JSONArray())
+        .toString()
+
+    private val cookies = """{"sessionid":"secret","csrftoken":"c","ds_user_id":"1"}"""
+
+    private fun login(): ActivityScenario<LoginActivity> =
+        ActivityScenario.launch(LoginActivity.intent(context, "instagram"))
+
+    private fun hidden(id: Int) = eventually { onView(withId(id)).check(matches(not(isDisplayed()))) }
+
+    private fun tap(text: String) = eventually { onView(withText(text)).perform(click()) }
+
+    private fun shownCode(): String {
+        var code = ""
+        eventually {
+            onView(withId(R.id.login_code)).check { view, missing ->
+                if (missing != null) throw missing
+                code = (view as TextView).text.toString()
+            }
+        }
+        return code
+    }
+
+    /** Lets this process send in adb's place. */
+    private fun sendingFromHere(test: () -> Unit) {
+        LoginActivity.allowSender = { it == Process.myUid() }
+        test()
+    }
+
+    @Test
+    fun cookieStepOffersTheTwoWays() {
+        LocalServer().use { server ->
+            instagram.loginSteps.add { cookieStep(server.url("/")) }
+            useInstagram(messenger, instagram)
+            login().use {
+                shows("From a computer")
+                shows("In this app")
+                SystemClock.sleep(1000)
+                // Nothing is loaded, and nothing sent, before a choice.
+                assertEquals(emptyList<Any>(), server.requests.toList())
+                assertEquals(emptyList<String>(), instagram.loginAnswers.toList())
+                assertEquals("instagram", instagram.loginFlow)
+                assertEquals(0, messenger.loginsStarted)
+            }
+        }
+    }
+
+    @Test
+    fun computerCodeNamesTheInstagramSite() {
+        instagram.loginSteps.add { cookieStep("http://127.0.0.1:9/") }
+        useInstagram(messenger, instagram)
+        login().use {
+            tap("From a computer")
+            shows("On the computer, run scripts/send-login.py --site instagram and type this code:")
+            assertTrue(Regex("[0-9]{6}").matches(shownCode()))
+        }
+    }
+
+    @Test
+    fun messengerCodeStillNamesTheScriptAlone() {
+        messenger.isLoggedIn = false
+        messenger.loginSteps.add { cookieStep("http://127.0.0.1:9/") }
+        useInstagram(messenger, instagram)
+        launch<LoginActivity>().use {
+            tap("From a computer")
+            shows("On the computer, run scripts/send-login.py and type this code:")
+        }
+    }
+
+    @Test
+    fun cookiesFromTheComputerGoToInstagramsEngineOnly() = sendingFromHere {
+        instagram.loginSteps.addAll(listOf({ cookieStep("http://127.0.0.1:9/") }, { complete }))
+        useInstagram(messenger, instagram)
+        login().use { screen ->
+            tap("From a computer")
+            assertEquals("ok\n", sendLogin(shownCode(), cookies))
+            eventually { assertEquals(Lifecycle.State.DESTROYED, screen.state) }
+
+            assertEquals("secret", JSONObject(instagram.loginAnswers[0]).getString("sessionid"))
+            assertEquals("Agent/1.0", instagram.loginAgent)
+            assertEquals(0, messenger.loginsStarted)
+            assertEquals(emptyList<String>(), messenger.loginAnswers.toList())
+            assertEquals("", messenger.loginFlow)
+        }
+    }
+
+    @Test
+    fun completeClosesAndAccountIsLoggedIn() = sendingFromHere {
+        instagram.loginSteps.addAll(
+            listOf({ cookieStep("http://127.0.0.1:9/") }, { complete.also { instagram.isLoggedIn = true } }),
+        )
+        useInstagram(messenger, instagram)
+        login().use { screen ->
+            tap("From a computer")
+            sendLogin(shownCode(), cookies)
+            eventually { assertEquals(Lifecycle.State.DESTROYED, screen.state) }
+        }
+        assertTrue(instagram.loggedIn())
+        assertNull(Engine.pendingStepFor("instagram"))
+    }
+
+    @Test
+    fun refusedLoginShowsTheEngineMessageAndAsksNothingMore() = sendingFromHere {
+        val message = "Instagram wants a security check. Nothing more is sent."
+        instagram.loginSteps.addAll(
+            listOf(
+                { cookieStep("http://127.0.0.1:9/") },
+                { instagram.haltedCode = "checkpoint"; error(message) },
+            ),
+        )
+        useInstagram(messenger, instagram)
+        login().use {
+            tap("From a computer")
+            sendLogin(shownCode(), cookies)
+            shows(message)
+            shows("Stopped: checkpoint. Nothing more is sent to Instagram.")
+            SystemClock.sleep(2000)
+            assertEquals(1, instagram.loginAnswers.size)
+            assertEquals(1, instagram.loginsStarted)
+        }
+    }
+
+    @Test
+    fun badMessageFromTheComputerAsksAgainWithoutReachingTheEngine() = sendingFromHere {
+        instagram.loginSteps.add { cookieStep("http://127.0.0.1:9/") }
+        useInstagram(messenger, instagram)
+        login().use {
+            tap("From a computer")
+            sendLogin(shownCode(), "not json")
+            shows("The computer's message was not understood.")
+            assertEquals(emptyList<String>(), instagram.loginAnswers.toList())
+        }
+    }
+
+    @Test
+    fun leavingKeepsNoCookiesInTheWebView() {
+        val cookieHeaders = listOf("sessionid=secret", "csrftoken=c", "ds_user_id=1").map { "Set-Cookie: $it" }
+        LocalServer(headersFor = { if (it == "/") cookieHeaders else emptyList() }).use { server ->
+            var cookieAtSubmit: String? = "not submitted"
+            instagram.loginSteps.addAll(
+                listOf(
+                    { cookieStep(server.url("/")) },
+                    {
+                        cookieAtSubmit = CookieManager.getInstance().getCookie("http://127.0.0.1/")
+                        complete
+                    },
+                ),
+            )
+            useInstagram(messenger, instagram)
+            login().use { screen ->
+                tap("In this app")
+                eventually { assertEquals(Lifecycle.State.DESTROYED, screen.state) }
+                assertEquals("secret", JSONObject(instagram.loginAnswers[0]).getString("sessionid"))
+                // The web page is gone before the engine gets the cookies.
+                assertNull(cookieAtSubmit)
+                eventually { assertNull(CookieManager.getInstance().getCookie("http://127.0.0.1/")) }
+            }
+            assertEquals(0, messenger.loginsStarted)
+        }
+    }
+
+    @Test
+    fun blockedHostsInDebug() {
+        for (url in listOf(
+            "https://www.instagram.com/", "https://instagram.com/accounts/login/", "http://WWW.Instagram.com/",
+            "https://scontent.cdninstagram.com/a.jpg", "https://static.xx.fbcdn.net/a.js", "https://www.instagram.com./",
+        )) {
+            assertTrue(url, LoginWeb.blocked(url))
+        }
+        // Messenger's stay blocked.
+        assertTrue(LoginWeb.blocked("https://www.facebook.com/"))
+        for (url in listOf("http://127.0.0.1:8000/", "https://notinstagram.com/", "https://instagram.com.example.test/")) {
+            assertFalse(url, LoginWeb.blocked(url))
+        }
+    }
+
+    @Test
+    fun addInstagramShownUntilAdded() {
+        useInstagram(messenger)
+        launch<ChatListActivity>().use {
+            shows("Add Instagram")
+            hidden(R.id.log_in_instagram)
+            assertFalse(InstagramAccount.added(context))
+        }
+    }
+
+    @Test
+    fun addInstagramAddsTheAccountAndOpensItsLogin() {
+        Engine.reset()
+        Engine.open = { _, listener -> messenger.also { it.listener = listener } }
+        Engine.instagramFactory = { _ ->
+            { emit ->
+                instagram.listener = emit
+                instagram.network = "instagram"
+                InstagramSource(instagram)
+            }
+        }
+        instagram.loginSteps.add { cookieStep("http://127.0.0.1:9/") }
+        launch<ChatListActivity>().use {
+            tap("Add Instagram")
+            shows("From a computer")
+            assertTrue(InstagramAccount.added(context))
+            assertEquals("instagram", instagram.loginFlow)
+        }
+    }
+
+    @Test
+    fun loginButtonShownWhenNotLoggedIn() {
+        useInstagram(messenger, instagram)
+        launch<ChatListActivity>().use {
+            shows("Log in to Instagram")
+            hidden(R.id.add_instagram)
+            instagram.isLoggedIn = true
+        }
+        launch<ChatListActivity>().use {
+            eventually { hidden(R.id.log_in_instagram) }
+        }
+    }
+
+    @Test
+    fun loginButtonOpensInstagramsLogin() {
+        instagram.loginSteps.add { cookieStep("http://127.0.0.1:9/") }
+        useInstagram(messenger, instagram)
+        launch<ChatListActivity>().use {
+            tap("Log in to Instagram")
+            shows("From a computer")
+            assertEquals("instagram", instagram.loginFlow)
+            assertEquals(0, messenger.loginsStarted)
+        }
+    }
+
+    @Test
+    fun anUnfinishedLoginOffersToContinue() {
+        useInstagram(messenger, instagram)
+        val step = Step("user_input", "", "", "", "", emptyList(), emptyList())
+        Engine.pendingStepFor("instagram", step)
+        launch<ChatListActivity>().use {
+            shows("Continue login to Instagram")
+        }
+    }
+
+    @Test
+    fun aHaltedInstagramOffersNoLogin() {
+        instagram.haltedCode = "checkpoint"
+        useInstagram(messenger, instagram)
+        launch<ChatListActivity>().use {
+            shows("Stopped: checkpoint. Nothing more is sent to Instagram.")
+            hidden(R.id.log_in_instagram)
+        }
+    }
+
+    @Test
+    fun intentCarriesTheNetwork() {
+        val intent: Intent = LoginActivity.intent(context, "instagram")
+        assertEquals("instagram", intent.getStringExtra("network"))
+    }
+}

@@ -19,6 +19,13 @@
         android:layout_height="wrap_content"
         android:textSize="16sp" />
 
+    <Button
+        android:id="@+id/open_in_instagram"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Open in Instagram"
+        android:visibility="gone" />
+
     <LinearLayout
         android:id="@+id/media"
         android:layout_width="wrap_content"

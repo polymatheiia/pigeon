@@ -36,9 +36,19 @@ object Engine {
     /** Tests put a fake here. */
     var open: (Context, (String) -> Unit) -> EngineApi = ::openFromStorage
 
-    /** The step a login is at, for when its screen was left. */
-    @Volatile
-    var pendingStep: Step? = null
+    /** The step each network's login is at ("messenger" for Messenger's), for when its screen was left. */
+    private val pendingSteps = java.util.concurrent.ConcurrentHashMap<String, Step>()
+
+    /** Messenger's. */
+    var pendingStep: Step?
+        get() = pendingSteps["messenger"]
+        set(step) = pendingStepFor("messenger", step)
+
+    fun pendingStepFor(network: String): Step? = pendingSteps[network]
+
+    fun pendingStepFor(network: String, step: Step?) {
+        if (step == null) pendingSteps.remove(network) else pendingSteps[network] = step
+    }
 
     /** Networks beside Messenger, each made from the function it reports changes to. */
     var extraSources: List<((String) -> Unit) -> Source> = emptyList()
@@ -46,6 +56,11 @@ object Engine {
     /** Makes the source of a WhatsApp account. Tests put fakes here. */
     var whatsAppFactory: (Context, String) -> (((String) -> Unit) -> Source) = { context, slot ->
         { emit -> WhatsAppSource(slot, openWhatsAppEngine(context, slot, emit)) }
+    }
+
+    /** Makes the source of the Instagram account. Tests put a fake here. */
+    var instagramFactory: (Context) -> (((String) -> Unit) -> Source) = { context ->
+        { emit -> InstagramSource(openInstagramEngine(context, emit)) }
     }
 
     /** The display_and_wait step each WhatsApp account's login is at, so that a screen left can be opened again. */
@@ -119,7 +134,8 @@ object Engine {
             open(context.applicationContext, emit).also {
                 val made = (extraSources + builtInSources(context.applicationContext)).map { make -> make(emit) } +
                     // An account whose engine does not open leaves the others running.
-                    whatsAppSources(context.applicationContext).mapNotNull { runCatching { it(emit) }.getOrNull() }
+                    (whatsAppSources(context.applicationContext) + instagramSources(context.applicationContext))
+                        .mapNotNull { runCatching { it(emit) }.getOrNull() }
                 others = made
                 // A screen may have been shown before the networks were made.
                 if (synchronized(shown) { foreground }) made.forEach { source -> runCatching { source.foreground(true) } }
@@ -139,6 +155,18 @@ object Engine {
         api(application)
         WhatsAppAccounts.add(application, slot)
         if (others.none { it.network == slot }) others = others + whatsAppFactory(application, slot)(emit)
+    }
+
+    /** Adds the Instagram account and opens its engine now, as a start would. */
+    @Synchronized
+    fun addInstagram(context: Context) {
+        val application = context.applicationContext
+        // The session first: a failure to open it stays.
+        api(application)
+        InstagramAccount.add(application)
+        if (others.none { it.network == InstagramAccount.NETWORK }) {
+            others = others + instagramFactory(application)(emit)
+        }
     }
 
     /**
@@ -168,6 +196,15 @@ object Engine {
         }
     }
 
+    /**
+     * Runs work on the engine of a network and hands the result to the main thread: Messenger's is the session's own,
+     * the others have one each. A network that was not added fails.
+     */
+    fun <T> callFor(context: Context, network: String, work: (EngineApi) -> T, done: (Result<T>) -> Unit) =
+        call(context, { api ->
+            if (network == "messenger") work(api) else work((inbox(api).source(network) as EngineBacked).api)
+        }, done)
+
     /** Runs a read in the background and hands the result to the main thread. */
     fun <T> read(context: Context, work: (EngineApi) -> T, done: (Result<T>) -> Unit) =
         run(reads, context, work, done)
@@ -190,10 +227,11 @@ object Engine {
         notifier?.close()
         notifier = null
         onScreen = null
-        pendingStep = null
+        pendingSteps.clear()
         pendingWhatsApp.clear()
         waitingWhatsApp.clear()
         whatsAppFactory = { context, slot -> { emit -> WhatsAppSource(slot, openWhatsAppEngine(context, slot, emit)) } }
+        instagramFactory = { context -> { emit -> InstagramSource(openInstagramEngine(context, emit)) } }
         listeners.clear()
     }
 }

@@ -20,7 +20,7 @@ import java.io.ByteArrayInputStream
 
 /** The web view of the cookie step. */
 object LoginWeb {
-    private val metaHosts = listOf("facebook.com", "messenger.com", "fbcdn.net")
+    private val metaHosts = listOf("facebook.com", "messenger.com", "fbcdn.net", "instagram.com", "cdninstagram.com")
 
     /** What debug builds do not load, so that trying the app cannot reach Meta. */
     fun blocked(url: String): Boolean {

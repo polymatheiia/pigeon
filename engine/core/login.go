@@ -227,6 +227,9 @@ func (e *Engine) nextStep(next *bridgev2.LoginStep) (Step, error) {
 		return Step{}, err
 	}
 	step, err := convertStep(next)
+	if p := e.cfg.Profile; err == nil && p != nil && step.Type == string(bridgev2.LoginStepTypeCookies) && step.UserAgent == "" {
+		step.UserAgent = p.LoginUserAgent
+	}
 	if err != nil || step.Type == string(bridgev2.LoginStepTypeComplete) {
 		e.dropLogin()
 		return step, err
