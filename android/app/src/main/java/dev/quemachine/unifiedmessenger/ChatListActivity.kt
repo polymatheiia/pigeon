@@ -37,6 +37,9 @@ class ChatListState(
     val telegramLogin: String? = null,
     /** A Telegram account is logged in, so a chat can be made on it. */
     val telegramReady: Boolean = false,
+    /** Whether the Instagram account was added, and what its login button says, or null when it is not shown. */
+    val instagramAdded: Boolean = false,
+    val instagramLogin: String? = null,
 )
 
 class OtherState(val network: String, val label: String, val state: SourceState)
@@ -62,7 +65,7 @@ class ChatListActivity : Screen<ChatListState>() {
         super.onCreate(state)
         content(R.layout.chat_list)
         // A login that was killed midway must not leave its cookies behind.
-        if (Engine.pendingStep == null) LoginWeb.wipe(null)
+        if (Engine.pendingStep == null && Engine.pendingStepFor("instagram") == null) LoginWeb.wipe(null)
 
         chats = ChatAdapter(this)
         findViewById<ListView>(R.id.chats).apply {
@@ -88,6 +91,18 @@ class ChatListActivity : Screen<ChatListState>() {
         }
         findViewById<Button>(R.id.log_in).setOnClickListener {
             startActivity(Intent(this, LoginActivity::class.java))
+        }
+        findViewById<Button>(R.id.log_in_instagram).setOnClickListener {
+            startActivity(LoginActivity.intent(this, "instagram"))
+        }
+        findViewById<Button>(R.id.add_instagram).setOnClickListener {
+            // Once: a second tap meanwhile would open the screen twice.
+            it.isEnabled = false
+            Engine.call(this, { Engine.addInstagram(applicationContext) }) { result ->
+                it.isEnabled = true
+                result.fold({ startActivity(LoginActivity.intent(this, "instagram")) }, ::showError)
+                refresh()
+            }
         }
         findViewById<Button>(R.id.log_in_telegram).setOnClickListener {
             startActivity(Intent(this, TelegramLoginActivity::class.java))
@@ -154,9 +169,19 @@ class ChatListActivity : Screen<ChatListState>() {
             }
         }
         val ready = inbox.sources.filterIsInstance<TelegramSource>().any { it.session.auth.auth == TgAuth.READY }
+        val instagram = inbox.sources.filterIsInstance<InstagramSource>().firstOrNull()?.let { source ->
+            val unfinished = Engine.pendingStepFor(source.network) != null
+            when {
+                source.state().stopped != "" -> null
+                unfinished -> "Continue login to Instagram"
+                !runCatching { source.api.loggedIn() }.getOrDefault(true) -> "Log in to Instagram"
+                else -> null
+            }
+        }
         return ChatListState(
             chats, labels, failures, inbox.source(network).state(), loggedIn, noHistory, accounts, free, others,
             telegramLogin = telegram, telegramReady = ready,
+            instagramAdded = InstagramAccount.added(applicationContext), instagramLogin = instagram,
         )
     }
 
@@ -192,6 +217,11 @@ class ChatListActivity : Screen<ChatListState>() {
                     },
                 )
             }
+        }
+        findViewById<Button>(R.id.add_instagram).visibility = if (data.instagramAdded) View.GONE else View.VISIBLE
+        findViewById<Button>(R.id.log_in_instagram).apply {
+            text = data.instagramLogin ?: "Log in to Instagram"
+            visibility = if (data.instagramLogin != null) View.VISIBLE else View.GONE
         }
         findViewById<Button>(R.id.log_in_telegram).apply {
             text = data.telegramLogin ?: "Log in to Telegram"
