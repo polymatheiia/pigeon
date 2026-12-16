@@ -94,6 +94,9 @@ type Connector struct {
 	// RequestPolicy decides which chats are message requests. Nil: the bridge's
 	// own message-request flag decides. Set it before the bridge starts.
 	RequestPolicy RequestPolicy
+	// SharePreviews stores a shared post or link as text only: its caption and
+	// its link, with no preview image. Set it before the bridge starts.
+	SharePreviews bool
 }
 
 func New(st *store.Store, me id.UserID, sink func(Event)) *Connector {
@@ -254,7 +257,7 @@ func (c *Connector) BatchSend(ctx context.Context, roomID id.RoomID, req *mautri
 			if i < len(extras) {
 				extra = extras[i]
 			}
-			err := c.storeMessage(ctx, roomID, evt.ID, evt.Sender, evt.Type, partID(extra), evt.Content.AsMessage(), evt.Timestamp, live)
+			err := c.storeMessage(ctx, roomID, evt.ID, evt.Sender, evt.Type, partID(extra), evt.Content.AsMessage(), evt.Content.Raw, evt.Timestamp, live)
 			if err != nil {
 				return nil, err
 			}
@@ -280,7 +283,7 @@ func partID(extra *bridgev2.MatrixSendExtra) networkid.PartID {
 
 // storeMessage stores a message. A live one, as opposed to history, leaves the
 // chat unread and notifies if it is new and from someone else.
-func (c *Connector) storeMessage(ctx context.Context, roomID id.RoomID, eventID id.EventID, sender id.UserID, eventType event.Type, part networkid.PartID, content *event.MessageEventContent, timestampMS int64, live bool) error {
+func (c *Connector) storeMessage(ctx context.Context, roomID id.RoomID, eventID id.EventID, sender id.UserID, eventType event.Type, part networkid.PartID, content *event.MessageEventContent, raw map[string]any, timestampMS int64, live bool) error {
 	name, err := c.profileName(ctx, sender)
 	if err != nil {
 		return err
@@ -288,15 +291,21 @@ func (c *Connector) storeMessage(ctx context.Context, roomID id.RoomID, eventID 
 	if timestampMS == 0 {
 		timestampMS = time.Now().UnixMilli()
 	}
+	body, media := content.Body, c.mediaOf(ctx, eventType, part, content)
+	if c.SharePreviews {
+		if text, share := shareText(raw, content.Body); share {
+			body, media = text, nil
+		}
+	}
 	inserted, err := c.st.UpsertMessage(ctx, store.Message{
 		ID:          string(eventID),
 		ChatID:      string(roomID),
 		SenderID:    string(sender),
 		SenderName:  name,
-		Body:        content.Body,
+		Body:        body,
 		TimestampMS: timestampMS,
 		FromMe:      sender == c.me,
-		Media:       c.mediaOf(ctx, eventType, part, content),
+		Media:       media,
 	})
 	if err != nil {
 		return fmt.Errorf("store message: %w", err)

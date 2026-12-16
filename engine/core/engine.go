@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/rs/zerolog"
 	"go.mau.fi/util/dbutil"
@@ -250,6 +251,7 @@ func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, error) {
 	matrix := localmatrix.New(e.st, owner, e.onEvent)
 	matrix.OnSendError = e.haltIfSendWarning
 	matrix.MediaDir = filepath.Join(e.cfg.DataDir, mediaDir)
+	matrix.SharePreviews = e.cfg.Profile != nil && e.cfg.Profile.SharePreviews
 	br := bridgev2.NewBridge("um", e.db, e.log, bridgeConfig(e.cfg.HistoryDelaySeconds, e.cfg.Profile), matrix, e.cfg.Network, commands.NewProcessor)
 	if e.requestsByPolicy() {
 		matrix.RequestPolicy = e.cfg.Profile.Requests(br)
@@ -340,11 +342,30 @@ func (e *Engine) Send(ctx context.Context, chatID, text string) (string, error) 
 	if err != nil {
 		return "", err
 	}
+	if err = e.checkLength(ctx, portal, text); err != nil {
+		return "", err
+	}
 	m := outgoing(newMessageID(), chatID, text)
 	if err = e.send(ctx, portal, m); err != nil {
 		return "", err
 	}
 	return m.ID, nil
+}
+
+// ErrTooLong means the text is longer than the chat takes. The library does not
+// check, and a network may count a refusal against the account.
+var ErrTooLong = errors.New("the message is too long for this chat")
+
+// checkLength refuses a text that the chat does not take.
+func (e *Engine) checkLength(ctx context.Context, portal *bridgev2.Portal, text string) error {
+	login, err := defaultLogin(ctx, portal.Bridge)
+	if err != nil {
+		return err
+	}
+	if limit := login.Client.GetCapabilities(ctx, portal).MaxTextLength; limit > 0 && utf8.RuneCountInString(text) > limit {
+		return fmt.Errorf("%w: at most %d characters", ErrTooLong, limit)
+	}
+	return nil
 }
 
 // ErrNotFailed means there is no failed send to try again.

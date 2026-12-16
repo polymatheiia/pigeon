@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
 
 	"go.mau.fi/mautrix-meta/pkg/messagix/loginerrors"
 	"go.mau.fi/mautrix-meta/pkg/messagix/securehistory"
@@ -28,6 +29,7 @@ type loginScript struct {
 	pinTries    int
 	attempts    int // PIN attempts left; zero means 3
 	cookieCalls int
+	cookieHeld  chan struct{}
 	userAgent   string
 	cookies     map[string]string
 }
@@ -52,6 +54,15 @@ func (n *Network) LogOnPIN(err error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.login.pinLog = err
+}
+
+// HoldCookies keeps the cookie step open until release is called.
+func (n *Network) HoldCookies() (release func()) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	held := make(chan struct{})
+	n.login.cookieHeld = held
+	return sync.OnceFunc(func() { close(held) })
 }
 
 // HoldPIN keeps the PIN step open until release is called.
@@ -85,7 +96,13 @@ func (n *Network) LoginRequest() (string, map[string]string) {
 }
 
 func (n *Network) CreateLogin(_ context.Context, user *bridgev2.User, flowID string) (bridgev2.LoginProcess, error) {
-	if flowID != "messenger" {
+	n.mu.Lock()
+	flow := n.variant.Flow
+	n.mu.Unlock()
+	if flow == "" {
+		flow = "messenger"
+	}
+	if flowID != flow {
 		return nil, bridgev2.ErrInvalidLoginFlowID
 	}
 	return &loginProcess{n: n, user: user}, nil
@@ -101,14 +118,31 @@ var _ bridgev2.LoginProcessCookies = (*loginProcess)(nil)
 var _ bridgev2.LoginProcessUserInput = (*loginProcess)(nil)
 
 func (p *loginProcess) Start(context.Context) (*bridgev2.LoginStep, error) {
+	p.n.mu.Lock()
+	names, domain := p.n.variant.Cookies, p.n.variant.CookieDomain
+	agent := UserAgent
+	if p.n.variant.NoUserAgent {
+		agent = ""
+	}
+	p.n.mu.Unlock()
+	if len(names) == 0 {
+		names = []string{"c_user", "xs"}
+	}
+	if domain == "" {
+		domain = "fake.test"
+	}
 	field := func(name string) bridgev2.LoginCookieField {
 		return bridgev2.LoginCookieField{
 			ID:       name,
 			Required: true,
 			Sources: []bridgev2.LoginCookieFieldSource{{
-				Type: bridgev2.LoginCookieTypeCookie, Name: name, CookieDomain: "fake.test",
+				Type: bridgev2.LoginCookieTypeCookie, Name: name, CookieDomain: domain,
 			}},
 		}
+	}
+	fields := make([]bridgev2.LoginCookieField, len(names))
+	for i, name := range names {
+		fields[i] = field(name)
 	}
 	return &bridgev2.LoginStep{
 		Type:         bridgev2.LoginStepTypeCookies,
@@ -116,8 +150,8 @@ func (p *loginProcess) Start(context.Context) (*bridgev2.LoginStep, error) {
 		Instructions: l10n.Unlocalized("Sign in"),
 		CookiesParams: &bridgev2.LoginCookiesParams{
 			URL:               "https://fake.test/",
-			UserAgent:         UserAgent,
-			Fields:            []bridgev2.LoginCookieField{field("c_user"), field("xs")},
+			UserAgent:         agent,
+			Fields:            fields,
 			WaitForURLPattern: "^https://fake\\.test/t/",
 		},
 	}, nil
@@ -132,8 +166,11 @@ func (p *loginProcess) SubmitCookies(ctx context.Context, cookies map[string]str
 	if req, ok := ctx.Value("fi.mau.provision.request").(*http.Request); ok {
 		p.n.login.userAgent = req.Header.Get("User-Agent")
 	}
-	err := p.n.login.cookieErr
+	err, held := p.n.login.cookieErr, p.n.login.cookieHeld
 	p.n.mu.Unlock()
+	if held != nil {
+		<-held
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -141,6 +178,12 @@ func (p *loginProcess) SubmitCookies(ctx context.Context, cookies map[string]str
 	p.login, err = p.user.NewLogin(ctx, &database.UserLogin{ID: loginID, RemoteName: "fake"}, nil)
 	if err != nil {
 		return nil, err
+	}
+	p.n.mu.Lock()
+	noHistory := p.n.variant.NoHistoryStep
+	p.n.mu.Unlock()
+	if noHistory {
+		return completeStep(), nil
 	}
 	return selectStep(), nil
 }

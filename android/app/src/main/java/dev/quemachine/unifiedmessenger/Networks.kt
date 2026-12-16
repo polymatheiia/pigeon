@@ -30,5 +30,6 @@ private fun telegramSource(app: Context, emit: (String) -> Unit): TelegramSource
 fun networkLabel(network: String): String = when (network) {
     "messenger" -> "Messenger"
     "telegram" -> "Telegram"
+    "instagram" -> "Instagram"
     else -> network.replaceFirstChar { it.uppercase() }
 }

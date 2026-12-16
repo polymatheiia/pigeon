@@ -159,9 +159,15 @@ func (c *client) ResolveIdentifier(_ context.Context, identifier string, createC
 	}
 	resp := &bridgev2.ResolveIdentifierResponse{UserID: networkid.UserID(identifier)}
 	if createChat {
+		c.n.mu.Lock()
+		direct := c.n.variant.DirectType
+		c.n.mu.Unlock()
+		if direct == 0 {
+			direct = table.ENCRYPTED_OVER_WA_ONE_TO_ONE
+		}
 		resp.Chat = &bridgev2.CreateChatResponse{
 			PortalKey:  networkid.PortalKey{ID: networkid.PortalID(identifier), Receiver: c.login.ID},
-			PortalInfo: c.chatInfo(table.ENCRYPTED_OVER_WA_ONE_TO_ONE, identifier),
+			PortalInfo: c.chatInfo(direct, identifier),
 		}
 	}
 	return resp, nil

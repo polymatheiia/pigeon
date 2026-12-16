@@ -32,9 +32,9 @@ object WhatsAppAccounts {
 class WhatsAppSource(
     val slot: String,
     /** The account's engine: linking it is done on the engine itself, as Messenger's is. */
-    val api: EngineApi,
+    override val api: EngineApi,
     private val labelOf: (() -> String)? = null,
-) : Source {
+) : Source, EngineBacked {
     override val network = slot
 
     /** "WhatsApp 1", and the number once the account is linked. */
