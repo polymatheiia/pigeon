@@ -95,6 +95,9 @@ interface Source {
     /** What a group here is not, said before it is made. */
     val groupNotice: String
 
+    /** What deleting a request does, said before it is deleted. */
+    val requestDeleteNote: String get() = "It is deleted on $label too."
+
     /** The largest file a chat here takes, as far as this network goes. The engine may allow less in some chats. */
     val maxFileBytes: Long
     fun markRead(chatID: String)
@@ -102,6 +105,12 @@ interface Source {
     fun deleteRequest(chatID: String)
     fun state(): SourceState
     fun reconnect()
+
+    /** Stops what the source runs in the background. */
+    fun close() {}
+
+    /** True while a screen of the app is shown, false once none is: for a network that shows the owner as online. */
+    fun foreground(on: Boolean) {}
 }
 
 /** Logging in stays on the engine. */

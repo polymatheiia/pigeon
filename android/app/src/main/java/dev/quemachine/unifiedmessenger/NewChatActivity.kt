@@ -61,7 +61,7 @@ internal class NewChat private constructor(val token: String, network: String) {
     /** The group may exist: asking again could make a second one. Only [makeAgain] lifts it. */
     val locked get() = groupMaybeCreated != 0L
 
-    var error: String? = if (groupMaybeCreated != 0L) MAYBE_CREATED_NOTICE else null
+    var error: String? = if (groupMaybeCreated != 0L) maybeCreatedNotice() else null
         private set
 
     var opened: Opened? = null
@@ -154,7 +154,8 @@ internal class NewChat private constructor(val token: String, network: String) {
                 if (cause.groupMaybeCreated()) {
                     // For the process, not for this screen: the owner may have left it by now.
                     groupMaybeCreated = System.currentTimeMillis()
-                    error = MAYBE_CREATED_NOTICE
+                    groupMaybeCreatedBy = networkLabel(network)
+                    error = maybeCreatedNotice()
                 } else {
                     error = cause.message ?: cause.toString()
                 }
@@ -196,8 +197,13 @@ internal class NewChat private constructor(val token: String, network: String) {
         var groupMaybeCreated = 0L
             private set
 
+        /** Whose group may exist, for the words of the notice. */
+        private var groupMaybeCreatedBy = "Messenger"
+
         const val MAYBE_CREATED_NOTICE = "Messenger may already have created this group. " +
             "Check your chat list before trying again. To make it again, use \"Make it again\" after checking."
+
+        fun maybeCreatedNotice() = MAYBE_CREATED_NOTICE.replaceFirst("Messenger", groupMaybeCreatedBy)
 
         fun find(token: String) = all[token]
 
@@ -208,6 +214,7 @@ internal class NewChat private constructor(val token: String, network: String) {
             all.clear()
             active = null
             groupMaybeCreated = 0L
+            groupMaybeCreatedBy = "Messenger"
         }
     }
 }
@@ -343,7 +350,7 @@ class NewChatActivity : Screen<NewChatState>() {
     /** True, with the reason on screen, if the network does not take requests. */
     private fun blocked(): Boolean {
         if (halted == "") return false
-        chat?.refuse("Stopped: $halted. Nothing is searched or made on ${accounts.firstOrNull { it.first == network }?.second ?: "Messenger"}.")
+        chat?.refuse("Stopped: $halted. Nothing is searched or made on ${accounts.firstOrNull { it.first == network }?.second ?: networkLabel(network)}.")
         return true
     }
 
