@@ -64,6 +64,9 @@ type Profile struct {
 	// LoginUserAgent is what a cookies step asks the web login to send as when the
 	// network names none, so that the login looks like the requests that follow.
 	LoginUserAgent string
+	// SharePreviews makes a shared post or link a text of its caption and link,
+	// with no preview image to fetch.
+	SharePreviews bool
 }
 
 // AccountError is an error after which nothing more may be sent, with the reason

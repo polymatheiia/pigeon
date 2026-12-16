@@ -251,6 +251,7 @@ func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, error) {
 	matrix := localmatrix.New(e.st, owner, e.onEvent)
 	matrix.OnSendError = e.haltIfSendWarning
 	matrix.MediaDir = filepath.Join(e.cfg.DataDir, mediaDir)
+	matrix.SharePreviews = e.cfg.Profile != nil && e.cfg.Profile.SharePreviews
 	br := bridgev2.NewBridge("um", e.db, e.log, bridgeConfig(e.cfg.HistoryDelaySeconds, e.cfg.Profile), matrix, e.cfg.Network, commands.NewProcessor)
 	if e.requestsByPolicy() {
 		matrix.RequestPolicy = e.cfg.Profile.Requests(br)
