@@ -23,7 +23,10 @@ VALUES = {"c_user": "100SECRET", "xs": "7%3ASECRETxs", "datr": "SECRETdatr"}
 FUTURE = 20_000_000_000_000_000  # microseconds from 1601, about the year 2234
 
 
-def make_db(path, rows, *, expires_utc=FUTURE, version=24, prefix=b"v10", password=b"peanuts"):
+IG_VALUES = {"sessionid": "SECRETsession", "csrftoken": "SECRETcsrf", "ds_user_id": "42"}
+
+
+def make_db(path, rows, *, expires_utc=FUTURE, version=24, prefix=b"v10", password=b"peanuts", host=".facebook.com"):
     """Write a cookie database laid out and encrypted as Chromium does it on Linux."""
     key = hashlib.pbkdf2_hmac("sha1", password, b"saltysalt", 1, 16)
     path = Path(path)
@@ -38,11 +41,11 @@ def make_db(path, rows, *, expires_utc=FUTURE, version=24, prefix=b"v10", passwo
     for name, value in rows.items():
         plain = value.encode()
         if version >= 24:
-            plain = hashlib.sha256(b".facebook.com").digest() + plain
+            plain = hashlib.sha256(host.encode()).digest() + plain
         pad = padding.PKCS7(128).padder()
         enc = Cipher(algorithms.AES(key), modes.CBC(b" " * 16)).encryptor()
         blob = prefix + enc.update(pad.update(plain) + pad.finalize()) + enc.finalize()
-        db.execute("INSERT INTO cookies VALUES ('.facebook.com', ?, '', ?, ?, '')", (name, blob, expires_utc))
+        db.execute("INSERT INTO cookies VALUES (?, ?, '', ?, ?, '')", (host, name, blob, expires_utc))
     db.commit()
     db.close()
 
@@ -332,3 +335,76 @@ def test_keyring_password_refuses_when_the_unlock_prompt_is_dismissed(monkeypatc
     monkeypatch.setitem(__import__("sys").modules, "secretstorage", Fake)
     with pytest.raises(mod.Refused, match="keyring"):
         mod.keyring_password()
+
+
+INSTAGRAM = mod.SITES["instagram"]
+
+
+def test_reads_instagram_cookies_and_not_facebooks(tmp_path):
+    make_db(tmp_path / "c", {**IG_VALUES, "mid": "SECRETmid", "other": "x"}, host=".instagram.com")
+    db = sqlite3.connect(tmp_path / "c")
+    db.execute("INSERT INTO cookies SELECT '.facebook.com', 'xs', value, encrypted_value, expires_utc, '' FROM cookies WHERE name = 'sessionid'")
+    db.commit()
+    db.close()
+    assert mod.read_cookies(tmp_path / "c", lambda: b"unused", INSTAGRAM) == {**IG_VALUES, "mid": "SECRETmid"}
+
+
+def test_instagram_optional_cookies_may_be_missing(tmp_path):
+    make_db(tmp_path / "c", IG_VALUES, host=".instagram.com")
+    assert mod.read_cookies(tmp_path / "c", lambda: b"unused", INSTAGRAM) == IG_VALUES
+
+
+def test_an_unusable_optional_cookie_is_left_out(tmp_path):
+    make_db(tmp_path / "c", IG_VALUES, host=".instagram.com")
+    make_db(tmp_path / "d", {"mid": "SECRETmid"}, host=".instagram.com", expires_utc=1)
+    db = sqlite3.connect(tmp_path / "c")
+    db.execute("ATTACH ? AS other", (str(tmp_path / "d"),))
+    db.execute("INSERT INTO cookies SELECT * FROM other.cookies")
+    db.commit()
+    db.close()
+    assert mod.read_cookies(tmp_path / "c", lambda: b"unused", INSTAGRAM) == IG_VALUES
+
+
+@pytest.mark.parametrize("rows, kwargs, says", [
+    ({"sessionid": "1", "ds_user_id": "2"}, {}, "csrftoken"),
+    (IG_VALUES, {"expires_utc": 1}, "Instagram in Chromium"),
+    (IG_VALUES, {"password": b"wrong", "prefix": b"v11"}, "decrypt"),
+])
+def test_refuses_bad_instagram_cookies(tmp_path, rows, kwargs, says):
+    make_db(tmp_path / "c", rows, host=".instagram.com", **kwargs)
+    with pytest.raises(mod.Refused, match=says) as e:
+        mod.read_cookies(tmp_path / "c", lambda: b"peanuts", INSTAGRAM)
+    assert "SECRET" not in str(e.value)
+
+
+def test_facebook_cookies_are_no_instagram_login(tmp_path):
+    make_db(tmp_path / "c", VALUES)
+    with pytest.raises(mod.Refused, match="sessionid"):
+        mod.read_cookies(tmp_path / "c", lambda: b"unused", INSTAGRAM)
+
+
+def test_main_sends_instagrams_session(tmp_path, monkeypatch, capsys):
+    make_db(tmp_path / "Default" / "Cookies", IG_VALUES, host=".instagram.com")
+    phone = Phone(b"ok\n")
+    run, commands = fake_adb(phone.port)
+    monkeypatch.setattr(mod.subprocess, "run", run)
+    monkeypatch.setattr(builtins, "input", lambda prompt: "012345")
+    assert mod.main(["--site", "instagram", "--profile", str(tmp_path)]) == 0
+    phone.close()
+    assert [json.loads(line) for line in phone.lines] == [IG_VALUES]
+    output = capsys.readouterr()
+    assert "SECRET" not in output.out + output.err
+
+
+def test_main_defaults_to_facebook(tmp_path, monkeypatch, capsys):
+    make_db(tmp_path / "Default" / "Cookies", IG_VALUES, host=".instagram.com")
+    run, commands = fake_adb()
+    monkeypatch.setattr(mod.subprocess, "run", run)
+    assert mod.main(["--profile", str(tmp_path)]) == 1
+    assert "facebook.com" in capsys.readouterr().err
+    assert not any("localabstract" in " ".join(c) for c in commands)
+
+
+def test_an_unknown_site_is_refused(tmp_path):
+    with pytest.raises(SystemExit):
+        mod.main(["--site", "twitter", "--profile", str(tmp_path)])
