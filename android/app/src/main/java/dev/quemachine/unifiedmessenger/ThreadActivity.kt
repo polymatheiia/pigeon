@@ -102,7 +102,7 @@ class ThreadActivity : Screen<ThreadState>() {
         findViewById<Button>(R.id.delete_request).setOnClickListener { confirmDelete() }
 
         media = MediaRows(this, key.network, ::showError, ::refresh, ::dropReplaced)
-        messages = MessageAdapter(this, media)
+        messages = MessageAdapter(this, media, ::openLink)
         list = findViewById(R.id.messages)
         list.adapter = messages
         loadOlderOnPullAtTop()
@@ -234,6 +234,7 @@ class ThreadActivity : Screen<ThreadState>() {
         chat = data.chat ?: return finish()
         label = data.label
         voice = data.voice
+        messages.shares = key.network == InstagramAccount.NETWORK
         findViewById<TextView>(R.id.via).apply {
             text = "via $label"
             visibility = View.VISIBLE
@@ -437,6 +438,15 @@ class ThreadActivity : Screen<ThreadState>() {
         display(shown)
     }
 
+    /** Opens a link the network's own app or site shows better than this one: nothing here fetches the page. */
+    private fun openLink(link: String) {
+        try {
+            startLink(this, Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link)).addCategory(Intent.CATEGORY_BROWSABLE))
+        } catch (e: android.content.ActivityNotFoundException) {
+            showError(IllegalStateException("No app can open this link"))
+        }
+    }
+
     private fun display(all: List<Message>) {
         shown = all.filter { it.id !in replaced }
         messages.setNotifyOnChange(false)
@@ -559,6 +569,9 @@ class ThreadActivity : Screen<ThreadState>() {
     }
 
     companion object {
+        /** Starts a link's screen. Tests put a hook here, so that nothing is launched. */
+        var startLink: (Context, Intent) -> Unit = { context, intent -> context.startActivity(intent) }
+
         private const val NETWORK = "network"
         private const val CHAT_ID = "chatID"
         private const val NAME = "name"
@@ -574,8 +587,12 @@ class ThreadActivity : Screen<ThreadState>() {
     }
 }
 
-private class MessageAdapter(context: Context, private val media: MediaRows) :
+private class MessageAdapter(context: Context, private val media: MediaRows, private val open: (String) -> Unit) :
     ArrayAdapter<Message>(context, R.layout.message) {
+    /** Whether the chat is on a network whose shared posts are links to its own site. */
+    var shares = false
+
+
     override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
         val view = (convertView ?: View.inflate(context, R.layout.message, null)) as LinearLayout
         val message = getItem(position)!!
@@ -588,6 +605,11 @@ private class MessageAdapter(context: Context, private val media: MediaRows) :
             text = message.body
             // A file's name is already shown with the file.
             visibility = if (message.media != null && (message.body.isEmpty() || message.body == message.media.name)) View.GONE else View.VISIBLE
+        }
+        view.findViewById<Button>(R.id.open_in_instagram).apply {
+            val link = if (shares) instagramLink(message.body) else null
+            visibility = if (link != null) View.VISIBLE else View.GONE
+            setOnClickListener { link?.let(open) }
         }
         view.findViewById<TextView>(R.id.status).apply {
             text = message.status

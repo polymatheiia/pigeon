@@ -79,3 +79,16 @@ fun openInstagramEngine(context: Context, listener: (String) -> Unit): EngineApi
 /** The source of the account, once it was added. Nothing opens for an account that was not. */
 fun instagramSources(context: Context): List<((String) -> Unit) -> Source> =
     if (InstagramAccount.added(context)) listOf(Engine.instagramFactory(context)) else emptyList()
+
+private val LINK = Regex("""https?://[^\s<>"'\])]+""", RegexOption.IGNORE_CASE)
+
+/**
+ * The first link in a message that is to a page of instagram.com (www or not, http or https), or null. A shared post
+ * or reel is text with such a link. Nothing else is taken for one: not another site whose name starts the same, nor a
+ * link of another kind.
+ */
+fun instagramLink(body: String): String? = LINK.findAll(body).map { it.value.trimEnd('.', ',', ';', ':', '!', '?') }.firstOrNull { link ->
+    val uri = android.net.Uri.parse(link)
+    val host = uri.host?.lowercase()?.trimEnd('.')
+    uri.userInfo == null && (host == "instagram.com" || host == "www.instagram.com")
+}
