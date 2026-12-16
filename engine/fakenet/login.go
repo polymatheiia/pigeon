@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
 
 	"go.mau.fi/mautrix-meta/pkg/messagix/loginerrors"
 	"go.mau.fi/mautrix-meta/pkg/messagix/securehistory"
@@ -28,6 +29,7 @@ type loginScript struct {
 	pinTries    int
 	attempts    int // PIN attempts left; zero means 3
 	cookieCalls int
+	cookieHeld  chan struct{}
 	userAgent   string
 	cookies     map[string]string
 }
@@ -52,6 +54,15 @@ func (n *Network) LogOnPIN(err error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.login.pinLog = err
+}
+
+// HoldCookies keeps the cookie step open until release is called.
+func (n *Network) HoldCookies() (release func()) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	held := make(chan struct{})
+	n.login.cookieHeld = held
+	return sync.OnceFunc(func() { close(held) })
 }
 
 // HoldPIN keeps the PIN step open until release is called.
@@ -155,8 +166,11 @@ func (p *loginProcess) SubmitCookies(ctx context.Context, cookies map[string]str
 	if req, ok := ctx.Value("fi.mau.provision.request").(*http.Request); ok {
 		p.n.login.userAgent = req.Header.Get("User-Agent")
 	}
-	err := p.n.login.cookieErr
+	err, held := p.n.login.cookieErr, p.n.login.cookieHeld
 	p.n.mu.Unlock()
+	if held != nil {
+		<-held
+	}
 	if err != nil {
 		return nil, err
 	}
