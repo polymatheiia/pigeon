@@ -58,6 +58,10 @@ interface EngineApi {
 
     /** When the engine will connect, in unix milliseconds, or 0. */
     fun waitingUntil(): Long
+
+    /** Records that a chat of a network the engine does not run (Telegram) is a person here. Groups have none. */
+    fun linkChat(network: String, chatID: String, isGroup: Boolean) {}
+    fun unlinkChat(network: String, chatID: String) {}
     fun close()
 }
 
@@ -98,5 +102,7 @@ class RealEngine(private val session: Session) : EngineApi {
     override fun reconnectable(): Boolean = session.reconnectable()
     override fun reconnect() = session.reconnect()
     override fun waitingUntil(): Long = session.waitingUntil()
+    override fun linkChat(network: String, chatID: String, isGroup: Boolean) = session.linkChat(network, chatID, isGroup)
+    override fun unlinkChat(network: String, chatID: String) = session.unlinkChat(network, chatID)
     override fun close() = session.close()
 }

@@ -33,6 +33,10 @@ class ChatListState(
     val freeSlot: String? = null,
     /** The networks beside Messenger, with why each is not connected if it is not. */
     val others: List<OtherState> = emptyList(),
+    /** What the Telegram login button says, or null when it is not shown. */
+    val telegramLogin: String? = null,
+    /** A Telegram account is logged in, so a chat can be made on it. */
+    val telegramReady: Boolean = false,
 )
 
 class OtherState(val network: String, val label: String, val state: SourceState)
@@ -85,6 +89,9 @@ class ChatListActivity : Screen<ChatListState>() {
         findViewById<Button>(R.id.log_in).setOnClickListener {
             startActivity(Intent(this, LoginActivity::class.java))
         }
+        findViewById<Button>(R.id.log_in_telegram).setOnClickListener {
+            startActivity(Intent(this, TelegramLoginActivity::class.java))
+        }
         findViewById<Button>(R.id.allow_background).setOnClickListener {
             startActivity(
                 Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")),
@@ -102,6 +109,9 @@ class ChatListActivity : Screen<ChatListState>() {
         }
         findViewById<Button>(R.id.new_chat).setOnClickListener {
             startActivity(Intent(this, NewChatActivity::class.java))
+        }
+        findViewById<Button>(R.id.new_chat_telegram).setOnClickListener {
+            startActivity(NewChatActivity.intent(this, "telegram"))
         }
         findViewById<Button>(R.id.show_log).setOnClickListener {
             startActivity(Intent(this, LogActivity::class.java))
@@ -135,7 +145,19 @@ class ChatListActivity : Screen<ChatListState>() {
         val others = inbox.sources.filter { it.network != network }.map { source ->
             OtherState(source.network, source.label, runCatching { source.state() }.getOrDefault(SourceState()))
         }
-        return ChatListState(chats, labels, failures, inbox.source(network).state(), loggedIn, noHistory, accounts, free, others)
+        val telegram = inbox.sources.filterIsInstance<TelegramSource>().firstOrNull()?.let { source ->
+            val stopped = source.state().stopped
+            when {
+                source.session.auth.auth == TgAuth.READY -> null
+                stopped != "" -> "Telegram stopped: $stopped. Log in again"
+                else -> "Log in to Telegram"
+            }
+        }
+        val ready = inbox.sources.filterIsInstance<TelegramSource>().any { it.session.auth.auth == TgAuth.READY }
+        return ChatListState(
+            chats, labels, failures, inbox.source(network).state(), loggedIn, noHistory, accounts, free, others,
+            telegramLogin = telegram, telegramReady = ready,
+        )
     }
 
     override fun show(data: ChatListState) {
@@ -171,6 +193,11 @@ class ChatListActivity : Screen<ChatListState>() {
                 )
             }
         }
+        findViewById<Button>(R.id.log_in_telegram).apply {
+            text = data.telegramLogin ?: "Log in to Telegram"
+            visibility = if (data.telegramLogin != null) View.VISIBLE else View.GONE
+        }
+        findViewById<View>(R.id.new_chat_telegram).visibility = if (data.telegramReady) View.VISIBLE else View.GONE
         val exempt = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
         findViewById<View>(R.id.allow_background).visibility = if (exempt) View.GONE else View.VISIBLE
         findViewById<TextView>(R.id.notice).visibility = if (data.noHistory) View.VISIBLE else View.GONE
