@@ -61,6 +61,9 @@ type Profile struct {
 	// request. Starting a chat with them asks the network, paced by the limits
 	// of lookups.
 	Lookup func(query string) (personID string, ok bool)
+	// LoginUserAgent is what a cookies step asks the web login to send as when the
+	// network names none, so that the login looks like the requests that follow.
+	LoginUserAgent string
 }
 
 // AccountError is an error after which nothing more may be sent, with the reason
@@ -126,6 +129,15 @@ func (e *Engine) stateHalt(evt localmatrix.Event) (code string, record, halt boo
 	}
 	return stateHalt(evt)
 }
+
+// DefaultStateHalt is Messenger's reading of a connection state, for a profile
+// that changes only some of it.
+func DefaultStateHalt(evt localmatrix.Event) (code string, record, halt bool) {
+	return stateHalt(evt)
+}
+
+// IsTransportFailure tells a connect error that says nothing about the account.
+func IsTransportFailure(goError string) bool { return isTransportFailure(goError) }
 
 // isTransportFailure tells a connect error that says nothing about the account,
 // such as being offline, from one that may.
