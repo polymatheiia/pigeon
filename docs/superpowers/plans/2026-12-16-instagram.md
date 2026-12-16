@@ -277,6 +277,17 @@ fun <T> callFor(context, network: String, work: (EngineApi) -> T, done: (Result<
 
 **Emulator:** `ANDROID_HOME=$HOME/Android/Sdk $ANDROID_HOME/emulator/emulator -avd um -port 5556 -no-window -no-audio -read-only -no-snapshot &`; wait with `ANDROID_SERIAL=emulator-5556 adb wait-for-device` and `getprop sys.boot_completed`. Stop with `adb -s emulator-5556 emu kill`. Never touch another device (the owner's phone is `100.64.0.1:5555`).
 
+## Where the build differs from this plan
+
+- Task 2: `fakenet` gained `DeliverConverted` (a part made by a function with the portal) beside `DeliverPart`; `fakeig` uses it. The ogg voice case of `CapabilitiesAreInstagrams` was dropped: whether the connector takes ogg depends on ffmpeg being installed on the machine running the test, so only the mp4 voice is asserted.
+- Task 2: nothing in bridgev2 or igconnector enforces the 1000 character limit (they only advertise `MaxTextLength`), so `core.Engine.Send` now refuses a text over the chat's advertised limit with `core.ErrTooLong`. This is engine-wide: Messenger (20000) and WhatsApp (65536) get the same check, with a test each.
+- Task 3: Instagram reads connection states as Messenger does (`core.DefaultStateHalt`, exported for this), plus one rule of its own: `dgw-main-stream-closed` stops the engine until Reconnect and records nothing. `core.Profile` gained `LoginUserAgent` (the cookie step carries the library's user agent, because the connector sends none) and `SharePreviews`.
+- Task 4: `fakenet` gained `HoldCookies` for the double-submit test.
+- Task 6: the connector lists photos, video, audio and voice for a web session and no generic file, so a document or an image format it does not take is refused before it is copied (`this chat takes no files`); the tests say so. The plan's `SendEachKind` covers the four kinds that are taken.
+- Task 7: the connector's exact text for a share was not observed (no real account): `shareText` takes the markup that the library's HTML-to-text conversion produces (bold, a markdown link or an autolink) out of the caption, removes the line that is only the share's own link, and appends the link cleaned (no query, fragment or credentials; http and https only). What a real share looks like is on the after-the-tasks list. The preview image part has no row.
+- Task 11: `Engine.pendingStep` stayed as Messenger's property over a per-network map, so no existing caller changed.
+- Task 12: `ThreadActivity.startLink` is the hook that tests use to see the intent of Open in Instagram.
+
 ## After the tasks: checks that need a real account (owner watching; not done here)
 
 Log in with cookies from the computer (`scripts/send-login.py --site instagram`) and see the chats the first inbox page brings; receive and send each of text, photo, video, voice (check it shows as a voice note), file, in a one-to-one chat and a group; confirm a stranger's message lands in Requests with no notification and that accept and delete work on Instagram; start a chat by searching a name; open a shared reel and see the text preview and that `Open in Instagram` opens the right post; confirm what the connector's own retries do when the network is down (10 attempts with back-off); confirm the official app's notifications are off for messages and on for calls; one week of use with no warning. Meta is one company: do this after Messenger's quiet weeks, not before.
