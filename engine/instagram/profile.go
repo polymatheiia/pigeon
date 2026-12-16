@@ -50,6 +50,8 @@ func Profile() *core.Profile {
 		RejectedSend:   func(err error) bool { return errors.Is(err, types.ErrContentUnavailable) },
 		NeverLeft:      neverLeft,
 		LoginUserAgent: useragent.UserAgent,
+		// A shared post, reel or story is its caption and link.
+		SharePreviews: true,
 	}
 }
 
