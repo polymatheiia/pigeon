@@ -26,12 +26,18 @@ func igParams(display, username string) igconnector.DisplaynameParams {
 type events struct {
 	mu   sync.Mutex
 	list []localmatrix.Event
+	// on, when set, sees each event as it is sunk.
+	on func(localmatrix.Event)
 }
 
 func (s *events) add(e localmatrix.Event) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.list = append(s.list, e)
+	on := s.on
+	s.mu.Unlock()
+	if on != nil {
+		on(e)
+	}
 }
 
 func (s *events) saw(match func(localmatrix.Event) bool) bool {
