@@ -85,7 +85,13 @@ func (n *Network) LoginRequest() (string, map[string]string) {
 }
 
 func (n *Network) CreateLogin(_ context.Context, user *bridgev2.User, flowID string) (bridgev2.LoginProcess, error) {
-	if flowID != "messenger" {
+	n.mu.Lock()
+	flow := n.variant.Flow
+	n.mu.Unlock()
+	if flow == "" {
+		flow = "messenger"
+	}
+	if flowID != flow {
 		return nil, bridgev2.ErrInvalidLoginFlowID
 	}
 	return &loginProcess{n: n, user: user}, nil
@@ -101,14 +107,31 @@ var _ bridgev2.LoginProcessCookies = (*loginProcess)(nil)
 var _ bridgev2.LoginProcessUserInput = (*loginProcess)(nil)
 
 func (p *loginProcess) Start(context.Context) (*bridgev2.LoginStep, error) {
+	p.n.mu.Lock()
+	names, domain := p.n.variant.Cookies, p.n.variant.CookieDomain
+	agent := UserAgent
+	if p.n.variant.NoUserAgent {
+		agent = ""
+	}
+	p.n.mu.Unlock()
+	if len(names) == 0 {
+		names = []string{"c_user", "xs"}
+	}
+	if domain == "" {
+		domain = "fake.test"
+	}
 	field := func(name string) bridgev2.LoginCookieField {
 		return bridgev2.LoginCookieField{
 			ID:       name,
 			Required: true,
 			Sources: []bridgev2.LoginCookieFieldSource{{
-				Type: bridgev2.LoginCookieTypeCookie, Name: name, CookieDomain: "fake.test",
+				Type: bridgev2.LoginCookieTypeCookie, Name: name, CookieDomain: domain,
 			}},
 		}
+	}
+	fields := make([]bridgev2.LoginCookieField, len(names))
+	for i, name := range names {
+		fields[i] = field(name)
 	}
 	return &bridgev2.LoginStep{
 		Type:         bridgev2.LoginStepTypeCookies,
@@ -116,8 +139,8 @@ func (p *loginProcess) Start(context.Context) (*bridgev2.LoginStep, error) {
 		Instructions: l10n.Unlocalized("Sign in"),
 		CookiesParams: &bridgev2.LoginCookiesParams{
 			URL:               "https://fake.test/",
-			UserAgent:         UserAgent,
-			Fields:            []bridgev2.LoginCookieField{field("c_user"), field("xs")},
+			UserAgent:         agent,
+			Fields:            fields,
 			WaitForURLPattern: "^https://fake\\.test/t/",
 		},
 	}, nil
@@ -141,6 +164,12 @@ func (p *loginProcess) SubmitCookies(ctx context.Context, cookies map[string]str
 	p.login, err = p.user.NewLogin(ctx, &database.UserLogin{ID: loginID, RemoteName: "fake"}, nil)
 	if err != nil {
 		return nil, err
+	}
+	p.n.mu.Lock()
+	noHistory := p.n.variant.NoHistoryStep
+	p.n.mu.Unlock()
+	if noHistory {
+		return completeStep(), nil
 	}
 	return selectStep(), nil
 }

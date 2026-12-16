@@ -59,6 +59,7 @@ type Network struct {
 	heldSends    chan struct{}
 	onCaps       func()
 	chats        chats
+	variant      Variant
 }
 
 // SentFile is a file as it reached the network.
@@ -78,6 +79,41 @@ var _ bridgev2.ReadReceiptHandlingNetworkAPI = (*client)(nil)
 var _ bridgev2.BackfillingNetworkAPI = (*client)(nil)
 var _ bridgev2.MessageRequestAcceptingNetworkAPI = (*client)(nil)
 var _ bridgev2.DeleteChatHandlingNetworkAPI = (*client)(nil)
+
+// Variant makes the fake answer as another Meta network does. The zero value is
+// Messenger.
+type Variant struct {
+	NetworkID, Display string
+	// General is what the network can do as a whole. Nil: as Messenger.
+	General func() *bridgev2.NetworkGeneralCapabilities
+	// Capabilities is what a chat takes. Nil: as Messenger's library.
+	Capabilities func(ctx context.Context, portal *bridgev2.Portal) *event.RoomFeatures
+	// Init runs the library's own start-up, which builds its lists of what a chat
+	// takes. Nil: Messenger's.
+	Init func(br *bridgev2.Bridge)
+	// Flow is the login flow's ID. Empty: "messenger".
+	Flow string
+	// Cookies are the cookie names the login asks for, all required, with the
+	// domain they live on. Empty: Messenger's two.
+	Cookies      []string
+	CookieDomain string
+	// NoHistoryStep ends the login once the cookies are in: the network has no
+	// encrypted history to restore.
+	NoHistoryStep bool
+	// NoUserAgent leaves the cookie step without a user agent, as Instagram's
+	// connector does.
+	NoUserAgent bool
+	// DirectType is the thread type of a one-to-one chat the owner starts. Zero:
+	// Messenger's encrypted one.
+	DirectType table.ThreadType
+}
+
+// SetVariant makes the fake another network. Call it before the engine opens.
+func (n *Network) SetVariant(v Variant) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.variant = v
+}
 
 func New() *Network {
 	return &Network{fetches: map[string]int{}, ended: map[string]bool{}, held: map[string]chan struct{}{}}
@@ -120,6 +156,37 @@ func (n *Network) deliver(chatID, msgID, text string, sender bridgev2.EventSende
 				Type:    event.EventMessage,
 				Content: &event.MessageEventContent{MsgType: event.MsgText, Body: body},
 			}}}, nil
+		},
+	})
+}
+
+// DeliverPart receives a message from someone else that the network's own
+// converter made: a part with its content and extra fields.
+func (n *Network) DeliverPart(chatID, msgID, senderID string, part *bridgev2.ConvertedMessagePart) {
+	n.DeliverConverted(chatID, msgID, senderID, func(context.Context, *bridgev2.Portal) (*bridgev2.ConvertedMessagePart, error) {
+		return part, nil
+	})
+}
+
+// DeliverConverted is DeliverPart for a part that needs the bridge to make it,
+// as a file does to name its URI.
+func (n *Network) DeliverConverted(chatID, msgID, senderID string, convert func(context.Context, *bridgev2.Portal) (*bridgev2.ConvertedMessagePart, error)) {
+	br := n.bridge()
+	br.QueueRemoteEvent(br.GetCachedUserLoginByID(loginID), &simplevent.Message[string]{
+		EventMeta: simplevent.EventMeta{
+			Type:         bridgev2.RemoteEventMessage,
+			PortalKey:    networkid.PortalKey{ID: networkid.PortalID(chatID), Receiver: loginID},
+			Sender:       bridgev2.EventSender{Sender: networkid.UserID(senderID)},
+			CreatePortal: true,
+			Timestamp:    time.Now(),
+		},
+		ID: networkid.MessageID(msgID),
+		ConvertMessageFunc: func(ctx context.Context, portal *bridgev2.Portal, _ bridgev2.MatrixAPI, _ string) (*bridgev2.ConvertedMessage, error) {
+			part, err := convert(ctx, portal)
+			if err != nil {
+				return nil, err
+			}
+			return &bridgev2.ConvertedMessage{Parts: []*bridgev2.ConvertedMessagePart{part}}, nil
 		},
 	})
 }
@@ -387,8 +454,15 @@ func (n *Network) bridge() *bridgev2.Bridge {
 }
 
 func (n *Network) Init(br *bridgev2.Bridge) {
+	n.mu.Lock()
+	initLibrary := n.variant.Init
+	n.mu.Unlock()
 	// Only the library's own start-up builds its lists of what a chat takes.
-	new(connector.MetaConnector).Init(br)
+	if initLibrary != nil {
+		initLibrary(br)
+	} else {
+		new(connector.MetaConnector).Init(br)
+	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.br = br
@@ -408,6 +482,11 @@ func (n *Network) FailStart(err error) {
 }
 
 func (n *Network) GetName() bridgev2.BridgeName {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if v := n.variant; v.NetworkID != "" {
+		return bridgev2.BridgeName{DisplayName: v.Display, NetworkID: v.NetworkID, BeeperBridgeType: v.NetworkID}
+	}
 	return bridgev2.BridgeName{DisplayName: "Fake", NetworkID: "fake", BeeperBridgeType: "fake"}
 }
 
@@ -419,6 +498,12 @@ func (n *Network) GetDBMetaTypes() database.MetaTypes {
 }
 
 func (n *Network) GetCapabilities() *bridgev2.NetworkGeneralCapabilities {
+	n.mu.Lock()
+	general := n.variant.General
+	n.mu.Unlock()
+	if general != nil {
+		return general()
+	}
 	// As mautrix-meta does.
 	return &bridgev2.NetworkGeneralCapabilities{ImplicitReadReceipts: true}
 }
@@ -489,10 +574,13 @@ func (c *client) GetUserInfo(_ context.Context, ghost *bridgev2.Ghost) (*bridgev
 // limits.
 func (c *client) GetCapabilities(ctx context.Context, portal *bridgev2.Portal) *event.RoomFeatures {
 	c.n.mu.Lock()
-	hook := c.n.onCaps
+	hook, caps := c.n.onCaps, c.n.variant.Capabilities
 	c.n.mu.Unlock()
 	if hook != nil {
 		hook()
+	}
+	if caps != nil {
+		return caps(ctx, portal)
 	}
 	return new(connector.MetaClient).GetCapabilities(ctx, portal)
 }
