@@ -1,5 +1,7 @@
 package dev.quemachine.unifiedmessenger
 
+import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.view.WindowManager
@@ -12,7 +14,13 @@ import dev.quemachine.unifiedmessenger.mobile.Mobile
 import org.json.JSONObject
 import java.io.IOException
 
-private const val FLOW = "facebook"
+private const val NETWORK = "network"
+
+/** The login flow of each network that logs in with cookies. */
+private fun flowOf(network: String) = when (network) {
+    "instagram" -> "instagram"
+    else -> "facebook"
+}
 
 /**
  * Opened only when the owner asks. No call here has a timeout of its own:
@@ -22,7 +30,14 @@ class LoginActivity : Screen<Unit>() {
     companion object {
         /** Who may send a login from a computer. Tests stand in for adb. */
         var allowSender: (Int) -> Boolean = ::isAdb
+
+        /** The login of a network: Messenger's when none is named. */
+        fun intent(context: Context, network: String): Intent =
+            Intent(context, LoginActivity::class.java).putExtra(NETWORK, network)
     }
+
+    /** The network that is logged in to. Its engine takes the steps, and its stop is the one shown. */
+    override val network get() = intent.getStringExtra(NETWORK) ?: "messenger"
 
     private lateinit var container: FrameLayout
     /** The socket a computer may send to while its code is on screen, and the step it answers. */
@@ -35,12 +50,12 @@ class LoginActivity : Screen<Unit>() {
         content(R.layout.login)
         container = findViewById(R.id.login_container)
 
-        val pending = Engine.pendingStep
+        val pending = Engine.pendingStepFor(network)
         if (pending != null) {
             showStep(pending)
         } else {
             LoginWeb.wipe(null)
-            step { it.startLogin(FLOW) }
+            step { it.startLogin(flowOf(network)) }
         }
     }
 
@@ -60,7 +75,7 @@ class LoginActivity : Screen<Unit>() {
 
     override fun show(data: Unit) {
         if (halted == "") return
-        Engine.pendingStep = null
+        Engine.pendingStepFor(network, null)
         stopComputer()
         closeWeb()
         container.removeAllViews()
@@ -71,15 +86,15 @@ class LoginActivity : Screen<Unit>() {
     private fun step(call: (EngineApi) -> String) {
         showError(null)
         showProgress("Working…")
-        Engine.call(this, { parseStep(call(it)) }) { result ->
+        Engine.callFor(this, network, { parseStep(call(it)) }) { result ->
             // Kept even if the screen is gone by now.
-            result.onSuccess { Engine.pendingStep = it.takeIf { step -> step.type == "user_input" } }
-            if (isDestroyed) return@call
+            result.onSuccess { Engine.pendingStepFor(network, it.takeIf { step -> step.type == "user_input" }) }
+            if (isDestroyed) return@callFor
             showProgress(null)
             result.fold(::showStep) {
                 showError(it)
                 // A refused answer leaves the login where it was.
-                Engine.pendingStep?.let(::showStep)
+                Engine.pendingStepFor(network)?.let(::showStep)
             }
             refresh()
         }
@@ -124,7 +139,7 @@ class LoginActivity : Screen<Unit>() {
         computerStep = step
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         show(
-            TextView(this).apply { text = "On the computer, run scripts/send-login.py and type this code:" },
+            TextView(this).apply { text = "On the computer, run $sender and type this code:" },
             TextView(this).apply {
                 id = R.id.login_code
                 text = login.code
@@ -135,6 +150,9 @@ class LoginActivity : Screen<Unit>() {
             button("Cancel") { showChoice(step) },
         )
     }
+
+    /** The command that sends this network's cookies. */
+    private val sender get() = if (network == "instagram") "scripts/send-login.py --site instagram" else "scripts/send-login.py"
 
     private fun receive(step: Step, result: Result<Map<String, String>>) {
         result.fold(
