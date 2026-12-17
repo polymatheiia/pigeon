@@ -35,12 +35,26 @@ func randomEventID() id.EventID {
 func (i *intent) SendMessage(ctx context.Context, roomID id.RoomID, eventType event.Type, content *event.Content, extra *bridgev2.MatrixSendExtra) (*mautrix.RespSendEvent, error) {
 	resp := &mautrix.RespSendEvent{EventID: randomEventID()}
 	switch eventType {
+	case event.EventReaction:
+		var timestampMS int64
+		if extra != nil && !extra.Timestamp.IsZero() {
+			timestampMS = extra.Timestamp.UnixMilli()
+		}
+		if err := i.c.storeReaction(ctx, roomID, resp.EventID, i.mxid, content.Parsed, timestampMS, true); err != nil {
+			return nil, err
+		}
 	case event.EventRedaction:
 		redaction, ok := content.Parsed.(*event.RedactionEventContent)
 		if !ok {
 			return nil, fmt.Errorf("redaction without redaction content")
 		}
-		paths, err := i.c.st.DeleteMessage(ctx, string(redaction.Redacts))
+		if reaction, found, err := i.c.st.RemoveReaction(ctx, string(redaction.Redacts)); err != nil {
+			return nil, fmt.Errorf("remove reaction: %w", err)
+		} else if found {
+			i.c.sink(Event{Type: "reaction", ChatID: reaction.ChatID, MessageID: reaction.MessageID})
+			return resp, nil
+		}
+		paths, err := i.c.unsend(ctx, string(redaction.Redacts))
 		if err != nil {
 			return nil, fmt.Errorf("delete message: %w", err)
 		}
@@ -52,13 +66,24 @@ func (i *intent) SendMessage(ctx context.Context, roomID id.RoomID, eventType ev
 	case event.EventMessage, event.EventSticker:
 		message := content.AsMessage()
 		if target := message.RelatesTo.GetReplaceID(); target != "" && message.NewContent != nil {
+			old, _, err := i.c.st.Message(ctx, string(target))
+			if err != nil {
+				return nil, fmt.Errorf("read message: %w", err)
+			}
 			if err := i.c.st.EditMessage(ctx, string(target), message.NewContent.Body); err != nil {
 				return nil, fmt.Errorf("edit message: %w", err)
 			}
 			// A message decrypted late arrives as an edit of its notice.
+			decrypted := false
 			if media := i.c.mediaOf(ctx, eventType, partID(extra), message.NewContent); media != nil {
 				if err := i.c.st.AddMedia(ctx, string(target), *media); err != nil {
 					return nil, fmt.Errorf("add media: %w", err)
+				}
+				decrypted = old.Media == nil
+			}
+			if !decrypted && !old.Unsent && old.Body != message.NewContent.Body {
+				if err := i.c.st.MarkEdited(ctx, string(target)); err != nil {
+					return nil, fmt.Errorf("mark edited: %w", err)
 				}
 			}
 			i.c.sink(Event{Type: "message", ChatID: string(roomID), MessageID: string(target)})
@@ -77,7 +102,6 @@ func (i *intent) SendMessage(ctx context.Context, roomID id.RoomID, eventType ev
 			return nil, err
 		}
 	}
-	// Reactions and other events are not kept in this milestone.
 	return resp, nil
 }
 

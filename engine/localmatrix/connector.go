@@ -49,7 +49,7 @@ const (
 
 // Event tells the app that something changed. It never carries message text.
 type Event struct {
-	Type      string `json:"type"` // chat|message|read|send_status|state
+	Type      string `json:"type"` // chat|message|reaction|read|send_status|state
 	ChatID    string `json:"chatID"`
 	MessageID string `json:"messageID"`
 	Status    string `json:"status"`
@@ -59,6 +59,9 @@ type Event struct {
 	Network string `json:"network,omitempty"`
 	// Notify marks a message event that is new to the owner.
 	Notify bool `json:"notify,omitempty"`
+	// Emoji and Name are, in a reaction event, the reaction and who made it.
+	Emoji string `json:"emoji,omitempty"`
+	Name  string `json:"name,omitempty"`
 	// GoError is the error behind a state. It can hold URLs, so the app does
 	// not get it.
 	GoError string `json:"-"`
@@ -97,6 +100,10 @@ type Connector struct {
 	// SharePreviews stores a shared post or link as text only: its caption and
 	// its link, with no preview image. Set it before the bridge starts.
 	SharePreviews bool
+	// UnsendLine keeps a line where a message was unsent, as Messenger and
+	// WhatsApp do. Otherwise it is removed with no line. Set it before the
+	// bridge starts.
+	UnsendLine bool
 }
 
 func New(st *store.Store, me id.UserID, sink func(Event)) *Connector {
@@ -252,6 +259,11 @@ func (c *Connector) BatchSend(ctx context.Context, roomID id.RoomID, req *mautri
 	live := req.Forward && req.SendNotification
 	var last id.EventID
 	for i, evt := range req.Events {
+		if evt.Type == event.EventReaction {
+			if err := c.storeReaction(ctx, roomID, evt.ID, evt.Sender, evt.Content.Parsed, evt.Timestamp, live); err != nil {
+				return nil, err
+			}
+		}
 		if evt.Type == event.EventMessage || evt.Type == event.EventSticker {
 			var extra *bridgev2.MatrixSendExtra
 			if i < len(extras) {
@@ -309,6 +321,11 @@ func (c *Connector) storeMessage(ctx context.Context, roomID id.RoomID, eventID 
 	})
 	if err != nil {
 		return fmt.Errorf("store message: %w", err)
+	}
+	if target := content.RelatesTo.GetReplyTo(); target != "" {
+		if err = c.st.SetReplyTo(ctx, string(eventID), string(target)); err != nil {
+			return fmt.Errorf("store reply: %w", err)
+		}
 	}
 	// A send that ended "unknown" may have arrived: its echo is that message, not a second one.
 	if inserted && sender == c.me && eventType == event.EventMessage && content.MsgType == event.MsgText {
