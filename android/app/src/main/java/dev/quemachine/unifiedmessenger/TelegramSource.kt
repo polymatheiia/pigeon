@@ -48,6 +48,8 @@ class TelegramSource(
     private val wrote = HashSet<Long>()
     private val probed = HashSet<Long>()
     private val linked = HashSet<Long>()
+    /** Chats that Telegram says hold scheduled messages. */
+    private val withScheduled = HashSet<Long>()
     private var accepted: Set<Long> = readAccepted()
     private val afterwards = ArrayList<() -> Unit>()
     private val opened = HashSet<Long>()
@@ -421,6 +423,139 @@ class TelegramSource(
         return ids.mapNotNull { id -> userOf(id)?.takeIf { !it.bot && it.id != session.myID }?.let { Person(it.id.toString(), it.name) } }
     }
 
+    // Search and scheduled messages. Telegram keeps its scheduled messages and sends them with the phone off.
+
+    /**
+     * Chats by name, and messages by text, caption or file name, from the phone and from Telegram's servers.
+     * Channels and archived chats are included, message requests are not.
+     */
+    override fun searchMessages(query: String): List<SearchHit> {
+        val text = query.trim()
+        if (text.isEmpty()) return emptyList()
+        val hits = LinkedHashMap<String, SearchHit>()
+        val found = session.td.call(obj("searchChats", "query" to text, "limit" to SEARCH_LIMIT)).optJSONArray("chat_ids")
+        for (i in 0 until (found?.length() ?: 0)) {
+            val chat = locked { chats[found!!.optLong(i)] } ?: continue
+            if (locked { shown[chat.id]?.request == true }) continue
+            val key = ChatKey(network, chat.id.toString())
+            hits["chat:${chat.id}"] = SearchHit(key, chat.title, chat.kind != TgKind.PRIVATE, "", chat.preview, chat.lastMS, chat.lastOutgoing)
+        }
+        for (list in listOf("chatListMain", "chatListArchive")) {
+            val answer = session.td.call(
+                obj(
+                    "searchMessages", "chat_list" to obj(list), "query" to text, "offset" to "",
+                    "limit" to SEARCH_LIMIT, "min_date" to 0, "max_date" to 0,
+                ),
+            )
+            val messages = answer.optJSONArray("messages") ?: continue
+            for (i in 0 until messages.length()) {
+                val raw = messages.optJSONObject(i) ?: continue
+                val chat = locked { chats[raw.optLong("chat_id")] } ?: continue
+                if (locked { shown[chat.id]?.request == true }) continue
+                val message = tgMessage(raw, "")
+                val shownText = message.body.ifEmpty { message.media?.name.orEmpty() }
+                hits["message:${message.id}"] = SearchHit(
+                    ChatKey(network, chat.id.toString()), chat.title, chat.kind != TgKind.PRIVATE,
+                    message.id, shownText, message.timestampMS, message.fromMe,
+                )
+            }
+        }
+        return hits.values.sortedByDescending { it.timestampMS }
+    }
+
+    override val schedules get() = true
+
+    /** Writes the message now and has Telegram send it at [atMS]. A time Telegram would refuse is refused here. */
+    override fun schedule(chatID: String, text: String, atMS: Long): ScheduledMessage {
+        val chat = chatNumber(chatID)
+        mayWriteTo(chat)
+        if (text.isBlank()) throw IllegalArgumentException("There is nothing to send")
+        mayScheduleAt(atMS)
+        val sent = session.td.call(
+            obj(
+                "sendMessage",
+                "chat_id" to chat,
+                "options" to sendAt(atMS),
+                "input_message_content" to textContent(text),
+            ),
+        )
+        locked { withScheduled.add(chat) }
+        return ScheduledMessage(ChatKey(network, chatID), tgMessageID(chat, sent.optLong("id")), text, atMS, ScheduleState.SCHEDULED)
+    }
+
+    private fun mayScheduleAt(atMS: Long) {
+        if (atMS - System.currentTimeMillis() < MIN_SCHEDULE_MS) throw IllegalArgumentException("Telegram needs a time a little further on")
+    }
+
+    private fun sendAt(atMS: Long) = obj(
+        "messageSendOptions",
+        "scheduling_state" to obj("messageSchedulingStateSendAtDate", "send_date" to (atMS / 1000).toInt()),
+    )
+
+    private fun textContent(text: String) = obj(
+        "inputMessageText",
+        "text" to obj("formattedText", "text" to text, "entities" to emptyList<Any>()),
+        "clear_draft" to false,
+    )
+
+    /** Every chat Telegram says has scheduled messages, soonest first. */
+    override fun scheduled(): List<ScheduledMessage> {
+        val found = mutableListOf<ScheduledMessage>()
+        for (chat in locked { withScheduled.toList() }) {
+            val messages = try {
+                session.td.call(obj("getChatScheduledMessages", "chat_id" to chat)).optJSONArray("messages")
+            } catch (e: TdError) {
+                continue
+            }
+            if (messages == null || messages.length() == 0) {
+                locked { withScheduled.remove(chat) }
+                continue
+            }
+            for (i in 0 until messages.length()) {
+                val raw = messages.optJSONObject(i) ?: continue
+                val at = raw.optJSONObject("scheduling_state")?.optLong("send_date")?.times(1000) ?: 0L
+                found += ScheduledMessage(
+                    ChatKey(network, chat.toString()), tgMessageID(chat, raw.optLong("id")), tgBody(raw.optJSONObject("content")),
+                    at, ScheduleState.SCHEDULED,
+                )
+            }
+        }
+        return found.sortedBy { it.sendAtMS }
+    }
+
+    private fun scheduledMessage(id: String): Pair<Long, Long> =
+        parseTgMessageID(id) ?: throw IllegalArgumentException("Not a Telegram message")
+
+    override fun editScheduled(id: String, text: String) {
+        val (chat, number) = scheduledMessage(id)
+        if (text.isBlank()) throw IllegalArgumentException("There is nothing to send")
+        session.td.call(obj("editMessageText", "chat_id" to chat, "message_id" to number, "input_message_content" to textContent(text)))
+    }
+
+    override fun moveScheduled(id: String, atMS: Long) {
+        val (chat, number) = scheduledMessage(id)
+        mayScheduleAt(atMS)
+        session.td.call(
+            obj(
+                "editMessageSchedulingState", "chat_id" to chat, "message_id" to number,
+                "scheduling_state" to sendAt(atMS).getJSONObject("scheduling_state"),
+            ),
+        )
+    }
+
+    override fun cancelScheduled(id: String) {
+        val (chat, number) = scheduledMessage(id)
+        session.td.call(obj("deleteMessages", "chat_id" to chat, "message_ids" to listOf(number), "revoke" to true))
+    }
+
+    /** Without a scheduling state Telegram sends the message at once. Asked once: a second ask finds nothing to send. */
+    override fun sendScheduledNow(id: String): String {
+        val (chat, number) = scheduledMessage(id)
+        mayWriteTo(chat)
+        session.td.call(obj("editMessageSchedulingState", "chat_id" to chat, "message_id" to number))
+        return id
+    }
+
     /** The user, from what is known or from TDLib. */
     private fun userOf(id: Long): TgUser? {
         locked { users[id] }?.let { return it }
@@ -532,7 +667,12 @@ class TelegramSource(
             "updateNewChat" -> update.optJSONObject("chat")?.let { json ->
                 val chat = tgChat(json)
                 chats[chat.id] = chat
+                if (json.optBoolean("has_scheduled_messages")) withScheduled.add(chat.id)
                 recompute(chat.id)
+            }
+            "updateChatHasScheduledMessages" -> {
+                val id = update.optLong("chat_id")
+                if (update.optBoolean("has_scheduled_messages")) withScheduled.add(id) else withScheduled.remove(id)
             }
             "updateChatLastMessage" -> change(update) {
                 it.withLastMessage(update.optJSONObject("last_message")).copy(mainOrder = mainOrder(update.optJSONArray("positions")))
@@ -1027,6 +1167,9 @@ class TelegramSource(
         const val MAX_PAGES = 100_000
         const val MAX_GONE = 100
         const val SEARCH_LIMIT = 20
+
+        /** Telegram refuses a scheduled time that is nearer than this. */
+        const val MIN_SCHEDULE_MS = 15_000L
         const val OUTBOX = "outbox"
         const val OUTBOX_DAYS = 7L
         const val UNAVAILABLE = "Unavailable"

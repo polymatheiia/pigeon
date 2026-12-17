@@ -196,6 +196,13 @@ class ScheduledTest {
         launch<ScheduledActivity>().use { shows("Nothing is scheduled.") }
     }
 
+    /** Taps the row until its menu shows: a tap during a reload can land on nothing. */
+    private fun openRow(text: String, item: String) = eventually {
+        val menu = runCatching { onView(withText(item)).check(matches(isDisplayed())) }.isSuccess
+        if (!menu) onView(withText(containsString(text))).perform(click())
+        onView(withText(item)).check(matches(isDisplayed()))
+    }
+
     @Test
     fun aMessageCanBeEditedMovedSentNowAndDeleted() {
         row("a", "c1", "edit me", System.currentTimeMillis() + 3_600_000)
@@ -204,8 +211,7 @@ class ScheduledTest {
         row("d", "c1", "delete me", System.currentTimeMillis() + 3_900_000)
         useFake(fake)
         launch<ScheduledActivity>().use {
-            eventually { onView(withText(containsString("edit me"))).perform(click()) }
-            shows("Edit")
+            openRow("edit me", "Edit")
             onView(withText("Edit")).perform(click())
             onView(androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom(android.widget.EditText::class.java))
                 .perform(replaceText("edited"))
@@ -213,18 +219,15 @@ class ScheduledTest {
             eventually { assertEquals("edited", fake.scheduledRows.first { it.getString("id") == "a" }.getString("body")) }
 
             chosenTime += 5_000_000
-            eventually { onView(withText(containsString("move me"))).perform(click()) }
-            shows("Move")
+            openRow("move me", "Move")
             onView(withText("Move")).perform(click())
             eventually { assertEquals(chosenTime, fake.scheduledRows.first { it.getString("id") == "b" }.getLong("sendAtMS")) }
 
-            eventually { onView(withText(containsString("send me"))).perform(click()) }
-            shows("Send now")
+            openRow("send me", "Send now")
             onView(withText("Send now")).perform(click())
             eventually { assertEquals(listOf("send me"), fake.scheduledSent) }
 
-            eventually { onView(withText(containsString("delete me"))).perform(click()) }
-            shows("Delete")
+            openRow("delete me", "Delete")
             onView(withText("Delete")).perform(click())
             eventually { assertEquals(listOf("a", "b"), fake.scheduledRows.map { it.getString("id") }) }
         }
