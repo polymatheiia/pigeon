@@ -29,7 +29,9 @@ func OpenDB(path string, key []byte) (*dbutil.Database, error) {
 			"&_pragma=busy_timeout(10000)" +
 			"&_pragma=journal_mode(wal)" +
 			"&_pragma=foreign_keys(on)" +
-			"&_pragma=temp_store(memory)",
+			"&_pragma=temp_store(memory)" +
+			// An unsent message's text must not stay in a free page.
+			"&_pragma=secure_delete(on)",
 	}
 	db, err := dbutil.NewWithDialect(uri.String(), "sqlite3")
 	if err != nil {
