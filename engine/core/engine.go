@@ -252,6 +252,7 @@ func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, error) {
 	matrix.OnSendError = e.haltIfSendWarning
 	matrix.MediaDir = filepath.Join(e.cfg.DataDir, mediaDir)
 	matrix.SharePreviews = e.cfg.Profile != nil && e.cfg.Profile.SharePreviews
+	matrix.UnsendLine = e.cfg.Profile == nil || !e.cfg.Profile.RemoveUnsent
 	br := bridgev2.NewBridge("um", e.db, e.log, bridgeConfig(e.cfg.HistoryDelaySeconds, e.cfg.Profile), matrix, e.cfg.Network, commands.NewProcessor)
 	if e.requestsByPolicy() {
 		matrix.RequestPolicy = e.cfg.Profile.Requests(br)
@@ -318,7 +319,11 @@ func (e *Engine) Messages(ctx context.Context, chatID string, beforeMS int64, be
 	if beforeMS <= 0 {
 		beforeMS = math.MaxInt64
 	}
-	return e.st.Messages(ctx, chatID, beforeMS, beforeID, pageSize)
+	page, err := e.st.Messages(ctx, chatID, beforeMS, beforeID, pageSize)
+	if err != nil {
+		return nil, err
+	}
+	return e.annotate(ctx, page)
 }
 
 func (e *Engine) portal(ctx context.Context, chatID string) (*bridgev2.Portal, error) {
@@ -392,6 +397,9 @@ func (e *Engine) Retry(ctx context.Context, messageID string) (string, error) {
 	}
 	m := outgoing(newMessageID(), failed.ChatID, failed.Body)
 	m.Media = failed.Media
+	if quoted, err := e.st.Annotate(ctx, []store.Message{failed}); err == nil && quoted[0].ReplyTo != nil {
+		m.ReplyTo = &store.Quote{MessageID: quoted[0].ReplyTo.MessageID}
+	}
 	// Of two retries only one gets the message, and only that one sends.
 	claimed, err := e.st.ReplaceFailed(ctx, messageID, m.ID, m.TimestampMS)
 	if err != nil {

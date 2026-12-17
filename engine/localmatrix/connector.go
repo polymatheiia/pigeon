@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -104,6 +105,9 @@ type Connector struct {
 	// WhatsApp do. Otherwise it is removed with no line. Set it before the
 	// bridge starts.
 	UnsendLine bool
+
+	waitMu  sync.Mutex
+	waiting map[string]chan error // by event ID: who waits for the network's answer
 }
 
 func New(st *store.Store, me id.UserID, sink func(Event)) *Connector {
@@ -235,6 +239,9 @@ func (c *Connector) SendMessageStatus(ctx context.Context, ms *bridgev2.MessageS
 	if ms.InternalError != nil && c.OnSendError != nil {
 		// Deferred, so that the message is marked before the engine reacts.
 		defer c.OnSendError(ms.InternalError)
+	}
+	if ms.Status != event.MessageStatusPending {
+		c.answer(string(evt.SourceEventID), ms)
 	}
 	if evt.EventType != event.EventMessage || ms.Status == event.MessageStatusPending {
 		return

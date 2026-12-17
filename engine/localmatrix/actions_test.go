@@ -228,3 +228,14 @@ func TestAnUnsendRemovesTheCachedFile(t *testing.T) {
 	f.redact(t, f.c.GhostIntent("42"), roomID, first, nil)
 	require.Nil(t, f.annotated(t, roomID)[0].Media)
 }
+
+func TestAMessageThatRanOutIsRemovedWithNoLineEvenWhereUnsendsLeaveOne(t *testing.T) {
+	f := setup(t)
+	f.c.UnsendLine = true
+	roomID := f.room(t)
+	first := send(t, f.c.GhostIntent("42"), roomID, textContent("fleeting"), nil)
+	_, err := f.c.BotIntent().SendMessage(context.Background(), roomID, event.EventRedaction,
+		&event.Content{Parsed: &event.RedactionEventContent{Redacts: first, Reason: "Message disappeared"}}, nil)
+	require.NoError(t, err)
+	require.Empty(t, f.messages(t, roomID))
+}

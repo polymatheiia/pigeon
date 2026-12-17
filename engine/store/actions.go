@@ -42,6 +42,17 @@ type Quote struct {
 	Missing bool `json:"missing,omitempty"`
 }
 
+// Allowed is what can be done with a message now. The network decides: the
+// screen offers only these.
+type Allowed struct {
+	React  bool `json:"react"`
+	Reply  bool `json:"reply"`
+	Edit   bool `json:"edit"`
+	Unsend bool `json:"unsend"`
+	// Emoji are the only reactions the chat takes. Empty: any.
+	Emoji []string `json:"emoji,omitempty"`
+}
+
 // quoteLength is the most characters of the original a quote shows.
 const quoteLength = 200
 
@@ -220,7 +231,9 @@ func (s *Store) Annotate(ctx context.Context, messages []Message) ([]Message, er
 		r := &m.Reactions[at]
 		r.Count++
 		r.Mine = r.Mine || mine
-		r.Names = append(r.Names, name)
+		if name != "" {
+			r.Names = append(r.Names, name)
+		}
 	}
 	return messages, rrows.Err()
 }
