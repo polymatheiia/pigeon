@@ -23,6 +23,13 @@ interface EngineApi {
     fun send(chatID: String, text: String): String
     fun markRead(chatID: String)
 
+    /** Message actions: each returns once the network answered and throws with the reason if it did not. */
+    fun react(messageID: String, emoji: String)
+    fun unreact(messageID: String, emoji: String)
+    fun reply(messageID: String, text: String): String
+    fun edit(messageID: String, text: String)
+    fun unsend(messageID: String)
+
     /**
      * Returns once the file is copied and the message queued, pending; the upload runs after that.
      * The three numbers are 0 where the app does not know them.
@@ -78,6 +85,11 @@ class RealEngine(private val session: Session) : EngineApi {
     override fun messages(chatID: String, beforeMS: Long, beforeID: String): String = session.messages(chatID, beforeMS, beforeID)
     override fun send(chatID: String, text: String): String = session.send(chatID, text)
     override fun markRead(chatID: String) = session.markRead(chatID)
+    override fun react(messageID: String, emoji: String) = session.react(messageID, emoji)
+    override fun unreact(messageID: String, emoji: String) = session.unreact(messageID, emoji)
+    override fun reply(messageID: String, text: String): String = session.reply(messageID, text)
+    override fun edit(messageID: String, text: String) = session.edit(messageID, text)
+    override fun unsend(messageID: String) = session.unsend(messageID)
     override fun sendFile(
         chatID: String,
         path: String,

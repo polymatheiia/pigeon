@@ -15,7 +15,16 @@ fun Throwable.groupMaybeCreated() = message?.startsWith(GROUP_MAYBE_CREATED) == 
 data class SourceState(val stopped: String = "", val reconnectable: Boolean = false, val waitingUntilMS: Long = 0)
 
 /** Something changed. It never carries message text. */
-data class SourceEvent(val type: String, val key: ChatKey, val messageID: String, val notify: Boolean, val status: String)
+data class SourceEvent(
+    val type: String,
+    val key: ChatKey,
+    val messageID: String,
+    val notify: Boolean,
+    val status: String,
+    /** In a "reaction" event: the emoji and who reacted. */
+    val emoji: String = "",
+    val name: String = "",
+)
 
 /** The Go engine names no network: its events are Messenger's. */
 fun parseEvent(json: String): SourceEvent = JSONObject(json).let {
@@ -25,6 +34,8 @@ fun parseEvent(json: String): SourceEvent = JSONObject(json).let {
         it.optString("messageID"),
         it.optBoolean("notify"),
         it.optString("status"),
+        it.optString("emoji"),
+        it.optString("name"),
     )
 }
 
@@ -54,6 +65,17 @@ interface Source {
 
     /** Returns the sent message's ID. */
     fun send(chatID: String, text: String): String
+
+    /**
+     * Message actions. Each returns once the network answered, and throws with the reason if it did not: nothing has
+     * changed then. [reply] returns the new message's ID, as [send] does. What the network allows on a message is in
+     * [Message.actions]; a network that cannot do one of these refuses it.
+     */
+    fun react(messageID: String, emoji: String): Unit = throw UnsupportedOperationException("Reactions are not supported here")
+    fun unreact(messageID: String, emoji: String): Unit = throw UnsupportedOperationException("Reactions are not supported here")
+    fun reply(messageID: String, text: String): String = throw UnsupportedOperationException("Replies are not supported here")
+    fun edit(messageID: String, text: String): Unit = throw UnsupportedOperationException("Editing is not supported here")
+    fun unsend(messageID: String): Unit = throw UnsupportedOperationException("Unsending is not supported here")
 
     /**
      * Sends the file at path once and returns the sent message's ID. It returns once the
@@ -121,6 +143,11 @@ class MessengerSource(private val api: EngineApi) : Source {
     override fun messages(chatID: String, beforeMS: Long, beforeID: String) = parseMessages(api.messages(chatID, beforeMS, beforeID))
     override fun loadOlder(chatID: String) = api.loadOlder(chatID)
     override fun send(chatID: String, text: String) = api.send(chatID, text)
+    override fun react(messageID: String, emoji: String) = api.react(messageID, emoji)
+    override fun unreact(messageID: String, emoji: String) = api.unreact(messageID, emoji)
+    override fun reply(messageID: String, text: String) = api.reply(messageID, text)
+    override fun edit(messageID: String, text: String) = api.edit(messageID, text)
+    override fun unsend(messageID: String) = api.unsend(messageID)
     override fun sendFile(
         chatID: String,
         path: String,
