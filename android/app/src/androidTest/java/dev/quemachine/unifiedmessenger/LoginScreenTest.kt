@@ -83,8 +83,10 @@ class LoginScreenTest {
         return code
     }
 
-    private fun refusesToConnect(code: String) =
+    /** The socket closes on a background thread, so the refusal may take a moment. */
+    private fun refusesToConnect(code: String) = eventually {
         assertThrows(IOException::class.java) { connectLogin(code).close() }
+    }
 
     private fun keepsScreenOn(screen: ActivityScenario<LoginActivity>): Boolean {
         var flags = 0
