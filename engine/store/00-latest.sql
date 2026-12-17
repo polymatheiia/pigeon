@@ -1,4 +1,4 @@
--- v0 -> v4: Latest schema
+-- v0 -> v5: Latest schema
 
 CREATE TABLE um_chat (
 	id               TEXT    PRIMARY KEY,
@@ -45,4 +45,12 @@ CREATE TABLE um_person_chat (
 	chat_id   TEXT   NOT NULL,
 	person_id BIGINT NOT NULL REFERENCES um_person (id) ON DELETE CASCADE,
 	PRIMARY KEY (network, chat_id)
+);
+
+CREATE TABLE um_dismissed (
+	network_a TEXT NOT NULL,
+	chat_a    TEXT NOT NULL,
+	network_b TEXT NOT NULL,
+	chat_b    TEXT NOT NULL,
+	PRIMARY KEY (network_a, chat_a, network_b, chat_b)
 );
