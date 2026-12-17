@@ -8,7 +8,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-13-message-actions-design.md`, with `2026-12-13-unified-messenger-design.md`.
 
-**Base:** branch `msg-actions`, from `one-thread`.
+**Base:** branch `msg-actions`, from `one-thread` (d6aa0c2).
 
 ## Already in the code (checked 2026-12-17, not redone)
 
