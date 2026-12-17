@@ -60,6 +60,12 @@ type Message struct {
 	TimestampMS int64  `json:"timestampMS"`
 	FromMe      bool   `json:"fromMe"`
 	Media       *Media `json:"media,omitempty"` // nil for text
+
+	// The facts below are filled in by Annotate.
+	Reactions []MessageReaction `json:"reactions,omitempty"`
+	ReplyTo   *Quote            `json:"replyTo,omitempty"`
+	Edited    bool              `json:"edited,omitempty"`
+	Unsent    bool              `json:"unsent,omitempty"`
 }
 
 //go:embed *.sql
@@ -221,6 +227,7 @@ func (s *Store) DeleteChat(ctx context.Context, chatID string) (paths []string, 
 			return err
 		}
 		for _, query := range []string{
+			"DELETE FROM um_reaction WHERE chat_id = $1",
 			"DELETE FROM um_message WHERE chat_id = $1",
 			"DELETE FROM um_chat WHERE id = $1",
 		} {
@@ -262,6 +269,11 @@ func (s *Store) UpsertMessage(ctx context.Context, m Message) (inserted bool, er
 			return err
 		}
 		inserted = !existed
+		// An unsent message stays empty: a late copy does not bring it back.
+		var unsent bool
+		if err = s.db.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM um_message WHERE id = $1 AND unsent)", m.ID).Scan(&unsent); err != nil {
+			return err
+		}
 		_, err = s.db.Exec(ctx, `
 			INSERT INTO um_message (id, chat_id, sender_id, sender_name, body, status, timestamp_ms, from_me)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -269,7 +281,7 @@ func (s *Store) UpsertMessage(ctx context.Context, m Message) (inserted bool, er
 				chat_id = excluded.chat_id,
 				sender_id = excluded.sender_id,
 				sender_name = excluded.sender_name,
-				body = excluded.body,
+				body = CASE WHEN um_message.unsent THEN '' ELSE excluded.body END,
 				status = CASE WHEN excluded.status = '' THEN um_message.status ELSE excluded.status END,
 				timestamp_ms = excluded.timestamp_ms,
 				from_me = excluded.from_me
@@ -277,7 +289,7 @@ func (s *Store) UpsertMessage(ctx context.Context, m Message) (inserted bool, er
 		if err != nil {
 			return err
 		}
-		if m.Media != nil {
+		if m.Media != nil && !unsent {
 			if err = s.writeMedia(ctx, m); err != nil {
 				return err
 			}
@@ -335,7 +347,7 @@ func (s *Store) AddMedia(ctx context.Context, messageID string, media Media) err
 func (s *Store) refreshPreview(ctx context.Context, chatID string) error {
 	_, err := s.db.Exec(ctx, `
 		UPDATE um_chat SET
-			preview = COALESCE((SELECT body FROM um_message WHERE chat_id = $1
+			preview = COALESCE((SELECT body FROM um_message WHERE chat_id = $1 AND NOT unsent
 				ORDER BY timestamp_ms DESC, id DESC LIMIT 1), ''),
 			last_activity_ms = MAX(last_activity_ms, COALESCE(
 				(SELECT MAX(timestamp_ms) FROM um_message WHERE chat_id = $1), 0))
@@ -349,6 +361,9 @@ func (s *Store) DeleteMessage(ctx context.Context, id string) (paths []string, e
 	err = s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
 		paths, err = s.deleteMedia(ctx, "message_id = $1", id)
 		if err != nil {
+			return err
+		}
+		if _, err = s.db.Exec(ctx, "DELETE FROM um_reaction WHERE message_id = $1", id); err != nil {
 			return err
 		}
 		rows, err := s.db.Query(ctx, "DELETE FROM um_message WHERE id = $1 RETURNING chat_id", id)
@@ -390,10 +405,10 @@ func (s *Store) AbsorbUnknownSend(ctx context.Context, chatID, body string, time
 	return ids[0], err
 }
 
-// EditMessage replaces the text of a stored message. Unknown IDs are ignored.
+// EditMessage replaces the text of a stored message. Unknown IDs and unsent messages are ignored.
 func (s *Store) EditMessage(ctx context.Context, id, body string) error {
 	return s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
-		rows, err := s.db.Query(ctx, "UPDATE um_message SET body = $2 WHERE id = $1 RETURNING chat_id", id, body)
+		rows, err := s.db.Query(ctx, "UPDATE um_message SET body = $2 WHERE id = $1 AND NOT unsent RETURNING chat_id", id, body)
 		chatIDs, err := dbutil.NewRowIterWithError(rows, dbutil.ScanSingleColumn[string], err).AsList()
 		if err != nil {
 			return err
