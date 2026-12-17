@@ -37,8 +37,9 @@ func (s *Session) BackupSetup(folder BackupFolder, passphrase string) ([]byte, e
 }
 
 // BackupRun brings the backup up to date. extra is a JSON object of the app's
-// own data by key, as strings. It returns the result as JSON.
-func (s *Session) BackupRun(folder BackupFolder, key []byte, extra string) (string, error) {
+// own data by key, as strings. scope names this engine among those that share
+// the folder. It returns the result as JSON.
+func (s *Session) BackupRun(folder BackupFolder, key []byte, extra, scope string) (string, error) {
 	var data map[string]string
 	if extra != "" {
 		if err := json.Unmarshal([]byte(extra), &data); err != nil {
@@ -49,16 +50,16 @@ func (s *Session) BackupRun(folder BackupFolder, key []byte, extra string) (stri
 	if err := backup.Install(ctx, s.engine.BackupStore()); err != nil {
 		return "", err
 	}
-	return toJSON(backup.Run(ctx, s.engine.BackupStore(), folder, key, data, s.engine.BackupTempDir()))
+	return toJSON(backup.Run(ctx, s.engine.BackupStore(), folder, key, data, s.engine.BackupTempDir(), scope))
 }
 
 // BackupRestore adds the backup's chats, messages, files and links to what the
 // phone has. With chats already there it needs confirm. It touches no login and
 // sends nothing. The result is JSON with counts and the app's own data.
-func (s *Session) BackupRestore(folder BackupFolder, passphrase string, confirm bool) (string, error) {
+func (s *Session) BackupRestore(folder BackupFolder, passphrase, scope string, confirm bool) (string, error) {
 	ctx := context.Background()
 	if err := backup.Install(ctx, s.engine.BackupStore()); err != nil {
 		return "", err
 	}
-	return toJSON(backup.Restore(ctx, s.engine.BackupStore(), folder, passphrase, s.engine.BackupMediaDir(), s.engine.BackupTempDir(), confirm))
+	return toJSON(backup.Restore(ctx, s.engine.BackupStore(), folder, passphrase, s.engine.BackupMediaDir(), s.engine.BackupTempDir(), scope, confirm))
 }

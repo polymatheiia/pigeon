@@ -23,7 +23,7 @@ func TestBackupAndRestoreThroughSessions(t *testing.T) {
 	key, err := s.BackupSetup(f, "a long passphrase")
 	require.NoError(t, err)
 	require.Len(t, key, 32)
-	payload, err := s.BackupRun(f, key, `{"pins":"[\"x\"]"}`)
+	payload, err := s.BackupRun(f, key, `{"pins":"[\"x\"]"}`, "messenger")
 	require.NoError(t, err)
 	require.Contains(t, payload, `"written"`)
 
@@ -40,9 +40,9 @@ func TestBackupAndRestoreThroughSessions(t *testing.T) {
 
 	// a wiped install
 	fresh, _, _ := openFake(t)
-	_, err = fresh.BackupRestore(f, "wrong", false)
+	_, err = fresh.BackupRestore(f, "wrong", "messenger", false)
 	require.ErrorContains(t, err, BackupWrongPassphrase)
-	out, err := fresh.BackupRestore(f, "a long passphrase", false)
+	out, err := fresh.BackupRestore(f, "a long passphrase", "messenger", false)
 	require.NoError(t, err)
 	var res struct {
 		Chats, Messages int
@@ -57,9 +57,9 @@ func TestBackupAndRestoreThroughSessions(t *testing.T) {
 	require.Equal(t, "hello", msgs[0]["body"])
 
 	// with chats there, a restore needs the owner's yes
-	_, err = fresh.BackupRestore(f, "a long passphrase", false)
+	_, err = fresh.BackupRestore(f, "a long passphrase", "messenger", false)
 	require.ErrorContains(t, err, BackupNeedsConfirm)
-	out, err = fresh.BackupRestore(f, "a long passphrase", true)
+	out, err = fresh.BackupRestore(f, "a long passphrase", "messenger", true)
 	require.NoError(t, err)
 	require.Contains(t, out, `"messages":0`)
 }
@@ -76,9 +76,9 @@ func TestBackupRunRejectsBadExtra(t *testing.T) {
 	f := folder{backup.DirFolder{Dir: t.TempDir()}}
 	key, err := s.BackupSetup(f, "pass")
 	require.NoError(t, err)
-	_, err = s.BackupRun(f, key, `[1]`)
+	_, err = s.BackupRun(f, key, `[1]`, "")
 	require.Error(t, err)
-	_, err = s.BackupRun(f, key, "")
+	_, err = s.BackupRun(f, key, "", "")
 	require.NoError(t, err)
 }
 

@@ -51,6 +51,7 @@ type pmsg struct {
 }
 
 type monthPiece struct {
+	Scope    string `json:"scope"`
 	Chat     string `json:"chat"`
 	Month    string `json:"month"`
 	Messages []pmsg `json:"messages"`
@@ -71,6 +72,7 @@ type plink struct {
 }
 
 type appPiece struct {
+	Scope string            `json:"scope"`
 	Chats []pchat           `json:"chats"`
 	Links []plink           `json:"links"`
 	Extra map[string]string `json:"extra"`
@@ -181,8 +183,17 @@ func putBytes(f Folder, name string, data []byte, tmp string) error {
 	return f.Put(name, src.Name())
 }
 
+// name is the file of a logical piece. A scope keeps the pieces of one store
+// apart from those of another in the same folder.
+func (r *runner) name(logical string) string {
+	if r.scope != "" {
+		logical = r.scope + "\x1f" + logical
+	}
+	return r.keys.Name(logical)
+}
+
 func (r *runner) putSealed(logical string, plain []byte) error {
-	name := r.keys.Name(logical)
+	name := r.name(logical)
 	sealed, err := r.keys.sealBytes(plain, name)
 	if err != nil {
 		return err
@@ -191,7 +202,7 @@ func (r *runner) putSealed(logical string, plain []byte) error {
 }
 
 func (r *runner) putMedia(hash, path string) error {
-	name := r.keys.Name(logicalMedia(hash))
+	name := r.name(logicalMedia(hash))
 	src, err := os.Open(path)
 	if err != nil {
 		return err
@@ -213,7 +224,7 @@ func (r *runner) putMedia(hash, path string) error {
 }
 
 func (r *runner) getPiece(logical string, v any) (found bool, err error) {
-	name := r.keys.Name(logical)
+	name := r.name(logical)
 	if !r.names[name] {
 		return false, nil
 	}
@@ -234,19 +245,21 @@ type runner struct {
 	keys   *Keys
 	header Header
 	tmp    string
+	scope  string
 	names  map[string]bool
 	now    func() time.Time
 }
 
 // Run brings the folder up to date with the store. master is the key Setup
-// returned and extra the app's own data by key. Nothing is removed from the
+// returned, extra the app's own data by key and scope the name of the store
+// among the stores that share the folder ("" for one). Nothing is removed from the
 // backup because the store lacks it, only because the store deleted it. Calls
 // must not overlap.
-func Run(ctx context.Context, st *store.Store, f Folder, master []byte, extra map[string]string, tmpRoot string) (Result, error) {
-	return run(ctx, st, f, master, extra, tmpRoot, time.Now)
+func Run(ctx context.Context, st *store.Store, f Folder, master []byte, extra map[string]string, tmpRoot, scope string) (Result, error) {
+	return run(ctx, st, f, master, extra, tmpRoot, scope, time.Now)
 }
 
-func run(ctx context.Context, st *store.Store, f Folder, master []byte, extra map[string]string, tmpRoot string, now func() time.Time) (res Result, err error) {
+func run(ctx context.Context, st *store.Store, f Folder, master []byte, extra map[string]string, tmpRoot, scope string, now func() time.Time) (res Result, err error) {
 	if err = os.MkdirAll(tmpRoot, 0o700); err != nil {
 		return res, err
 	}
@@ -255,7 +268,7 @@ func run(ctx context.Context, st *store.Store, f Folder, master []byte, extra ma
 		return res, err
 	}
 	defer os.RemoveAll(tmp)
-	r := &runner{st: st, folder: f, tmp: tmp, now: now}
+	r := &runner{st: st, folder: f, tmp: tmp, scope: scope, now: now}
 	if r.names, err = listNames(f); err != nil {
 		return res, err
 	}
@@ -360,7 +373,7 @@ func (r *runner) run(ctx context.Context, extra map[string]string) (res Result, 
 		chat, month := splitMonth(l)
 		dbPart := byPiece[l]
 		digest := dbDigest(dbPart)
-		if !dirty[l] && !deletedChat[chat] && state[l] == digest && r.names[r.keys.Name(l)] {
+		if !dirty[l] && !deletedChat[chat] && state[l] == digest && r.names[r.name(l)] {
 			continue
 		}
 		var prior monthPiece
@@ -413,16 +426,16 @@ func (r *runner) run(ctx context.Context, extra map[string]string) (res Result, 
 		next.Pieces[l] = slices.Compact(hashes)
 		for _, h := range next.Pieces[l] {
 			path, ok := mediaPath[h]
-			if !ok || r.names[r.keys.Name(logicalMedia(h))] {
+			if !ok || r.names[r.name(logicalMedia(h))] {
 				continue
 			}
 			if err = r.putMedia(h, path); err != nil {
 				return res, err
 			}
-			r.names[r.keys.Name(logicalMedia(h))] = true
+			r.names[r.name(logicalMedia(h))] = true
 			res.Written++
 		}
-		plain := marshalPiece(monthPiece{Chat: chat, Month: month, Messages: list})
+		plain := marshalPiece(monthPiece{Scope: r.scope, Chat: chat, Month: month, Messages: list})
 		if priorFound && bytes.Equal(plain, marshalPiece(prior)) {
 			newState[l] = digest
 			continue
@@ -484,7 +497,7 @@ func (r *runner) mediaHash(m dbMsg, kept *pmedia, paths map[string]string) (stri
 		}
 		return "", nil
 	}
-	if kept != nil && kept.Hash != "" && kept.Size == m.Media.Size && r.names[r.keys.Name(logicalMedia(kept.Hash))] {
+	if kept != nil && kept.Hash != "" && kept.Size == m.Media.Size && r.names[r.name(logicalMedia(kept.Hash))] {
 		if _, err := os.Stat(m.path); err == nil {
 			paths[kept.Hash] = m.path
 		}
@@ -602,7 +615,7 @@ func (r *runner) finish(ctx context.Context, res Result, haveIndex bool, old, ne
 	if err != nil {
 		prior, priorFound = appPiece{}, false
 	}
-	app := appPiece{Extra: map[string]string{}}
+	app := appPiece{Scope: r.scope, Extra: map[string]string{}}
 	have := map[string]bool{}
 	for _, c := range chats {
 		have[c.ID] = true
@@ -639,7 +652,7 @@ func (r *runner) finish(ctx context.Context, res Result, haveIndex bool, old, ne
 	appDigest := digestOf(appPlain)
 	if priorFound && bytes.Equal(appPlain, marshalPiece(prior)) {
 		newState["app"] = appDigest
-	} else if state["app"] != appDigest || !r.names[r.keys.Name("app")] {
+	} else if state["app"] != appDigest || !r.names[r.name("app")] {
 		if err := r.putSealed("app", appPlain); err != nil {
 			return res, err
 		}
@@ -658,11 +671,11 @@ func (r *runner) finish(ctx context.Context, res Result, haveIndex bool, old, ne
 	var drop []string
 	for l, hashes := range old.Pieces {
 		if _, ok := next.Pieces[l]; !ok {
-			drop = append(drop, r.keys.Name(l))
+			drop = append(drop, r.name(l))
 		}
 		for _, h := range hashes {
 			if !used[h] {
-				drop = append(drop, r.keys.Name(logicalMedia(h)))
+				drop = append(drop, r.name(logicalMedia(h)))
 			}
 		}
 	}
