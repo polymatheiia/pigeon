@@ -31,8 +31,17 @@ abstract class Screen<T> : Activity() {
         if (event.optString("type") != "progress") refresh()
     }
 
+    protected fun content(view: View) {
+        setContentView(view)
+        fitSystemBars()
+    }
+
     protected fun content(layout: Int) {
         setContentView(layout)
+        fitSystemBars()
+    }
+
+    private fun fitSystemBars() {
         if (Build.VERSION.SDK_INT >= 30) {
             findViewById<View>(android.R.id.content).setOnApplyWindowInsetsListener { view, insets ->
                 val used = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())

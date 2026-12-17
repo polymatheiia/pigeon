@@ -17,7 +17,16 @@ data class Chat(
     val unread: Boolean = false,
     val muted: Boolean = false,
     val request: Boolean = false,
-)
+    /** Pinned rows stay at the top. Filled in by [Organise], never by a source. */
+    val pinned: Boolean = false,
+    /** When the snooze ends, 0 if the chat is not snoozed. */
+    val snoozedUntilMS: Long = 0,
+    /** The snooze ended: the row sits at the top until the thread is opened. */
+    val woken: Boolean = false,
+) {
+    /** Put off: out of All and Unread, and silent. */
+    val snoozed get() = snoozedUntilMS > 0 && !woken
+}
 
 enum class MediaKind { PHOTO, VIDEO, VOICE, AUDIO, FILE }
 
@@ -124,3 +133,80 @@ fun parseStep(json: String): Step = JSONObject(json).let { step ->
         step.optString("displayData"),
     )
 }
+
+/** A chat or a message that a search found. A chat hit has no messageID. */
+data class SearchHit(
+    val key: ChatKey,
+    val chatName: String,
+    val isGroup: Boolean,
+    val messageID: String,
+    val text: String,
+    val timestampMS: Long,
+    val fromMe: Boolean,
+) {
+    val isChat get() = messageID.isEmpty()
+}
+
+fun parseHits(json: String, network: String): List<SearchHit> = JSONArray(json).objects {
+    SearchHit(
+        ChatKey(network, it.getString("chatID")),
+        it.getString("chatName"),
+        it.getBoolean("isGroup"),
+        if (it.getString("kind") == "chat") "" else it.getString("messageID"),
+        it.getString("text"),
+        it.getLong("timestampMS"),
+        it.getBoolean("fromMe"),
+    )
+}
+
+/** What a scheduled message is doing. Anything but [Scheduled] waits for the owner. */
+enum class ScheduleState { SCHEDULED, SENDING, LATE, FAILED, UNKNOWN }
+
+/** A message written now to be sent later, to one chat of one network. */
+data class ScheduledMessage(
+    val key: ChatKey,
+    val id: String,
+    val body: String,
+    val sendAtMS: Long,
+    val state: ScheduleState,
+    /** Why it waits, in the engine's words. */
+    val detail: String = "",
+)
+
+fun parseScheduled(json: String, network: String): List<ScheduledMessage> = JSONArray(json).objects {
+    ScheduledMessage(
+        ChatKey(network, it.getString("chatID")),
+        it.getString("id"),
+        it.getString("body"),
+        it.getLong("sendAtMS"),
+        ScheduleState.entries.firstOrNull { s -> s.name.equals(it.getString("state"), ignoreCase = true) } ?: ScheduleState.FAILED,
+        it.optString("detail"),
+    )
+}
+
+/** What the owner pinned and snoozed, by chat. */
+data class OrganiseState(val pinned: Set<ChatKey> = emptySet(), val snoozed: Map<ChatKey, Pair<Long, Boolean>> = emptyMap()) {
+    /** The chat as the list shows it. */
+    fun apply(chat: Chat): Chat {
+        val snooze = snoozed[chat.key]
+        return chat.copy(
+            pinned = chat.key in pinned,
+            snoozedUntilMS = snooze?.first ?: 0,
+            woken = snooze?.second ?: false,
+        )
+    }
+}
+
+fun parseOrganise(json: String): OrganiseState = JSONObject(json).let { state ->
+    val pinned = state.getJSONArray("pinned")
+    val snoozed = state.getJSONArray("snoozed")
+    OrganiseState(
+        pinned = pinned.objects { ChatKey(it.getString("network"), it.getString("chatID")) }.toSet(),
+        snoozed = snoozed.objects {
+            ChatKey(it.getString("network"), it.getString("chatID")) to (it.getLong("untilMS") to it.getBoolean("woken"))
+        }.toMap(),
+    )
+}
+
+fun parseChatKeys(json: String): List<ChatKey> =
+    JSONArray(json).objects { ChatKey(it.getString("network"), it.getString("chatID")) }

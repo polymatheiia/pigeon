@@ -111,10 +111,50 @@ interface Source {
 
     /** True while a screen of the app is shown, false once none is: for a network that shows the owner as online. */
     fun foreground(on: Boolean) {}
+
+    // Search and scheduled messages. A source with an engine gets them from it; Telegram brings its own.
+
+    /** Chats by name and messages by text, caption or file name, newest first. Requests are not searched. */
+    fun searchMessages(query: String): List<SearchHit> =
+        (this as? EngineBacked)?.api?.let { parseHits(it.searchAll(query), network) } ?: emptyList()
+
+    /** Writes a message now to be sent to the chat at atMS. */
+    fun schedule(chatID: String, text: String, atMS: Long): ScheduledMessage =
+        parseScheduled("[" + engine().schedule(chatID, text, atMS) + "]", network).single()
+
+    /** The scheduled messages of this network, soonest first. */
+    fun scheduled(): List<ScheduledMessage> =
+        (this as? EngineBacked)?.api?.let { parseScheduled(it.scheduledMessages(), network) } ?: emptyList()
+    fun editScheduled(id: String, text: String) = engine().editScheduled(id, text)
+    fun moveScheduled(id: String, atMS: Long) = engine().moveScheduled(id, atMS)
+    fun cancelScheduled(id: String) = engine().cancelScheduled(id)
+
+    /** Sends it now and returns the sent message's ID. */
+    fun sendScheduledNow(id: String): String = engine().sendScheduledNow(id)
+
+    /** Sends what is due. Called by the app's timer; a network that holds its own scheduled messages does nothing. */
+    fun runDue() {
+        (this as? EngineBacked)?.api?.runDue()
+    }
+
+    /** Messages that wait for the owner and that the owner was not told about. */
+    fun scheduledNotices(): List<ScheduledMessage> =
+        (this as? EngineBacked)?.api?.let { parseScheduled(it.scheduledNotices(), network) } ?: emptyList()
+    fun scheduledNoticed(id: String) {
+        (this as? EngineBacked)?.api?.scheduledNoticed(id)
+    }
+
+    /** When this network's next snooze or scheduled message is due, in unix milliseconds, or 0. */
+    fun nextDueMS(): Long = (this as? EngineBacked)?.api?.nextDueMS() ?: 0
+
+    /** Whether this source takes scheduled messages. */
+    val schedules: Boolean get() = this is EngineBacked
+
+    private fun engine(): EngineApi = (this as? EngineBacked)?.api ?: throw UnsupportedOperationException("$label cannot schedule")
 }
 
 /** Logging in stays on the engine. */
-class MessengerSource(private val api: EngineApi) : Source {
+class MessengerSource(override val api: EngineApi) : Source, EngineBacked {
     override val network = MESSENGER
     override val label = "Messenger"
     override fun chats() = parseChats(api.chats(), network)
@@ -147,17 +187,46 @@ class MessengerSource(private val api: EngineApi) : Source {
     override fun reconnect() = api.reconnect()
 }
 
-/** All networks as one list. */
-class Inbox(val sources: List<Source>) {
+/**
+ * All networks as one list. [registry] is the engine that keeps what the owner pinned and snoozed, for every
+ * network: Messenger's. Without it nothing is pinned or snoozed.
+ */
+class Inbox(val sources: List<Source>, private val registry: EngineApi? = null) {
     fun source(network: String): Source = sources.first { it.network == network }
 
-    /** Newest first, and what went wrong with the networks that are missing from it. */
+    /** What is pinned and snoozed. A registry that fails leaves the list as it is, undecorated. */
+    fun organise(): OrganiseState =
+        registry?.let { api -> runCatching { parseOrganise(api.organiseState()) }.getOrNull() } ?: OrganiseState()
+
+    /**
+     * Woken rows first (they came back to the top), then pinned ones, then the rest, each newest first.
+     * What is snoozed is still listed: the screen's filter keeps it out of All and Unread.
+     */
     fun chats(): Pair<List<Chat>, List<String>> {
         val chats = mutableListOf<Chat>()
         val failures = mutableListOf<String>()
         for (source in sources) {
             runCatching { source.chats() }.fold({ chats += it }, { failures += it.message ?: it.toString() })
         }
-        return chats.sortedByDescending { it.lastActivityMS } to failures
+        val state = organise()
+        val ordered = chats.map(state::apply).sortedWith(
+            compareByDescending<Chat> { it.woken }.thenByDescending { it.pinned }
+                .thenByDescending { if (it.woken) maxOf(it.lastActivityMS, it.snoozedUntilMS) else it.lastActivityMS },
+        )
+        return ordered to failures
     }
+
+    /** One search over every network, newest first, and what went wrong with the networks that are missing from it. */
+    fun search(query: String): Pair<List<SearchHit>, List<String>> {
+        val hits = mutableListOf<SearchHit>()
+        val failures = mutableListOf<String>()
+        for (source in sources) {
+            runCatching { source.searchMessages(query) }.fold({ hits += it }, { failures += it.message ?: it.toString() })
+        }
+        return hits.sortedWith(compareByDescending<SearchHit> { it.timestampMS }.thenBy { !it.isChat }) to failures
+    }
+
+    fun pin(key: ChatKey, pinned: Boolean) = registry!!.pin(key.network, key.id, pinned)
+    fun snooze(key: ChatKey, untilMS: Long) = registry!!.snooze(key.network, key.id, untilMS)
+    fun unsnooze(key: ChatKey) = registry!!.unsnooze(key.network, key.id)
 }
