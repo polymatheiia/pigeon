@@ -1,6 +1,20 @@
 package store
 
-import "context"
+import (
+	"context"
+	"errors"
+
+	"go.mau.fi/util/dbutil"
+)
+
+// ErrNoPerson means a person does not exist, or the chat has none.
+var ErrNoPerson = errors.New("no such person")
+
+// ChatRef names a chat of one network.
+type ChatRef struct {
+	Network string
+	ChatID  string
+}
 
 // LinkChat gives a one-to-one chat of any network a person of its own, once.
 // A group has none: the call returns 0 and drops a person it had before.
@@ -42,4 +56,72 @@ func (s *Store) UnlinkChat(ctx context.Context, network, chatID string) error {
 	}
 	_, err = s.db.Exec(ctx, "DELETE FROM um_person WHERE id NOT IN (SELECT person_id FROM um_person_chat)")
 	return err
+}
+
+// PersonChats returns the chats of a person, in a fixed order.
+func (s *Store) PersonChats(ctx context.Context, personID int64) ([]ChatRef, error) {
+	rows, err := s.db.Query(ctx, "SELECT network, chat_id FROM um_person_chat WHERE person_id = $1 ORDER BY network, chat_id", personID)
+	return dbutil.NewRowIterWithError(rows, func(row dbutil.Scannable) (c ChatRef, err error) {
+		err = row.Scan(&c.Network, &c.ChatID)
+		return
+	}, err).AsList()
+}
+
+// MergePersons moves every chat of drop to keep and removes drop. Only an
+// explicit call does this, and no message moves: chats stay as stored. A
+// message request among the moved chats is accepted.
+func (s *Store) MergePersons(ctx context.Context, keep, drop int64) error {
+	return s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
+		for _, id := range []int64{keep, drop} {
+			var exists bool
+			err := s.db.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM um_person WHERE id = $1)", id).Scan(&exists)
+			if err != nil {
+				return err
+			} else if !exists {
+				return ErrNoPerson
+			}
+		}
+		if keep == drop {
+			return nil
+		}
+		_, err := s.db.Exec(ctx, `
+			UPDATE um_chat SET request = false WHERE id IN
+				(SELECT chat_id FROM um_person_chat WHERE person_id = $1 AND network = $2)
+		`, drop, NetworkMessenger)
+		if err != nil {
+			return err
+		}
+		if _, err = s.db.Exec(ctx, "UPDATE um_person_chat SET person_id = $1 WHERE person_id = $2", keep, drop); err != nil {
+			return err
+		}
+		_, err = s.db.Exec(ctx, "DELETE FROM um_person WHERE id = $1", drop)
+		return err
+	})
+}
+
+// SplitChat takes a chat out of a person that has other chats and gives it a
+// person of its own, with its messages as they were. A chat that is alone, or
+// has no person, is left as it is. It returns the chat's person, 0 if none.
+func (s *Store) SplitChat(ctx context.Context, network, chatID string) (personID int64, err error) {
+	err = s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
+		var found bool
+		if personID, found, err = s.Person(ctx, network, chatID); err != nil || !found {
+			return err
+		}
+		var others int
+		err = s.db.QueryRow(ctx, "SELECT COUNT(*) FROM um_person_chat WHERE person_id = $1", personID).Scan(&others)
+		if err != nil || others < 2 {
+			return err
+		}
+		if err = s.db.QueryRow(ctx, "INSERT INTO um_person DEFAULT VALUES RETURNING id").Scan(&personID); err != nil {
+			return err
+		}
+		_, err = s.db.Exec(ctx, "UPDATE um_person_chat SET person_id = $3 WHERE network = $1 AND chat_id = $2",
+			network, chatID, personID)
+		return err
+	})
+	if err != nil {
+		return 0, err
+	}
+	return personID, nil
 }
