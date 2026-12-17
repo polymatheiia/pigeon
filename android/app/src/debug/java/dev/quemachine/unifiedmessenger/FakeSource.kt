@@ -112,6 +112,76 @@ class FakeSource(override val network: String = "fake", override val label: Stri
         announce("read", chatID)
     }
 
+    // Message actions.
+
+    val reacted = mutableListOf<Pair<String, String>>()
+    val unreacted = mutableListOf<Pair<String, String>>()
+    val replied = mutableListOf<Pair<String, String>>()
+    val edited = mutableListOf<Pair<String, String>>()
+    val unsentIDs = mutableListOf<String>()
+
+    /** Makes the next actions fail with this message. */
+    var actionError: String? = null
+
+    private fun actionNow() {
+        actionError?.let { error(it) }
+    }
+
+    private fun replaceMessage(messageID: String, change: (Message) -> Message): String = synchronized(this) {
+        val (chatID, list) = stored.entries.first { (_, list) -> list.any { it.id == messageID } }
+        list.replaceAll { if (it.id == messageID) change(it) else it }
+        chatID
+    }
+
+    override fun react(messageID: String, emoji: String) {
+        actionNow()
+        synchronized(this) { reacted.add(messageID to emoji) }
+        val chatID = replaceMessage(messageID) { it.copy(reactions = it.reactions.filter { r -> !r.mine } + Reaction(emoji, 1, true)) }
+        announce("reaction", chatID, messageID)
+    }
+
+    override fun unreact(messageID: String, emoji: String) {
+        actionNow()
+        synchronized(this) { unreacted.add(messageID to emoji) }
+        val chatID = replaceMessage(messageID) { it.copy(reactions = it.reactions.filter { r -> !(r.mine && r.emoji == emoji) }) }
+        announce("reaction", chatID, messageID)
+    }
+
+    override fun reply(messageID: String, text: String): String {
+        actionNow()
+        val (chatID, original) = synchronized(this) {
+            replied.add(messageID to text)
+            stored.entries.first { (_, list) -> list.any { it.id == messageID } }.let { it.key to it.value.first { m -> m.id == messageID } }
+        }
+        val id = "reply-${replied.size}"
+        synchronized(this) {
+            add(chatID, Message(id, "", text, "sent", System.currentTimeMillis(), true, replyTo = Quote(messageID, original.senderName, original.body)))
+        }
+        announce("message", chatID, id)
+        return id
+    }
+
+    override fun edit(messageID: String, text: String) {
+        actionNow()
+        synchronized(this) { edited.add(messageID to text) }
+        announce("message", replaceMessage(messageID) { it.copy(body = text, edited = true) }, messageID)
+    }
+
+    override fun unsend(messageID: String) {
+        actionNow()
+        synchronized(this) { unsentIDs.add(messageID) }
+        announce("message", replaceMessage(messageID) { it.copy(body = "", unsent = true, reactions = emptyList(), actions = Allowed()) }, messageID)
+    }
+
+    /** Someone else reacting, as the network's source reports it. */
+    fun deliverReaction(chatID: String, messageID: String, emoji: String, name: String = "Carol", notify: Boolean = true) {
+        replaceMessage(messageID) { it.copy(reactions = it.reactions + Reaction(emoji, 1, false, listOf(name))) }
+        emit(
+            JSONObject().put("type", "reaction").put("network", network).put("chatID", chatID).put("messageID", messageID)
+                .put("notify", notify).put("emoji", emoji).put("name", name).toString(),
+        )
+    }
+
     private fun add(chatID: String, message: Message) {
         val messages = stored.getValue(chatID)
         messages.add(message)
