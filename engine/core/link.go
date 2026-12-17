@@ -90,7 +90,12 @@ func (e *Engine) PersonMessages(ctx context.Context, personID, beforeMS int64, b
 			loadable = append(loadable, c.ChatID)
 		}
 	}
-	return e.st.PersonMessages(ctx, personID, beforeMS, beforeID, pageSize, loadable)
+	page, err := e.st.PersonMessages(ctx, personID, beforeMS, beforeID, pageSize, loadable)
+	if err != nil {
+		return store.ThreadPage{}, err
+	}
+	page.Messages, err = e.annotate(ctx, page.Messages)
+	return page, err
 }
 
 // canLoadOlder says whether the network may still have older messages of a chat.

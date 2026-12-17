@@ -54,7 +54,14 @@ func (i *intent) SendMessage(ctx context.Context, roomID id.RoomID, eventType ev
 			i.c.sink(Event{Type: "reaction", ChatID: reaction.ChatID, MessageID: reaction.MessageID})
 			return resp, nil
 		}
-		paths, err := i.c.unsend(ctx, string(redaction.Redacts))
+		var paths []string
+		var err error
+		if redaction.Reason == disappearedReason {
+			// A message that ran out of time is gone with no line, as in the app.
+			paths, err = i.c.st.DeleteMessage(ctx, string(redaction.Redacts))
+		} else {
+			paths, err = i.c.unsend(ctx, string(redaction.Redacts))
+		}
 		if err != nil {
 			return nil, fmt.Errorf("delete message: %w", err)
 		}

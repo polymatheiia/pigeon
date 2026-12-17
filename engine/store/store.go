@@ -66,6 +66,7 @@ type Message struct {
 	ReplyTo   *Quote            `json:"replyTo,omitempty"`
 	Edited    bool              `json:"edited,omitempty"`
 	Unsent    bool              `json:"unsent,omitempty"`
+	Actions   *Allowed          `json:"actions,omitempty"`
 }
 
 //go:embed *.sql
