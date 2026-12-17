@@ -230,6 +230,12 @@ class FakeEngineApi : EngineApi {
         emit("reaction", chatID, messageID, notify, emoji = emoji, name = name)
     }
 
+    /** Someone taking their reaction back. */
+    fun removeReaction(chatID: String, messageID: String, emoji: String) {
+        synchronized(this) { setReaction(find(messageID).second, emoji, "", mine = false, add = false) }
+        emit("reaction", chatID, messageID)
+    }
+
     override fun reply(messageID: String, text: String): String {
         act("reply")
         val (chatID, original) = find(messageID)
