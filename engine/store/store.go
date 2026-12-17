@@ -83,6 +83,9 @@ func Open(ctx context.Context, db *dbutil.Database) (*Store, error) {
 	if _, err := s.db.Exec(ctx, "UPDATE um_message SET status='unknown' WHERE status='pending'"); err != nil {
 		return nil, fmt.Errorf("settle pending messages: %w", err)
 	}
+	if err := s.foldStored(ctx); err != nil {
+		return nil, fmt.Errorf("index stored text: %w", err)
+	}
 	return s, nil
 }
 
@@ -105,10 +108,11 @@ func (s *Store) UpsertChat(ctx context.Context, c Chat) error {
 
 func (s *Store) writeChat(ctx context.Context, c Chat) error {
 	_, err := s.db.Exec(ctx, `
-		INSERT INTO um_chat (id, name, preview, network, account_id, is_group, last_activity_ms)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		INSERT INTO um_chat (id, name, preview, network, account_id, is_group, last_activity_ms, folded_name)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		ON CONFLICT (id) DO UPDATE SET
 			name = CASE WHEN excluded.name = '' THEN um_chat.name ELSE excluded.name END,
+			folded_name = CASE WHEN excluded.name = '' THEN um_chat.folded_name ELSE excluded.folded_name END,
 			preview = CASE
 				WHEN excluded.preview = '' OR excluded.last_activity_ms < um_chat.last_activity_ms
 				THEN um_chat.preview ELSE excluded.preview END,
@@ -116,7 +120,7 @@ func (s *Store) writeChat(ctx context.Context, c Chat) error {
 			account_id = CASE WHEN excluded.account_id = '' THEN um_chat.account_id ELSE excluded.account_id END,
 			is_group = excluded.is_group,
 			last_activity_ms = MAX(um_chat.last_activity_ms, excluded.last_activity_ms)
-	`, c.ID, c.Name, c.Preview, c.Network, c.AccountID, c.IsGroup, c.LastActivityMS)
+	`, c.ID, c.Name, c.Preview, c.Network, c.AccountID, c.IsGroup, c.LastActivityMS, Fold(c.Name))
 	return err
 }
 
@@ -263,17 +267,19 @@ func (s *Store) UpsertMessage(ctx context.Context, m Message) (inserted bool, er
 		}
 		inserted = !existed
 		_, err = s.db.Exec(ctx, `
-			INSERT INTO um_message (id, chat_id, sender_id, sender_name, body, status, timestamp_ms, from_me)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+			INSERT INTO um_message (id, chat_id, sender_id, sender_name, body, status, timestamp_ms, from_me, folded)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 			ON CONFLICT (id) DO UPDATE SET
 				chat_id = excluded.chat_id,
 				sender_id = excluded.sender_id,
 				sender_name = excluded.sender_name,
 				body = excluded.body,
+				folded = excluded.folded,
+				
 				status = CASE WHEN excluded.status = '' THEN um_message.status ELSE excluded.status END,
 				timestamp_ms = excluded.timestamp_ms,
 				from_me = excluded.from_me
-		`, m.ID, m.ChatID, m.SenderID, m.SenderName, m.Body, m.Status, m.TimestampMS, m.FromMe)
+		`, m.ID, m.ChatID, m.SenderID, m.SenderName, m.Body, m.Status, m.TimestampMS, m.FromMe, Fold(m.Body))
 		if err != nil {
 			return err
 		}
@@ -284,8 +290,8 @@ func (s *Store) UpsertMessage(ctx context.Context, m Message) (inserted bool, er
 		}
 		// Only create a missing chat: UpsertChat would reset is_group.
 		_, err = s.db.Exec(ctx, `
-			INSERT INTO um_chat (id, name, preview, network, account_id, is_group, last_activity_ms)
-			VALUES ($1, '', '', '', '', false, 0) ON CONFLICT (id) DO NOTHING
+			INSERT INTO um_chat (id, name, preview, network, account_id, is_group, last_activity_ms, folded_name)
+			VALUES ($1, '', '', '', '', false, 0, '') ON CONFLICT (id) DO NOTHING
 		`, m.ChatID)
 		if err != nil {
 			return err
@@ -300,11 +306,12 @@ func (s *Store) UpsertMessage(ctx context.Context, m Message) (inserted bool, er
 // delivery brings another file and its size.
 func (s *Store) writeMedia(ctx context.Context, m Message) error {
 	_, err := s.db.Exec(ctx, `
-		INSERT INTO um_media (message_id, kind, name, mime, size, ref, path, used_ms, width, height, duration_ms)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		INSERT INTO um_media (message_id, kind, name, mime, size, ref, path, used_ms, width, height, duration_ms, folded_name)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		ON CONFLICT (message_id) DO UPDATE SET
 			kind = excluded.kind,
 			name = excluded.name,
+			folded_name = excluded.folded_name,
 			mime = excluded.mime,
 			size = CASE WHEN um_media.path <> '' AND (excluded.path IN ('', um_media.path) OR excluded.size = 0)
 				THEN um_media.size ELSE excluded.size END,
@@ -315,7 +322,7 @@ func (s *Store) writeMedia(ctx context.Context, m Message) error {
 			height = CASE WHEN excluded.height = 0 THEN um_media.height ELSE excluded.height END,
 			duration_ms = CASE WHEN excluded.duration_ms = 0 THEN um_media.duration_ms ELSE excluded.duration_ms END
 	`, m.ID, m.Media.Kind, m.Media.Name, m.Media.MIME, m.Media.Size, m.Media.Ref, m.Media.Path, m.TimestampMS,
-		m.Media.Width, m.Media.Height, m.Media.DurationMS)
+		m.Media.Width, m.Media.Height, m.Media.DurationMS, Fold(m.Media.Name))
 	return err
 }
 
@@ -323,10 +330,11 @@ func (s *Store) writeMedia(ctx context.Context, m Message) error {
 // decrypted after it was stored as a notice. It replaces nothing.
 func (s *Store) AddMedia(ctx context.Context, messageID string, media Media) error {
 	_, err := s.db.Exec(ctx, `
-		INSERT INTO um_media (message_id, kind, name, mime, size, ref, path, used_ms, width, height, duration_ms)
-		SELECT id, $2, $3, $4, $5, $6, '', timestamp_ms, $7, $8, $9 FROM um_message WHERE id = $1
+		INSERT INTO um_media (message_id, kind, name, mime, size, ref, path, used_ms, width, height, duration_ms, folded_name)
+		SELECT id, $2, $3, $4, $5, $6, '', timestamp_ms, $7, $8, $9, $10 FROM um_message WHERE id = $1
 		ON CONFLICT (message_id) DO NOTHING
-	`, messageID, media.Kind, media.Name, media.MIME, media.Size, media.Ref, media.Width, media.Height, media.DurationMS)
+	`, messageID, media.Kind, media.Name, media.MIME, media.Size, media.Ref, media.Width, media.Height, media.DurationMS,
+		Fold(media.Name))
 	return err
 }
 
@@ -393,7 +401,7 @@ func (s *Store) AbsorbUnknownSend(ctx context.Context, chatID, body string, time
 // EditMessage replaces the text of a stored message. Unknown IDs are ignored.
 func (s *Store) EditMessage(ctx context.Context, id, body string) error {
 	return s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
-		rows, err := s.db.Query(ctx, "UPDATE um_message SET body = $2 WHERE id = $1 RETURNING chat_id", id, body)
+		rows, err := s.db.Query(ctx, "UPDATE um_message SET body = $2, folded = $3 WHERE id = $1 RETURNING chat_id", id, body, Fold(body))
 		chatIDs, err := dbutil.NewRowIterWithError(rows, dbutil.ScanSingleColumn[string], err).AsList()
 		if err != nil {
 			return err
