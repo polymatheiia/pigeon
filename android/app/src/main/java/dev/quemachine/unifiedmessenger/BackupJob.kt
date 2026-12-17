@@ -1,0 +1,157 @@
+package dev.quemachine.unifiedmessenger
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Looper
+import dev.quemachine.unifiedmessenger.mobile.BackupFolder
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+
+private const val RUN_JOB = 71
+private const val CHECK_JOB = 72
+private const val CHANNEL = "backup"
+private const val STALE_NOTICE = 7001
+private const val DAY_MS = 24 * 60 * 60 * 1000L
+
+/** The backup as the rest of the app sees it: one run over every engine, and the notice when runs stop finishing. */
+object Backup {
+    /** Tests put a folder of their own here. */
+    var folderFactory: (Context, Uri) -> BackupFolder = { context, uri ->
+        SafFolder(TreeDocuments(context.contentResolver, uri))
+    }
+
+    var clock: () -> Long = System::currentTimeMillis
+
+    /** The app's own data that goes in the backup, by key. The settings that other parts add go here. */
+    var extras: (Context) -> Map<String, String> = { emptyMap() }
+
+    /** Gives the app's own data back when a backup is restored. Nothing here has any yet. */
+    var restoreExtras: (Context, Map<String, String>) -> Unit = { _, _ -> }
+
+    /** Every engine with its own store, with the name its pieces carry in the folder. */
+    fun engines(api: EngineApi): List<Pair<String, EngineApi>> =
+        listOf<Pair<String, EngineApi>>("messenger" to api) +
+            Engine.inbox(api).sources.filter { it is EngineBacked }.map { it.network to (it as EngineBacked).api }
+
+    private val lock = Any()
+
+    fun keyStore(context: Context) = BackupKey(File(context.applicationContext.filesDir, "backup.key"))
+
+    /**
+     * Backs up every engine's store into the chosen folder, once. Blocks, so it never runs on the main thread.
+     * Returns null when all finished, else a short note that holds no message text.
+     */
+    fun runNow(context: Context): String? = synchronized(lock) {
+        check(Looper.myLooper() != Looper.getMainLooper()) { "a backup run blocks" }
+        val app = context.applicationContext
+        val settings = BackupSettings(app)
+        val uri = settings.folder ?: return@synchronized "not set up"
+        val key = keyStore(app).load() ?: return@synchronized "key missing".also { settings.failed(it) }
+        val folder = folderFactory(app, Uri.parse(uri))
+        val extra = JSONObject(extras(app)).toString()
+        val done = CountDownLatch(1)
+        var note: String? = "did not finish"
+        Engine.call(app, { api ->
+            val engines = engines(api)
+            // One engine failing leaves the others backed up.
+            val failure = engines.mapNotNull { (scope, engine) ->
+                runCatching { engine.backupRun(folder, key, if (scope == "messenger") extra else "", scope) }.exceptionOrNull()
+            }.firstOrNull()
+            failure?.let { describe(it) }
+        }) { result ->
+            note = result.getOrElse { describe(it) }
+            done.countDown()
+        }
+        done.await(30, TimeUnit.MINUTES)
+        if (note == null) settings.succeeded(clock()) else settings.failed(note!!)
+        note
+    }
+
+    /** What went wrong, without what the error said: its text may name files. */
+    private fun describe(e: Throwable): String =
+        if (e.message?.startsWith(BackupWrongPassphrase) == true) "wrong passphrase" else e.javaClass.simpleName
+
+    /** Tells the owner when three days have passed without a finished backup, and takes the notice back after one. */
+    fun checkStale(context: Context) {
+        val app = context.applicationContext
+        val manager = app.getSystemService(NotificationManager::class.java)
+        if (!BackupSettings(app).stale(clock())) {
+            manager.cancel(STALE_NOTICE)
+            return
+        }
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Backup", NotificationManager.IMPORTANCE_DEFAULT))
+        val open = PendingIntent.getActivity(
+            app,
+            0,
+            Intent(app, BackupActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        manager.notify(
+            STALE_NOTICE,
+            android.app.Notification.Builder(app, CHANNEL)
+                .setSmallIcon(android.R.drawable.stat_notify_error)
+                .setContentTitle("No backup for 3 days")
+                .setContentText("Open the backup settings to see why.")
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .build(),
+        )
+    }
+
+    /** Sets up the daily run, while charging, and the check that tells when it has not finished. Once is enough. */
+    fun schedule(context: Context) {
+        val app = context.applicationContext
+        if (!BackupSettings(app).configured) return
+        val scheduler = app.getSystemService(JobScheduler::class.java)
+        if (scheduler.getPendingJob(RUN_JOB) == null) {
+            scheduler.schedule(
+                JobInfo.Builder(RUN_JOB, ComponentName(app, BackupJobService::class.java))
+                    .setRequiresCharging(true)
+                    .setPeriodic(DAY_MS)
+                    .setPersisted(true)
+                    .build(),
+            )
+        }
+        if (scheduler.getPendingJob(CHECK_JOB) == null) {
+            scheduler.schedule(
+                JobInfo.Builder(CHECK_JOB, ComponentName(app, BackupJobService::class.java))
+                    .setPeriodic(DAY_MS / 2)
+                    .setPersisted(true)
+                    .build(),
+            )
+        }
+    }
+
+    fun unschedule(context: Context) {
+        val scheduler = context.applicationContext.getSystemService(JobScheduler::class.java)
+        scheduler.cancel(RUN_JOB)
+        scheduler.cancel(CHECK_JOB)
+        context.applicationContext.getSystemService(NotificationManager::class.java).cancel(STALE_NOTICE)
+    }
+}
+
+class BackupJobService : JobService() {
+    override fun onStartJob(params: JobParameters): Boolean {
+        thread {
+            if (params.jobId == RUN_JOB) Backup.runNow(this)
+            Backup.checkStale(this)
+            jobFinished(params, false)
+        }
+        return true
+    }
+
+    // Stopped by the system, for example when the charger came out: the next period tries again.
+    override fun onStopJob(params: JobParameters) = false
+}

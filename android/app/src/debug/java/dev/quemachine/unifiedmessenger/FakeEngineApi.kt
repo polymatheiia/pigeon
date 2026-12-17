@@ -439,7 +439,7 @@ class FakeEngineApi : EngineApi {
     override fun backupSetup(folder: dev.quemachine.unifiedmessenger.mobile.BackupFolder, passphrase: String): ByteArray {
         backupCalls += "setup:${passphrase.length}"
         backupFailure?.let { throw IllegalStateException(it) }
-        return backupKeyBytes
+        return backupKeyBytes.clone()
     }
 
     override fun backupRun(folder: dev.quemachine.unifiedmessenger.mobile.BackupFolder, key: ByteArray, extra: String, scope: String): String {
