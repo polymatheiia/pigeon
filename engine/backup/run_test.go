@@ -113,9 +113,9 @@ const jan2026 = int64(1_768_000_000_000) // 2026-01-09
 
 func TestRunWritesNothingReadable(t *testing.T) {
 	e := newEnv(t)
-	e.chat("c1", "Anna Kowalska")
-	e.msg("m1", "c1", "the secret plan", dec2026)
-	e.file("m2", "c1", "PHOTO-BYTES-UNIQUE", dec2026+1)
+	e.chat("chat-id-777", "Anna Kowalska")
+	e.msg("m1", "chat-id-777", "the secret plan", dec2026)
+	e.file("m2", "chat-id-777", "PHOTO-BYTES-UNIQUE", dec2026+1)
 	// A login the bridge keeps in the same database must stay out.
 	_, err := e.st.DB().Exec(ctx, "CREATE TABLE login (secret TEXT)")
 	must(t, err)
@@ -124,7 +124,7 @@ func TestRunWritesNothingReadable(t *testing.T) {
 	e.run(map[string]string{"theme": "dark-setting"})
 	all := e.allBytes()
 	for _, word := range []string{"secret plan", "Anna", "Kowalska", "PHOTO-BYTES", "pic.jpg", "SESSION-TOKEN", "dark-setting",
-		"c1", "messenger", "chat/", "um_", "sqlite", string(testKey()), string(e.master)} {
+		"chat-id-777", "messenger", "chat/", "um_", "sqlite", string(testKey()), string(e.master)} {
 		if bytes.Contains(all, []byte(word)) {
 			t.Errorf("a file contains %q", word)
 		}
