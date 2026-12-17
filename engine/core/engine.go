@@ -1,0 +1,512 @@
+// Package core runs the bridge against the local store.
+package core
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/rs/zerolog"
+	"go.mau.fi/util/dbutil"
+	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/bridgeconfig"
+	"maunium.net/go/mautrix/bridgev2/commands"
+	"maunium.net/go/mautrix/bridgev2/networkid"
+	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/id"
+	"maunium.net/go/mautrix/mediaproxy"
+
+	"unifiedmessenger/engine/localmatrix"
+	"unifiedmessenger/engine/store"
+)
+
+const (
+	owner    = id.UserID("@me:local")
+	pageSize = 50
+	// Longer than the database's busy timeout.
+	releaseTimeout = 15 * time.Second
+)
+
+// ErrUnknownChat means there is no chat with that ID.
+var ErrUnknownChat = errors.New("unknown chat")
+
+type Config struct {
+	DataDir string
+	Key     []byte // database key, 32 bytes
+	Network bridgev2.NetworkConnector
+	Sink    func(localmatrix.Event)
+	// HistoryDelaySeconds is the least time between two history requests.
+	// Zero means 5.
+	HistoryDelaySeconds int
+	// ConnectWindow is the time in which at most three connects happen. Zero
+	// means an hour.
+	ConnectWindow time.Duration
+	// Profile is what differs between networks. Nil is Messenger.
+	Profile *Profile
+	// PairingWait is how long a pairing code can be entered on the phone. Zero
+	// means five minutes.
+	PairingWait time.Duration
+	// Now is the clock of the limit on pairing codes. Nil means time.Now.
+	Now func() time.Time
+}
+
+type Engine struct {
+	cfg  Config
+	now  func() time.Time
+	log  zerolog.Logger
+	db   *dbutil.Database
+	st   *store.Store
+	sink func(localmatrix.Event)
+
+	mu       sync.Mutex // guards br, haltCode, haltInMemory, stopBridge and started
+	br       *bridgev2.Bridge
+	mx       *localmatrix.Connector // br's
+	haltCode string
+	// haltInMemory means the halt is not on disk and ends with a restart.
+	haltInMemory bool
+	stopBridge   func()
+	started      <-chan struct{} // closed once the bridge has connected or given up
+	waitingUntil time.Time       // zero unless waiting for room to connect
+
+	restarting sync.Mutex // held while a stopped bridge is replaced, and to close
+
+	close func()
+
+	login loginState
+
+	historyDelay time.Duration
+	historySlot  chan struct{} // held during a history request
+	historyDone  time.Time     // end of the last one, guarded by historySlot
+
+	creating  sync.Mutex // held while a chat or group is created
+	numbersMu sync.Mutex
+	numbers   numbers
+
+	// download asks the network for a file.
+	download   func(context.Context, networkid.MediaID, map[string]string) (mediaproxy.GetMediaResponse, error)
+	mediaLimit int64 // most bytes of cached files
+
+	mediaMu     sync.Mutex // guards fetches, their waiters and mediaClosed
+	fetches     map[string]*mediaFetch
+	mediaClosed bool
+	mediaFiles  sync.Mutex // held while cached files are recorded, used or evicted
+}
+
+func bridgeConfig(historyDelaySeconds int, profile *Profile) *bridgeconfig.BridgeConfig {
+	cfg := &bridgeconfig.BridgeConfig{
+		// Every outgoing text is checked against this prefix. An empty one
+		// would turn all messages into commands; NUL cannot be typed.
+		CommandPrefix: "\x00um",
+		Permissions: bridgeconfig.PermissionConfig{
+			"*": {SendEvents: true, Login: true},
+		},
+		// Without this, direct chats get no name.
+		PrivateChatPortalMeta: true,
+		// Old history loads only through LoadOlder: no initial fetch, and with
+		// no batches allowed the queue itself fetches nothing. The queue stays
+		// on because it paces the fetches the network asks for.
+		Backfill: bridgeconfig.BackfillConfig{
+			Enabled:            true,
+			MaxInitialMessages: 0,
+			MaxCatchupMessages: 50,
+			Queue: bridgeconfig.BackfillQueueConfig{
+				Enabled:    true,
+				Manual:     true,
+				BatchSize:  30,
+				BatchDelay: historyDelaySeconds,
+				MaxBatches: 0,
+			},
+		},
+	}
+	// A network that hands over history gets its own settings: the queue's delay
+	// is still the engine's.
+	if profile != nil && profile.Backfill != nil {
+		cfg.Backfill = *profile.Backfill
+		cfg.Backfill.Queue.BatchDelay = historyDelaySeconds
+	}
+	return cfg
+}
+
+// Open starts the engine on the data in cfg.DataDir. A halted engine opens too,
+// but does not connect.
+func Open(ctx context.Context, cfg Config) (_ *Engine, err error) {
+	if err = os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		return nil, fmt.Errorf("create data directory: %w", err)
+	}
+	if cfg.HistoryDelaySeconds == 0 {
+		cfg.HistoryDelaySeconds = 5
+	}
+	if cfg.ConnectWindow == 0 {
+		cfg.ConnectWindow = time.Hour
+	}
+	if cfg.PairingWait == 0 {
+		cfg.PairingWait = pairingWait
+	}
+	now := cfg.Now
+	if now == nil {
+		now = time.Now
+	}
+	idle := make(chan struct{})
+	close(idle)
+	// Not the result, which a failing return sets to nil before the cleanup runs.
+	e := &Engine{
+		started:      idle,
+		cfg:          cfg,
+		now:          now,
+		sink:         cfg.Sink,
+		stopBridge:   func() {},
+		historyDelay: time.Duration(cfg.HistoryDelaySeconds) * time.Second,
+		historySlot:  make(chan struct{}, 1),
+		mediaLimit:   maxCacheBytes,
+		fetches:      map[string]*mediaFetch{},
+	}
+	// Messenger's and WhatsApp's connectors both serve their files this way.
+	if network, ok := cfg.Network.(interface {
+		Download(context.Context, networkid.MediaID, map[string]string) (mediaproxy.GetMediaResponse, error)
+	}); ok {
+		e.download = network.Download
+	}
+	if e.sink == nil {
+		e.sink = func(localmatrix.Event) {}
+	}
+	// Once, here: everything the engine reports goes through e.sink.
+	e.sink = cfg.Profile.stamped(e.sink)
+	if e.haltCode, err = readHalt(cfg.DataDir); err != nil {
+		return nil, err
+	}
+	log, closeLog := openLog(cfg.DataDir, e.haltIfAccountLog, cfg.Profile != nil && cfg.Profile.SharedProcess)
+	e.log = log
+	if e.db, err = store.OpenDB(filepath.Join(cfg.DataDir, "um.db"), cfg.Key); err != nil {
+		closeLog()
+		return nil, err
+	}
+	closeAll := func() {
+		if err := e.db.Close(); err != nil {
+			log.Err(err).Msg("Failed to close database")
+		}
+		// The bridge does not wait for all its goroutines. A connection that
+		// one of them is using closes only when its query ends.
+		for deadline := time.Now().Add(releaseTimeout); e.db.RawDB.Stats().OpenConnections > 0; {
+			if time.Now().After(deadline) {
+				log.Warn().Msg("Database is still in use after closing")
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
+		closeLog()
+	}
+	defer func() {
+		if err != nil {
+			closeAll()
+		}
+	}()
+	if e.st, err = store.Open(ctx, e.db); err != nil {
+		return nil, err
+	}
+	// Before anything can write there. Failing leaves files, which harms less than
+	// not opening.
+	if err := sweepMedia(ctx, e.st, cfg.DataDir); err != nil {
+		log.Err(err).Msg("Failed to remove unused files")
+	}
+	if e.br, err = e.newBridge(ctx); err != nil {
+		return nil, err
+	}
+	stopAndClose := func() {
+		e.restarting.Lock()
+		defer e.restarting.Unlock()
+		e.closeFetches()
+		e.mu.Lock()
+		stop := e.stopBridge
+		e.mu.Unlock()
+		stop()
+		closeAll()
+	}
+	if e.haltCode == "" {
+		if err = e.start(); err != nil && !errors.Is(err, ErrHalted) {
+			e.stopBridge()
+			return nil, err
+		}
+	}
+	e.close = sync.OnceFunc(stopAndClose)
+	return e, nil
+}
+
+// matrix returns the connector of the current bridge.
+func (e *Engine) matrix() *localmatrix.Connector {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.mx
+}
+
+// newBridge builds a bridge on the open database without starting it.
+func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, error) {
+	matrix := localmatrix.New(e.st, owner, e.onEvent)
+	matrix.OnSendError = e.haltIfSendWarning
+	matrix.MediaDir = filepath.Join(e.cfg.DataDir, mediaDir)
+	matrix.SharePreviews = e.cfg.Profile != nil && e.cfg.Profile.SharePreviews
+	br := bridgev2.NewBridge("um", e.db, e.log, bridgeConfig(e.cfg.HistoryDelaySeconds, e.cfg.Profile), matrix, e.cfg.Network, commands.NewProcessor)
+	if e.requestsByPolicy() {
+		matrix.RequestPolicy = e.cfg.Profile.Requests(br)
+	}
+	// The network otherwise requests every attachment, and the engine keeps none.
+	// Here, after NewBridge: initializing the network makes a new converter.
+	if network, ok := e.cfg.Network.(bridgev2.DirectMediableNetwork); ok {
+		network.SetUseDirectMedia()
+	}
+	if network, ok := e.cfg.Network.(bridgev2.MaxFileSizeingNetwork); ok {
+		network.SetMaxFileSize(maxFileBytes) // MsgConv.MaxFileSize
+	}
+	// Otherwise stopping the bridge would close the database under the app.
+	br.ExternallyManagedDB = true
+	if err := br.DB.Upgrade(ctx); err != nil {
+		return nil, fmt.Errorf("upgrade bridge database: %w", err)
+	}
+	if err := e.adoptRequests(ctx); err != nil {
+		return nil, err
+	}
+	e.mu.Lock()
+	e.mx = matrix
+	e.mu.Unlock()
+	return br, nil
+}
+
+func (e *Engine) Close() {
+	e.close()
+}
+
+// defaultLogin returns the owner's login on the network.
+func defaultLogin(ctx context.Context, br *bridgev2.Bridge) (*bridgev2.UserLogin, error) {
+	user, err := br.GetUserByMXID(ctx, owner)
+	if err != nil {
+		return nil, fmt.Errorf("find user: %w", err)
+	}
+	login := user.GetDefaultLogin()
+	if login == nil {
+		return nil, errors.New("not logged in")
+	}
+	return login, nil
+}
+
+// Chats returns all chats, newest first.
+func (e *Engine) Chats(ctx context.Context) ([]store.Chat, error) {
+	chats, err := e.st.Chats(ctx)
+	if err != nil {
+		return nil, err
+	}
+	muted, err := e.muted(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range chats {
+		chats[i].Muted = muted[chats[i].ID]
+	}
+	return chats, nil
+}
+
+// Messages returns a page of stored messages before the one with time beforeMS and
+// ID beforeID (an empty ID: strictly older than beforeMS), oldest first.
+// Zero or less means the newest page.
+func (e *Engine) Messages(ctx context.Context, chatID string, beforeMS int64, beforeID string) ([]store.Message, error) {
+	if beforeMS <= 0 {
+		beforeMS = math.MaxInt64
+	}
+	return e.st.Messages(ctx, chatID, beforeMS, beforeID, pageSize)
+}
+
+func (e *Engine) portal(ctx context.Context, chatID string) (*bridgev2.Portal, error) {
+	br, err := e.connected()
+	if err != nil {
+		return nil, err
+	}
+	portal, err := br.GetPortalByMXID(ctx, id.RoomID(chatID))
+	if err != nil {
+		return nil, fmt.Errorf("find chat: %w", err)
+	} else if portal == nil {
+		return nil, ErrUnknownChat
+	}
+	return portal, nil
+}
+
+// Send sends a text once. The stored message shows how it went: "sent",
+// "failed" or "unknown". It is never sent again by itself.
+func (e *Engine) Send(ctx context.Context, chatID, text string) (string, error) {
+	portal, err := e.sendable(ctx, chatID)
+	if err != nil {
+		return "", err
+	}
+	if err = e.checkLength(ctx, portal, text); err != nil {
+		return "", err
+	}
+	m := outgoing(newMessageID(), chatID, text)
+	if err = e.send(ctx, portal, m); err != nil {
+		return "", err
+	}
+	return m.ID, nil
+}
+
+// ErrTooLong means the text is longer than the chat takes. The library does not
+// check, and a network may count a refusal against the account.
+var ErrTooLong = errors.New("the message is too long for this chat")
+
+// checkLength refuses a text that the chat does not take.
+func (e *Engine) checkLength(ctx context.Context, portal *bridgev2.Portal, text string) error {
+	login, err := defaultLogin(ctx, portal.Bridge)
+	if err != nil {
+		return err
+	}
+	if limit := login.Client.GetCapabilities(ctx, portal).MaxTextLength; limit > 0 && utf8.RuneCountInString(text) > limit {
+		return fmt.Errorf("%w: at most %d characters", ErrTooLong, limit)
+	}
+	return nil
+}
+
+// ErrNotFailed means there is no failed send to try again.
+var ErrNotFailed = errors.New("only a failed message can be sent again")
+
+// Retry sends a failed message once more, and only when asked to. The new message
+// takes the failed one's place. A message that is "unknown" may have arrived, so
+// it is not sent again.
+func (e *Engine) Retry(ctx context.Context, messageID string) (string, error) {
+	failed, found, err := e.st.Message(ctx, messageID)
+	if err != nil {
+		return "", fmt.Errorf("read message: %w", err)
+	} else if !found || failed.Status != "failed" {
+		return "", ErrNotFailed
+	}
+	portal, err := e.sendable(ctx, failed.ChatID)
+	if err != nil {
+		return "", err
+	}
+	if failed.Media != nil {
+		if _, err = os.Stat(failed.Media.Path); err != nil {
+			return "", ErrMediaGone
+		}
+	}
+	m := outgoing(newMessageID(), failed.ChatID, failed.Body)
+	m.Media = failed.Media
+	// Of two retries only one gets the message, and only that one sends.
+	claimed, err := e.st.ReplaceFailed(ctx, messageID, m.ID, m.TimestampMS)
+	if err != nil {
+		return "", fmt.Errorf("replace the failed message: %w", err)
+	} else if !claimed {
+		return "", ErrNotFailed
+	}
+	e.sink(localmatrix.Event{Type: "message", ChatID: m.ChatID, MessageID: messageID})
+	e.queue(ctx, portal, m)
+	return m.ID, nil
+}
+
+// sendable returns a chat that a message can be sent to now.
+func (e *Engine) sendable(ctx context.Context, chatID string) (*bridgev2.Portal, error) {
+	portal, err := e.portal(ctx, chatID)
+	if err != nil {
+		return nil, err
+	}
+	if chat, _, err := e.st.Chat(ctx, chatID); err != nil {
+		return nil, err
+	} else if chat.Request {
+		return nil, ErrRequest
+	}
+	return portal, nil
+}
+
+func newMessageID() string {
+	return "$" + rand.Text()
+}
+
+// outgoing is a message of ours that is about to be sent.
+func outgoing(messageID, chatID, body string) store.Message {
+	return store.Message{
+		ID:          messageID,
+		ChatID:      chatID,
+		SenderID:    string(owner),
+		Body:        body,
+		Status:      "pending",
+		TimestampMS: time.Now().UnixMilli(),
+		FromMe:      true,
+	}
+}
+
+// send stores an outgoing message and queues it.
+func (e *Engine) send(ctx context.Context, portal *bridgev2.Portal, m store.Message) error {
+	if _, err := e.st.UpsertMessage(ctx, m); err != nil {
+		return fmt.Errorf("store message: %w", err)
+	}
+	e.queue(ctx, portal, m)
+	return nil
+}
+
+// queue hands a stored pending message to the bridge. This is the one place where
+// a message leaves, once per call. After a halt or a stop it is left "failed"
+// instead.
+func (e *Engine) queue(ctx context.Context, portal *bridgev2.Portal, m store.Message) {
+	e.sink(localmatrix.Event{Type: "message", ChatID: m.ChatID, MessageID: m.ID})
+	// The chat may have been checked before a halt or a stop. A bridge that was
+	// stopped since stays unusable after another has started.
+	if br, err := e.bridge(); err != nil || br != portal.Bridge {
+		e.notSent(ctx, m)
+		return
+	}
+	portal.Bridge.QueueMatrixEvent(ctx, &event.Event{
+		ID:        id.EventID(m.ID),
+		Type:      event.EventMessage,
+		Sender:    owner,
+		RoomID:    id.RoomID(m.ChatID),
+		Timestamp: m.TimestampMS,
+		Content:   content(m),
+	})
+}
+
+// notSent marks a message that the bridge never got, so it can be sent again.
+func (e *Engine) notSent(ctx context.Context, m store.Message) {
+	// Left "pending", it reads as "unknown" after a restart, which is safe too.
+	if err := e.st.SetStatus(context.WithoutCancel(ctx), m.ID, "failed"); err != nil {
+		e.log.Err(err).Msg("Failed to store send status")
+		return
+	}
+	e.sink(localmatrix.Event{Type: "send_status", ChatID: m.ChatID, MessageID: m.ID, Status: "failed"})
+}
+
+// MarkRead marks the chat read here and tells the network that it was read up to
+// its newest incoming message. On a message request the network is not told.
+func (e *Engine) MarkRead(ctx context.Context, chatID string) error {
+	if changed, err := e.st.SetUnread(ctx, chatID, false); err != nil {
+		return fmt.Errorf("mark chat read: %w", err)
+	} else if changed {
+		e.sink(localmatrix.Event{Type: "read", ChatID: chatID})
+	}
+	if chat, _, err := e.st.Chat(ctx, chatID); err != nil || chat.Request {
+		return err
+	}
+	portal, err := e.portal(ctx, chatID)
+	if err != nil {
+		return err
+	}
+	messages, err := e.Messages(ctx, chatID, 0, "")
+	if err != nil {
+		return err
+	}
+	for _, m := range slices.Backward(messages) {
+		if m.FromMe {
+			continue
+		}
+		portal.Bridge.QueueMatrixEvent(ctx, &event.Event{
+			Type:   event.EphemeralEventReceipt,
+			RoomID: id.RoomID(chatID),
+			Content: event.Content{Parsed: &event.ReceiptEventContent{
+				id.EventID(m.ID): {event.ReceiptTypeRead: {owner: {Timestamp: time.Now()}}},
+			}},
+			Mautrix: event.MautrixInfo{EventSource: event.SourceEphemeral},
+		})
+		break
+	}
+	return nil
+}

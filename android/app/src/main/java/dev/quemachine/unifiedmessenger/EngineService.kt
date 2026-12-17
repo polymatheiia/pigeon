@@ -1,0 +1,259 @@
+package dev.quemachine.unifiedmessenger
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import dev.quemachine.unifiedmessenger.mobile.Listener
+import dev.quemachine.unifiedmessenger.mobile.Mobile
+import java.io.File
+import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+
+fun openRealEngine(dir: File, key: ByteArray, listener: (String) -> Unit): EngineApi =
+    RealEngine(Mobile.open(dir.absolutePath, key, Listener { listener(it) }))
+
+private fun openFromStorage(context: Context, listener: (String) -> Unit): EngineApi {
+    val dir = Engine.dataDir(context).apply { mkdirs() }
+    val key = DatabaseKey.load(File(context.filesDir, "db.key"), File(dir, "um.db"))
+    try {
+        return openRealEngine(dir, key, listener)
+    } finally {
+        key.fill(0)
+    }
+}
+
+/** The one session of the process, and the threads its calls run on. */
+object Engine {
+    /** Tests put a fake here. */
+    var open: (Context, (String) -> Unit) -> EngineApi = ::openFromStorage
+
+    /** The step each network's login is at ("messenger" for Messenger's), for when its screen was left. */
+    private val pendingSteps = java.util.concurrent.ConcurrentHashMap<String, Step>()
+
+    /** Messenger's. */
+    var pendingStep: Step?
+        get() = pendingSteps["messenger"]
+        set(step) = pendingStepFor("messenger", step)
+
+    fun pendingStepFor(network: String): Step? = pendingSteps[network]
+
+    fun pendingStepFor(network: String, step: Step?) {
+        if (step == null) pendingSteps.remove(network) else pendingSteps[network] = step
+    }
+
+    /** Networks beside Messenger, each made from the function it reports changes to. */
+    var extraSources: List<((String) -> Unit) -> Source> = emptyList()
+
+    /** Makes the source of a WhatsApp account. Tests put fakes here. */
+    var whatsAppFactory: (Context, String) -> (((String) -> Unit) -> Source) = { context, slot ->
+        { emit -> WhatsAppSource(slot, openWhatsAppEngine(context, slot, emit)) }
+    }
+
+    /** Makes the source of the Instagram account. Tests put a fake here. */
+    var instagramFactory: (Context) -> (((String) -> Unit) -> Source) = { context ->
+        { emit -> InstagramSource(openInstagramEngine(context, emit)) }
+    }
+
+    /** The display_and_wait step each WhatsApp account's login is at, so that a screen left can be opened again. */
+    val pendingWhatsApp = java.util.concurrent.ConcurrentHashMap<String, Step>()
+
+    /** The accounts whose engine is waiting for the code to be entered. Only one such wait runs at a time. */
+    val waitingWhatsApp: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** The chat whose thread is being looked at. */
+    var onScreen: ChatKey? = null
+
+    /** Told true when the first screen starts listening and false when the last one has stopped, as well as the sources. */
+    var onForeground: (Boolean) -> Unit = {}
+
+    @Volatile private var others: List<Source> = emptyList()
+    private val shown = Any()
+    private var foreground = false
+    var notifier: Notifier? = null
+        private set
+    private var session: Result<EngineApi>? = null
+    private val listeners = CopyOnWriteArraySet<(String) -> Unit>()
+    private val main = Handler(Looper.getMainLooper())
+    private val emit: (String) -> Unit = { payload ->
+        main.post {
+            // Screen or no screen.
+            notifier?.onEvent(parseEvent(payload))
+            listeners.forEach { it(payload) }
+        }
+    }
+
+    // One thread for reading, so that a newer state is never overtaken by an
+    // older one. Calls that wait for the network must not hold it up.
+    private val reads = Executors.newSingleThreadExecutor()
+    private val calls = Executors.newCachedThreadPool()
+
+    fun dataDir(context: Context) = File(context.filesDir, "engine")
+
+    fun listen(listener: (String) -> Unit): Boolean {
+        main.removeCallbacks(leave)
+        val added = listeners.add(listener)
+        setForeground(true)
+        return added
+    }
+
+    fun unlisten(listener: (String) -> Unit): Boolean {
+        val removed = listeners.remove(listener)
+        // Moving from one screen to the next stops one listener a moment before the other starts.
+        if (listeners.isEmpty()) main.postDelayed(leave, LEAVE_DELAY_MS)
+        return removed
+    }
+
+    private val leave = Runnable { if (listeners.isEmpty()) setForeground(false) }
+
+    private fun setForeground(on: Boolean) {
+        val targets = synchronized(shown) {
+            if (foreground == on) return
+            foreground = on
+            others
+        }
+        onForeground(on)
+        for (source in targets) runCatching { source.foreground(on) }
+    }
+
+    private const val LEAVE_DELAY_MS = 1500L
+
+    /** A failure to open stays: trying again could not go better. */
+    @Synchronized
+    private fun api(context: Context): EngineApi = (
+        session ?: runCatching {
+            notifier = Notifier(context)
+            open(context.applicationContext, emit).also {
+                val made = (extraSources + builtInSources(context.applicationContext)).map { make -> make(emit) } +
+                    // An account whose engine does not open leaves the others running.
+                    (whatsAppSources(context.applicationContext) + instagramSources(context.applicationContext))
+                        .mapNotNull { runCatching { it(emit) }.getOrNull() }
+                others = made
+                // A screen may have been shown before the networks were made.
+                if (synchronized(shown) { foreground }) made.forEach { source -> runCatching { source.foreground(true) } }
+            }
+        }.also {
+            session = it
+            // It may open already stopped, and then no event says so.
+            if (it.isSuccess) main.post { notifier?.checkStops() }
+        }
+        ).getOrThrow()
+
+    /** Adds the account and opens its engine now, as a start would. */
+    @Synchronized
+    fun addWhatsApp(context: Context, slot: String) {
+        val application = context.applicationContext
+        // The session first: a failure to open it stays.
+        api(application)
+        WhatsAppAccounts.add(application, slot)
+        if (others.none { it.network == slot }) others = others + whatsAppFactory(application, slot)(emit)
+    }
+
+    /** Adds the Instagram account and opens its engine now, as a start would. */
+    @Synchronized
+    fun addInstagram(context: Context) {
+        val application = context.applicationContext
+        // The session first: a failure to open it stays.
+        api(application)
+        InstagramAccount.add(application)
+        if (others.none { it.network == InstagramAccount.NETWORK }) {
+            others = others + instagramFactory(application)(emit)
+        }
+    }
+
+    /**
+     * Waits for the code that an account shows to be entered on the phone. The wait belongs to no screen: leaving
+     * one does not end it, and ending it would end the link. Screens are told when it is over, whatever its result.
+     * Only one wait runs for an account; a second call does nothing.
+     */
+    fun waitWhatsApp(context: Context, slot: String, done: (Result<Step>) -> Unit) {
+        if (!waitingWhatsApp.add(slot)) return
+        call(context, { api -> parseStep((inbox(api).source(slot) as WhatsAppSource).api.waitLogin()) }) { result ->
+            waitingWhatsApp.remove(slot)
+            // The code is spent, entered or not.
+            pendingWhatsApp.remove(slot)
+            done(result)
+            emit(org.json.JSONObject().put("type", "state").put("network", slot).put("chatID", "").toString())
+        }
+    }
+
+    @Synchronized
+    fun inbox(api: EngineApi) = Inbox(listOf(MessengerSource(api)) + others)
+
+    private fun <T> run(on: Executor, context: Context, work: (EngineApi) -> T, done: (Result<T>) -> Unit) {
+        val application = context.applicationContext
+        on.execute {
+            val result = runCatching { work(api(application)) }
+            main.post { done(result) }
+        }
+    }
+
+    /**
+     * Runs work on the engine of a network and hands the result to the main thread: Messenger's is the session's own,
+     * the others have one each. A network that was not added fails.
+     */
+    fun <T> callFor(context: Context, network: String, work: (EngineApi) -> T, done: (Result<T>) -> Unit) =
+        call(context, { api ->
+            if (network == "messenger") work(api) else work((inbox(api).source(network) as EngineBacked).api)
+        }, done)
+
+    /** Runs a read in the background and hands the result to the main thread. */
+    fun <T> read(context: Context, work: (EngineApi) -> T, done: (Result<T>) -> Unit) =
+        run(reads, context, work, done)
+
+    /** The same for a call that may wait for the network. */
+    fun <T> call(context: Context, work: (EngineApi) -> T, done: (Result<T>) -> Unit) =
+        run(calls, context, work, done)
+
+    /** Closes and forgets the session. For tests. */
+    @Synchronized
+    fun reset() {
+        Fetches.reset()
+        session?.getOrNull()?.close()
+        session = null
+        main.removeCallbacks(leave)
+        others.forEach { runCatching { it.close() } }
+        others = emptyList()
+        synchronized(shown) { foreground = false }
+        extraSources = emptyList()
+        notifier?.close()
+        notifier = null
+        onScreen = null
+        pendingSteps.clear()
+        pendingWhatsApp.clear()
+        waitingWhatsApp.clear()
+        whatsAppFactory = { context, slot -> { emit -> WhatsAppSource(slot, openWhatsAppEngine(context, slot, emit)) } }
+        instagramFactory = { context -> { emit -> InstagramSource(openInstagramEngine(context, emit)) } }
+        listeners.clear()
+    }
+}
+
+/** Keeps the process, and so the connection, alive while the app is not shown. */
+class EngineService : Service() {
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val channel = NotificationChannel("engine", "Connection", NotificationManager.IMPORTANCE_LOW)
+        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        val notification = Notification.Builder(this, channel.id)
+            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setContentTitle("Unified messenger is running")
+            .build()
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(1, notification)
+        }
+        Engine.call(this, {}) {}
+        // Started again after a kill. The engine's connect limit holds back a loop.
+        return START_STICKY
+    }
+}

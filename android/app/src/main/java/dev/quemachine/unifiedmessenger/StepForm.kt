@@ -1,0 +1,76 @@
+package dev.quemachine.unifiedmessenger
+
+import android.content.Context
+import android.text.Editable
+import android.text.InputFilter
+import android.text.InputType
+import android.text.TextWatcher
+import android.view.View
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+
+private const val PIN_LENGTH = 6
+
+/**
+ * The form of a user_input step. It answers at most once: a second tap on a PIN
+ * would spend a second attempt.
+ */
+fun stepForm(context: Context, step: Step, submit: (Map<String, String>) -> Unit): View {
+    val form = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(32, 32, 32, 32)
+    }
+    form.addView(TextView(context).apply { text = step.instructions })
+
+    val controls = mutableListOf<View>()
+    var answered = false
+    fun answer(input: Map<String, String>) {
+        if (answered) return
+        answered = true
+        controls.forEach { it.isEnabled = false }
+        submit(input)
+    }
+    fun button(label: String, onClick: () -> Unit) = Button(context).apply {
+        text = label
+        setOnClickListener { onClick() }
+        controls.add(this)
+        form.addView(this)
+    }
+
+    val field = step.fields.firstOrNull()
+    when (field?.id) {
+        "history" -> field.options.forEach { option ->
+            button(option.replaceFirstChar(Char::uppercase)) { answer(mapOf("history" to option)) }
+        }
+        "pin" -> {
+            val pin = EditText(context).apply {
+                id = R.id.pin
+                hint = "PIN"
+                inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+                filters = arrayOf(InputFilter.LengthFilter(PIN_LENGTH))
+                isSaveEnabled = false
+                importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+                controls.add(this)
+                form.addView(this)
+            }
+            val send = button("Submit PIN") {
+                val entered = pin.text.toString()
+                pin.text.clear()
+                answer(mapOf("pin" to entered))
+            }
+            send.isEnabled = false
+            pin.addTextChangedListener(object : TextWatcher {
+                override fun afterTextChanged(text: Editable) {
+                    send.isEnabled = !answered && text.length == PIN_LENGTH && text.all(Char::isDigit)
+                }
+                override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {}
+            })
+            button("Skip history") { answer(mapOf("history" to "skip")) }
+        }
+        else -> form.addView(TextView(context).apply { text = "This step is not supported." })
+    }
+    return form
+}

@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical">
+
+    <include layout="@layout/banner" />
+
+    <TextView
+        android:id="@+id/notice"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:padding="12dp"
+        android:text="Encrypted history is not set up."
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/log_in"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Log in"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/new_chat"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="New chat" />
+
+        <Button
+            android:id="@+id/show_log"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Log" />
+
+        <Button
+            android:id="@+id/allow_background"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Allow running in the background"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <Button
+        android:id="@+id/log_in_telegram"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Log in to Telegram"
+        android:visibility="gone" />
+
+    <Button
+        android:id="@+id/add_instagram"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Add Instagram"
+        android:visibility="gone" />
+
+    <Button
+        android:id="@+id/log_in_instagram"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Log in to Instagram"
+        android:visibility="gone" />
+
+    <Button
+        android:id="@+id/new_chat_telegram"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="New Telegram chat"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/source_banners"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical" />
+
+    <Button
+        android:id="@+id/add_whatsapp"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Add WhatsApp account"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/whatsapp_links"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/filter_all"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="All" />
+
+        <Button
+            android:id="@+id/filter_unread"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Unread" />
+
+        <Button
+            android:id="@+id/filter_requests"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Requests" />
+    </LinearLayout>
+
+    <ListView
+        android:id="@+id/chats"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+</LinearLayout>
