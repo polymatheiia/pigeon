@@ -1,0 +1,17 @@
+package core
+
+import (
+	"path/filepath"
+
+	"unifiedmessenger/engine/store"
+)
+
+// BackupStore is the store the backup reads and the restore fills.
+func (e *Engine) BackupStore() *store.Store { return e.st }
+
+// BackupMediaDir is where restored files go: the cache, so that its limit applies to them.
+func (e *Engine) BackupMediaDir() string { return filepath.Join(e.cfg.DataDir, mediaDir) }
+
+// BackupTempDir is where a backup or restore stages files. It is inside the
+// data directory, which only the app can read.
+func (e *Engine) BackupTempDir() string { return filepath.Join(e.cfg.DataDir, "backup-tmp") }

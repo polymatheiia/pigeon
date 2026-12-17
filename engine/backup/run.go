@@ -121,6 +121,9 @@ func Setup(f Folder, passphrase, tmp string) ([]byte, error) {
 }
 
 func setup(f Folder, passphrase, tmp string, p kdf) ([]byte, error) {
+	if err := os.MkdirAll(tmp, 0o700); err != nil {
+		return nil, err
+	}
 	names, err := listNames(f)
 	if err != nil {
 		return nil, err
