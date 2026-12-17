@@ -60,6 +60,10 @@ type Network struct {
 	onCaps       func()
 	chats        chats
 	variant      Variant
+
+	avatars       map[string][]byte
+	avatarErr     error
+	avatarFetches int
 }
 
 // SentFile is a file as it reached the network.
@@ -236,6 +240,8 @@ func (n *Network) DeliverEmptyChat(chatID string, threadType table.ThreadType) {
 type ChatSpec struct {
 	Direct, Request bool
 	MutedUntil      time.Time // zero says nothing
+	// Peer is the other person of a direct chat, who has a picture if SetAvatar gave one.
+	Peer string
 }
 
 // AddChat announces a chat. Calling it again updates the chat.
@@ -251,6 +257,9 @@ func (n *Network) AddChat(chatID string, spec ChatSpec) {
 	}
 	if spec.Direct {
 		info.Type = ptr.Ptr(database.RoomTypeDM)
+		if spec.Peer != "" {
+			info.Members.OtherUserID = networkid.UserID(spec.Peer)
+		}
 	}
 	if !spec.MutedUntil.IsZero() {
 		info.UserLocal = &bridgev2.UserLocalPortalInfo{MutedUntil: &spec.MutedUntil}
@@ -560,6 +569,14 @@ func (c *client) GetChatInfo(_ context.Context, portal *bridgev2.Portal) (*bridg
 
 // GetUserInfo asks only about people without a name, as mautrix-meta does.
 func (c *client) GetUserInfo(_ context.Context, ghost *bridgev2.Ghost) (*bridgev2.UserInfo, error) {
+	if avatar, ok := c.n.avatar(string(ghost.ID)); ok {
+		info := &bridgev2.UserInfo{Avatar: avatar}
+		if ghost.Name == "" {
+			name := string(ghost.ID)
+			info.Name = &name
+		}
+		return info, nil
+	}
 	if ghost.Name != "" {
 		return nil, nil
 	}
@@ -736,4 +753,47 @@ func (n *Network) DeleteElsewhere(chatID string) {
 			PortalKey: networkid.PortalKey{ID: networkid.PortalID(chatID), Receiver: loginID},
 		},
 	})
+}
+
+// SetAvatar gives a person a profile picture. The network only sends it when
+// the picture is asked for: AvatarFetches counts those.
+func (n *Network) SetAvatar(userID string, data []byte) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.avatars == nil {
+		n.avatars = map[string][]byte{}
+	}
+	n.avatars[userID] = data
+}
+
+// FailAvatars makes asking for a picture fail with err, until it is called with nil.
+func (n *Network) FailAvatars(err error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.avatarErr = err
+}
+
+// AvatarFetches is how many times a picture was downloaded.
+func (n *Network) AvatarFetches() int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.avatarFetches
+}
+
+func (n *Network) avatar(userID string) (*bridgev2.Avatar, bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	data, ok := n.avatars[userID]
+	if !ok {
+		return nil, false
+	}
+	return &bridgev2.Avatar{
+		ID: networkid.AvatarID(userID),
+		Get: func(context.Context) ([]byte, error) {
+			n.mu.Lock()
+			defer n.mu.Unlock()
+			n.avatarFetches++
+			return data, n.avatarErr
+		},
+	}, true
 }

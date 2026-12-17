@@ -1,4 +1,4 @@
--- v0 -> v5: Latest schema
+-- v0 -> v6: Latest schema
 
 CREATE TABLE um_chat (
 	id               TEXT    PRIMARY KEY,
@@ -53,4 +53,12 @@ CREATE TABLE um_dismissed (
 	network_b TEXT NOT NULL,
 	chat_b    TEXT NOT NULL,
 	PRIMARY KEY (network_a, chat_a, network_b, chat_b)
+);
+
+CREATE TABLE um_picture (
+	chat_id    TEXT   PRIMARY KEY,
+	path       TEXT   NOT NULL,
+	size       BIGINT NOT NULL,
+	used_ms    BIGINT NOT NULL,
+	fetched_ms BIGINT NOT NULL
 );

@@ -142,3 +142,18 @@ func TestSuggestionsAndReplyTargetsThroughSession(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "[]", payload)
 }
+
+func TestProfilePictureThroughSession(t *testing.T) {
+	s, net, _ := openFake(t)
+	require.NoError(t, net.AddLogin(t.Context()))
+	net.SetAvatar("anna-id", []byte("png"))
+	net.AddChat("anna", fakenet.ChatSpec{Direct: true, Peer: "anna-id"})
+	net.Deliver("anna", "m1", "anna-id", "hi")
+	var chats []struct{ ID string }
+	require.NoError(t, json.Unmarshal([]byte(must(t, s.Chats)), &chats))
+	path, err := s.ProfilePicture(chats[0].ID)
+	require.NoError(t, err)
+	require.NotEmpty(t, path)
+	_, err = s.ProfilePicture("!unknown:chat")
+	require.Error(t, err)
+}

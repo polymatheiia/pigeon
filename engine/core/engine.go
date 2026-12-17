@@ -98,6 +98,10 @@ type Engine struct {
 	fetches     map[string]*mediaFetch
 	mediaClosed bool
 	mediaFiles  sync.Mutex // held while cached files are recorded, used or evicted
+
+	pictureMu     sync.Mutex // guards pictureLocks and pictureFailed
+	pictureLocks  map[string]*sync.Mutex
+	pictureFailed map[string]time.Time
 }
 
 func bridgeConfig(historyDelaySeconds int, profile *Profile) *bridgeconfig.BridgeConfig {
