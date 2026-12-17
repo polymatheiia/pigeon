@@ -1,4 +1,4 @@
--- v0 -> v6: Latest schema
+-- v0 -> v7: Latest schema
 
 CREATE TABLE um_chat (
 	id               TEXT    PRIMARY KEY,
@@ -39,7 +39,12 @@ CREATE TABLE um_media (
 	duration_ms BIGINT NOT NULL DEFAULT 0
 );
 
-CREATE TABLE um_person (id INTEGER PRIMARY KEY AUTOINCREMENT);
+CREATE TABLE um_person (
+	id              INTEGER PRIMARY KEY AUTOINCREMENT,
+	name            TEXT    NOT NULL DEFAULT '',
+	picture_network TEXT    NOT NULL DEFAULT '',
+	picture_chat    TEXT    NOT NULL DEFAULT ''
+);
 CREATE TABLE um_person_chat (
 	network   TEXT   NOT NULL,
 	chat_id   TEXT   NOT NULL,

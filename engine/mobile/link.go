@@ -125,3 +125,14 @@ func (s *Session) SendToPerson(personID int64, network, chatID, text string) (st
 func (s *Session) ProfilePicture(chatID string) (string, error) {
 	return s.engine.ProfilePicture(context.Background(), chatID)
 }
+
+// SetPersonName sets the name a person shows under; empty goes back to their newest chat's.
+func (s *Session) SetPersonName(personID int64, name string) error {
+	return s.engine.SetPersonName(context.Background(), personID, name)
+}
+
+// SetPersonPicture sets whose chat's picture the person shows. Empty strings
+// go back to the newest chat's; a chat that is not theirs is refused.
+func (s *Session) SetPersonPicture(personID int64, network, chatID string) error {
+	return s.engine.SetPersonPicture(context.Background(), personID, store.ChatRef{Network: network, ChatID: chatID})
+}
