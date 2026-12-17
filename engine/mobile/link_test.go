@@ -63,3 +63,36 @@ func must(t *testing.T, f func() (string, error)) string {
 	require.NoError(t, err)
 	return out
 }
+
+func TestPeopleThroughSessionMergesTheAppsChats(t *testing.T) {
+	s, net, _ := openFake(t)
+	require.NoError(t, net.AddLogin(t.Context()))
+	net.AddChat("anna", fakenet.ChatSpec{Direct: true})
+	net.Deliver("anna", "m1", "them", "hi")
+	var chats []struct{ ID string }
+	require.NoError(t, json.Unmarshal([]byte(must(t, s.Chats)), &chats))
+	require.NoError(t, s.LinkChat("telegram", "t1", false))
+	require.NoError(t, s.LinkChats("messenger", chats[0].ID, "telegram", "t1"))
+
+	external := `[{"network":"telegram","chatID":"t1","name":"Anna","preview":"tg","lastActivityMS":4102444800000,"unread":false,"muted":true}]`
+	payload, err := s.People(external)
+	rows := decode[[]struct {
+		PersonID int64
+		Preview  string
+		Unread   bool
+		Muted    bool
+		Members  []object
+	}](t, payload, err)
+	require.Len(t, rows, 1)
+	require.NotZero(t, rows[0].PersonID)
+	require.Equal(t, "tg", rows[0].Preview)
+	require.True(t, rows[0].Unread, "the Messenger chat is unread")
+	require.False(t, rows[0].Muted)
+	require.Len(t, rows[0].Members, 2)
+
+	_, err = s.People("not json")
+	require.Error(t, err)
+	empty, err := s.People("")
+	require.NoError(t, err)
+	require.Contains(t, empty, `"members":[`)
+}
