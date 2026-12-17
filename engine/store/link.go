@@ -125,3 +125,24 @@ func (s *Store) SplitChat(ctx context.Context, network, chatID string) (personID
 	}
 	return personID, nil
 }
+
+// PersonOfAll returns the person of every linked chat.
+func (s *Store) PersonOfAll(ctx context.Context) (map[ChatRef]int64, error) {
+	rows, err := s.db.Query(ctx, "SELECT network, chat_id, person_id FROM um_person_chat")
+	type link struct {
+		ref    ChatRef
+		person int64
+	}
+	links, err := dbutil.NewRowIterWithError(rows, func(row dbutil.Scannable) (l link, err error) {
+		err = row.Scan(&l.ref.Network, &l.ref.ChatID, &l.person)
+		return
+	}, err).AsList()
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[ChatRef]int64, len(links))
+	for _, l := range links {
+		out[l.ref] = l.person
+	}
+	return out, nil
+}

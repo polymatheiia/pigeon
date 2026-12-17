@@ -2,7 +2,10 @@ package mobile
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 
+	"unifiedmessenger/engine/core"
 	"unifiedmessenger/engine/store"
 )
 
@@ -45,4 +48,31 @@ func (s *Session) PersonMessages(personID, beforeMS int64, beforeID string) (str
 // MarkPersonRead marks every chat of the person read and tells each network.
 func (s *Session) MarkPersonRead(personID int64) error {
 	return s.engine.MarkPersonRead(context.Background(), personID)
+}
+
+// People returns the inbox as JSON, one row per person, newest first. external
+// is a JSON array of the chats of every network but Messenger: network, chatID,
+// name, preview, lastActivityMS, unread, muted, request, isGroup, archived,
+// lastIncomingMS and phone.
+func (s *Session) People(external string) (string, error) {
+	members, err := parseMembers(external)
+	if err != nil {
+		return "", err
+	}
+	rows, err := s.engine.People(context.Background(), members)
+	for i := range rows {
+		rows[i].Members = list(rows[i].Members)
+	}
+	return toJSON(list(rows), err)
+}
+
+func parseMembers(external string) ([]core.Member, error) {
+	var members []core.Member
+	if external == "" {
+		return nil, nil
+	}
+	if err := json.Unmarshal([]byte(external), &members); err != nil {
+		return nil, errors.New("expected a JSON array of chats")
+	}
+	return members, nil
 }
