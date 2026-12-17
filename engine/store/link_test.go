@@ -1,6 +1,7 @@
 package store
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -177,4 +178,39 @@ func TestSplitChatThatIsAloneChangesNothing(t *testing.T) {
 	split, err = s.SplitChat(ctx, "telegram", "never")
 	require.NoError(t, err)
 	require.Zero(t, split)
+}
+
+func TestPersonIDIsNeverGivenAgain(t *testing.T) {
+	s := open(t)
+	first, err := s.LinkChat(ctx, "telegram", "1", false)
+	require.NoError(t, err)
+	require.NoError(t, s.UnlinkChat(ctx, "telegram", "1"))
+	second, err := s.LinkChat(ctx, "telegram", "2", false)
+	require.NoError(t, err)
+	require.Greater(t, second, first)
+}
+
+func TestUpgradeFromVersion3KeepsLinksAndNeverReusesAnID(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "um.db")
+	db := openOld(t, path, "testdata/v2")
+	_, err := db.Exec(ctx, `
+		INSERT INTO um_person (id) VALUES (3), (7);
+		INSERT INTO um_person_chat (network, chat_id, person_id) VALUES ('telegram', 't1', 3), ('whatsapp1', 'w1', 7), ('instagram', 'i1', 7)`)
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+
+	s := openAt(t, path)
+	for network, want := range map[string]int64{"telegram": 3, "whatsapp1": 7, "instagram": 7} {
+		chat := map[string]string{"telegram": "t1", "whatsapp1": "w1", "instagram": "i1"}[network]
+		id, found := personOf(t, s, network, chat)
+		require.True(t, found, network)
+		require.Equal(t, want, id, network)
+	}
+	require.NoError(t, s.UnlinkChat(ctx, "whatsapp1", "w1"))
+	require.NoError(t, s.UnlinkChat(ctx, "instagram", "i1"))
+	next, err := s.LinkChat(ctx, "telegram", "t2", false)
+	require.NoError(t, err)
+	require.Equal(t, int64(8), next, "7 was used before")
+	_, err = s.DB().Exec(ctx, "INSERT INTO um_person_chat (network, chat_id, person_id) VALUES ('x', 'y', 999)")
+	require.Error(t, err, "the link still needs its person")
 }
