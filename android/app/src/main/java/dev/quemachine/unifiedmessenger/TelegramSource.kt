@@ -121,7 +121,8 @@ class TelegramSource(
                 opened.clear()
                 fetched.clear()
                 oldest.clear()
-                downloads.values.forEach { fail(it, "$UNAVAILABLE: Telegram stopped") }
+                // A copy: fail takes the download out of the map.
+                downloads.values.toList().forEach { fail(it, "$UNAVAILABLE: Telegram stopped") }
                 downloads.clear()
                 downloading.clear()
                 shown.clear()
@@ -815,6 +816,8 @@ class TelegramSource(
         val done = CompletableFuture<String>()
         val messages = LinkedHashMap<String, Long>()
         @Volatile var cancelled = false
+        /** Set once TDLib has answered the download request: an earlier "not active" is not this download's. */
+        @Volatile var requested = false
         @Volatile var lastUpdate = System.nanoTime()
     }
 
@@ -869,7 +872,10 @@ class TelegramSource(
             val answer = session.td.call(
                 obj("downloadFile", "file_id" to download.fileID, "priority" to 1, "offset" to 0, "limit" to 0, "synchronous" to false),
             )
-            locked { fileChanged(answer) }
+            locked {
+                download.requested = true
+                fileChanged(answer)
+            }
         } catch (e: TdError) {
             locked { fail(download, "$UNAVAILABLE: Telegram refused it") }
         }
@@ -908,7 +914,7 @@ class TelegramSource(
                 report(download, tgSize(file), tgSize(file))
                 download.done.complete(path)
             }
-            local?.optBoolean("is_downloading_active") == false -> fail(download, "$UNAVAILABLE: the download failed")
+            local?.optBoolean("is_downloading_active") == false && download.requested -> fail(download, "$UNAVAILABLE: the download failed")
             else -> report(download, local?.optLong("downloaded_size") ?: 0L, tgSize(file))
         }
     }
