@@ -1,4 +1,4 @@
--- v0 -> v3: Latest schema
+-- v0 -> v4: Latest schema
 
 CREATE TABLE um_chat (
 	id               TEXT    PRIMARY KEY,
@@ -9,7 +9,8 @@ CREATE TABLE um_chat (
 	is_group         BOOLEAN NOT NULL,
 	last_activity_ms BIGINT  NOT NULL,
 	unread           BOOLEAN NOT NULL DEFAULT false,
-	request          BOOLEAN NOT NULL DEFAULT false
+	request          BOOLEAN NOT NULL DEFAULT false,
+	folded_name      TEXT
 );
 
 CREATE TABLE um_message (
@@ -20,7 +21,8 @@ CREATE TABLE um_message (
 	body         TEXT    NOT NULL,
 	status       TEXT    NOT NULL,
 	timestamp_ms BIGINT  NOT NULL,
-	from_me      BOOLEAN NOT NULL
+	from_me      BOOLEAN NOT NULL,
+	folded       TEXT
 );
 
 CREATE INDEX um_message_chat_idx ON um_message (chat_id, timestamp_ms);
@@ -36,7 +38,8 @@ CREATE TABLE um_media (
 	used_ms     BIGINT NOT NULL,
 	width       BIGINT NOT NULL DEFAULT 0,
 	height      BIGINT NOT NULL DEFAULT 0,
-	duration_ms BIGINT NOT NULL DEFAULT 0
+	duration_ms BIGINT NOT NULL DEFAULT 0,
+	folded_name TEXT
 );
 
 CREATE TABLE um_person (id INTEGER PRIMARY KEY);
