@@ -60,6 +60,7 @@ type Network struct {
 	onCaps       func()
 	chats        chats
 	variant      Variant
+	acts         actions
 }
 
 // SentFile is a file as it reached the network.
@@ -608,11 +609,16 @@ func (c *client) HandleMatrixMessage(ctx context.Context, msg *bridgev2.MatrixMe
 		return nil, bridgev2.WrapErrorInStatus(context.DeadlineExceeded).WithIsCertain(false)
 	}
 	c.n.sent = append(c.n.sent, msg.Content.Body)
+	networkID := networkid.MessageID(rand.Text())
+	c.n.acts.sentIDs = append(c.n.acts.sentIDs, string(networkID))
+	if msg.ReplyTo != nil {
+		c.n.acts.log = append(c.n.acts.log, Action{Kind: "reply", Chat: string(msg.Portal.ID), Target: string(msg.ReplyTo.ID), Text: msg.Content.Body})
+	}
 	if file != nil {
 		c.n.files = append(c.n.files, *file)
 	}
 	return &bridgev2.MatrixMessageResponse{
-		DB: &database.Message{ID: networkid.MessageID(rand.Text()), SenderID: selfID},
+		DB: &database.Message{ID: networkID, SenderID: selfID},
 	}, nil
 }
 
