@@ -220,6 +220,12 @@ func (s *Store) DeleteChat(ctx context.Context, chatID string) (paths []string, 
 		if err != nil {
 			return err
 		}
+		var picture []string
+		picture, err = s.deletePicture(ctx, chatID)
+		if err != nil {
+			return err
+		}
+		paths = append(paths, picture...)
 		for _, query := range []string{
 			"DELETE FROM um_message WHERE chat_id = $1",
 			"DELETE FROM um_chat WHERE id = $1",
@@ -546,17 +552,24 @@ func (s *Store) TouchMedia(ctx context.Context, messageIDs []string, usedMS int6
 // failed send keeps its file, because sending it again reads from there.
 func (s *Store) EvictMedia(ctx context.Context, limit int64) (paths []string, err error) {
 	type cachedFile struct {
-		messageID, path, status string
-		size                    int64
+		picture  bool
+		id, path string
+		status   string
+		size     int64
 	}
 	err = s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
+		// Profile pictures share the cache with the files of messages.
 		rows, err := s.db.Query(ctx, `
-			SELECT message_id, path, COALESCE(status, ''), size
+			SELECT false, message_id, path, COALESCE(status, ''), size, used_ms
 			FROM um_media LEFT JOIN um_message ON id = message_id
-			WHERE path <> '' ORDER BY used_ms, message_id
+			WHERE path <> ''
+			UNION ALL
+			SELECT true, chat_id, path, '', size, used_ms FROM um_picture WHERE path <> ''
+			ORDER BY 6, 2
 		`)
 		files, err := dbutil.NewRowIterWithError(rows, func(row dbutil.Scannable) (f cachedFile, err error) {
-			err = row.Scan(&f.messageID, &f.path, &f.status, &f.size)
+			var used int64
+			err = row.Scan(&f.picture, &f.id, &f.path, &f.status, &f.size, &used)
 			return
 		}, err).AsList()
 		if err != nil {
@@ -572,7 +585,12 @@ func (s *Store) EvictMedia(ctx context.Context, limit int64) (paths []string, er
 			} else if f.status == "pending" || f.status == "failed" {
 				continue
 			}
-			if _, err = s.SetMediaPath(ctx, f.messageID, "", 0, 0); err != nil {
+			if f.picture {
+				_, err = s.db.Exec(ctx, "DELETE FROM um_picture WHERE chat_id = $1", f.id)
+			} else {
+				_, err = s.SetMediaPath(ctx, f.id, "", 0, 0)
+			}
+			if err != nil {
 				return err
 			}
 			total -= f.size

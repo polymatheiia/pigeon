@@ -118,3 +118,10 @@ func (s *Session) CheckReplyTarget(personID int64, network, chatID string) error
 func (s *Session) SendToPerson(personID int64, network, chatID, text string) (string, error) {
 	return s.engine.SendToPerson(context.Background(), personID, store.ChatRef{Network: network, ChatID: chatID}, text)
 }
+
+// ProfilePicture returns the path of the picture of the person in a one-to-one
+// chat, or "" when there is none. Only this call asks the network, and once for
+// each picture: the app calls it for a picture that is on screen.
+func (s *Session) ProfilePicture(chatID string) (string, error) {
+	return s.engine.ProfilePicture(context.Background(), chatID)
+}

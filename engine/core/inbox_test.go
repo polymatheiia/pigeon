@@ -203,6 +203,7 @@ func TestARequestStoredBeforeTheUpgradeStaysARequest(t *testing.T) {
 		"ALTER TABLE um_chat DROP COLUMN unread",
 		"ALTER TABLE um_chat DROP COLUMN request",
 		"DROP TABLE um_dismissed",
+		"DROP TABLE um_picture",
 		"DROP TABLE um_person_chat",
 		"DROP TABLE um_person",
 		"DROP TABLE um_media",
