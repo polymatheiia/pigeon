@@ -12,8 +12,8 @@ var ErrNoPerson = errors.New("no such person")
 
 // ChatRef names a chat of one network.
 type ChatRef struct {
-	Network string
-	ChatID  string
+	Network string `json:"network"`
+	ChatID  string `json:"chatID"`
 }
 
 // LinkChat gives a one-to-one chat of any network a person of its own, once.
