@@ -34,7 +34,7 @@ Fewer apps and a nice interface matter too. Removing trackers is a bonus.
 | Instagram DMs | mautrix-meta | |
 | WhatsApp, two accounts | mautrix-whatsapp (whatsmeow) | Linked devices; both official WhatsApp apps stay installed |
 | Telegram | TDLib | Owner has Premium and wants its features |
-| SMS | Android SMS APIs | Optional |
+| SMS | Android SMS APIs | Future work (owner) |
 | Viber | deferred | No open-source client for a personal account was found |
 
 ## Experience
@@ -82,8 +82,9 @@ covers only what has been loaded.
 ## Telegram scope (owner)
 
 Channels, bots, forum topics, archive, voice transcription and news, on top of the must
-features. "News" is read here as news channels **(assumed)**. Channels get their own inbox
-filter so they do not bury people **(assumed)**. Showing channels requires sponsored-message
+features. "News" is Telegram's News feed, shown in its own section; the inbox itself still
+has no feed **(owner)**. Channels get their own inbox filter so they do not bury people
+**(owner)**. Showing channels requires sponsored-message
 support under Telegram's terms.
 
 ## Testing on real accounts
@@ -148,7 +149,7 @@ Personal use by the owner only, not published to a store **(assumed)**.
    history with the PIN, send and receive. This runs on the real account and could trigger a
    flag. If Meta flags it, stop, do not retry the login, and decide with the owner how to go on.
 2. **Small inbox** with Messenger and Telegram.
-3. **Other networks:** both WhatsApps, Instagram, optionally SMS.
+3. **Other networks:** both WhatsApps, Instagram. SMS is future work.
 4. **New features** on top, then the laptop.
 
 The data model must support one person with several network identities from milestone 2,

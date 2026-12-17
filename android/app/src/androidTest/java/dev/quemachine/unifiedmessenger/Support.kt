@@ -1,0 +1,113 @@
+package dev.quemachine.unifiedmessenger
+
+import android.content.Context
+import android.net.LocalSocket
+import android.net.LocalSocketAddress
+import android.os.SystemClock
+import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.ViewInteraction
+import androidx.test.espresso.assertion.ViewAssertions.matches
+import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
+import androidx.test.espresso.matcher.ViewMatchers.withText
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.rule.GrantPermissionRule
+
+val context: Context get() = InstrumentationRegistry.getInstrumentation().targetContext
+
+/** Without it the permission dialog covers the screens. */
+fun notifications(): GrantPermissionRule =
+    GrantPermissionRule.grant(android.Manifest.permission.POST_NOTIFICATIONS)
+
+/** Puts the fake behind the screens, with any other networks beside Messenger. */
+fun useFake(fake: FakeEngineApi, vararg others: FakeSource) {
+    Engine.reset()
+    Engine.open = { _, listener -> fake.also { it.listener = listener } }
+    Engine.extraSources = others.map { other -> { emit -> other.also { it.emit = emit } } }
+}
+
+/** Opens the session, for a test that uses it without a screen. */
+fun openEngine() {
+    val opened = java.util.concurrent.CountDownLatch(1)
+    Engine.read(context, {}) { opened.countDown() }
+    check(opened.await(5, java.util.concurrent.TimeUnit.SECONDS)) { "the engine did not open" }
+}
+
+/** Retries until it passes: the screens load on background threads. */
+fun <T> eventually(check: () -> T): T {
+    val deadline = SystemClock.elapsedRealtime() + 5000
+    while (true) {
+        try {
+            return check()
+        } catch (e: Throwable) {
+            if (SystemClock.elapsedRealtime() > deadline) throw e
+            SystemClock.sleep(50)
+        }
+    }
+}
+
+fun shows(text: String): ViewInteraction = eventually { onView(withText(text)).check(matches(isDisplayed())) }
+
+inline fun <reified A : android.app.Activity> launch(): ActivityScenario<A> = ActivityScenario.launch(A::class.java)
+
+/** A connection to the socket a computer sends the login to. */
+fun connectLogin(code: String) = LocalSocket().apply {
+    try {
+        connect(LocalSocketAddress("um-login-$code"))
+    } catch (e: java.io.IOException) {
+        close()
+        throw e
+    }
+}
+
+/** Sends one line there and returns what it answers, up to its end. A reset counts as the end. */
+fun sendLogin(code: String, line: String): String = connectLogin(code).use { socket ->
+    socket.soTimeout = 15_000
+    runCatching { socket.outputStream.write("$line\n".toByteArray()) }
+    val reply = java.io.ByteArrayOutputStream()
+    runCatching { socket.inputStream.copyTo(reply) }
+    reply.toString()
+}
+
+/** A web server on this device that keeps what each request's headers said. */
+class LocalServer(
+    replyHeaders: List<String> = emptyList(),
+    private val body: String = "ok",
+    /** The extra headers for a path; may take its time. */
+    private val headersFor: (String) -> List<String> = { replyHeaders },
+) : AutoCloseable {
+    private val socket = java.net.ServerSocket(0, 10, java.net.InetAddress.getByName("127.0.0.1"))
+
+    /** Header names are lower case. "path" is the requested path. */
+    val requests = java.util.concurrent.CopyOnWriteArrayList<Map<String, String>>()
+
+    init {
+        kotlin.concurrent.thread(isDaemon = true) {
+            while (!socket.isClosed) {
+                val client = runCatching { socket.accept() }.getOrNull() ?: break
+                kotlin.concurrent.thread(isDaemon = true) { runCatching { client.use(::answer) } }
+            }
+        }
+    }
+
+    private fun answer(client: java.net.Socket) {
+        val input = client.getInputStream().bufferedReader()
+        val first = input.readLine() ?: return
+        val headers = mutableMapOf("path" to first.split(" ")[1])
+        while (true) {
+            val line = input.readLine()
+            if (line.isNullOrEmpty()) break
+            headers[line.substringBefore(':').lowercase()] = line.substringAfter(':').trim()
+        }
+        requests.add(headers)
+        val extra = headersFor(headers.getValue("path")).joinToString("") { "$it\r\n" }
+        client.getOutputStream().write(
+            ("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: ${body.toByteArray().size}\r\n" +
+                "Connection: close\r\n$extra\r\n$body").toByteArray(),
+        )
+    }
+
+    fun url(path: String) = "http://127.0.0.1:${socket.localPort}$path"
+
+    override fun close() = socket.close()
+}

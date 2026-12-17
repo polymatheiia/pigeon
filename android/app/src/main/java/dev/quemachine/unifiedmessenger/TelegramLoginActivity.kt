@@ -1,0 +1,279 @@
+package dev.quemachine.unifiedmessenger
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.os.Build
+import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.View
+import android.view.WindowInsets
+import android.widget.Button
+import android.widget.EditText
+import android.widget.TextView
+
+private const val WAITING = "waiting"
+private const val AWAIT_CLEAR = "await_clear"
+
+/**
+ * Logs in to Telegram: the phone number, the code, the two-step password when there is one. What it shows
+ * is whatever the [TelegramSession] says it is at; a tap makes one request and the button stays off until
+ * the state changes or an error comes back. It never reads the code from SMS or the clipboard: the owner types it.
+ */
+class TelegramLoginActivity : Activity() {
+    private var source: TelegramSource? = null
+    private var session: TelegramSession? = null
+    private var state: TgAuthState? = null
+
+    /** The state a request was sent from, until the answer changes the state or comes back as an error. */
+    private var waiting: TgAuth? = null
+
+    /** The error that was on the screen when the request went out: it goes away first, and is not the answer. */
+    private var awaitClear = false
+
+    /** A refusal the screen makes itself (before any request): the text is not a number. */
+    private var localError = ""
+
+    private var restarting = false
+    private var unavailable = ""
+    private var seen = false
+
+    /** Opened already logged in: stays (to log out) instead of finishing at READY. */
+    private var stayAtReady = false
+    private var programmatic = false
+    private var dialog: AlertDialog? = null
+    private var listener: ((TgAuthState) -> Unit)? = null
+
+    private val phone get() = findViewById<EditText>(R.id.tg_phone)
+    private val code get() = findViewById<EditText>(R.id.tg_code)
+    private val password get() = findViewById<EditText>(R.id.tg_password)
+    private val submit get() = findViewById<Button>(R.id.tg_submit)
+
+    override fun onCreate(saved: Bundle?) {
+        super.onCreate(saved)
+        setContentView(R.layout.telegram_login)
+        if (Build.VERSION.SDK_INT >= 30) {
+            findViewById<View>(android.R.id.content).setOnApplyWindowInsetsListener { view, insets ->
+                val used = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
+                view.setPadding(used.left, used.top, used.right, used.bottom)
+                WindowInsets.CONSUMED
+            }
+        }
+        saved?.getString(WAITING)?.let { waiting = TgAuth.valueOf(it) }
+        awaitClear = saved?.getBoolean(AWAIT_CLEAR) ?: false
+
+        val edited = object : TextWatcher {
+            override fun afterTextChanged(text: Editable) {
+                if (programmatic) return
+                localError = ""
+                render()
+            }
+            override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {}
+        }
+        for (field in listOf(phone, code, password)) field.addTextChangedListener(edited)
+        submit.setOnClickListener { tapped() }
+        findViewById<Button>(R.id.tg_logout).setOnClickListener { confirmLogout() }
+
+        Engine.read(this, { api -> Engine.inbox(api).sources.filterIsInstance<TelegramSource>().firstOrNull() }) { result ->
+            if (isDestroyed) return@read
+            val found = result.getOrNull()
+            source = found
+            if (found == null) {
+                unavailable = when {
+                    !Telegram.configured -> "Telegram needs an api_id and api_hash in local.properties. See scripts/build-tdlib.sh."
+                    !TdJson.available() -> "TDLib is not built into this app."
+                    else -> "Telegram is not available."
+                }
+                render()
+            } else {
+                attach(found.session)
+                // Shown after the session ended: it is replaced, so the login can begin again.
+                if (found.session.auth.auth == TgAuth.ENDED) restart()
+            }
+        }
+    }
+
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        out.putString(WAITING, waiting?.name)
+        out.putBoolean(AWAIT_CLEAR, awaitClear)
+    }
+
+    override fun onDestroy() {
+        dialog?.dismiss()
+        detach()
+        super.onDestroy()
+    }
+
+    private fun attach(next: TelegramSession) {
+        detach()
+        session = next
+        val l: (TgAuthState) -> Unit = { update -> runOnUiThread { if (session === next && !isDestroyed) onState(update) } }
+        listener = l
+        next.listen(l)
+        onState(next.auth)
+    }
+
+    private fun detach() {
+        listener?.let { session?.unlisten(it) }
+        listener = null
+    }
+
+    private fun onState(next: TgAuthState) {
+        val before = state
+        state = next
+        val current = waiting
+        if (current != null) {
+            when {
+                next.auth != current -> waiting = null
+                next.error.isEmpty() -> awaitClear = false
+                // A new error: the answer. The old one on the screen is not.
+                !awaitClear -> waiting = null
+            }
+        }
+        if (!seen) {
+            seen = true
+            stayAtReady = next.auth == TgAuth.READY
+        } else if (next.auth != TgAuth.READY) {
+            stayAtReady = false
+        }
+        if (before?.auth != next.auth) {
+            localError = ""
+            programmatic = true
+            code.text.clear()
+            password.text.clear()
+            if (next.auth == TgAuth.ENDED) phone.text.clear()
+            programmatic = false
+        }
+        if (next.auth == TgAuth.READY && !stayAtReady) {
+            if (!isFinishing) finish()
+            return
+        }
+        render()
+    }
+
+    private fun render() {
+        val s = state
+        val reason = s?.endedReason.orEmpty()
+        val stopped = if (reason.isNotEmpty()) "Telegram stopped: $reason." else ""
+        var status = ""
+        var field: EditText? = null
+        var action = ""
+        var enabled = false
+        var logout = false
+        if (session == null || s == null) {
+            status = unavailable
+        } else {
+            when (s.auth) {
+                TgAuth.STARTING -> status = "Starting Telegram."
+                TgAuth.PHONE -> {
+                    status = "Enter your phone number with the country code."
+                    field = phone
+                    action = "Send code"
+                }
+                TgAuth.CODE -> {
+                    status = if (s.codeLength > 0) "Enter the ${s.codeLength}-digit code Telegram sent you." else "Enter the code Telegram sent you."
+                    field = code
+                    action = "Check code"
+                }
+                TgAuth.PASSWORD -> {
+                    status = if (s.hint.isNotEmpty()) "Password hint: ${s.hint}" else "Enter your Telegram password."
+                    field = password
+                    action = "Check password"
+                }
+                TgAuth.UNSUPPORTED -> status = s.hint
+                TgAuth.READY -> {
+                    status = "You are logged in to Telegram."
+                    logout = true
+                }
+                TgAuth.ENDED -> {
+                    status = if (reason.isNotEmpty()) "" else "You are logged out of Telegram."
+                    action = "Log in again"
+                    enabled = !restarting
+                }
+            }
+            if (field != null) enabled = waiting == null && field.text.isNotBlank()
+        }
+        if (stopped.isNotEmpty()) status = if (status.isEmpty()) stopped else "$stopped\n$status"
+        findViewById<TextView>(R.id.tg_status).apply {
+            text = status
+            visibility = if (status.isEmpty()) View.GONE else View.VISIBLE
+        }
+        for (view in listOf(phone, code, password)) view.visibility = if (view === field) View.VISIBLE else View.GONE
+        submit.apply {
+            text = action
+            isEnabled = enabled
+            visibility = if (action.isEmpty()) View.GONE else View.VISIBLE
+        }
+        findViewById<View>(R.id.tg_logout).visibility = if (logout) View.VISIBLE else View.GONE
+        val error = localError.ifEmpty { if (waiting != null && awaitClear) "" else s?.error.orEmpty() }
+        findViewById<TextView>(R.id.tg_error).apply {
+            text = error
+            visibility = if (error.isEmpty()) View.GONE else View.VISIBLE
+        }
+    }
+
+    /** One request per tap: the button is off from here until the state changes or an error arrives. */
+    private fun tapped() {
+        val s = session ?: return
+        val now = state ?: return
+        if (waiting != null || !submit.isEnabled) return
+        when (now.auth) {
+            TgAuth.PHONE -> {
+                val typed = phone.text.toString()
+                if (!NUMBER.matches(typed.filterNot { it.isWhitespace() || it in "-()." })) {
+                    localError = "Enter the number with the country code"
+                    render()
+                    return
+                }
+                wait(now)
+                s.submitPhone(typed)
+            }
+            TgAuth.CODE -> {
+                wait(now)
+                s.submitCode(code.text.toString())
+            }
+            TgAuth.PASSWORD -> {
+                wait(now)
+                s.submitPassword(password.text.toString())
+            }
+            TgAuth.ENDED -> restart()
+            else -> {}
+        }
+    }
+
+    private fun wait(from: TgAuthState) {
+        waiting = from.auth
+        awaitClear = from.error.isNotEmpty()
+        localError = ""
+        render()
+    }
+
+    private fun restart() {
+        val source = source ?: return
+        if (restarting) return
+        restarting = true
+        render()
+        // Opening TDLib again takes its time, and not on this thread.
+        Engine.call(this, { source.restart() }) { result ->
+            restarting = false
+            if (isDestroyed) return@call
+            result.onFailure { localError = "Telegram could not be started again" }
+            attach(source.session)
+        }
+    }
+
+    private fun confirmLogout() {
+        dialog?.dismiss()
+        dialog = AlertDialog.Builder(this)
+            .setMessage("Log out of Telegram?")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Log out") { _, _ -> session?.logOut() }
+            .show()
+    }
+
+    private companion object {
+        val NUMBER = Regex("""\+?[0-9]+""")
+    }
+}

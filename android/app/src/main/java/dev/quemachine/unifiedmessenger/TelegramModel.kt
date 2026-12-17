@@ -1,0 +1,255 @@
+package dev.quemachine.unifiedmessenger
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+// TDLib JSON to the app's own terms. Pure: no state, no TDLib calls.
+
+/** A Telegram message's id here: its number is only unique within its chat. */
+fun tgMessageID(chat: Long, message: Long) = "$chat:$message"
+
+/** The chat and message number of [id], or null when it is not one [tgMessageID] made. */
+fun parseTgMessageID(id: String): Pair<Long, Long>? {
+    val colon = id.lastIndexOf(':')
+    if (colon <= 0) return null
+    val chat = id.substring(0, colon).toLongOrNull() ?: return null
+    val message = id.substring(colon + 1).toLongOrNull() ?: return null
+    // "+1:2" and "01:2" read as numbers but are not ids this app made.
+    return (chat to message).takeIf { tgMessageID(chat, message) == id }
+}
+
+enum class TgKind { PRIVATE, BASIC_GROUP, SUPERGROUP, CHANNEL, SECRET, OTHER }
+
+/** What the chat list needs of a TDLib chat; peer is the user, basic group or supergroup id. */
+data class TgChat(
+    val id: Long,
+    val kind: TgKind,
+    val peer: Long,
+    val title: String,
+    val preview: String = "",
+    val lastMS: Long = 0,
+    val lastOutgoing: Boolean = false,
+    /** The number of the chat's newest message, 0 when it has none. */
+    val lastID: Long = 0,
+    /** The position in the main chat list; 0 means it is not in it. */
+    val mainOrder: Long = 0,
+    val unreadCount: Int = 0,
+    val markedUnread: Boolean = false,
+    val mentions: Int = 0,
+    val useDefaultMute: Boolean = true,
+    val muteFor: Int = 0,
+    val useDefaultNoMentions: Boolean = true,
+    val noMentions: Boolean = false,
+    /**
+     * Messages that arrived live since TDLib last gave the chat's unread count. TDLib sends the new message and
+     * the new count as two updates, in an order that is not promised; this makes the chat unread from the first.
+     */
+    val arrived: Int = 0,
+    /** The newest incoming message the owner has read; what is not newer than it is not news. */
+    val lastRead: Long = 0,
+)
+
+data class TgUser(val id: Long, val bot: Boolean, val contact: Boolean, val name: String = "")
+
+/** What Telegram says for all chats of one kind (private, group). */
+data class TgScope(val muteFor: Int = 0, val noMentions: Boolean = false)
+
+fun tgUser(json: JSONObject) = TgUser(
+    json.optLong("id"),
+    json.optJSONObject("type")?.optString("@type") == "userTypeBot",
+    json.optBoolean("is_contact"),
+    listOf(json.optString("first_name"), json.optString("last_name")).filter { it.isNotBlank() }.joinToString(" "),
+)
+
+fun tgScope(json: JSONObject) = TgScope(json.optInt("mute_for"), json.optBoolean("disable_mention_notifications"))
+
+/** The order of the chat in the main list, 0 when [positions] has none. */
+fun mainOrder(positions: JSONArray?): Long {
+    if (positions == null) return 0
+    for (i in 0 until positions.length()) {
+        val position = positions.optJSONObject(i) ?: continue
+        if (position.optJSONObject("list")?.optString("@type") == "chatListMain") return position.optLong("order")
+    }
+    return 0
+}
+
+fun tgChat(json: JSONObject): TgChat {
+    val type = json.optJSONObject("type") ?: JSONObject()
+    val (kind, peer) = when (type.optString("@type")) {
+        "chatTypePrivate" -> TgKind.PRIVATE to type.optLong("user_id")
+        "chatTypeBasicGroup" -> TgKind.BASIC_GROUP to type.optLong("basic_group_id")
+        "chatTypeSupergroup" ->
+            (if (type.optBoolean("is_channel")) TgKind.CHANNEL else TgKind.SUPERGROUP) to type.optLong("supergroup_id")
+        "chatTypeSecret" -> TgKind.SECRET to type.optLong("user_id")
+        else -> TgKind.OTHER to 0L
+    }
+    val settings = json.optJSONObject("notification_settings") ?: JSONObject()
+    return TgChat(
+        id = json.getLong("id"),
+        kind = kind,
+        peer = peer,
+        title = json.optString("title"),
+        mainOrder = mainOrder(json.optJSONArray("positions")),
+        unreadCount = json.optInt("unread_count"),
+        markedUnread = json.optBoolean("is_marked_as_unread"),
+        mentions = json.optInt("unread_mention_count"),
+        lastRead = json.optLong("last_read_inbox_message_id"),
+    ).withSettings(settings).withLastMessage(json.optJSONObject("last_message"))
+}
+
+fun TgChat.withSettings(settings: JSONObject) = copy(
+    useDefaultMute = settings.optBoolean("use_default_mute_for", true),
+    muteFor = settings.optInt("mute_for"),
+    useDefaultNoMentions = settings.optBoolean("use_default_disable_mention_notifications", true),
+    noMentions = settings.optBoolean("disable_mention_notifications"),
+)
+
+/** [message] is the chat's newest message, or null when it has none. */
+fun TgChat.withLastMessage(message: JSONObject?) = if (message == null) {
+    copy(preview = "", lastMS = 0, lastOutgoing = false, lastID = 0)
+} else {
+    copy(
+        lastID = message.optLong("id"),
+        preview = previewOf(message.optJSONObject("content")),
+        lastMS = message.optLong("date") * 1000,
+        lastOutgoing = message.optBoolean("is_outgoing"),
+    )
+}
+
+/** Text as it is, anything else by its kind: the list never shows more than the owner would see in a notification. */
+fun previewOf(content: JSONObject?): String = when (content?.optString("@type")) {
+    "messageText" -> content.optJSONObject("text")?.optString("text").orEmpty()
+    "messagePhoto" -> "Photo"
+    "messageVideo" -> "Video"
+    "messageVoiceNote" -> "Voice message"
+    "messageAudio" -> "Audio"
+    "messageDocument" -> "File"
+    "messageSticker" -> "Sticker"
+    "messageAnimation" -> "GIF"
+    else -> "Message"
+}
+
+fun tgUnread(chat: TgChat) = chat.unreadCount > 0 || chat.markedUnread || chat.arrived > 0
+
+/**
+ * Muted by the chat's own setting, or by the scope's when the chat uses the default. A muted chat with an unread
+ * mention is not muted, as long as mentions are not switched off: Telegram still notifies for those.
+ */
+fun tgMuted(chat: TgChat, scope: TgScope): Boolean {
+    val mutedFor = if (chat.useDefaultMute) scope.muteFor else chat.muteFor
+    if (mutedFor <= 0) return false
+    val noMentions = if (chat.useDefaultNoMentions) scope.noMentions else chat.noMentions
+    return !(chat.mentions > 0 && !noMentions)
+}
+
+/**
+ * A stranger's chat: a person who is no contact, not a bot, not the owner, whom the owner never wrote to and
+ * whose chat the owner did not accept. [wrote] is whether an outgoing message is known.
+ */
+fun tgIsRequest(chat: TgChat, user: TgUser?, myID: Long, wrote: Boolean, accepted: Boolean): Boolean =
+    chat.kind == TgKind.PRIVATE && user != null && !user.bot && user.id != myID && !user.contact && !wrote && !accepted
+
+/** The user whose message it is, or 0 when it is a chat's (an anonymous admin, a channel). */
+fun tgSenderUser(message: JSONObject): Long =
+    message.optJSONObject("sender_id")?.takeIf { it.optString("@type") == "messageSenderUser" }?.optLong("user_id") ?: 0L
+
+/** The chat whose message it is when no user wrote it, or 0. */
+fun tgSenderChat(message: JSONObject): Long =
+    message.optJSONObject("sender_id")?.takeIf { it.optString("@type") == "messageSenderChat" }?.optLong("chat_id") ?: 0L
+
+/** Incoming messages have no status; the owner's own are pending, failed or sent. */
+fun tgStatus(message: JSONObject): String {
+    if (!message.optBoolean("is_outgoing")) return ""
+    return when (message.optJSONObject("sending_state")?.optString("@type")) {
+        "messageSendingStatePending" -> "pending"
+        "messageSendingStateFailed" -> "failed"
+        else -> "sent"
+    }
+}
+
+/** The file object of a message's content (a photo's largest size), or null when the content has none. */
+fun tgContentFile(content: JSONObject?): JSONObject? = when (content?.optString("@type")) {
+    "messagePhoto" -> largest(content.optJSONObject("photo"))?.optJSONObject("photo")
+    "messageVideo" -> content.optJSONObject("video")?.optJSONObject("video")
+    "messageVoiceNote" -> content.optJSONObject("voice_note")?.optJSONObject("voice")
+    "messageAudio" -> content.optJSONObject("audio")?.optJSONObject("audio")
+    "messageDocument" -> content.optJSONObject("document")?.optJSONObject("document")
+    "messageAnimation" -> content.optJSONObject("animation")?.optJSONObject("animation")
+    "messageSticker" -> content.optJSONObject("sticker")?.takeIf(::staticSticker)?.optJSONObject("sticker")
+    else -> null
+}
+
+private fun staticSticker(sticker: JSONObject) = sticker.optJSONObject("format")?.optString("@type") == "stickerFormatWebp"
+
+private fun largest(photo: JSONObject?): JSONObject? {
+    val sizes = photo?.optJSONArray("sizes") ?: return null
+    return (0 until sizes.length()).mapNotNull { sizes.optJSONObject(it) }
+        .maxByOrNull { it.optInt("width").toLong() * it.optInt("height") }
+}
+
+/** The caption of a message that carries a file, or its text, or what kind of message it is. */
+fun tgBody(content: JSONObject?): String = when (content?.optString("@type")) {
+    "messagePhoto", "messageVideo", "messageVoiceNote", "messageAudio", "messageDocument", "messageAnimation" ->
+        content.optJSONObject("caption")?.optString("text").orEmpty()
+    "messageSticker" -> if (tgContentFile(content) != null) "" else previewOf(content)
+    else -> previewOf(content)
+}
+
+/** A downloaded file's path, or "": TDLib's path is there from the start, but the file is not until it is complete. */
+fun tgPath(file: JSONObject?): String {
+    val local = file?.optJSONObject("local") ?: return ""
+    return if (local.optBoolean("is_downloading_completed")) local.optString("path") else ""
+}
+
+fun tgSize(file: JSONObject?): Long = file?.let { maxOf(it.optLong("size"), it.optLong("expected_size")) } ?: 0L
+
+/** The file a message carries, in the app's terms, or null for a message without one. */
+fun tgMedia(content: JSONObject?): Media? {
+    val file = tgContentFile(content) ?: return null
+    val path = tgPath(file)
+    val size = tgSize(file)
+    return when (content?.optString("@type")) {
+        "messagePhoto" -> {
+            val best = largest(content.optJSONObject("photo"))
+            Media(MediaKind.PHOTO, "photo.jpg", "image/jpeg", size, path, best?.optInt("width") ?: 0, best?.optInt("height") ?: 0)
+        }
+        "messageVideo" -> content.optJSONObject("video")!!.let {
+            Media(MediaKind.VIDEO, it.optString("file_name").ifEmpty { "video.mp4" }, it.optString("mime_type").ifEmpty { "video/mp4" }, size, path, it.optInt("width"), it.optInt("height"), it.optLong("duration") * 1000)
+        }
+        "messageVoiceNote" -> content.optJSONObject("voice_note")!!.let {
+            val mime = it.optString("mime_type").ifEmpty { "audio/ogg" }
+            Media(MediaKind.VOICE, "voice." + extensionOf(mime), mime, size, path, durationMS = it.optLong("duration") * 1000)
+        }
+        "messageAudio" -> content.optJSONObject("audio")!!.let {
+            val mime = it.optString("mime_type").ifEmpty { "audio/mpeg" }
+            Media(MediaKind.AUDIO, it.optString("file_name").ifEmpty { "audio." + extensionOf(mime) }, mime, size, path, durationMS = it.optLong("duration") * 1000)
+        }
+        "messageDocument" -> content.optJSONObject("document")!!.let {
+            Media(MediaKind.FILE, it.optString("file_name").ifEmpty { "file" }, it.optString("mime_type").ifEmpty { "application/octet-stream" }, size, path)
+        }
+        "messageAnimation" -> content.optJSONObject("animation")!!.let {
+            Media(MediaKind.VIDEO, it.optString("file_name").ifEmpty { "animation.mp4" }, it.optString("mime_type").ifEmpty { "video/mp4" }, size, path, it.optInt("width"), it.optInt("height"), it.optLong("duration") * 1000)
+        }
+        "messageSticker" -> content.optJSONObject("sticker")!!.let {
+            Media(MediaKind.PHOTO, "sticker.webp", "image/webp", size, path, it.optInt("width"), it.optInt("height"))
+        }
+        else -> null
+    }
+}
+
+private fun extensionOf(mime: String) = when (mime.lowercase()) {
+    "audio/ogg", "audio/opus" -> "ogg"
+    "audio/mpeg", "audio/mp3" -> "mp3"
+    "audio/mp4", "audio/aac", "audio/x-m4a" -> "m4a"
+    else -> "bin"
+}
+
+fun tgMessage(message: JSONObject, senderName: String): Message = Message(
+    id = tgMessageID(message.optLong("chat_id"), message.optLong("id")),
+    senderName = senderName,
+    body = tgBody(message.optJSONObject("content")),
+    status = tgStatus(message),
+    timestampMS = message.optLong("date") * 1000,
+    fromMe = message.optBoolean("is_outgoing"),
+    media = tgMedia(message.optJSONObject("content")),
+)

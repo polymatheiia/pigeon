@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="login_code" type="id" />
+    <item name="pin" type="id" />
+    <item name="wa_number" type="id" />
+    <item name="wa_get_code" type="id" />
+    <item name="wa_code" type="id" />
+    <item name="wa_try_again" type="id" />
+</resources>
