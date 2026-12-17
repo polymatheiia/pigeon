@@ -28,6 +28,8 @@ func Install(ctx context.Context, st *store.Store) error {
 		)`,
 		`CREATE TRIGGER IF NOT EXISTS um_backup_msg_deleted AFTER DELETE ON um_message
 			BEGIN INSERT INTO um_backup_tomb (kind, id, chat_id, ts) VALUES ('msg', old.id, old.chat_id, old.timestamp_ms); END`,
+		`CREATE TRIGGER IF NOT EXISTS um_backup_link_deleted AFTER DELETE ON um_person_chat
+			BEGIN INSERT INTO um_backup_tomb (kind, id, chat_id, ts) VALUES ('link', old.network || char(0) || old.chat_id, old.chat_id, 0); END`,
 		`CREATE TRIGGER IF NOT EXISTS um_backup_chat_deleted AFTER DELETE ON um_chat
 			BEGIN INSERT INTO um_backup_tomb (kind, id, chat_id, ts) VALUES ('chat', old.id, old.id, 0); END`,
 	} {
