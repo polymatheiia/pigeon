@@ -9,7 +9,7 @@ The Android tests were **not run** here (they need the emulator): every claim ab
 ## Not built (spec or plan asks, code does not)
 
 Nothing in the design's Goals, Design or Constraints is missing from the code. What is left is verification and
-three loose ends:
+two notes:
 
 1. **Never run against a real profile or the phone.** Spec "Tests" only asks for a made-up database and the emulator,
    which exist, but `webview-fingerprint.md` says itself it "has not run against a real profile or a phone".
@@ -23,8 +23,7 @@ three loose ends:
    It does not check that the peer is the `adbd` process, which the spec does not ask for either. Not a gap against
    the spec; noted because the spec's accepted-limits list does not mention that any other app running as shell
    (none normally) could connect.
-4. **Spec: "one line back (`ok`, or an error that repeats no value)".** Met. One small difference: the 8 KB limit is
-   8192 bytes read *including* the newline search; a line of exactly 8192 bytes plus newline is refused. Harmless.
+4. **Spec: "one line back (`ok`, or an error that repeats no value)".** Met, per the code and `refusesBadMessages`.
 
 Plan items checked and present: Task 1 interfaces and tests (`Refused`, `chromium_running`, `check_device`,
 `pick_device`, `read_cookies`, `send`, `main`); Task 2 (`isAdb`, `ComputerLogin`, `Os.shutdown` before close, 10 s read
