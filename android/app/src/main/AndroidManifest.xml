@@ -45,6 +45,14 @@
             android:windowSoftInputMode="adjustResize" />
         <activity android:name=".LogActivity" />
         <activity
+            android:name=".BackupActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <service
+            android:name=".BackupJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <activity
             android:name=".NewChatActivity"
             android:windowSoftInputMode="adjustResize" />
 

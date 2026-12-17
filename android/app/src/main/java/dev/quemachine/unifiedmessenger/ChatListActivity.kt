@@ -128,6 +128,10 @@ class ChatListActivity : Screen<ChatListState>() {
         findViewById<Button>(R.id.new_chat_telegram).setOnClickListener {
             startActivity(NewChatActivity.intent(this, "telegram"))
         }
+        findViewById<Button>(R.id.backup_open).setOnClickListener {
+            startActivity(Intent(this, BackupActivity::class.java))
+        }
+        Backup.schedule(this)
         findViewById<Button>(R.id.show_log).setOnClickListener {
             startActivity(Intent(this, LogActivity::class.java))
         }
