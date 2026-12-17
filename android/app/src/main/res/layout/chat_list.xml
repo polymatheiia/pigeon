@@ -33,6 +33,12 @@
             android:text="New chat" />
 
         <Button
+            android:id="@+id/suggestions"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Same person?" />
+
+        <Button
             android:id="@+id/show_log"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

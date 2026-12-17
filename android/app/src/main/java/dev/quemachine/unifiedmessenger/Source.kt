@@ -101,6 +101,9 @@ interface Source {
     /** The largest file a chat here takes, as far as this network goes. The engine may allow less in some chats. */
     val maxFileBytes: Long
     fun markRead(chatID: String)
+
+    /** The path of the picture of the person in a one-to-one chat, "" when there is none. Local unless asked for the first time. */
+    fun profilePicture(chatID: String): String = ""
     fun acceptRequest(chatID: String)
     fun deleteRequest(chatID: String)
     fun state(): SourceState
@@ -141,6 +144,7 @@ class MessengerSource(private val api: EngineApi) : Source {
     override val groupNotice = "not end-to-end encrypted"
     override val maxFileBytes = 100_000_000L
     override fun markRead(chatID: String) = api.markRead(chatID)
+    override fun profilePicture(chatID: String) = api.profilePicture(chatID)
     override fun acceptRequest(chatID: String) = api.acceptRequest(chatID)
     override fun deleteRequest(chatID: String) = api.deleteRequest(chatID)
     override fun state() = SourceState(api.halted(), api.reconnectable(), api.waitingUntil())
@@ -156,8 +160,52 @@ class Inbox(val sources: List<Source>) {
         val chats = mutableListOf<Chat>()
         val failures = mutableListOf<String>()
         for (source in sources) {
-            runCatching { source.chats() }.fold({ chats += it }, { failures += it.message ?: it.toString() })
+            runCatching { source.chats() }.fold({ chats += it.filter { chat -> !chat.archived } }, { failures += it.message ?: it.toString() })
         }
         return chats.sortedByDescending { it.lastActivityMS } to failures
+    }
+
+    /**
+     * The chats of every network but Messenger, as the engine is told of them, once each is a person there
+     * (a group has none), and what went wrong with the networks that are missing.
+     */
+    private fun external(api: EngineApi): Pair<List<Chat>, List<String>> {
+        val failures = mutableListOf<String>()
+        val chats = mutableListOf<Chat>()
+        for (source in sources.filter { it.network != MESSENGER }) {
+            runCatching { source.chats() }.fold({ chats += it }, { failures += it.message ?: it.toString() })
+        }
+        for (chat in chats) {
+            if (Engine.linked.add(chat.key)) {
+                runCatching { api.linkChat(chat.key.network, chat.key.id, chat.isGroup) }.onFailure { Engine.linked.remove(chat.key) }
+            }
+        }
+        return chats to failures
+    }
+
+    private fun externalJSON(chats: List<Chat>) = JSONArray(chats.map { it.toMemberJSON() }).toString()
+
+    /**
+     * One row per person, newest first. api is Messenger's engine, which keeps who is who for every network.
+     * The second list says what went wrong with the networks that are missing.
+     */
+    fun rows(api: EngineApi): Pair<List<PersonRow>, List<String>> {
+        val (outside, failures) = external(api)
+        return runCatching { parsePeopleRows(api.people(externalJSON(outside))) }.fold({ it to failures }, {
+            // Messenger's own failure leaves the others in view.
+            outside.map { chat ->
+                PersonRow(0, chat.name, chat.preview, chat.lastActivityMS, chat.unread, chat.muted, chat.request, chat.key, listOf(chat))
+            }.filter { !it.members[0].archived }.sortedByDescending { it.lastActivityMS } to failures + (it.message ?: it.toString())
+        })
+    }
+
+    fun suggestions(api: EngineApi): List<Suggestion> {
+        val (outside, _) = external(api)
+        return parseSuggestions(api.suggestions(externalJSON(outside)))
+    }
+
+    fun replyTargets(api: EngineApi, personID: Long): ReplyTargets {
+        val (outside, _) = external(api)
+        return parseReplyTargets(api.replyTargets(personID, externalJSON(outside)))
     }
 }

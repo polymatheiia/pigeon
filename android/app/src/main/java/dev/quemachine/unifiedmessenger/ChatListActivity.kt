@@ -21,7 +21,7 @@ import java.util.Date
 import java.util.Locale
 
 class ChatListState(
-    val chats: List<Chat>,
+    val rows: List<PersonRow>,
     /** Each network's name. */
     val labels: Map<String, String>,
     val failures: List<String>,
@@ -47,7 +47,7 @@ class OtherState(val network: String, val label: String, val state: SourceState)
 /** An added WhatsApp account, and whether it is linked yet. */
 class WhatsAppView(val slot: String, val label: String, val linked: Boolean)
 
-private enum class Filter(val button: Int, val title: String, val shows: (Chat) -> Boolean) {
+private enum class Filter(val button: Int, val title: String, val shows: (PersonRow) -> Boolean) {
     ALL(R.id.filter_all, "All", { !it.request }),
     UNREAD(R.id.filter_unread, "Unread", { it.unread && !it.request }),
     REQUESTS(R.id.filter_requests, "Requests", { it.request }),
@@ -56,9 +56,9 @@ private enum class Filter(val button: Int, val title: String, val shows: (Chat) 
 private const val FILTER = "filter"
 
 class ChatListActivity : Screen<ChatListState>() {
-    private lateinit var chats: ChatAdapter
+    private lateinit var chats: PersonRowAdapter
     private var filter = Filter.ALL
-    private var all = emptyList<Chat>()
+    private var all = emptyList<PersonRow>()
     private var freeSlot: String? = null
 
     override fun onCreate(state: Bundle?) {
@@ -67,12 +67,20 @@ class ChatListActivity : Screen<ChatListState>() {
         // A login that was killed midway must not leave its cookies behind.
         if (Engine.pendingStep == null && Engine.pendingStepFor("instagram") == null) LoginWeb.wipe(null)
 
-        chats = ChatAdapter(this)
+        chats = PersonRowAdapter(this)
+        Pictures.onLoaded = { chats.notifyDataSetChanged() }
         findViewById<ListView>(R.id.chats).apply {
             adapter = chats
             setOnItemClickListener { _, _, position, _ ->
-                val chat = chats.getItem(position)!!
-                startActivity(ThreadActivity.intent(context, chat.key, chat.name))
+                val row = chats.getItem(position)!!
+                // One thread for a person with more than one chat; a single chat opens as it always did.
+                startActivity(
+                    if (row.members.size > 1 && !row.request) {
+                        ThreadActivity.personIntent(context, row)
+                    } else {
+                        ThreadActivity.intent(context, row.primary.key, row.primary.name)
+                    },
+                )
             }
         }
         filter = state?.getString(FILTER)?.let(Filter::valueOf) ?: Filter.ALL
@@ -128,6 +136,9 @@ class ChatListActivity : Screen<ChatListState>() {
         findViewById<Button>(R.id.new_chat_telegram).setOnClickListener {
             startActivity(NewChatActivity.intent(this, "telegram"))
         }
+        findViewById<Button>(R.id.suggestions).setOnClickListener {
+            startActivity(Intent(this, SuggestionsActivity::class.java))
+        }
         findViewById<Button>(R.id.show_log).setOnClickListener {
             startActivity(Intent(this, LogActivity::class.java))
         }
@@ -150,7 +161,7 @@ class ChatListActivity : Screen<ChatListState>() {
         // While a login step runs this is refused; the next refresh will ask again.
         val noHistory = halted == "" && loggedIn && !runCatching { api.historySetUp() }.getOrDefault(true)
         val inbox = Engine.inbox(api)
-        val (chats, failures) = inbox.chats()
+        val (rows, failures) = inbox.rows(api)
         val labels = inbox.sources.associate { it.network to it.label }
         val accounts = inbox.sources.filterIsInstance<WhatsAppSource>().map { source ->
             WhatsAppView(source.slot, source.label, runCatching { source.api.loggedIn() }.getOrDefault(true))
@@ -179,7 +190,7 @@ class ChatListActivity : Screen<ChatListState>() {
             }
         }
         return ChatListState(
-            chats, labels, failures, inbox.source(network).state(), loggedIn, noHistory, accounts, free, others,
+            rows, labels, failures, inbox.source(network).state(), loggedIn, noHistory, accounts, free, others,
             telegramLogin = telegram, telegramReady = ready,
             instagramAdded = InstagramAccount.added(applicationContext), instagramLogin = instagram,
         )
@@ -187,7 +198,7 @@ class ChatListActivity : Screen<ChatListState>() {
 
     override fun show(data: ChatListState) {
         showError(data.failures.takeIf { it.isNotEmpty() }?.let { Exception(it.joinToString("\n")) })
-        all = data.chats
+        all = data.rows
         chats.labels = data.labels
         showFiltered()
         findViewById<TextView>(R.id.connection).apply {
@@ -275,6 +286,29 @@ class ChatListActivity : Screen<ChatListState>() {
         }
         chats.clear()
         chats.addAll(all.filter(filter.shows))
+    }
+}
+
+internal class PersonRowAdapter(context: Context) : ArrayAdapter<PersonRow>(context, R.layout.chat_row) {
+    var labels = emptyMap<String, String>()
+
+    override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+        val view = convertView ?: View.inflate(context, R.layout.chat_row, null)
+        val row = getItem(position)!!
+        val weight = Typeface.defaultFromStyle(if (row.unread) Typeface.BOLD else Typeface.NORMAL)
+        view.findViewById<TextView>(R.id.name).apply {
+            text = row.name.ifEmpty { UNNAMED }
+            typeface = weight
+        }
+        view.findViewById<TextView>(R.id.preview).apply {
+            text = row.preview
+            typeface = weight
+        }
+        // The networks the person is on, each once, in the order of their chats.
+        view.findViewById<TextView>(R.id.network).text =
+            row.shown.map { labels[it.key.network] ?: networkLabel(it.key.network) }.distinct().joinToString(", ")
+        Pictures.show(context, view.findViewById(R.id.picture), row.picture)
+        return view
     }
 }
 

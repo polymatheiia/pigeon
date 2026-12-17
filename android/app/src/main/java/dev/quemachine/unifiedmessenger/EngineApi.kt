@@ -62,6 +62,34 @@ interface EngineApi {
     /** Records that a chat of a network the engine does not run (Telegram) is a person here. Groups have none. */
     fun linkChat(network: String, chatID: String, isGroup: Boolean) {}
     fun unlinkChat(network: String, chatID: String) {}
+
+    /**
+     * The inbox as JSON, one row per person. external is a JSON array of the chats of every network but
+     * Messenger, which the engine does not keep.
+     */
+    fun people(external: String): String
+
+    /** The pairs of chats that may be one person, as JSON. Nothing is linked by it. */
+    fun suggestions(external: String): String
+    fun dismissSuggestion(networkA: String, chatA: String, networkB: String, chatB: String)
+
+    /** Where a reply to the person may go, as JSON. */
+    fun replyTargets(personID: Long, external: String): String
+
+    /** Fails unless the chat is one of the person's: the check before a send on any network. */
+    fun checkReplyTarget(personID: Long, network: String, chatID: String)
+    fun linkChats(networkA: String, chatA: String, networkB: String, chatB: String)
+    fun splitChat(network: String, chatID: String)
+
+    /** The person a chat belongs to, 0 for a group or a chat that has none. */
+    fun personOf(network: String, chatID: String): Long
+    fun setPersonName(personID: Long, name: String)
+
+    /** Empty strings go back to the newest chat's picture. */
+    fun setPersonPicture(personID: Long, network: String, chatID: String)
+
+    /** The path of the picture of the person in a one-to-one chat, "" when there is none. Asks the network once. */
+    fun profilePicture(chatID: String): String
     fun close()
 }
 
@@ -104,5 +132,20 @@ class RealEngine(private val session: Session) : EngineApi {
     override fun waitingUntil(): Long = session.waitingUntil()
     override fun linkChat(network: String, chatID: String, isGroup: Boolean) = session.linkChat(network, chatID, isGroup)
     override fun unlinkChat(network: String, chatID: String) = session.unlinkChat(network, chatID)
+    override fun people(external: String): String = session.people(external)
+    override fun suggestions(external: String): String = session.suggestions(external)
+    override fun dismissSuggestion(networkA: String, chatA: String, networkB: String, chatB: String) =
+        session.dismissSuggestion(networkA, chatA, networkB, chatB)
+    override fun replyTargets(personID: Long, external: String): String = session.replyTargets(personID, external)
+    override fun checkReplyTarget(personID: Long, network: String, chatID: String) =
+        session.checkReplyTarget(personID, network, chatID)
+    override fun linkChats(networkA: String, chatA: String, networkB: String, chatB: String) =
+        session.linkChats(networkA, chatA, networkB, chatB)
+    override fun splitChat(network: String, chatID: String) = session.splitChat(network, chatID)
+    override fun personOf(network: String, chatID: String): Long = session.personOf(network, chatID)
+    override fun setPersonName(personID: Long, name: String) = session.setPersonName(personID, name)
+    override fun setPersonPicture(personID: Long, network: String, chatID: String) =
+        session.setPersonPicture(personID, network, chatID)
+    override fun profilePicture(chatID: String): String = session.profilePicture(chatID)
     override fun close() = session.close()
 }

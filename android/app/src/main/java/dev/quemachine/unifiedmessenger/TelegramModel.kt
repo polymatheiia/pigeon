@@ -47,9 +47,13 @@ data class TgChat(
     val arrived: Int = 0,
     /** The newest incoming message the owner has read; what is not newer than it is not news. */
     val lastRead: Long = 0,
+    /** The position in the archive; with no position in the main list it means the owner archived the chat. */
+    val archiveOrder: Long = 0,
+    /** When someone else last wrote in the chat, as far as it is known; 0 if never. */
+    val lastIncomingMS: Long = 0,
 )
 
-data class TgUser(val id: Long, val bot: Boolean, val contact: Boolean, val name: String = "")
+data class TgUser(val id: Long, val bot: Boolean, val contact: Boolean, val name: String = "", val phone: String = "")
 
 /** What Telegram says for all chats of one kind (private, group). */
 data class TgScope(val muteFor: Int = 0, val noMentions: Boolean = false)
@@ -59,16 +63,22 @@ fun tgUser(json: JSONObject) = TgUser(
     json.optJSONObject("type")?.optString("@type") == "userTypeBot",
     json.optBoolean("is_contact"),
     listOf(json.optString("first_name"), json.optString("last_name")).filter { it.isNotBlank() }.joinToString(" "),
+    json.optString("phone_number").filter { it.isDigit() }.let { if (it.isEmpty()) "" else "+$it" },
 )
 
 fun tgScope(json: JSONObject) = TgScope(json.optInt("mute_for"), json.optBoolean("disable_mention_notifications"))
 
 /** The order of the chat in the main list, 0 when [positions] has none. */
-fun mainOrder(positions: JSONArray?): Long {
+fun mainOrder(positions: JSONArray?): Long = listOrder(positions, "chatListMain")
+
+/** The order of the chat in the archive, 0 when [positions] has none. */
+fun archiveOrder(positions: JSONArray?): Long = listOrder(positions, "chatListArchive")
+
+private fun listOrder(positions: JSONArray?, list: String): Long {
     if (positions == null) return 0
     for (i in 0 until positions.length()) {
         val position = positions.optJSONObject(i) ?: continue
-        if (position.optJSONObject("list")?.optString("@type") == "chatListMain") return position.optLong("order")
+        if (position.optJSONObject("list")?.optString("@type") == list) return position.optLong("order")
     }
     return 0
 }
@@ -90,6 +100,7 @@ fun tgChat(json: JSONObject): TgChat {
         peer = peer,
         title = json.optString("title"),
         mainOrder = mainOrder(json.optJSONArray("positions")),
+        archiveOrder = archiveOrder(json.optJSONArray("positions")),
         unreadCount = json.optInt("unread_count"),
         markedUnread = json.optBoolean("is_marked_as_unread"),
         mentions = json.optInt("unread_mention_count"),
@@ -108,11 +119,14 @@ fun TgChat.withSettings(settings: JSONObject) = copy(
 fun TgChat.withLastMessage(message: JSONObject?) = if (message == null) {
     copy(preview = "", lastMS = 0, lastOutgoing = false, lastID = 0)
 } else {
+    val outgoing = message.optBoolean("is_outgoing")
+    val at = message.optLong("date") * 1000
     copy(
         lastID = message.optLong("id"),
         preview = previewOf(message.optJSONObject("content")),
-        lastMS = message.optLong("date") * 1000,
-        lastOutgoing = message.optBoolean("is_outgoing"),
+        lastMS = at,
+        lastOutgoing = outgoing,
+        lastIncomingMS = if (outgoing) lastIncomingMS else maxOf(lastIncomingMS, at),
     )
 }
 

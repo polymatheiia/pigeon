@@ -93,8 +93,10 @@ class FakeSource(override val network: String = "fake", override val label: Stri
         muted: Boolean = false,
         request: Boolean = false,
         isGroup: Boolean = false,
+        archived: Boolean = false,
+        phone: String = "",
     ) {
-        entries[id] = Chat(ChatKey(network, id), name, "", 0, isGroup, unread, muted, request)
+        entries[id] = Chat(ChatKey(network, id), name, "", 0, isGroup, unread, muted, request, archived, phone)
         stored.getOrPut(id) { mutableListOf() }
     }
 
@@ -102,7 +104,7 @@ class FakeSource(override val network: String = "fake", override val label: Stri
     fun deliver(chatID: String, id: String, body: String, timestampMS: Long, notify: Boolean = true, media: Media? = null) {
         synchronized(this) {
             add(chatID, Message(id, "Carol", body, "", timestampMS, false, media))
-            change(chatID) { it.copy(unread = true) }
+            change(chatID) { it.copy(unread = true, lastIncomingMS = maxOf(it.lastIncomingMS, timestampMS)) }
         }
         announce("message", chatID, id, notify)
     }
@@ -110,6 +112,14 @@ class FakeSource(override val network: String = "fake", override val label: Stri
     fun readElsewhere(chatID: String) {
         change(chatID) { it.copy(unread = false) }
         announce("read", chatID)
+    }
+
+    /** A message that was already there when the app started: it makes no event and no unread mark. */
+    fun addStored(chatID: String, id: String, body: String, timestampMS: Long, fromMe: Boolean = false) {
+        synchronized(this) {
+            add(chatID, Message(id, if (fromMe) "" else "Carol", body, "", timestampMS, fromMe))
+            if (!fromMe) change(chatID) { it.copy(lastIncomingMS = maxOf(it.lastIncomingMS, timestampMS)) }
+        }
     }
 
     private fun add(chatID: String, message: Message) {
@@ -148,7 +158,22 @@ class FakeSource(override val network: String = "fake", override val label: Stri
             beforeMS <= 0 || it.timestampMS < beforeMS || (it.timestampMS == beforeMS && beforeID.isNotEmpty() && it.id < beforeID)
         }
 
-    override fun loadOlder(chatID: String) = true
+    /** The chats the network was asked for older messages of. */
+    val olderAsked = mutableListOf<String>()
+    override fun loadOlder(chatID: String): Boolean {
+        synchronized(this) { olderAsked.add(chatID) }
+        return true
+    }
+
+    /** The pictures this network has, by chat: a path. Asked for only when one is on screen. */
+    val pictures = mutableMapOf<String, String>()
+    val pictureAsks = mutableListOf<String>()
+
+    @Synchronized
+    override fun profilePicture(chatID: String): String {
+        pictureAsks.add(chatID)
+        return pictures[chatID].orEmpty()
+    }
 
     override fun send(chatID: String, text: String): String {
         sendError?.let { error(it) }

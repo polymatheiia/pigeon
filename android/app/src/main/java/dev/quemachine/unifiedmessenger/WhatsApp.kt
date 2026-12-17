@@ -70,6 +70,7 @@ class WhatsAppSource(
     override val groupNotice = ""
     override val maxFileBytes = 100_000_000L
     override fun markRead(chatID: String) = api.markRead(chatID)
+    override fun profilePicture(chatID: String) = api.profilePicture(chatID)
     override fun acceptRequest(chatID: String) = api.acceptRequest(chatID)
     override fun deleteRequest(chatID: String) = api.deleteRequest(chatID)
     override fun state() = SourceState(api.halted(), api.reconnectable(), api.waitingUntil())
