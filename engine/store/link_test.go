@@ -85,3 +85,96 @@ func TestLinkingAChatThatBecameAGroupDropsItsPerson(t *testing.T) {
 	require.False(t, found)
 	require.Zero(t, count(t, s, "um_person"))
 }
+
+func linkedPair(t *testing.T, s *Store) (messenger, telegram int64) {
+	t.Helper()
+	require.NoError(t, s.UpsertChat(ctx, Chat{ID: "m1", Name: "Anna"}))
+	messenger, found := personOf(t, s, NetworkMessenger, "m1")
+	require.True(t, found)
+	telegram, err := s.LinkChat(ctx, "telegram", "t1", false)
+	require.NoError(t, err)
+	return messenger, telegram
+}
+
+func TestMergePersonsPutsBothChatsOnOnePerson(t *testing.T) {
+	s := open(t)
+	messenger, telegram := linkedPair(t, s)
+	require.NoError(t, s.MergePersons(ctx, messenger, telegram))
+
+	id, found := personOf(t, s, "telegram", "t1")
+	require.True(t, found)
+	require.Equal(t, messenger, id)
+	chats, err := s.PersonChats(ctx, messenger)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []ChatRef{{NetworkMessenger, "m1"}, {"telegram", "t1"}}, chats)
+	require.Equal(t, 1, count(t, s, "um_person"), "the person that was absorbed is gone")
+}
+
+func TestMergePersonsMovesEveryChatOfTheAbsorbedPerson(t *testing.T) {
+	s := open(t)
+	messenger, telegram := linkedPair(t, s)
+	_, err := s.DB().Exec(ctx, "INSERT INTO um_person_chat (network, chat_id, person_id) VALUES ('whatsapp', 'w1', $1)", telegram)
+	require.NoError(t, err)
+	require.NoError(t, s.MergePersons(ctx, messenger, telegram))
+	chats, err := s.PersonChats(ctx, messenger)
+	require.NoError(t, err)
+	require.Len(t, chats, 3)
+}
+
+func TestMergePersonsRefusesAPersonThatIsGone(t *testing.T) {
+	s := open(t)
+	messenger, _ := linkedPair(t, s)
+	require.ErrorIs(t, s.MergePersons(ctx, messenger, 9999), ErrNoPerson)
+	require.ErrorIs(t, s.MergePersons(ctx, 9999, messenger), ErrNoPerson)
+	require.Equal(t, 2, count(t, s, "um_person"))
+	require.NoError(t, s.MergePersons(ctx, messenger, messenger), "a person with themself changes nothing")
+	require.Equal(t, 2, count(t, s, "um_person"))
+}
+
+func TestMergePersonsAcceptsARequest(t *testing.T) {
+	s := open(t)
+	messenger, telegram := linkedPair(t, s)
+	require.NoError(t, s.SetRequest(ctx, "m1", true))
+	require.NoError(t, s.MergePersons(ctx, telegram, messenger))
+	require.False(t, chat(t, s, "m1").Request)
+}
+
+func TestMergePersonsKeepsEveryMessage(t *testing.T) {
+	s := open(t)
+	messenger, telegram := linkedPair(t, s)
+	insert(t, s, Message{ID: "a", ChatID: "m1", TimestampMS: 1})
+	insert(t, s, Message{ID: "b", ChatID: "t1", TimestampMS: 2})
+	require.NoError(t, s.MergePersons(ctx, messenger, telegram))
+	require.Len(t, messages(t, s, "m1"), 1)
+	require.Len(t, messages(t, s, "t1"), 1)
+}
+
+func TestSplitChatGivesItAPersonOfItsOwnWithItsMessages(t *testing.T) {
+	s := open(t)
+	messenger, telegram := linkedPair(t, s)
+	insert(t, s, Message{ID: "b", ChatID: "t1", TimestampMS: 2})
+	require.NoError(t, s.MergePersons(ctx, messenger, telegram))
+
+	split, err := s.SplitChat(ctx, "telegram", "t1")
+	require.NoError(t, err)
+	require.NotEqual(t, messenger, split)
+	id, found := personOf(t, s, "telegram", "t1")
+	require.True(t, found)
+	require.Equal(t, split, id)
+	id, _ = personOf(t, s, NetworkMessenger, "m1")
+	require.Equal(t, messenger, id)
+	require.Equal(t, 2, count(t, s, "um_person"))
+	require.Len(t, messages(t, s, "t1"), 1)
+}
+
+func TestSplitChatThatIsAloneChangesNothing(t *testing.T) {
+	s := open(t)
+	_, telegram := linkedPair(t, s)
+	split, err := s.SplitChat(ctx, "telegram", "t1")
+	require.NoError(t, err)
+	require.Equal(t, telegram, split)
+	require.Equal(t, 2, count(t, s, "um_person"))
+	split, err = s.SplitChat(ctx, "telegram", "never")
+	require.NoError(t, err)
+	require.Zero(t, split)
+}
