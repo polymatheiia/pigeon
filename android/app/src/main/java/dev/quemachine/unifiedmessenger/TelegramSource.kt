@@ -57,6 +57,19 @@ class TelegramSource(
     private val outbox = HashMap<String, File>()
     /** Chats the owner started here: listed before they have a message, which TDLib does not list. */
     private val begun = HashSet<Long>()
+    /** Messages known to be gone for good, so that a reply to one says "unsent" and not "not loaded". Bounded. */
+    private val gone = object : LinkedHashSet<String>() {
+        override fun add(element: String): Boolean {
+            val added = super.add(element)
+            if (size > MAX_GONE_KEPT) remove(first())
+            return added
+        }
+    }
+
+    /** Who reacted with what to a message, as last reported, to tell a new reaction from one already known. Bounded. */
+    private val reactionsSeen = object : LinkedHashMap<String, Set<String>>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Set<String>>?) = size > MAX_GONE_KEPT
+    }
     private val waiters = HashMap<String, CompletableFuture<TgSent>>()
     private val outcomes = object : LinkedHashMap<String, TgSent>() {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, TgSent>?) = size > MAX_OUTCOMES
@@ -243,7 +256,8 @@ class TelegramSource(
         locked {
             page.firstOrNull()?.optLong("id")?.let { first -> oldest[chat] = minOf(first, oldest[chat] ?: first) }
         }
-        return page.map { tgMessage(it, nameOf(it)) }
+        val reactions = locked { chats[chat]?.reactions }
+        return page.map { tgMessage(it, nameOf(it), quoteOf(it), reactions, ::userName) }
     }
 
     /**
@@ -281,6 +295,172 @@ class TelegramSource(
             ),
         )
         return outcomeOf(chat, sent)
+    }
+
+    // Message actions.
+
+    /** Who a user is, as far as this phone knows. The owner has no name here, as in the engine's reactions. */
+    private fun userName(id: Long): String = if (id == session.myID) "" else locked { users[id]?.name }.orEmpty()
+
+    /** What a reply points at, read from the phone's own copy of the original, never a stored copy. */
+    private fun quoteOf(message: JSONObject): Quote? {
+        val target = tgReplyTarget(message)
+        if (target == 0L) return null
+        val chat = message.optLong("chat_id")
+        val id = tgMessageID(chat, target)
+        if (locked { id in gone }) return Quote(id, unsent = true)
+        val original = try {
+            session.td.call(obj("getMessageLocally", "chat_id" to chat, "message_id" to target))
+        } catch (e: TdError) {
+            return Quote(id, missing = true)
+        }
+        val body = tgBody(original.optJSONObject("content"))
+        return Quote(id, nameOf(original), if (body.length > QUOTE_LENGTH) body.take(QUOTE_LENGTH) + "\u2026" else body)
+    }
+
+    /** What the owner's own reaction to a message is now, as emoji. */
+    private fun chosen(chat: Long, number: Long): List<String> {
+        val message = try {
+            session.td.call(obj("getMessageLocally", "chat_id" to chat, "message_id" to number))
+        } catch (e: TdError) {
+            return emptyList()
+        }
+        return tgReactions(message).filter { it.mine }.map { it.emoji }
+    }
+
+    private fun reactionType(emoji: String) = obj("reactionTypeEmoji", "emoji" to emoji)
+
+    private fun mayAct(chat: Long) {
+        if (session.stoppedReason().isNotEmpty()) throw IllegalStateException("Telegram stopped: ${session.stoppedReason()}")
+        val (known, request) = locked { (chats[chat] != null) to (shown[chat]?.request == true) }
+        if (!known) throw IllegalStateException("Not a Telegram chat")
+        if (request) throw IllegalStateException("Accept the request before replying")
+    }
+
+    private fun target(messageID: String) = parseTgMessageID(messageID) ?: throw IllegalArgumentException("Not a Telegram message")
+
+    /** Reacts, and so replaces an earlier reaction of the owner's, as on the other networks. */
+    override fun react(messageID: String, emoji: String) {
+        val (chat, number) = target(messageID)
+        mayAct(chat)
+        for (earlier in chosen(chat, number).filter { it != emoji }) {
+            session.td.call(obj("removeMessageReaction", "chat_id" to chat, "message_id" to number, "reaction_type" to reactionType(earlier)))
+        }
+        session.td.call(
+            obj(
+                "addMessageReaction",
+                "chat_id" to chat,
+                "message_id" to number,
+                "reaction_type" to reactionType(emoji),
+                "is_big" to false,
+                "update_recent_reactions" to true,
+            ),
+        )
+        announce("reaction", chat.toString(), messageID)
+    }
+
+    override fun unreact(messageID: String, emoji: String) {
+        val (chat, number) = target(messageID)
+        mayAct(chat)
+        session.td.call(obj("removeMessageReaction", "chat_id" to chat, "message_id" to number, "reaction_type" to reactionType(emoji)))
+        announce("reaction", chat.toString(), messageID)
+    }
+
+    override fun reply(messageID: String, text: String): String {
+        val (chat, number) = target(messageID)
+        mayWriteTo(chat)
+        val sent = session.td.call(
+            obj(
+                "sendMessage",
+                "chat_id" to chat,
+                "reply_to" to obj("inputMessageReplyToMessage", "chat_id" to chat, "message_id" to number),
+                "input_message_content" to obj(
+                    "inputMessageText",
+                    "text" to obj("formattedText", "text" to text, "entities" to emptyList<Any>()),
+                    "clear_draft" to false,
+                ),
+            ),
+        )
+        return outcomeOf(chat, sent)
+    }
+
+    override fun edit(messageID: String, text: String) {
+        val (chat, number) = target(messageID)
+        mayWriteTo(chat)
+        session.td.call(
+            obj(
+                "editMessageText",
+                "chat_id" to chat,
+                "message_id" to number,
+                "input_message_content" to obj(
+                    "inputMessageText",
+                    "text" to obj("formattedText", "text" to text, "entities" to emptyList<Any>()),
+                    "clear_draft" to false,
+                ),
+            ),
+        )
+        announce("message", chat.toString(), messageID)
+    }
+
+    /** Takes the message back for everyone: Telegram then removes it, with no line. */
+    override fun unsend(messageID: String) {
+        val (chat, number) = target(messageID)
+        mayAct(chat)
+        session.td.call(obj("deleteMessages", "chat_id" to chat, "message_ids" to listOf(number), "revoke" to true))
+        locked { gone.add(messageID) }
+        announce("message", chat.toString(), messageID)
+    }
+
+    /**
+     * TDLib reports who reacted to a message now. What is new since the last report is a reaction, and it is news
+     * if the message is the owner's. With no earlier report a lone reaction is new and anything more is taken as
+     * already known, so that a restart does not bring old reactions back as news.
+     */
+    private fun reactionsChanged(update: JSONObject) {
+        val chat = update.optLong("chat_id")
+        val number = update.optLong("message_id")
+        val id = tgMessageID(chat, number)
+        val shownReactions = update.optJSONObject("interaction_info")?.optJSONArray("reactions")
+        val now = LinkedHashMap<String, Pair<String, Long>>()
+        var total = 0
+        for (i in 0 until (shownReactions?.length() ?: 0)) {
+            val reaction = shownReactions?.optJSONObject(i) ?: continue
+            total += reaction.optInt("total_count")
+            val type = reaction.optJSONObject("type")
+            val emoji = if (type?.optString("@type") == "reactionTypeEmoji") type.optString("emoji") else TG_PLACEHOLDER_REACTION
+            val senders = reaction.optJSONArray("recent_sender_ids")
+            for (j in 0 until (senders?.length() ?: 0)) {
+                val sender = senders?.optJSONObject(j) ?: continue
+                val user = sender.optLong("user_id")
+                if (sender.optString("@type") == "messageSenderUser" && user != session.myID) now["$emoji|$user"] = emoji to user
+            }
+        }
+        val before = reactionsSeen.put(id, now.keys.toSet())
+        val fresh = when {
+            before != null -> now.filterKeys { it !in before }
+            total == 1 -> now
+            else -> emptyMap()
+        }
+        afterwards += { announce("reaction", chat.toString(), id) }
+        if (fresh.isEmpty()) return
+        afterwards += {
+            help {
+                val own = try {
+                    session.td.call(obj("getMessageLocally", "chat_id" to chat, "message_id" to number)).optBoolean("is_outgoing")
+                } catch (e: TdError) {
+                    false
+                }
+                val listed = locked { shown[chat]?.let { !it.request } == true }
+                if (own && listed) {
+                    for ((emoji, user) in fresh.values) {
+                        val name = locked { users[user]?.name }.orEmpty().ifEmpty {
+                            try { tgUser(session.td.call(obj("getUser", "user_id" to user))).name } catch (e: Exception) { "" }
+                        }
+                        announce("reaction", chat.toString(), id, notify = true, emoji = emoji, name = name)
+                    }
+                }
+            }
+        }
     }
 
     /** Sends a failed message again, once; what is not a failed message is refused. */
@@ -568,6 +748,8 @@ class TelegramSource(
                 recomputeWhere { true }
             }
             "updateNewMessage" -> update.optJSONObject("message")?.let(::newMessage)
+            "updateChatAvailableReactions" -> change(update) { it.copy(reactions = tgAvailableReactions(update.optJSONObject("available_reactions"))) }
+            "updateMessageInteractionInfo" -> reactionsChanged(update)
             // An edit, or a message gone for good: the thread shows it as it is now. Never with text, never a notification.
             "updateMessageContent", "updateMessageEdited" -> {
                 val chat = update.optLong("chat_id")
@@ -579,6 +761,7 @@ class TelegramSource(
                 val gone = update.optJSONArray("message_ids")
                 for (i in 0 until minOf(gone?.length() ?: 0, MAX_GONE)) {
                     val id = tgMessageID(chat, gone?.optLong(i) ?: 0)
+                    this.gone.add(id)
                     afterwards += { announce("message", chat.toString(), id) }
                 }
             }
@@ -674,8 +857,18 @@ class TelegramSource(
         )
     }
 
-    private fun announce(type: String, chatID: String, messageID: String, status: String = "", notify: Boolean = false) {
+    private fun announce(
+        type: String,
+        chatID: String,
+        messageID: String,
+        status: String = "",
+        notify: Boolean = false,
+        emoji: String = "",
+        name: String = "",
+    ) {
         val event = JSONObject()
+            .put("emoji", emoji)
+            .put("name", name)
             .put("type", type)
             .put("network", network)
             .put("chatID", chatID)
@@ -1026,6 +1219,8 @@ class TelegramSource(
         const val PAGE = 100
         const val MAX_PAGES = 100_000
         const val MAX_GONE = 100
+        const val MAX_GONE_KEPT = 2000
+        const val QUOTE_LENGTH = 200
         const val SEARCH_LIMIT = 20
         const val OUTBOX = "outbox"
         const val OUTBOX_DAYS = 7L
