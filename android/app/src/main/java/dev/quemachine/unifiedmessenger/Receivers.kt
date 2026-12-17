@@ -74,6 +74,7 @@ class ReplyReceiver : BroadcastReceiver() {
             fun newestIncoming() = runCatching { source.messages(key.id, 0).lastOrNull { !it.fromMe }?.id }.getOrNull()
             val before = newestIncoming()
             val id = source.send(key.id, text)
+            Engine.inbox(api).sent(key)
             // The network answers after send returns, so a pending message gets a moment before it counts as unanswered.
             val deadline = SystemClock.elapsedRealtime() + ANSWER_WAIT_MS
             var status: String?

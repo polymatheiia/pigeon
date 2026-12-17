@@ -58,6 +58,10 @@ class ThreadActivity : Screen<ThreadState>() {
     private var markedRead: String? = null
     private var resumed = false
 
+    /** A message a search found, to open the thread at, until the list has been put there. */
+    private var focusID = ""
+    private var focusMS = 0L
+
     private lateinit var recorder: Recorder
     private val main = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
@@ -89,6 +93,8 @@ class ThreadActivity : Screen<ThreadState>() {
         content(R.layout.thread)
         key = ChatKey(intent.getStringExtra(NETWORK)!!, intent.getStringExtra(CHAT_ID)!!)
         findViewById<TextView>(R.id.title).text = intent.getStringExtra(NAME).orEmpty().ifEmpty { UNNAMED }
+        focusID = intent.getStringExtra(FOCUS_ID).orEmpty()
+        focusMS = intent.getLongExtra(FOCUS_MS, 0)
 
         findViewById<Button>(R.id.accept).setOnClickListener { button ->
             button.isEnabled = false
@@ -126,13 +132,33 @@ class ThreadActivity : Screen<ThreadState>() {
             // Cleared at once, so that a second tap cannot send it again.
             input.text.clear()
             showError(null)
-            Engine.call(this, { source(it).send(key.id, text) }) { result ->
+            Engine.call(this, { api -> source(api).send(key.id, text).also { Engine.inbox(api).sent(key) } }) { result ->
                 result.onFailure {
                     if (input.text.isEmpty()) input.setText(text)
                     showError(it)
                 }
                 refresh()
             }
+        }
+        // A long press on Send picks the time: the message goes to this chat, on this network, then.
+        findViewById<Button>(R.id.send).setOnLongClickListener {
+            val text = input.text.toString()
+            if (text.isBlank() || !canSend || !scheduling) return@setOnLongClickListener true
+            TimePick.pick(this, "Send at") { at ->
+                // Cleared at once, so that a second tap cannot schedule it twice.
+                if (input.text.toString() != text) return@pick
+                input.text.clear()
+                showError(null)
+                Engine.call(this, { api -> source(api).schedule(key.id, text, at) }) { result ->
+                    result.fold({
+                        android.widget.Toast.makeText(this, "Scheduled", android.widget.Toast.LENGTH_SHORT).show()
+                    }, {
+                        if (input.text.isEmpty()) input.setText(text)
+                        showError(it)
+                    })
+                }
+            }
+            true
         }
     }
 
@@ -211,10 +237,27 @@ class ThreadActivity : Screen<ThreadState>() {
 
     private fun source(api: EngineApi) = Engine.inbox(api).source(key.network)
 
+    /** Whether the network of this chat takes scheduled messages, as of the last load. */
+    private var scheduling = false
+
     override fun load(api: EngineApi, halted: String): ThreadState {
         val source = source(api)
+        scheduling = source.schedules
+        // A chat whose snooze ended sits at the top until it is opened: now it is.
+        Engine.inbox(api).let { inbox -> if (inbox.organise().snoozed[key]?.second == true) runCatching { inbox.unsnooze(key) } }
         val chat = source.chats().firstOrNull { it.key == key }
         val newest = source.messages(key.id, 0)
+        if (focusID.isNotEmpty() && focusMS > 0) {
+            // Page back until the found message is covered, so that nothing is skipped between it and the newest.
+            var all = newest
+            var pages = 0
+            while (all.isNotEmpty() && all.first().timestampMS > focusMS && pages++ < MAX_FOCUS_PAGES) {
+                val page = source.messages(key.id, all.first().timestampMS, all.first().id)
+                if (page.isEmpty()) break
+                all = page + all
+            }
+            return ThreadState(chat, source.label, all, complete = true, voice = source.voice, deleteNote = source.requestDeleteNote)
+        }
         if (!rereadLoaded) return ThreadState(chat, source.label, newest, voice = source.voice, deleteNote = source.requestDeleteNote)
         rereadLoaded = false
         // Page back until the oldest message the screen shows is covered.
@@ -247,6 +290,11 @@ class ThreadActivity : Screen<ThreadState>() {
         val newest = data.messages.map { it.id }.toSet()
         val first = data.messages.firstOrNull()?.timestampMS ?: Long.MIN_VALUE
         display(if (data.complete) data.messages else shown.filter { it.timestampMS <= first && it.id !in newest } + data.messages)
+        if (focusID.isNotEmpty()) {
+            val index = shown.indexOfFirst { it.id == focusID }
+            if (index >= 0) list.post { list.setSelection(index) }
+            focusID = ""
+        }
         val request = chat?.request == true
         canSend = halted == "" && !request
         // Nothing is recorded for a chat that cannot be sent to.
@@ -363,6 +411,7 @@ class ThreadActivity : Screen<ThreadState>() {
             try {
                 val file = prepared(source.maxFileBytes).also { made = it }
                 source.sendFile(key.id, file.path, file.kind, file.mime, file.name, file.width, file.height, file.durationMS)
+                    .also { Engine.inbox(api).sent(key) }
             } finally {
                 made?.let { Captures.drop(File(it.path)) }
                 also?.let(Captures::drop)
@@ -576,14 +625,20 @@ class ThreadActivity : Screen<ThreadState>() {
         private const val CHAT_ID = "chatID"
         private const val NAME = "name"
         private const val CAMERA = "camera"
+        private const val MAX_FOCUS_PAGES = 400
         private const val REQUEST_GALLERY = 4101
         private const val REQUEST_FILE = 4102
         private const val REQUEST_CAMERA = 4103
         private const val REQUEST_MIC = 4104
 
-        fun intent(context: Context, key: ChatKey, name: String): Intent =
+        private const val FOCUS_ID = "focusID"
+        private const val FOCUS_MS = "focusMS"
+
+        /** focusID: a message to open the thread at, found by a search. */
+        fun intent(context: Context, key: ChatKey, name: String, focusID: String = "", focusMS: Long = 0): Intent =
             Intent(context, ThreadActivity::class.java)
                 .putExtra(NETWORK, key.network).putExtra(CHAT_ID, key.id).putExtra(NAME, name)
+                .putExtra(FOCUS_ID, focusID).putExtra(FOCUS_MS, focusMS)
     }
 }
 

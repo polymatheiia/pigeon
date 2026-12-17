@@ -63,6 +63,8 @@ class Notifier(context: Context) {
         val chats: Map<String, Map<ChatKey, Chat>>,
         val arrived: Pair<Chat, Message>?,
         val changed: Changed?,
+        /** Chats put off: no notification, mentions and reactions included. */
+        val snoozed: Set<ChatKey> = emptySet(),
     )
 
     init {
@@ -249,13 +251,16 @@ class Notifier(context: Context) {
             }
         val changed = event.takeIf { it.type == "message" && !it.notify }
             ?.let { Changed(it.key, it.messageID, inbox.source(it.key.network).messages(it.key.id, 0)) }
-        return Seen(inbox.sources.associate { it.network to it.label }, chats, arrived, changed)
+        val snoozed = inbox.organise().snoozed.filterValues { !it.second }.keys
+        return Seen(inbox.sources.associate { it.network to it.label }, chats, arrived, changed, snoozed)
     }
 
     private fun update(seen: Seen) {
         labels.putAll(seen.labels)
         seen.arrived?.let { (chat, message) ->
-            if (chat.unread && !chat.muted && !chat.request && chat.key != Engine.onScreen) post(chat, message)
+            if (chat.unread && !chat.muted && !chat.request && chat.key != Engine.onScreen && chat.key !in seen.snoozed) {
+                post(chat, message)
+            }
         }
         seen.changed?.let { revise(it, seen.chats[it.key.network]?.get(it.key)) }
         removeRead(seen.chats)
