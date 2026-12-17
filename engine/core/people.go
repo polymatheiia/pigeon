@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"strings"
 
 	"unifiedmessenger/engine/store"
 )
@@ -41,6 +42,9 @@ type PersonRow struct {
 	// Muted is true when every network the row shows is muted. A row with one
 	// muted network still notifies for the others: see Notifies.
 	Muted bool `json:"muted"`
+	// Picture is the chat whose profile picture the row shows: the one the
+	// owner chose, else the newest chat's.
+	Picture store.ChatRef `json:"picture"`
 	// Request is true while every chat the row shows is a message request.
 	Request bool     `json:"request"`
 	Members []Member `json:"members"` // newest first, archived ones included
@@ -80,10 +84,14 @@ func (e *Engine) People(ctx context.Context, external []Member) ([]PersonRow, er
 	if err != nil {
 		return nil, err
 	}
-	return buildRows(members, links), nil
+	profiles, err := e.st.PersonProfiles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return buildRows(members, links, profiles), nil
 }
 
-func buildRows(members []Member, links map[store.ChatRef]int64) []PersonRow {
+func buildRows(members []Member, links map[store.ChatRef]int64, profiles map[int64]store.PersonProfile) []PersonRow {
 	byPerson := map[int64][]Member{}
 	var alone []Member
 	for _, m := range members {
@@ -95,10 +103,10 @@ func buildRows(members []Member, links map[store.ChatRef]int64) []PersonRow {
 	}
 	var rows []PersonRow
 	for person, own := range byPerson {
-		rows = append(rows, rowOf(person, own))
+		rows = append(rows, rowOf(person, own, profiles[person]))
 	}
 	for _, m := range alone {
-		rows = append(rows, rowOf(0, []Member{m}))
+		rows = append(rows, rowOf(0, []Member{m}, store.PersonProfile{}))
 	}
 	rows = slices.DeleteFunc(rows, func(r PersonRow) bool { return r.Members == nil })
 	slices.SortFunc(rows, func(a, b PersonRow) int {
@@ -113,7 +121,7 @@ func buildRows(members []Member, links map[store.ChatRef]int64) []PersonRow {
 
 // rowOf makes the row of a person's chats. A person whose chats are all
 // archived has no row: it returns one without members.
-func rowOf(person int64, own []Member) PersonRow {
+func rowOf(person int64, own []Member, profile store.PersonProfile) PersonRow {
 	slices.SortFunc(own, func(a, b Member) int {
 		return cmp.Or(
 			cmp.Compare(b.LastActivityMS, a.LastActivityMS),
@@ -134,10 +142,36 @@ func rowOf(person int64, own []Member) PersonRow {
 		PersonID: person, Name: shown[0].Name, Preview: shown[0].Preview, LastActivityMS: shown[0].LastActivityMS,
 		Muted: true, Request: true, Members: own,
 	}
+	row.Picture = shown[0].ref()
+	if profile.Name != "" {
+		row.Name = profile.Name
+	}
+	for _, m := range own {
+		if m.ref() == profile.Picture {
+			row.Picture = profile.Picture
+		}
+	}
 	for _, m := range shown {
 		row.Unread = row.Unread || m.Unread
 		row.Muted = row.Muted && m.Muted
 		row.Request = row.Request && m.Request
 	}
 	return row
+}
+
+// SetPersonName sets the name a person shows under in the inbox and the
+// thread. An empty name goes back to their newest chat's.
+func (e *Engine) SetPersonName(ctx context.Context, personID int64, name string) error {
+	return e.st.SetPersonName(ctx, personID, strings.TrimSpace(name))
+}
+
+// SetPersonPicture sets whose chat's picture the person shows. A chat that is
+// not theirs is refused; the zero ChatRef goes back to the newest chat's.
+func (e *Engine) SetPersonPicture(ctx context.Context, personID int64, chat store.ChatRef) error {
+	if chat != (store.ChatRef{}) {
+		if err := e.CheckReplyTarget(ctx, personID, chat); err != nil {
+			return err
+		}
+	}
+	return e.st.SetPersonPicture(ctx, personID, chat)
 }

@@ -78,7 +78,7 @@ func TestRowIsMutedOnlyWhenEveryNetworkIs(t *testing.T) {
 	rows := buildRows([]Member{
 		{Network: "telegram", ChatID: "1", Muted: true},
 		{Network: "whatsapp1", ChatID: "2", Muted: true},
-	}, map[store.ChatRef]int64{{Network: "telegram", ChatID: "1"}: 5, {Network: "whatsapp1", ChatID: "2"}: 5})
+	}, map[store.ChatRef]int64{{Network: "telegram", ChatID: "1"}: 5, {Network: "whatsapp1", ChatID: "2"}: 5}, nil)
 	require.Len(t, rows, 1)
 	require.True(t, rows[0].Muted)
 }
@@ -157,4 +157,32 @@ func TestExternalMemberOfMessengerIsIgnored(t *testing.T) {
 		require.Len(t, r.Members, 1)
 		require.NotEqual(t, "fake", r.Members[0].Name)
 	}
+}
+
+func TestOwnerChoosesTheNameAndPictureOfAPerson(t *testing.T) {
+	e, _, c := twoDirectChats(t)
+	tg := telegramChat(t, e, "t1", Member{Name: "Ania", LastActivityMS: 1 << 50})
+	require.NoError(t, e.LinkChats(ctx, ref(c["anna"]), store.ChatRef{Network: "telegram", ChatID: "t1"}))
+	person := personOf(t, e, c["anna"])
+
+	row := rowFor(t, people(t, e, tg), person)
+	require.Equal(t, "Ania", row.Name, "the newest chat's name until the owner chooses")
+	require.Equal(t, store.ChatRef{Network: "telegram", ChatID: "t1"}, row.Picture)
+
+	require.NoError(t, e.SetPersonName(ctx, person, "  Anna K  "))
+	require.NoError(t, e.SetPersonPicture(ctx, person, ref(c["anna"])))
+	row = rowFor(t, people(t, e, tg), person)
+	require.Equal(t, "Anna K", row.Name)
+	require.Equal(t, ref(c["anna"]), row.Picture)
+
+	require.ErrorIs(t, e.SetPersonPicture(ctx, person, ref(c["anna2"])), ErrNotTheirChat)
+
+	// Taking the chosen picture's chat out of the person falls back.
+	require.NoError(t, e.SplitChat(ctx, ref(c["anna"])))
+	row = rowFor(t, people(t, e, tg), person)
+	require.Equal(t, "Anna K", row.Name)
+	require.Equal(t, store.ChatRef{Network: "telegram", ChatID: "t1"}, row.Picture)
+
+	require.NoError(t, e.SetPersonName(ctx, person, ""))
+	require.Equal(t, "Ania", rowFor(t, people(t, e, tg), person).Name)
 }

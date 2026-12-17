@@ -94,6 +94,17 @@ func (s *Store) MergePersons(ctx context.Context, keep, drop int64) error {
 		if _, err = s.db.Exec(ctx, "UPDATE um_person_chat SET person_id = $1 WHERE person_id = $2", keep, drop); err != nil {
 			return err
 		}
+		// What the owner chose for the person that stays wins; otherwise the other's choice carries over.
+		_, err = s.db.Exec(ctx, `
+			UPDATE um_person SET
+				name = CASE WHEN name = '' THEN (SELECT name FROM um_person WHERE id = $2) ELSE name END,
+				picture_network = CASE WHEN picture_chat = '' THEN (SELECT picture_network FROM um_person WHERE id = $2) ELSE picture_network END,
+				picture_chat = CASE WHEN picture_chat = '' THEN (SELECT picture_chat FROM um_person WHERE id = $2) ELSE picture_chat END
+			WHERE id = $1
+		`, keep, drop)
+		if err != nil {
+			return err
+		}
 		_, err = s.db.Exec(ctx, "DELETE FROM um_person WHERE id = $1", drop)
 		return err
 	})
@@ -191,4 +202,55 @@ func (s *Store) DismissedLinks(ctx context.Context) (map[[2]ChatRef]bool, error)
 func IsDismissed(dismissed map[[2]ChatRef]bool, a, b ChatRef) bool {
 	a, b = pairOf(a, b)
 	return dismissed[[2]ChatRef{a, b}]
+}
+
+// PersonProfile is the name and picture the owner chose for a person. Empty
+// means no choice: the newest chat's name and picture show.
+type PersonProfile struct {
+	Name    string
+	Picture ChatRef
+}
+
+// PersonProfiles returns the choices made, by person.
+func (s *Store) PersonProfiles(ctx context.Context) (map[int64]PersonProfile, error) {
+	rows, err := s.db.Query(ctx, "SELECT id, name, picture_network, picture_chat FROM um_person WHERE name <> '' OR picture_chat <> ''")
+	type entry struct {
+		id      int64
+		profile PersonProfile
+	}
+	entries, err := dbutil.NewRowIterWithError(rows, func(row dbutil.Scannable) (e entry, err error) {
+		err = row.Scan(&e.id, &e.profile.Name, &e.profile.Picture.Network, &e.profile.Picture.ChatID)
+		return
+	}, err).AsList()
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]PersonProfile, len(entries))
+	for _, e := range entries {
+		out[e.id] = e.profile
+	}
+	return out, nil
+}
+
+// SetPersonName sets the name the person shows under; empty goes back to the newest chat's.
+func (s *Store) SetPersonName(ctx context.Context, personID int64, name string) error {
+	return s.setPerson(ctx, personID, "UPDATE um_person SET name = $2 WHERE id = $1", name)
+}
+
+// SetPersonPicture sets whose chat's picture the person shows; the zero ChatRef goes back to the newest chat's.
+func (s *Store) SetPersonPicture(ctx context.Context, personID int64, chat ChatRef) error {
+	return s.setPerson(ctx, personID, "UPDATE um_person SET picture_network = $2, picture_chat = $3 WHERE id = $1", chat.Network, chat.ChatID)
+}
+
+func (s *Store) setPerson(ctx context.Context, personID int64, query string, args ...any) error {
+	result, err := s.db.Exec(ctx, query, append([]any{personID}, args...)...)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrNoPerson
+	}
+	return nil
 }

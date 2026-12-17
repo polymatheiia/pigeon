@@ -227,3 +227,32 @@ func TestDismissedPairIsTheSameInEitherOrder(t *testing.T) {
 	require.True(t, IsDismissed(got, b, a))
 	require.False(t, IsDismissed(got, a, ChatRef{"whatsapp1", "3"}))
 }
+
+func TestPersonNameAndPictureChoiceSurviveAndMergeKeepsTheKeptOnes(t *testing.T) {
+	s := open(t)
+	messenger, telegram := linkedPair(t, s)
+	require.NoError(t, s.SetPersonName(ctx, telegram, "Ania"))
+	require.NoError(t, s.SetPersonPicture(ctx, telegram, ChatRef{"telegram", "t1"}))
+	profiles, err := s.PersonProfiles(ctx)
+	require.NoError(t, err)
+	require.Equal(t, map[int64]PersonProfile{telegram: {"Ania", ChatRef{"telegram", "t1"}}}, profiles)
+
+	require.NoError(t, s.MergePersons(ctx, messenger, telegram))
+	profiles, err = s.PersonProfiles(ctx)
+	require.NoError(t, err)
+	require.Equal(t, PersonProfile{"Ania", ChatRef{"telegram", "t1"}}, profiles[messenger], "an empty choice takes the other's")
+
+	require.NoError(t, s.SetPersonName(ctx, messenger, "Anna K"))
+	other, err := s.LinkChat(ctx, "whatsapp1", "w1", false)
+	require.NoError(t, err)
+	require.NoError(t, s.SetPersonName(ctx, other, "Wrong"))
+	require.NoError(t, s.MergePersons(ctx, messenger, other))
+	profiles, _ = s.PersonProfiles(ctx)
+	require.Equal(t, "Anna K", profiles[messenger].Name, "the kept person's own choice wins")
+
+	require.NoError(t, s.SetPersonName(ctx, messenger, ""))
+	require.NoError(t, s.SetPersonPicture(ctx, messenger, ChatRef{}))
+	profiles, _ = s.PersonProfiles(ctx)
+	require.Empty(t, profiles)
+	require.ErrorIs(t, s.SetPersonName(ctx, 9999, "x"), ErrNoPerson)
+}

@@ -157,3 +157,26 @@ func TestProfilePictureThroughSession(t *testing.T) {
 	_, err = s.ProfilePicture("!unknown:chat")
 	require.Error(t, err)
 }
+
+func TestPersonNameAndPictureThroughSession(t *testing.T) {
+	s, net, _ := openFake(t)
+	require.NoError(t, net.AddLogin(t.Context()))
+	net.AddChat("anna", fakenet.ChatSpec{Direct: true})
+	net.Deliver("anna", "m1", "them", "hi")
+	var chats []struct{ ID string }
+	require.NoError(t, json.Unmarshal([]byte(must(t, s.Chats)), &chats))
+	person, err := s.PersonOf("messenger", chats[0].ID)
+	require.NoError(t, err)
+	require.NoError(t, s.SetPersonName(person, "Anna K"))
+	require.NoError(t, s.SetPersonPicture(person, "messenger", chats[0].ID))
+	require.Error(t, s.SetPersonPicture(person, "telegram", "t9"))
+
+	payload, err := s.People("")
+	rows := decode[[]struct {
+		Name    string
+		Picture struct{ Network, ChatID string }
+	}](t, payload, err)
+	require.Equal(t, "Anna K", rows[0].Name)
+	require.Equal(t, chats[0].ID, rows[0].Picture.ChatID)
+	require.NoError(t, s.SetPersonPicture(person, "", ""))
+}
