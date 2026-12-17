@@ -282,6 +282,7 @@ internal class MediaRows(
 
     /** Decodes at the size it is shown, off the main thread: never the full picture. */
     fun decode(path: String, done: (Bitmap?) -> Unit) {
+        if (closed) return
         val target = (PHOTO_DP * activity.resources.displayMetrics.density).toInt()
         io.execute {
             val bitmap = runCatching { decodeScaled(path, target) }.getOrNull()
@@ -391,7 +392,7 @@ internal class MediaRows(
         val message = saving ?: return
         saving = null
         val target = data?.data
-        if (result != Activity.RESULT_OK || target == null) return
+        if (result != Activity.RESULT_OK || target == null || closed) return
         val from = File(path(message))
         io.execute {
             val saved = runCatching {
