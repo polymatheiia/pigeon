@@ -55,6 +55,9 @@ class ReplyReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         // The target comes from the notification's own intent, never from what was typed.
         val key = chatKey(intent.data) ?: return
+        // A person's notification names the chat its first message came on; without one nothing is sent.
+        val person = if (key.network == PERSON_SLOT) key.id.toLongOrNull() ?: return else 0L
+        val to = if (person != 0L) replyTarget(intent.data) ?: return else key
         val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notifier.REPLY)?.toString()
         if (text.isNullOrBlank()) return
 
@@ -70,22 +73,35 @@ class ReplyReceiver : BroadcastReceiver() {
         main.postDelayed(finish, GIVE_UP_MS)
 
         Engine.call(context, { api ->
-            val source = Engine.inbox(api).source(key.network)
-            fun newestIncoming() = runCatching { source.messages(key.id, 0).lastOrNull { !it.fromMe }?.id }.getOrNull()
+            val inbox = Engine.inbox(api)
+            // The engine refuses a chat that is not the person's before anything is sent.
+            if (person != 0L) api.checkReplyTarget(person, to.network, to.id)
+            val source = inbox.source(to.network)
+            fun newestIncoming() = runCatching { source.messages(to.id, 0).lastOrNull { !it.fromMe }?.id }.getOrNull()
             val before = newestIncoming()
-            val id = source.send(key.id, text)
+            val id = source.send(to.id, text)
             // The network answers after send returns, so a pending message gets a moment before it counts as unanswered.
             val deadline = SystemClock.elapsedRealtime() + ANSWER_WAIT_MS
             var status: String?
             while (true) {
-                status = runCatching { source.messages(key.id, 0).firstOrNull { it.id == id }?.status }.getOrNull()
+                status = runCatching { source.messages(to.id, 0).firstOrNull { it.id == id }?.status }.getOrNull()
                 if (status != "pending" || SystemClock.elapsedRealtime() >= deadline) break
                 SystemClock.sleep(100)
             }
             // A message that came in meanwhile may not have been seen.
             val unseen = newestIncoming() != before
             // A reply reads the chat, as opening it does.
-            if (status == "sent" && !unseen) runCatching { source.markRead(key.id) }
+            if (status == "sent" && !unseen) {
+                if (person == 0L) {
+                    runCatching { source.markRead(to.id) }
+                } else {
+                    // Every chat of the person that the notification showed is read, as opening the thread reads them.
+                    val row = runCatching { inbox.rows(api).first.firstOrNull { it.personID == person } }.getOrNull()
+                    for (member in row?.members?.filter { it.unread || it.key == to } ?: listOf()) {
+                        runCatching { inbox.source(member.key.network).markRead(member.key.id) }
+                    }
+                }
+            }
             status to unseen
         }) { result ->
             Engine.notifier?.let { notifier ->

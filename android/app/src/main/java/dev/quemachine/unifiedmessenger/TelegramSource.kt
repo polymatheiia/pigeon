@@ -535,14 +535,25 @@ class TelegramSource(
                 recompute(chat.id)
             }
             "updateChatLastMessage" -> change(update) {
-                it.withLastMessage(update.optJSONObject("last_message")).copy(mainOrder = mainOrder(update.optJSONArray("positions")))
+                it.withLastMessage(update.optJSONObject("last_message")).copy(
+                    mainOrder = mainOrder(update.optJSONArray("positions")),
+                    archiveOrder = archiveOrder(update.optJSONArray("positions")),
+                )
             }
             "updateChatPosition" -> change(update) {
                 val position = update.optJSONObject("position")
-                if (position?.optJSONObject("list")?.optString("@type") == "chatListMain") it.copy(mainOrder = position.optLong("order")) else it
+                when (position?.optJSONObject("list")?.optString("@type")) {
+                    "chatListMain" -> it.copy(mainOrder = position.optLong("order"))
+                    "chatListArchive" -> it.copy(archiveOrder = position.optLong("order"))
+                    else -> it
+                }
             }
             "updateChatRemovedFromList" -> change(update) {
-                if (update.optJSONObject("chat_list")?.optString("@type") == "chatListMain") it.copy(mainOrder = 0) else it
+                when (update.optJSONObject("chat_list")?.optString("@type")) {
+                    "chatListMain" -> it.copy(mainOrder = 0)
+                    "chatListArchive" -> it.copy(archiveOrder = 0)
+                    else -> it
+                }
             }
             "updateChatReadInbox" -> {
                 val id = update.optLong("chat_id")
@@ -649,7 +660,8 @@ class TelegramSource(
 
     /** The chat as the screens see it, or null when they do not. */
     private fun build(chat: TgChat): Chat? {
-        if (chat.mainOrder == 0L && chat.id !in begun) return null
+        // A chat in the archive is kept for the person's thread; the rows and the lists leave it out.
+        if (chat.mainOrder == 0L && chat.archiveOrder == 0L && chat.id !in begun) return null
         val me = session.myID
         val user = if (chat.kind == TgKind.PRIVATE) users[chat.peer] else null
         when (chat.kind) {
@@ -671,6 +683,9 @@ class TelegramSource(
             unread = tgUnread(chat),
             muted = tgMuted(chat, scope),
             request = request,
+            archived = chat.mainOrder == 0L && chat.archiveOrder > 0 && chat.id !in begun,
+            phone = user?.phone.orEmpty(),
+            lastIncomingMS = chat.lastIncomingMS,
         )
     }
 

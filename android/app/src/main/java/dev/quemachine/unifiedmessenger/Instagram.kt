@@ -59,6 +59,7 @@ class InstagramSource(override val api: EngineApi) : Source, EngineBacked {
     // What the connector's web session sends: a file over this is refused before it is copied.
     override val maxFileBytes = 25_000_000L
     override fun markRead(chatID: String) = api.markRead(chatID)
+    override fun profilePicture(chatID: String) = api.profilePicture(chatID)
     override fun acceptRequest(chatID: String) = api.acceptRequest(chatID)
     override fun deleteRequest(chatID: String) = api.deleteRequest(chatID)
     override fun state() = SourceState(api.halted(), api.reconnectable(), api.waitingUntil())

@@ -26,6 +26,16 @@ private const val UPDATE_GAP_MS = 250L
 fun chatUri(key: ChatKey): Uri =
     Uri.Builder().scheme("um").authority("chat").appendPath(key.network).appendPath(key.id).build()
 
+/** The network a person's notification is under: its "chat" is the person, whichever network a message came on. */
+internal const val PERSON_SLOT = "person"
+
+/** The chat that a reply from a person's notification goes to, fixed when the notification was first posted. */
+fun replyTarget(uri: Uri?): ChatKey? {
+    val network = uri?.getQueryParameter("n")?.takeIf { it.isNotEmpty() } ?: return null
+    val id = uri.getQueryParameter("c")?.takeIf { it.isNotEmpty() } ?: return null
+    return ChatKey(network, id)
+}
+
 fun chatKey(uri: Uri?): ChatKey? {
     if (uri?.scheme != "um" || uri.authority != "chat") return null
     val (network, id) = uri.pathSegments.takeIf { it.size == 2 } ?: return null
@@ -40,6 +50,13 @@ class Notifier(context: Context) {
     /** What each chat's notification shows. */
     private val lines = mutableMapOf<ChatKey, MutableList<Message>>()
     private val names = mutableMapOf<ChatKey, String>()
+
+    /**
+     * Where a reply from each person's notification goes: the chat of its first message, kept while the
+     * notification stays. A later message on another network updates the text, not this: a reply that was
+     * half typed would otherwise change where it goes under the owner's fingers.
+     */
+    private val replyTo = mutableMapOf<ChatKey, ChatKey>()
 
     /** What each network is called, for the notifications of networks beside Messenger. */
     private val labels = mutableMapOf<String, String>()
@@ -63,7 +80,13 @@ class Notifier(context: Context) {
         val chats: Map<String, Map<ChatKey, Chat>>,
         val arrived: Pair<Chat, Message>?,
         val changed: Changed?,
-    )
+        /** The people with more than one chat, by the slot their notification is under. */
+        val people: Map<ChatKey, PersonRow>,
+    ) {
+        /** The notification a chat belongs to: its person's if it has more than one chat, its own otherwise. */
+        fun slot(key: ChatKey): ChatKey =
+            people.entries.firstOrNull { (_, row) -> row.members.any { it.key == key } }?.key ?: key
+    }
 
     init {
         manager.createNotificationChannel(
@@ -83,7 +106,7 @@ class Notifier(context: Context) {
         val silent = event.type == "message" && !event.notify
         if (silent && message !in arriving && lines[event.key]?.any { it.id == event.messageID } != true) return
         if (event.type == "message" && event.notify) arriving.add(message)
-        Engine.read(context, { api -> look(Engine.inbox(api), event) }) { result ->
+        Engine.read(context, { api -> look(api, Engine.inbox(api), event) }) { result ->
             arriving.remove(message)
             if (!closed) result.onSuccess(::update)
         }
@@ -169,7 +192,7 @@ class Notifier(context: Context) {
         val notification = shown ?: builder()
             .setStyle(Notification.MessagingStyle(person("You")))
             .setContentIntent(open(key, name.toString()))
-            .addAction(replyAction(key))
+            .addAction(replyAction(key, replyTo[key], replyTo[key]?.let { labels[it.network] ?: networkLabel(it.network) }))
             .build()
         val earlier = shown?.extras?.getCharSequence(UNSENT)
         // As if from the chat: the collapsed notification shows only what came in.
@@ -213,6 +236,7 @@ class Notifier(context: Context) {
 
     private fun cancel(key: ChatKey) {
         lines.remove(key)
+        replyTo.remove(key)
         waiting.remove(key)
         // Left behind, the next turn would let one post follow another too closely.
         if (waiting.isEmpty()) main.removeCallbacks(postNext)
@@ -235,7 +259,7 @@ class Notifier(context: Context) {
         main.removeCallbacks(postNext)
     }
 
-    private fun look(inbox: Inbox, event: SourceEvent): Seen {
+    private fun look(api: EngineApi, inbox: Inbox, event: SourceEvent): Seen {
         val chats = mutableMapOf<String, Map<ChatKey, Chat>>()
         for (source in inbox.sources) {
             runCatching { source.chats() }.onSuccess { found -> chats[source.network] = found.associateBy { it.key } }
@@ -249,21 +273,27 @@ class Notifier(context: Context) {
             }
         val changed = event.takeIf { it.type == "message" && !it.notify }
             ?.let { Changed(it.key, it.messageID, inbox.source(it.key.network).messages(it.key.id, 0)) }
-        return Seen(inbox.sources.associate { it.network to it.label }, chats, arrived, changed)
+        val people = runCatching { inbox.rows(api).first }.getOrDefault(emptyList())
+            .filter { it.personID != 0L && it.members.size > 1 && !it.request }
+            .associateBy { ChatKey(PERSON_SLOT, it.personID.toString()) }
+        return Seen(inbox.sources.associate { it.network to it.label }, chats, arrived, changed, people)
     }
 
     private fun update(seen: Seen) {
         labels.putAll(seen.labels)
         seen.arrived?.let { (chat, message) ->
-            if (chat.unread && !chat.muted && !chat.request && chat.key != Engine.onScreen) post(chat, message)
+            // Muted is per network: another network of the same person still notifies.
+            val shown = chat.key == Engine.onScreen || chat.key in Engine.onScreenPerson
+            if (chat.unread && !chat.muted && !chat.request && !chat.archived && !shown) post(chat, message, seen)
         }
-        seen.changed?.let { revise(it, seen.chats[it.key.network]?.get(it.key)) }
-        removeRead(seen.chats)
+        seen.changed?.let { revise(it, seen.chats[it.key.network]?.get(it.key), seen) }
+        removeRead(seen)
     }
 
     /** An edited message is shown as it is now, and an unsent one no longer. */
-    private fun revise(changed: Changed, chat: Chat?) {
-        val shown = lines[changed.key] ?: return
+    private fun revise(changed: Changed, chat: Chat?, seen: Seen) {
+        val slot = seen.slot(changed.key)
+        val shown = lines[slot] ?: return
         val index = shown.indexOfFirst { it.id == changed.messageID }
         if (index < 0) return
         val now = changed.page.firstOrNull { it.id == changed.messageID }
@@ -276,75 +306,103 @@ class Notifier(context: Context) {
             if (first != null && shown[index].timestampMS < first.timestampMS) return
             shown.removeAt(index)
         }
-        if (shown.isEmpty()) return drop(changed.key)
+        if (shown.isEmpty()) return drop(slot)
         // One that was swiped away stays away.
-        if (chat != null && shown(changed.key) != null) render(chat, quiet = true)
+        if (chat != null && shown(slot) != null) render(slot, chat, quiet = true, seen)
     }
 
     /** Also removes what an earlier process posted. */
-    private fun removeRead(chats: Map<String, Map<ChatKey, Chat>>) {
+    private fun removeRead(seen: Seen) {
+        val chats = seen.chats
         val shown = manager.activeNotifications
             .filter { it.id == CHAT_NOTIFICATION }
             .mapNotNull { chatKey(Uri.parse(it.tag)) }
             .toSet() + lines.keys + waiting.keys
-        val read = shown.filter { key -> chats[key.network]?.let { it[key]?.unread != true } == true }
+        val read = shown.filter { key ->
+            if (key.network == PERSON_SLOT) {
+                // Read when none of the person's chats is unread, or the person has no more than one chat now.
+                seen.people[key]?.let { row -> row.members.none { it.unread && !it.archived } } != false
+            } else {
+                chats[key.network]?.let { it[key]?.unread != true } == true
+            }
+        }
         read.forEach(::cancel)
         if (read.isNotEmpty() && read.size == shown.size) manager.cancel(SUMMARY)
     }
 
-    private fun post(chat: Chat, message: Message) {
-        names[chat.key] = chat.name
-        val shown = lines.getOrPut(chat.key) { mutableListOf() }
+    private fun post(chat: Chat, message: Message, seen: Seen) {
+        val slot = seen.slot(chat.key)
+        val row = seen.people[slot]
+        names[slot] = row?.name ?: chat.name
+        // Fixed by the first message of a notification, until it goes.
+        if (row != null && shown(slot) == null) replyTo.remove(slot)
+        if (row != null) replyTo.putIfAbsent(slot, chat.key)
+        val shown = lines.getOrPut(slot) { mutableListOf() }
         shown.removeAll { it.id == message.id }
-        shown.add(message)
+        shown.add(message.copy(chat = chat.key))
         shown.sortBy { it.timestampMS }
         while (shown.size > MAX_LINES) shown.removeAt(0)
-        render(chat, quiet = false)
+        render(slot, chat, quiet = false, seen)
     }
 
-    private fun render(chat: Chat, quiet: Boolean) {
+    private fun render(slot: ChatKey, chat: Chat, quiet: Boolean, seen: Seen) {
+        val row = seen.people[slot]
+        val name = row?.name ?: chat.name
         val style = Notification.MessagingStyle(person("You"))
         if (chat.isGroup) {
             style.isGroupConversation = true
             style.conversationTitle = chat.name
         }
-        for (line in lines.getValue(chat.key)) {
-            val sender = if (line.fromMe) null else person(line.senderName.ifEmpty { chat.name.ifEmpty { "?" } })
+        for (line in lines.getValue(slot)) {
+            val sender = if (line.fromMe) null else person(line.senderName.ifEmpty { name.ifEmpty { "?" } })
             style.addMessage(line.body, line.timestampMS, sender)
         }
+        val target = replyTo[slot]
         val notification = builder()
             .setStyle(style)
-            .setContentIntent(open(chat.key, chat.name))
+            .setContentIntent(open(slot, name, row))
             .setCategory(Notification.CATEGORY_MESSAGE)
-            .addAction(replyAction(chat.key))
+            .addAction(replyAction(slot, target, target?.let { labels[it.network] ?: networkLabel(it.network) }))
             .setOnlyAlertOnce(quiet)
-            // Which account the message came to, where there is more than one.
-            .apply { if (chat.key.network != "messenger") labels[chat.key.network]?.let { setSubText(it) } }
+            // Which account the message came to, where there is more than one. A person's names every network of the lines.
+            .apply {
+                if (row != null) {
+                    setSubText(lines.getValue(slot).mapNotNull { it.chat?.network }.distinct().joinToString(", ") { labels[it] ?: networkLabel(it) })
+                } else if (chat.key.network != "messenger") {
+                    labels[chat.key.network]?.let { setSubText(it) }
+                }
+            }
             .build()
-        shown(chat.key)?.extras?.getCharSequence(UNSENT)?.let { notification.extras.putCharSequence(UNSENT, it) }
-        publish(chat.key, notification)
+        shown(slot)?.extras?.getCharSequence(UNSENT)?.let { notification.extras.putCharSequence(UNSENT, it) }
+        publish(slot, notification)
     }
 
     private fun person(name: String) = Person.Builder().setName(name).build()
 
     // In both intents the URI keeps one chat's from being taken for another's.
-    private fun open(key: ChatKey, name: String) = PendingIntent.getActivity(
+    private fun open(key: ChatKey, name: String, row: PersonRow? = null) = PendingIntent.getActivity(
         context,
         0,
-        ThreadActivity.intent(context, key, name).setData(chatUri(key)),
+        (if (row != null) ThreadActivity.personIntent(context, row) else ThreadActivity.intent(context, key, name))
+            .setData(chatUri(key)),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    private fun replyAction(key: ChatKey): Notification.Action {
+    /** [target] is where a person's reply goes, and [label] its network, which the action names. */
+    private fun replyAction(key: ChatKey, target: ChatKey? = null, label: String? = null): Notification.Action {
+        val data = chatUri(key).buildUpon().apply {
+            if (target != null) appendQueryParameter("n", target.network).appendQueryParameter("c", target.id)
+        }.build()
         val send = PendingIntent.getBroadcast(
             context,
             0,
-            Intent(context, ReplyReceiver::class.java).setData(chatUri(key)),
+            Intent(context, ReplyReceiver::class.java).setData(data),
             // Mutable so that the typed text can be added; explicit, so it goes nowhere else.
             PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        return Notification.Action.Builder(Icon.createWithResource(context, android.R.drawable.ic_menu_send), "Reply", send)
-            .addRemoteInput(RemoteInput.Builder(REPLY).setLabel("Reply").build())
+        val title = if (label != null) "Reply on $label" else "Reply"
+        return Notification.Action.Builder(Icon.createWithResource(context, android.R.drawable.ic_menu_send), title, send)
+            .addRemoteInput(RemoteInput.Builder(REPLY).setLabel(title).build())
             .build()
     }
 

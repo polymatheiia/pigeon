@@ -83,7 +83,13 @@ class FakeEngineApi : EngineApi {
 
     private var files = 0
 
-    private class Entry(val name: String, var unread: Boolean, val muted: Boolean, var request: Boolean, val isGroup: Boolean)
+    private class Entry(
+        val name: String,
+        var unread: Boolean,
+        val muted: Boolean,
+        var request: Boolean,
+        val isGroup: Boolean,
+    )
 
     private val chats = linkedMapOf<String, Entry>()
     private val stored = linkedMapOf<String, MutableList<JSONObject>>()
@@ -427,4 +433,180 @@ class FakeEngineApi : EngineApi {
 
     override fun halted() = haltedCode
     override fun close() {}
+
+    // People. The engine's rules, as simply as the screens need them.
+
+    private val persons = linkedMapOf<ChatKey, Long>()
+    private var lastPerson = 0L
+    private val personNames = mutableMapOf<Long, String>()
+    private val personPictures = mutableMapOf<Long, ChatKey>()
+    private val dismissed = mutableSetOf<Set<ChatKey>>()
+
+    /** The pictures the network has, by chat: a path. */
+    val pictures = mutableMapOf<String, String>()
+
+    /** The chats whose picture was asked for. */
+    val pictureAsks = mutableListOf<String>()
+
+    /** Every checkReplyTarget call and sendToPerson that was refused. */
+    val refusedTargets = mutableListOf<Pair<Long, ChatKey>>()
+    val linkCalls = mutableListOf<List<String>>()
+    val splitCalls = mutableListOf<String>()
+
+    private fun messenger(id: String) = ChatKey("messenger", id)
+
+    @Synchronized
+    override fun linkChat(network: String, chatID: String, isGroup: Boolean) {
+        val key = ChatKey(network, chatID)
+        if (isGroup) persons.remove(key) else persons.getOrPut(key) { ++lastPerson }
+    }
+
+    @Synchronized
+    override fun unlinkChat(network: String, chatID: String) {
+        persons.remove(ChatKey(network, chatID))
+    }
+
+    @Synchronized
+    override fun personOf(network: String, chatID: String): Long {
+        val key = ChatKey(network, chatID)
+        if (network == "messenger" && key !in persons && chats[chatID]?.isGroup == false) persons[key] = ++lastPerson
+        return persons[key] ?: 0
+    }
+
+    private fun chatEntries(): List<Chat> = chats.map { (id, chat) ->
+        val last = stored.getValue(id).lastOrNull()
+        val incoming = stored.getValue(id).filter { !it.getBoolean("fromMe") }.maxOfOrNull { it.getLong("timestampMS") } ?: 0
+        personOf("messenger", id)
+        Chat(
+            messenger(id), chat.name, last?.getString("body") ?: "", last?.getLong("timestampMS") ?: 0,
+            chat.isGroup, chat.unread, chat.muted, chat.request, lastIncomingMS = incoming,
+        )
+    }
+
+    private fun parseExternal(external: String): List<Chat> =
+        JSONArray(external).let { array -> (0 until array.length()).map { i -> parsePeopleRowsChat(array.getJSONObject(i)) } }
+
+    private fun parsePeopleRowsChat(json: JSONObject) = parsePeopleRows(
+        JSONArray().put(
+            JSONObject().put("personID", 0).put("name", "").put("preview", "").put("lastActivityMS", 0).put("unread", false)
+                .put("muted", false).put("request", false).put("picture", JSONObject().put("Network", "").put("ChatID", ""))
+                .put("members", JSONArray().put(json)),
+        ).toString(),
+    ).single().members.single()
+
+    private fun members(personID: Long, external: List<Chat>): List<Chat> {
+        val all = chatEntries() + external.filter { it.key.network != "messenger" }
+        return all.filter { persons[it.key] == personID && !it.isGroup }
+    }
+
+    @Synchronized
+    override fun people(external: String): String {
+        val all = chatEntries() + parseExternal(external).filter { it.key.network != "messenger" }
+        val rows = mutableListOf<JSONObject>()
+        val grouped = all.groupBy { if (it.isGroup) null else persons[it.key] }
+        fun row(person: Long, own: List<Chat>): JSONObject? {
+            val sorted = own.sortedWith(compareByDescending<Chat> { it.lastActivityMS }.thenBy { it.key.network }.thenBy { it.key.id })
+            val shown = sorted.filter { !it.archived }
+            if (shown.isEmpty()) return null
+            val name = personNames[person]?.takeIf { it.isNotEmpty() } ?: shown[0].name
+            val picture = personPictures[person]?.takeIf { p -> sorted.any { it.key == p } } ?: shown[0].key
+            return JSONObject().put("personID", person).put("name", name).put("preview", shown[0].preview)
+                .put("lastActivityMS", shown[0].lastActivityMS).put("unread", shown.any { it.unread })
+                .put("muted", shown.all { it.muted }).put("request", shown.all { it.request })
+                .put("picture", JSONObject().put("Network", picture.network).put("ChatID", picture.id))
+                .put("members", JSONArray(sorted.map { it.toMemberJSON() }))
+        }
+        for ((person, own) in grouped) {
+            if (person != null) row(person, own)?.let(rows::add) else own.forEach { row(0, listOf(it))?.let(rows::add) }
+        }
+        // Chats nobody linked have no person: each is a row.
+        rows.sortWith(compareByDescending<JSONObject> { it.getLong("lastActivityMS") }.thenBy { it.getLong("personID") })
+        return JSONArray(rows).toString()
+    }
+
+    @Synchronized
+    override fun suggestions(external: String): String {
+        val all = (chatEntries() + parseExternal(external).filter { it.key.network != "messenger" })
+            .filter { !it.isGroup && !it.request && persons[it.key] != null }
+        val out = mutableListOf<JSONObject>()
+        val seen = mutableSetOf<Pair<Long, Long>>()
+        for ((i, x) in all.withIndex()) for (y in all.drop(i + 1)) {
+            val px = persons.getValue(x.key)
+            val py = persons.getValue(y.key)
+            if (px == py || x.key.network == y.key.network || setOf(x.key, y.key) in dismissed) continue
+            val phone = x.phone.isNotEmpty() && x.phone == y.phone
+            val name = x.name.isNotBlank() && x.name.trim().equals(y.name.trim(), ignoreCase = true)
+            if (!phone && !name || !seen.add(minOf(px, py) to maxOf(px, py))) continue
+            val (a, b) = if (px < py) x to y else y to x
+            out += JSONObject().put("reason", if (phone) "phone" else "name")
+                .put("a", a.toMemberJSON()).put("b", b.toMemberJSON())
+                .put("personA", persons.getValue(a.key)).put("personB", persons.getValue(b.key))
+        }
+        return JSONArray(out).toString()
+    }
+
+    @Synchronized
+    override fun dismissSuggestion(networkA: String, chatA: String, networkB: String, chatB: String) {
+        dismissed += setOf(ChatKey(networkA, chatA), ChatKey(networkB, chatB))
+    }
+
+    @Synchronized
+    override fun replyTargets(personID: Long, external: String): String {
+        val own = members(personID, parseExternal(external)).filter { !it.request }
+            .sortedWith(
+                compareBy<Chat> { it.archived }.thenByDescending { it.lastIncomingMS }.thenByDescending { it.lastActivityMS }
+                    .thenBy { it.key.network }.thenBy { it.key.id },
+            )
+        val default = own.firstOrNull()?.takeIf { !it.archived }?.key
+        return JSONObject()
+            .put("default", JSONObject().put("Network", default?.network ?: "").put("ChatID", default?.id ?: ""))
+            .put("choices", JSONArray(own.map { it.toMemberJSON() })).toString()
+    }
+
+    @Synchronized
+    override fun checkReplyTarget(personID: Long, network: String, chatID: String) {
+        val key = ChatKey(network, chatID)
+        if (persons[key] != personID || personID == 0L) {
+            refusedTargets += personID to key
+            error("that chat is not one of this person's")
+        }
+    }
+
+    @Synchronized
+    override fun linkChats(networkA: String, chatA: String, networkB: String, chatB: String) {
+        linkCalls += listOf(networkA, chatA, networkB, chatB)
+        val a = personOf(networkA, chatA)
+        val b = personOf(networkB, chatB)
+        check(a != 0L && b != 0L) { "only a one-to-one chat with a person can be linked" }
+        // A message request among the Messenger chats is accepted first.
+        for ((key, person) in persons.toMap()) if (person == b || person == a) {
+            if (key.network == "messenger") chats[key.id]?.request = false
+        }
+        for ((key, person) in persons.toMap()) if (person == b) persons[key] = a
+        personNames[b]?.let { personNames.putIfAbsent(a, it) }
+    }
+
+    @Synchronized
+    override fun splitChat(network: String, chatID: String) {
+        splitCalls += chatID
+        val key = ChatKey(network, chatID)
+        val person = persons[key] ?: return
+        if (persons.values.count { it == person } > 1) persons[key] = ++lastPerson
+    }
+
+    @Synchronized
+    override fun setPersonName(personID: Long, name: String) {
+        if (name.isBlank()) personNames.remove(personID) else personNames[personID] = name.trim()
+    }
+
+    @Synchronized
+    override fun setPersonPicture(personID: Long, network: String, chatID: String) {
+        if (chatID.isEmpty()) personPictures.remove(personID) else personPictures[personID] = ChatKey(network, chatID)
+    }
+
+    @Synchronized
+    override fun profilePicture(chatID: String): String {
+        pictureAsks += chatID
+        return pictures[chatID].orEmpty()
+    }
 }
