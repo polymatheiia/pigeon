@@ -83,6 +83,9 @@ func Open(ctx context.Context, db *dbutil.Database) (*Store, error) {
 	if _, err := s.db.Exec(ctx, "UPDATE um_message SET status='unknown' WHERE status='pending'"); err != nil {
 		return nil, fmt.Errorf("settle pending messages: %w", err)
 	}
+	if err := s.settleScheduled(ctx); err != nil {
+		return nil, err
+	}
 	if err := s.foldStored(ctx); err != nil {
 		return nil, fmt.Errorf("index stored text: %w", err)
 	}
@@ -233,6 +236,9 @@ func (s *Store) DeleteChat(ctx context.Context, chatID string) (paths []string, 
 			}
 		}
 		if err = s.forgetOrganising(ctx, NetworkMessenger, chatID); err != nil {
+			return err
+		}
+		if _, err = s.db.Exec(ctx, "DELETE FROM um_scheduled WHERE chat_id = $1", chatID); err != nil {
 			return err
 		}
 		return s.unlinkPerson(ctx, chatID)
