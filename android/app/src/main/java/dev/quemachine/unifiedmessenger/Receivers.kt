@@ -7,9 +7,13 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 
 /** Under the 10 s a receiver is given. */
 private const val GIVE_UP_MS = 8000L
+
+/** How long a reply waits for the network to say whether it was sent. */
+private const val ANSWER_WAIT_MS = 3000L
 
 private const val RECONNECT = "reconnect"
 
@@ -70,8 +74,14 @@ class ReplyReceiver : BroadcastReceiver() {
             fun newestIncoming() = runCatching { source.messages(key.id, 0).lastOrNull { !it.fromMe }?.id }.getOrNull()
             val before = newestIncoming()
             val id = source.send(key.id, text)
-            // It has gone out: nothing from here on may say that it was not sent.
-            val status = runCatching { source.messages(key.id, 0).firstOrNull { it.id == id }?.status }.getOrNull()
+            // The network answers after send returns, so a pending message gets a moment before it counts as unanswered.
+            val deadline = SystemClock.elapsedRealtime() + ANSWER_WAIT_MS
+            var status: String?
+            while (true) {
+                status = runCatching { source.messages(key.id, 0).firstOrNull { it.id == id }?.status }.getOrNull()
+                if (status != "pending" || SystemClock.elapsedRealtime() >= deadline) break
+                SystemClock.sleep(100)
+            }
             // A message that came in meanwhile may not have been seen.
             val unseen = newestIncoming() != before
             // A reply reads the chat, as opening it does.
