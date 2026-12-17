@@ -102,7 +102,7 @@ class ThreadActivity : Screen<ThreadState>() {
         findViewById<Button>(R.id.delete_request).setOnClickListener { confirmDelete() }
 
         media = MediaRows(this, key.network, ::showError, ::refresh, ::dropReplaced)
-        messages = MessageAdapter(this, media, ::openLink)
+        messages = MessageAdapter(this, media, ::openLink, ::scrollTo, ::showMenu)
         list = findViewById(R.id.messages)
         list.adapter = messages
         loadOlderOnPullAtTop()
@@ -116,6 +116,10 @@ class ThreadActivity : Screen<ThreadState>() {
         findViewById<View>(R.id.record_stop).setOnClickListener { finishRecording() }
         findViewById<View>(R.id.record_cancel).setOnClickListener { discardRecording() }
         updateControls()
+        findViewById<View>(R.id.action_cancel).setOnClickListener {
+            if (editing != null) findViewById<EditText>(R.id.text).text.clear()
+            clearAction()
+        }
 
         val input = findViewById<EditText>(R.id.text)
         // Read now: opening the thread reads the chat, which takes the notification away.
@@ -126,9 +130,22 @@ class ThreadActivity : Screen<ThreadState>() {
             // Cleared at once, so that a second tap cannot send it again.
             input.text.clear()
             showError(null)
-            Engine.call(this, { source(it).send(key.id, text) }) { result ->
+            val replying = replyTo
+            val editing = editing
+            clearAction()
+            Engine.call(this, {
+                val source = source(it)
+                when {
+                    editing != null -> { source.edit(editing.id, text); "" }
+                    replying != null -> source.reply(replying.id, text)
+                    else -> source.send(key.id, text)
+                }
+            }) { result ->
                 result.onFailure {
                     if (input.text.isEmpty()) input.setText(text)
+                    this.replyTo = replying
+                    this.editing = editing
+                    showAction()
                     showError(it)
                 }
                 refresh()
@@ -256,6 +273,138 @@ class ThreadActivity : Screen<ThreadState>() {
         updateControls()
         markRead()
         if (media.automatic && !wasAutomatic) list.post { syncVisibleMedia() }
+    }
+
+    // Reactions, replies, editing and unsending
+
+    /** The message the next one replies to, or the one being edited. */
+    private var replyTo: Message? = null
+    private var editing: Message? = null
+
+    private fun clearAction() {
+        replyTo = null
+        editing = null
+        showAction()
+    }
+
+    private fun showAction() {
+        val bar = findViewById<View>(R.id.action_bar)
+        val text = findViewById<TextView>(R.id.action_text)
+        val target = editing ?: replyTo
+        bar.visibility = if (target == null) View.GONE else View.VISIBLE
+        text.text = when {
+            editing != null -> "Editing: ${editing?.body.orEmpty()}"
+            target != null -> "Replying to ${target.senderName.ifEmpty { "yourself" }}: ${target.body}"
+            else -> ""
+        }
+    }
+
+    private fun scrollTo(id: String) {
+        val index = shown.indexOfFirst { it.id == id }
+        if (index >= 0) list.smoothScrollToPosition(index)
+    }
+
+    private fun act(call: (Source) -> Unit) {
+        showError(null)
+        Engine.call(this, { call(source(it)) }) { result ->
+            result.onFailure(::showError)
+            refresh()
+        }
+    }
+
+    private fun react(message: Message, emoji: String) {
+        if (MessageActions.toggle(message, emoji)) act { it.unreact(message.id, emoji) } else act { it.react(message.id, emoji) }
+    }
+
+    /** The long-press menu: the reactions the chat takes, then what can be done with the message. */
+    private fun showMenu(message: Message) {
+        val items = MessageActions.items(message)
+        val emoji = MessageActions.quick(message.actions)
+        if (items.isEmpty() && emoji.isEmpty()) return
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 24, 24, 8)
+        }
+        val dialog = AlertDialog.Builder(this).setView(box).create()
+        if (emoji.isNotEmpty()) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (e in emoji) {
+                row.addView(
+                    TextView(this).apply {
+                        text = e
+                        textSize = 26f
+                        setPadding(12, 8, 12, 8)
+                        contentDescription = "React $e"
+                        tag = "react"
+                        setOnClickListener { dialog.dismiss(); react(message, e) }
+                    },
+                )
+            }
+            if (MessageActions.more(message.actions).isNotEmpty()) {
+                row.addView(
+                    TextView(this).apply {
+                        text = "\u2026"
+                        textSize = 26f
+                        setPadding(12, 8, 12, 8)
+                        contentDescription = "More reactions"
+                        setOnClickListener { dialog.dismiss(); showMoreReactions(message) }
+                    },
+                )
+            }
+            box.addView(row)
+        }
+        for (item in items) {
+            box.addView(
+                Button(this).apply {
+                    text = when (item) {
+                        MessageActions.Item.REPLY -> "Reply"
+                        MessageActions.Item.COPY -> "Copy"
+                        MessageActions.Item.EDIT -> "Edit"
+                        MessageActions.Item.UNSEND -> "Unsend"
+                    }
+                    setOnClickListener {
+                        dialog.dismiss()
+                        when (item) {
+                            MessageActions.Item.REPLY -> { editing = null; replyTo = message; showAction() }
+                            MessageActions.Item.COPY -> copy(message.body)
+                            MessageActions.Item.EDIT -> startEdit(message)
+                            MessageActions.Item.UNSEND -> confirmUnsend(message)
+                        }
+                    }
+                },
+            )
+        }
+        dialog.show()
+    }
+
+    private fun showMoreReactions(message: Message) {
+        val all = MessageActions.more(message.actions)
+        AlertDialog.Builder(this)
+            .setItems(all.toTypedArray()) { _, which -> react(message, all[which]) }
+            .show()
+    }
+
+    private fun copy(text: String) {
+        getSystemService(android.content.ClipboardManager::class.java)
+            .setPrimaryClip(android.content.ClipData.newPlainText("message", text))
+    }
+
+    private fun startEdit(message: Message) {
+        replyTo = null
+        editing = message
+        val input = findViewById<EditText>(R.id.text)
+        input.setText(message.body)
+        input.setSelection(input.text.length)
+        showAction()
+    }
+
+    private fun confirmUnsend(message: Message) {
+        val leaves = if (key.network == "telegram" || key.network == InstagramAccount.NETWORK) "It is removed for everyone." else "Everyone sees that you unsent it."
+        AlertDialog.Builder(this)
+            .setMessage("Unsend this message? $leaves")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Unsend") { _, _ -> act { it.unsend(message.id) } }
+            .show()
     }
 
     // Sending a file, a picture or a recording
@@ -587,7 +736,13 @@ class ThreadActivity : Screen<ThreadState>() {
     }
 }
 
-private class MessageAdapter(context: Context, private val media: MediaRows, private val open: (String) -> Unit) :
+private class MessageAdapter(
+    context: Context,
+    private val media: MediaRows,
+    private val open: (String) -> Unit,
+    private val goTo: (String) -> Unit = {},
+    private val menu: (Message) -> Unit = {},
+) :
     ArrayAdapter<Message>(context, R.layout.message) {
     /** Whether the chat is on a network whose shared posts are links to its own site. */
     var shares = false
@@ -597,14 +752,28 @@ private class MessageAdapter(context: Context, private val media: MediaRows, pri
         val view = (convertView ?: View.inflate(context, R.layout.message, null)) as LinearLayout
         val message = getItem(position)!!
         view.gravity = if (message.fromMe) Gravity.END else Gravity.START
+        view.setOnLongClickListener { menu(message); true }
+        view.findViewById<TextView>(R.id.quote).apply {
+            val quote = message.replyTo.takeIf { !message.unsent }
+            visibility = if (quote != null) View.VISIBLE else View.GONE
+            text = quote?.let(MessageActions::quoteText).orEmpty()
+            setOnClickListener { quote?.takeIf { !it.unsent && !it.missing }?.let { goTo(it.messageID) } }
+        }
+        view.findViewById<TextView>(R.id.reactions).apply {
+            val shown = if (message.unsent) emptyList() else message.reactions
+            visibility = if (shown.isEmpty()) View.GONE else View.VISIBLE
+            text = MessageActions.summary(shown)
+            contentDescription = shown.joinToString(", ") { r -> "${r.emoji} ${r.count}" + if (r.mine) " (yours)" else "" }
+        }
         view.findViewById<TextView>(R.id.sender).apply {
             text = message.senderName
             visibility = if (message.fromMe) View.GONE else View.VISIBLE
         }
         view.findViewById<TextView>(R.id.body).apply {
-            text = message.body
+            text = if (message.unsent) "Message unsent" else message.body
+            setTypeface(null, if (message.unsent) android.graphics.Typeface.ITALIC else android.graphics.Typeface.NORMAL)
             // A file's name is already shown with the file.
-            visibility = if (message.media != null && (message.body.isEmpty() || message.body == message.media.name)) View.GONE else View.VISIBLE
+            visibility = if (!message.unsent && message.media != null && (message.body.isEmpty() || message.body == message.media.name)) View.GONE else View.VISIBLE
         }
         view.findViewById<Button>(R.id.open_in_instagram).apply {
             val link = if (shares) instagramLink(message.body) else null
@@ -612,8 +781,8 @@ private class MessageAdapter(context: Context, private val media: MediaRows, pri
             setOnClickListener { link?.let(open) }
         }
         view.findViewById<TextView>(R.id.status).apply {
-            text = message.status
-            visibility = if (message.status == "") View.GONE else View.VISIBLE
+            text = listOf(message.status, if (message.edited && !message.unsent) "edited" else "").filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
+            visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
         }
         media.bind(view, message)
         return view

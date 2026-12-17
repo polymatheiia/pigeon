@@ -13,6 +13,19 @@
         android:textSize="12sp"
         android:textStyle="bold" />
 
+    <!-- What this replies to, read from the original: tap to go to it. -->
+    <TextView
+        android:id="@+id/quote"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="#1F808080"
+        android:ellipsize="end"
+        android:maxLines="2"
+        android:maxWidth="280dp"
+        android:padding="6dp"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
     <TextView
         android:id="@+id/body"
         android:layout_width="wrap_content"
@@ -101,6 +114,13 @@
                 android:text="Share" />
         </LinearLayout>
     </LinearLayout>
+
+    <TextView
+        android:id="@+id/reactions"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:textSize="14sp"
+        android:visibility="gone" />
 
     <TextView
         android:id="@+id/status"
