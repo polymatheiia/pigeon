@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"unifiedmessenger/engine/store"
 )
@@ -47,7 +48,7 @@ func newTarget(t *testing.T) target {
 }
 
 func (g target) restore(t *testing.T, e *env, pass string, confirm bool) (Restored, error) {
-	return Restore(ctx, g.st, e.folder, pass, g.media, g.tmp, confirm)
+	return Restore(ctx, g.st, e.folder, pass, g.media, g.tmp, "", confirm)
 }
 
 func TestRestoreOnWipedStore(t *testing.T) {
@@ -278,3 +279,42 @@ func TestSwappedFileIsRejected(t *testing.T) {
 		t.Fatal("the wrong file was kept")
 	}
 }
+
+func TestTwoStoresShareOneFolder(t *testing.T) {
+	e := newEnv(t)
+	other := newStore(t)
+	must(t, other.UpsertChat(ctx, store.Chat{ID: "w1", Name: "Wanda"}))
+	addMsg(t, other, "w-m1", "w1", "from whatsapp", dec2026)
+	e.chat("c1", "Anna")
+	e.msg("m1", "c1", "from messenger", dec2026)
+	_, err := run(ctx, e.st, e.folder, e.master, nil, e.tmp, "messenger", e.now)
+	must(t, err)
+	_, err = run(ctx, other, e.folder, e.master, nil, e.tmp, "whatsapp-1", e.now)
+	must(t, err)
+	// the first store unsends: only its own files go
+	before := len(e.files())
+	_, err = e.st.DeleteMessage(ctx, "m1")
+	must(t, err)
+	_, err = run(ctx, e.st, e.folder, e.master, nil, e.tmp, "messenger", e.now)
+	must(t, err)
+	if after := len(e.files()); after != before-1 {
+		t.Fatalf("files %d -> %d", before, after)
+	}
+	for _, withoutIndex := range []bool{false, true} {
+		if withoutIndex {
+			scoped := &runner{keys: e.keys(), scope: "whatsapp-1"}
+			must(t, os.Remove(filepath.Join(e.dir, scoped.name("index"))))
+		}
+		g := newTarget(t)
+		res, err := Restore(ctx, g.st, e.folder, "correct horse", g.media, g.tmp, "whatsapp-1", false)
+		must(t, err)
+		if res.Chats != 1 || res.Messages != 1 {
+			t.Fatalf("withoutIndex %v: %+v", withoutIndex, res)
+		}
+		if _, found, _ := g.st.Chat(ctx, "c1"); found {
+			t.Fatal("another store's chat came along")
+		}
+	}
+}
+
+func (e *env) now() time.Time { return e.clock }

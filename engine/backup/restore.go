@@ -33,7 +33,7 @@ type Restored struct {
 // Restore adds what the backup holds to the store, files to mediaDir. It only
 // adds: what the store already has, a live edit or link, stays. It touches no
 // login, and no message it restores is ever sent. A store with chats needs confirm.
-func Restore(ctx context.Context, st *store.Store, f Folder, passphrase, mediaDir, tmpRoot string, confirm bool) (res Restored, err error) {
+func Restore(ctx context.Context, st *store.Store, f Folder, passphrase, mediaDir, tmpRoot, scope string, confirm bool) (res Restored, err error) {
 	res.Extra = map[string]string{}
 	if err = os.MkdirAll(tmpRoot, 0o700); err != nil {
 		return res, err
@@ -61,6 +61,7 @@ func Restore(ctx context.Context, st *store.Store, f Folder, passphrase, mediaDi
 	if err != nil {
 		return res, err
 	}
+	r := &runner{folder: f, keys: keys, tmp: tmp, scope: scope, names: names}
 	var count int
 	if err = st.DB().QueryRow(ctx, "SELECT COUNT(*) FROM um_chat").Scan(&count); err != nil {
 		return res, err
@@ -69,14 +70,13 @@ func Restore(ctx context.Context, st *store.Store, f Folder, passphrase, mediaDi
 		return res, ErrNeedsConfirm
 	}
 
-	r := &runner{folder: f, keys: keys, tmp: tmp, names: names}
 	var months []monthPiece
 	var app appPiece
 	var idx index
 	haveIndex, ierr := r.getPiece("index", &idx)
 	if ierr == nil && haveIndex {
 		for _, l := range slices.Sorted(mapKeys(idx.Pieces)) {
-			if !names[keys.Name(l)] {
+			if !names[r.name(l)] {
 				res.Missing = append(res.Missing, l)
 				continue
 			}
@@ -99,7 +99,7 @@ func Restore(ctx context.Context, st *store.Store, f Folder, passphrase, mediaDi
 			res.Damaged = append(res.Damaged, "index")
 		}
 		for _, name := range slices.Sorted(mapKeys(names)) {
-			if name == HeaderName || name == keys.Name("index") {
+			if name == HeaderName || name == r.name("index") {
 				continue
 			}
 			sealed, gerr := getBytes(f, name, tmp)
@@ -113,9 +113,9 @@ func Restore(ctx context.Context, st *store.Store, f Folder, passphrase, mediaDi
 			}
 			var p monthPiece
 			var a appPiece
-			if strings.HasPrefix(string(plain), pieceMagic) && unmarshalPiece(plain, &p) == nil && p.Chat != "" {
+			if strings.HasPrefix(string(plain), pieceMagic) && unmarshalPiece(plain, &p) == nil && p.Chat != "" && p.Scope == scope {
 				months = append(months, p)
-			} else if strings.HasPrefix(string(plain), pieceMagic) && unmarshalPiece(plain, &a) == nil && a.Extra != nil {
+			} else if strings.HasPrefix(string(plain), pieceMagic) && unmarshalPiece(plain, &a) == nil && a.Extra != nil && a.Scope == scope {
 				app = a
 			}
 		}
@@ -259,7 +259,7 @@ const (
 // restoreFile decrypts the file with this hash into dir and checks the hash.
 // state says whether it is there, missing or damaged.
 func (r *runner) restoreFile(hash, dir string) (path string, state int, err error) {
-	name := r.keys.Name(logicalMedia(hash))
+	name := r.name(logicalMedia(hash))
 	if !r.names[name] {
 		return "", fileMissing, nil
 	}
