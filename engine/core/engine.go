@@ -98,6 +98,7 @@ type Engine struct {
 	fetches     map[string]*mediaFetch
 	mediaClosed bool
 	mediaFiles  sync.Mutex // held while cached files are recorded, used or evicted
+	dueMu       sync.Mutex // held while scheduled messages are sent
 }
 
 func bridgeConfig(historyDelaySeconds int, profile *Profile) *bridgeconfig.BridgeConfig {

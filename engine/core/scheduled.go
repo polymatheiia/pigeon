@@ -1,0 +1,218 @@
+package core
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"unifiedmessenger/engine/localmatrix"
+	"unifiedmessenger/engine/store"
+)
+
+// lateAfter is how late a scheduled message may still be sent by itself.
+const lateAfter = time.Hour
+
+// ErrEmpty means there is no text to send.
+var ErrEmpty = errors.New("there is nothing to send")
+
+// ErrNoReplies means a scheduled message cannot quote another yet.
+var ErrNoReplies = errors.New("a scheduled message cannot be a reply")
+
+func (e *Engine) network() string {
+	if e.cfg.Profile != nil && e.cfg.Profile.Source != "" {
+		return e.cfg.Profile.Source
+	}
+	return store.NetworkMessenger
+}
+
+func (e *Engine) scheduledChanged(chatID string) {
+	e.sink(localmatrix.Event{Type: "scheduled", ChatID: chatID})
+}
+
+// Schedule writes a message now to be sent to the chat at atMS. The chat is the
+// one the owner chose, and the message goes nowhere else.
+func (e *Engine) Schedule(ctx context.Context, chatID, text string, atMS int64, replyTo string) (store.Scheduled, error) {
+	switch {
+	case strings.TrimSpace(text) == "":
+		return store.Scheduled{}, ErrEmpty
+	case atMS <= e.now().UnixMilli():
+		return store.Scheduled{}, ErrPast
+	case replyTo != "":
+		return store.Scheduled{}, ErrNoReplies
+	}
+	chat, found, err := e.st.Chat(ctx, chatID)
+	if err != nil {
+		return store.Scheduled{}, err
+	} else if !found {
+		return store.Scheduled{}, ErrUnknownChat
+	} else if chat.Request {
+		return store.Scheduled{}, ErrRequest
+	}
+	m := store.Scheduled{
+		ID: "s" + rand.Text(), Network: e.network(), ChatID: chatID, Body: text, SendAtMS: atMS,
+		State: store.StateScheduled, CreatedMS: e.now().UnixMilli(),
+	}
+	if err = e.st.AddScheduled(ctx, m); err != nil {
+		return store.Scheduled{}, fmt.Errorf("store scheduled message: %w", err)
+	}
+	e.scheduledChanged(chatID)
+	return m, nil
+}
+
+// ScheduledMessages returns every scheduled message, soonest first.
+func (e *Engine) ScheduledMessages(ctx context.Context) ([]store.Scheduled, error) {
+	return e.st.ScheduledMessages(ctx)
+}
+
+// EditScheduled changes the text of a message that has not been sent.
+func (e *Engine) EditScheduled(ctx context.Context, id, text string) error {
+	if strings.TrimSpace(text) == "" {
+		return ErrEmpty
+	}
+	return e.changed(ctx, id, e.st.EditScheduled(ctx, id, text))
+}
+
+// MoveScheduled sets another time for a message that has not been sent. A late
+// or failed one waits for it again.
+func (e *Engine) MoveScheduled(ctx context.Context, id string, atMS int64) error {
+	if atMS <= e.now().UnixMilli() {
+		return ErrPast
+	}
+	return e.changed(ctx, id, e.st.MoveScheduled(ctx, id, atMS))
+}
+
+// CancelScheduled deletes a scheduled message. One that may already have been
+// sent is only forgotten here: nothing is unsent.
+func (e *Engine) CancelScheduled(ctx context.Context, id string) error {
+	return e.changed(ctx, id, e.st.CancelScheduled(ctx, id))
+}
+
+func (e *Engine) changed(ctx context.Context, id string, err error) error {
+	if err != nil {
+		return err
+	}
+	e.scheduledChanged("")
+	return nil
+}
+
+// ScheduledNotices returns the messages that wait for the owner and that the
+// owner was not told about: late, refused, or sent in a way that may not have
+// arrived.
+func (e *Engine) ScheduledNotices(ctx context.Context) ([]store.Scheduled, error) {
+	list, err := e.st.NeedingNotice(ctx)
+	if list == nil {
+		list = []store.Scheduled{}
+	}
+	return list, err
+}
+
+// ScheduledNoticed records that the owner was told.
+func (e *Engine) ScheduledNoticed(ctx context.Context, id string) error {
+	return e.st.MarkScheduledNotified(ctx, id)
+}
+
+// RunDue sends what is due. A message at most an hour late goes now. A later
+// one, and any on a stopped or logged-out network, waits for the owner. One
+// whose network is only still connecting waits for the connection, until the
+// hour is out. Each message is claimed before it is sent, so however many run
+// this at once, and however often, it leaves once.
+func (e *Engine) RunDue(ctx context.Context) error {
+	e.dueMu.Lock()
+	defer e.dueMu.Unlock()
+	now := e.now()
+	due, err := e.st.DueScheduled(ctx, now.UnixMilli())
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, m := range due {
+		late := now.Sub(time.UnixMilli(m.SendAtMS)) > lateAfter
+		reason, wait := e.cannotSend(ctx)
+		switch {
+		case reason != "":
+			errs = append(errs, e.hold(ctx, m, reason))
+		case wait && late:
+			errs = append(errs, e.hold(ctx, m, "the network did not connect in time"))
+		case wait:
+		case late:
+			errs = append(errs, e.hold(ctx, m, "it is over an hour late"))
+		default:
+			_, err := e.deliver(ctx, m.ID)
+			if err != nil && !errors.Is(err, store.ErrNoScheduled) {
+				// Held or failed: the owner is told through the notices.
+				e.log.Debug().Msg("Scheduled message not sent")
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// cannotSend says why nothing can be sent now: reason for a stopped or
+// logged-out network, which waits for the owner, and wait for one that is still
+// connecting.
+func (e *Engine) cannotSend(ctx context.Context) (reason string, wait bool) {
+	if _, err := e.connected(); errors.Is(err, ErrHalted) {
+		return "the network is stopped", false
+	} else if err != nil {
+		return "", true
+	}
+	if in, err := e.LoggedIn(ctx); err == nil && !in {
+		return "the network is logged out", false
+	}
+	return "", false
+}
+
+func (e *Engine) hold(ctx context.Context, m store.Scheduled, reason string) error {
+	err := e.st.SetScheduledState(ctx, m.ID, store.StateScheduled, store.StateLate, reason)
+	if errors.Is(err, store.ErrNoScheduled) {
+		return nil
+	}
+	e.scheduledChanged(m.ChatID)
+	return err
+}
+
+// SendScheduledNow sends a scheduled, late or failed message now and returns
+// the sent message's ID. A message that may already have been sent is refused.
+// If nothing could be sent because the network is stopped, it stays as it was.
+func (e *Engine) SendScheduledNow(ctx context.Context, id string) (string, error) {
+	e.dueMu.Lock()
+	defer e.dueMu.Unlock()
+	return e.deliver(ctx, id)
+}
+
+// deliver claims a message and sends it. Only the claim's winner sends.
+func (e *Engine) deliver(ctx context.Context, id string) (string, error) {
+	m, found, err := e.st.ScheduledByID(ctx, id)
+	if err != nil {
+		return "", err
+	} else if !found {
+		return "", store.ErrNoScheduled
+	}
+	claimed, err := e.st.ClaimScheduled(ctx, id)
+	if err != nil {
+		return "", err
+	} else if !claimed {
+		return "", store.ErrScheduledSent
+	}
+	// The send is made even if the caller gives up: the claim is already spent.
+	ctx = context.WithoutCancel(ctx)
+	messageID, err := e.Send(ctx, m.ChatID, m.Body)
+	switch {
+	case err == nil:
+		err = e.st.FinishScheduled(ctx, id)
+	case errors.Is(err, ErrHalted) || errors.Is(err, ErrStarting):
+		// Nothing left. It waits for the owner, who can send it again.
+		if setErr := e.st.SetScheduledState(ctx, id, store.StateSending, store.StateLate, err.Error()); setErr != nil {
+			err = errors.Join(err, setErr)
+		}
+	default:
+		if setErr := e.st.SetScheduledState(ctx, id, store.StateSending, store.StateFailed, err.Error()); setErr != nil {
+			err = errors.Join(err, setErr)
+		}
+	}
+	e.scheduledChanged(m.ChatID)
+	return messageID, err
+}
