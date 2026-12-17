@@ -1,4 +1,4 @@
--- v0 -> v4: Latest schema
+-- v0 -> v5: Latest schema
 
 CREATE TABLE um_chat (
 	id               TEXT    PRIMARY KEY,
@@ -47,5 +47,20 @@ CREATE TABLE um_person_chat (
 	network   TEXT   NOT NULL,
 	chat_id   TEXT   NOT NULL,
 	person_id BIGINT NOT NULL REFERENCES um_person (id) ON DELETE CASCADE,
+	PRIMARY KEY (network, chat_id)
+);
+
+CREATE TABLE um_pin (
+	network TEXT NOT NULL,
+	chat_id TEXT NOT NULL,
+	PRIMARY KEY (network, chat_id)
+);
+
+CREATE TABLE um_snooze (
+	network  TEXT    NOT NULL,
+	chat_id  TEXT    NOT NULL,
+	until_ms BIGINT  NOT NULL,
+	woken    BOOLEAN NOT NULL DEFAULT false,
+	reminded BOOLEAN NOT NULL DEFAULT false,
 	PRIMARY KEY (network, chat_id)
 );

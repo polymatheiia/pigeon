@@ -15,7 +15,7 @@ import (
 
 var ctx = context.Background()
 
-//go:embed testdata/*.sql testdata/v2/*.sql testdata/v3/*.sql
+//go:embed testdata/*.sql testdata/v2/*.sql testdata/v3/*.sql testdata/v4/*.sql
 var testdata embed.FS
 
 var testKey = bytes.Repeat([]byte{7}, 32)

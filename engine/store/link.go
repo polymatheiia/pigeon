@@ -94,8 +94,10 @@ func (s *Store) MergePersons(ctx context.Context, keep, drop int64) error {
 		if _, err = s.db.Exec(ctx, "UPDATE um_person_chat SET person_id = $1 WHERE person_id = $2", keep, drop); err != nil {
 			return err
 		}
-		_, err = s.db.Exec(ctx, "DELETE FROM um_person WHERE id = $1", drop)
-		return err
+		if _, err = s.db.Exec(ctx, "DELETE FROM um_person WHERE id = $1", drop); err != nil {
+			return err
+		}
+		return s.shareOrganising(ctx, keep)
 	})
 }
 

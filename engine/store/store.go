@@ -232,6 +232,9 @@ func (s *Store) DeleteChat(ctx context.Context, chatID string) (paths []string, 
 				return err
 			}
 		}
+		if err = s.forgetOrganising(ctx, NetworkMessenger, chatID); err != nil {
+			return err
+		}
 		return s.unlinkPerson(ctx, chatID)
 	})
 	if err != nil {
