@@ -96,3 +96,49 @@ func TestPeopleThroughSessionMergesTheAppsChats(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, empty, `"members":[`)
 }
+
+func TestSuggestionsAndReplyTargetsThroughSession(t *testing.T) {
+	s, net, _ := openFake(t)
+	require.NoError(t, net.AddLogin(t.Context()))
+	net.AddChat("anna", fakenet.ChatSpec{Direct: true})
+	net.AddChat("bob", fakenet.ChatSpec{Direct: true})
+	net.Deliver("anna", "m1", "them", "hi")
+	net.Deliver("bob", "m2", "them", "hi")
+	var chats []struct{ ID, Name string }
+	require.NoError(t, json.Unmarshal([]byte(must(t, s.Chats)), &chats))
+	require.NoError(t, s.LinkChat("telegram", "t1", false))
+	name := chats[0].Name
+	external := `[{"network":"telegram","chatID":"t1","name":"` + name + `","lastIncomingMS":4102444800000}]`
+
+	payload, err := s.Suggestions(external)
+	got := decode[[]struct {
+		Reason string
+		A, B   struct{ Network, ChatID string }
+	}](t, payload, err)
+	require.Len(t, got, 1)
+	require.Equal(t, "name", got[0].Reason)
+	empty, err := s.Suggestions("")
+	require.NoError(t, err)
+	require.Equal(t, "[]", empty)
+
+	person, err := s.PersonOf("telegram", "t1")
+	require.NoError(t, err)
+	payload, err = s.ReplyTargets(person, external)
+	targets := decode[struct {
+		Default struct{ Network, ChatID string }
+		Choices []object
+	}](t, payload, err)
+	require.Equal(t, "telegram", targets.Default.Network)
+	require.Len(t, targets.Choices, 1)
+
+	require.NoError(t, s.CheckReplyTarget(person, "telegram", "t1"))
+	require.Error(t, s.CheckReplyTarget(person, "messenger", chats[0].ID))
+	_, err = s.SendToPerson(person, "messenger", chats[1].ID, "wrong")
+	require.Error(t, err)
+	require.Empty(t, net.Sent())
+
+	require.NoError(t, s.DismissSuggestion(got[0].A.Network, got[0].A.ChatID, got[0].B.Network, got[0].B.ChatID))
+	payload, err = s.Suggestions(external)
+	require.NoError(t, err)
+	require.Equal(t, "[]", payload)
+}

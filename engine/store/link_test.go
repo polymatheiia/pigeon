@@ -214,3 +214,16 @@ func TestUpgradeFromVersion3KeepsLinksAndNeverReusesAnID(t *testing.T) {
 	_, err = s.DB().Exec(ctx, "INSERT INTO um_person_chat (network, chat_id, person_id) VALUES ('x', 'y', 999)")
 	require.Error(t, err, "the link still needs its person")
 }
+
+func TestDismissedPairIsTheSameInEitherOrder(t *testing.T) {
+	s := open(t)
+	a, b := ChatRef{"telegram", "1"}, ChatRef{"whatsapp1", "2"}
+	require.NoError(t, s.DismissLink(ctx, b, a))
+	require.NoError(t, s.DismissLink(ctx, a, b))
+	got, err := s.DismissedLinks(ctx)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	require.True(t, IsDismissed(got, a, b))
+	require.True(t, IsDismissed(got, b, a))
+	require.False(t, IsDismissed(got, a, ChatRef{"whatsapp1", "3"}))
+}

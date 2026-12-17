@@ -76,3 +76,45 @@ func parseMembers(external string) ([]core.Member, error) {
 	}
 	return members, nil
 }
+
+// Suggestions returns, as JSON, the pairs of chats that may be one person, by
+// phone number ("phone") or name ("name"). external is as for People. Nothing
+// is linked by it.
+func (s *Session) Suggestions(external string) (string, error) {
+	members, err := parseMembers(external)
+	if err != nil {
+		return "", err
+	}
+	got, err := s.engine.Suggestions(context.Background(), members)
+	return toJSON(list(got), err)
+}
+
+// DismissSuggestion turns a suggestion down for good.
+func (s *Session) DismissSuggestion(networkA, chatA, networkB, chatB string) error {
+	return s.engine.DismissSuggestion(context.Background(),
+		store.ChatRef{Network: networkA, ChatID: chatA}, store.ChatRef{Network: networkB, ChatID: chatB})
+}
+
+// ReplyTargets returns as JSON where a reply to the person may go: "default"
+// (the chat they wrote on last, empty if none) and "choices". external is as for People.
+func (s *Session) ReplyTargets(personID int64, external string) (string, error) {
+	members, err := parseMembers(external)
+	if err != nil {
+		return "", err
+	}
+	targets, err := s.engine.ReplyTargets(context.Background(), personID, members)
+	targets.Choices = list(targets.Choices)
+	return toJSON(targets, err)
+}
+
+// CheckReplyTarget fails unless the chat is one of the person's. The app calls it
+// before it sends on a network of its own.
+func (s *Session) CheckReplyTarget(personID int64, network, chatID string) error {
+	return s.engine.CheckReplyTarget(context.Background(), personID, store.ChatRef{Network: network, ChatID: chatID})
+}
+
+// SendToPerson sends a text to one of the person's Messenger chats, and
+// returns the stored message's ID. It refuses a chat that is not theirs.
+func (s *Session) SendToPerson(personID int64, network, chatID, text string) (string, error) {
+	return s.engine.SendToPerson(context.Background(), personID, store.ChatRef{Network: network, ChatID: chatID}, text)
+}

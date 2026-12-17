@@ -152,3 +152,43 @@ func (s *Store) LastIncomingMS(ctx context.Context, chatID string) (ms int64, er
 	err = s.db.QueryRow(ctx, "SELECT COALESCE(MAX(timestamp_ms), 0) FROM um_message WHERE chat_id = $1 AND NOT from_me", chatID).Scan(&ms)
 	return
 }
+
+// pairOf puts two chats in one fixed order.
+func pairOf(a, b ChatRef) (ChatRef, ChatRef) {
+	if a.Network > b.Network || a.Network == b.Network && a.ChatID > b.ChatID {
+		return b, a
+	}
+	return a, b
+}
+
+// DismissLink records that the owner does not want these two chats linked, for
+// good, whichever persons they belong to later.
+func (s *Store) DismissLink(ctx context.Context, a, b ChatRef) error {
+	a, b = pairOf(a, b)
+	_, err := s.db.Exec(ctx, `INSERT OR IGNORE INTO um_dismissed (network_a, chat_a, network_b, chat_b) VALUES ($1, $2, $3, $4)`,
+		a.Network, a.ChatID, b.Network, b.ChatID)
+	return err
+}
+
+// DismissedLinks returns every pair that was turned down, each in a fixed order.
+func (s *Store) DismissedLinks(ctx context.Context) (map[[2]ChatRef]bool, error) {
+	rows, err := s.db.Query(ctx, "SELECT network_a, chat_a, network_b, chat_b FROM um_dismissed")
+	pairs, err := dbutil.NewRowIterWithError(rows, func(row dbutil.Scannable) (p [2]ChatRef, err error) {
+		err = row.Scan(&p[0].Network, &p[0].ChatID, &p[1].Network, &p[1].ChatID)
+		return
+	}, err).AsList()
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[[2]ChatRef]bool, len(pairs))
+	for _, p := range pairs {
+		out[p] = true
+	}
+	return out, nil
+}
+
+// IsDismissed says whether the pair was turned down.
+func IsDismissed(dismissed map[[2]ChatRef]bool, a, b ChatRef) bool {
+	a, b = pairOf(a, b)
+	return dismissed[[2]ChatRef{a, b}]
+}
