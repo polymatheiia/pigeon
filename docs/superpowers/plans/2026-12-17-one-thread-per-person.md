@@ -20,10 +20,10 @@ Source: `docs/superpowers/specs/2026-12-13-one-thread-per-person-design.md` (app
 11. Android: one notification per person; the reply action names its network, and a half-typed reply keeps its first target.
 12. Fake-source tests for the spec's list: linking, both suggestion kinds, reply network and draft rule, notification update during a reply, mute on one network, uneven history.
 
-## Decisions for you before building
-- Where suggestions are opened from (inbox menu or a banner), since "never notify" rules out a badge.
-- Whether a person with a Request chat shows in the inbox before it is accepted.
-- Whether Messenger and Instagram, which give no phone number, get name suggestions only.
+## Decisions (owner, 2026-12-17: "as you recommend for now"; open to change)
+- Suggestions open from an item in the inbox menu, with no badge and no notification.
+- A person whose chats are all Requests stays under Requests until one is accepted; linking a Request to an accepted chat accepts it, as the spec says.
+- Messenger and Instagram give no phone number: they get name suggestions only; WhatsApp and Telegram also get number suggestions.
 
 ## Risks
 - Merged paging is the hardest part; the earlier same-millisecond paging bug lives in the same code.
