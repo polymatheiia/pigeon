@@ -72,13 +72,13 @@ class LoginScreenTest {
 
     private fun tap(text: String) = eventually { onView(withText(text)).perform(click()) }
 
-    private fun shownCode(): String {
+    private fun shownCode(): String = eventually { shownCodeNow() }
+
+    private fun shownCodeNow(): String {
         var code = ""
-        eventually {
-            onView(withId(R.id.login_code)).check { view, missing ->
-                if (missing != null) throw missing
-                code = (view as TextView).text.toString()
-            }
+        onView(withId(R.id.login_code)).check { view, missing ->
+            if (missing != null) throw missing
+            code = (view as TextView).text.toString()
         }
         return code
     }
@@ -182,8 +182,13 @@ class LoginScreenTest {
             screen.moveToState(Lifecycle.State.CREATED)
             refusesToConnect(first)
             screen.moveToState(Lifecycle.State.RESUMED)
-            tap("From a computer")
-            assertNotEquals(first, shownCode())
+            // The screen that stood in front is still closing, and it swallows a tap that comes too soon
+            // while Espresso counts it as done: tap again until the code shows.
+            val second = eventually {
+                onView(withText("From a computer")).perform(click())
+                shownCodeNow()
+            }
+            assertNotEquals(first, second)
         }
     }
 
