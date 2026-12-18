@@ -41,10 +41,10 @@ class RealEngineTest {
         try {
             val engine = openRealEngine(dir, ByteArray(32) { it.toByte() }) {}
             val external = """[{"network":"telegram","chatID":"t1","name":"Anna","preview":"hi","lastActivityMS":1000}]"""
-            engine.linkChat("telegram", "t1", false)
-            val rows = parsePeopleRows(engine.people(external))
+            engine.networkChanged("telegram", external)
+            val rows = parsePeopleRows(engine.people())
             assertEquals(ChatKey("telegram", "t1"), rows.single().picture)
-            val targets = parseReplyTargets(engine.replyTargets(engine.personOf("telegram", "t1"), external))
+            val targets = parseReplyTargets(engine.replyTargets(engine.personOf("telegram", "t1")))
             assertEquals(ChatKey("telegram", "t1"), targets.default)
             engine.close()
         } finally {

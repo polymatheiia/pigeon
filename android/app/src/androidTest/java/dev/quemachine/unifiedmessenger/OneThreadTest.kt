@@ -193,7 +193,8 @@ class OneThreadTest {
     }
 
     private fun personIntent(): Intent {
-        val rows = parsePeopleRows(fake.people("[${other.chats().single().toMemberJSON()}]"))
+        fake.networkChanged(other.network, "[${other.chats().single().toMemberJSON()}]")
+        val rows = parsePeopleRows(fake.people())
         return ThreadActivity.personIntent(context, rows.first { it.members.size > 1 })
     }
 
@@ -203,7 +204,7 @@ class OneThreadTest {
     fun theChipNamesTheNetworkTheyWroteOnLastAndASendGoesThere() {
         link()
         thread().use {
-            chip().check(matches(withText("Fake")))
+            eventually { chip().check(matches(withText("Fake"))) }
             onView(withId(R.id.text)).perform(replaceText("on my way"))
             onView(withId(R.id.send)).perform(click())
             eventually { assertEquals(listOf("f1" to "on my way"), other.sent) }

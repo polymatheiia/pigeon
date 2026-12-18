@@ -137,7 +137,7 @@ object DueWork {
             for (source in inbox.sources) runCatching { source.runDue() }
             for (source in inbox.sources) {
                 for (message in runCatching { source.scheduledNotices() }.getOrDefault(emptyList())) {
-                    val name = runCatching { source.chats().firstOrNull { it.key == message.key }?.name }.getOrNull().orEmpty()
+                    val name = runCatching { inbox.chatsOf(source.network).firstOrNull { it.key == message.key }?.name }.getOrNull().orEmpty()
                     notifier.waiting(message, name, source.label)
                     runCatching { source.scheduledNoticed(message.id) }
                 }

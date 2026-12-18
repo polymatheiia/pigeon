@@ -10,7 +10,7 @@ import java.util.concurrent.ConcurrentHashMap
  * A failed read is never kept.
  */
 class Snapshot(private val maxAgeMS: Long = REFRESH_MS, private val clock: () -> Long = System::currentTimeMillis) {
-    private class Kept(val chats: List<Chat>, val at: Long)
+    private class Kept(val chats: List<Chat>, val at: Long, var toldTo: Any? = null)
 
     private class Network {
         /** Held while the network is read, so that two askers make one read. */
@@ -40,18 +40,34 @@ class Snapshot(private val maxAgeMS: Long = REFRESH_MS, private val clock: () ->
 
     fun reset() = networks.clear()
 
-    /** The source's chats, from the copy when it is current. Throws what the source throws. */
-    fun chats(source: Source): List<Chat> {
+    /**
+     * The source's chats, from the copy when it is current. Throws what the source throws.
+     *
+     * [tell] says what the chats are to whoever [to] is: it is called once for each read, with the chats read, or with none
+     * when the read failed, and for a copy that [to] was not told yet. A [tell] that throws is tried again by the next ask.
+     */
+    fun chats(source: Source, to: Any? = null, tell: (List<Chat>) -> Unit = {}): List<Chat> {
         val of = of(source.network)
         synchronized(of.reading) {
             val version = synchronized(of.state) {
-                of.kept?.takeIf { clock() - it.at < maxAgeMS }?.let { return it.chats }
+                of.kept?.takeIf { clock() - it.at < maxAgeMS }?.let { kept ->
+                    if (to != null && kept.toldTo !== to) {
+                        runCatching { tell(kept.chats) }.onSuccess { kept.toldTo = to }
+                    }
+                    return kept.chats
+                }
                 of.version
             }
-            val chats = source.chats()
+            val chats = try {
+                source.chats()
+            } catch (e: Throwable) {
+                if (to != null) runCatching { tell(emptyList()) }
+                throw e
+            }
+            val told = to != null && runCatching { tell(chats) }.isSuccess
             // An event that came while the network was being read may not be in what it gave: keep nothing then.
             synchronized(of.state) {
-                if (of.version == version) of.kept = Kept(chats, clock())
+                if (of.version == version) of.kept = Kept(chats, clock(), if (told) to else null)
             }
             return chats
         }

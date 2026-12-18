@@ -63,7 +63,7 @@ class ScheduledActivity : Screen<List<ScheduledRow>>() {
         for (source in inbox.sources) {
             val messages = runCatching { source.scheduled() }.getOrDefault(emptyList())
             if (messages.isEmpty()) continue
-            val names = runCatching { source.chats().associate { it.key to it.name } }.getOrDefault(emptyMap())
+            val names = runCatching { inbox.chatsOf(source.network).associate { it.key to it.name } }.getOrDefault(emptyMap())
             messages.mapTo(rows) { ScheduledRow(it, names[it.key].orEmpty(), source.label) }
         }
         return rows.sortedBy { it.message.sendAtMS }

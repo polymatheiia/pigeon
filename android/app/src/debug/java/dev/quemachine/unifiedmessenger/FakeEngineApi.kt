@@ -537,6 +537,8 @@ class FakeEngineApi : EngineApi {
         checkNotHalted()
         accepted.add(chatID)
         chats[chatID]?.request = false
+        // The engine says so, as it does when a request is accepted.
+        emit("chat", chatID)
     }
 
     @Synchronized
@@ -545,6 +547,7 @@ class FakeEngineApi : EngineApi {
         deleted.add(chatID)
         chats.remove(chatID)
         stored.remove(chatID)
+        emit("chat", chatID)
     }
 
     override fun reconnectable() = reconnectable
@@ -797,6 +800,22 @@ class FakeEngineApi : EngineApi {
         )
     }
 
+    /** What each network last told, in order. Each entry is the network and the keys of the chats it told. */
+    val told = mutableListOf<Pair<String, List<ChatKey>>>()
+    private val outside = mutableMapOf<String, List<Chat>>()
+
+    @Synchronized
+    override fun networkChanged(network: String, chats: String) {
+        if (network == "messenger") return
+        val parsed = parseExternal(chats)
+        told += network to parsed.map { it.key }
+        outside[network] = parsed
+        // The engine links each one-to-one chat it learns of, once.
+        for (chat in parsed) if (!chat.isGroup) persons.getOrPut(chat.key) { ++lastPerson }
+    }
+
+    private fun told(): List<Chat> = outside.values.flatten()
+
     private fun parseExternal(external: String): List<Chat> =
         JSONArray(external).let { array -> (0 until array.length()).map { i -> parsePeopleRowsChat(array.getJSONObject(i)) } }
 
@@ -808,8 +827,8 @@ class FakeEngineApi : EngineApi {
         ).toString(),
     ).single().members.single()
 
-    private fun members(personID: Long, external: List<Chat>): List<Chat> {
-        val all = chatEntries() + external.filter { it.key.network != "messenger" }
+    private fun members(personID: Long): List<Chat> {
+        val all = chatEntries() + told()
         return all.filter { persons[it.key] == personID && !it.isGroup }
     }
 
@@ -817,9 +836,9 @@ class FakeEngineApi : EngineApi {
     @Volatile var peopleError: String? = null
 
     @Synchronized
-    override fun people(external: String): String {
+    override fun people(): String {
         peopleError?.let { error(it) }
-        val all = chatEntries() + parseExternal(external).filter { it.key.network != "messenger" }
+        val all = chatEntries() + told()
         val rows = mutableListOf<JSONObject>()
         val grouped = all.groupBy { if (it.isGroup) null else persons[it.key] }
         fun row(person: Long, own: List<Chat>): JSONObject? {
@@ -843,8 +862,8 @@ class FakeEngineApi : EngineApi {
     }
 
     @Synchronized
-    override fun suggestions(external: String): String {
-        val all = (chatEntries() + parseExternal(external).filter { it.key.network != "messenger" })
+    override fun suggestions(): String {
+        val all = (chatEntries() + told())
             .filter { !it.isGroup && !it.request && persons[it.key] != null }
         val out = mutableListOf<JSONObject>()
         val seen = mutableSetOf<Pair<Long, Long>>()
@@ -869,8 +888,8 @@ class FakeEngineApi : EngineApi {
     }
 
     @Synchronized
-    override fun replyTargets(personID: Long, external: String): String {
-        val own = members(personID, parseExternal(external)).filter { !it.request }
+    override fun replyTargets(personID: Long): String {
+        val own = members(personID).filter { !it.request }
             .sortedWith(
                 compareBy<Chat> { it.archived }.thenByDescending { it.lastIncomingMS }.thenByDescending { it.lastActivityMS }
                     .thenBy { it.key.network }.thenBy { it.key.id },
@@ -898,7 +917,10 @@ class FakeEngineApi : EngineApi {
         check(a != 0L && b != 0L) { "only a one-to-one chat with a person can be linked" }
         // A message request among the Messenger chats is accepted first.
         for ((key, person) in persons.toMap()) if (person == b || person == a) {
-            if (key.network == "messenger") chats[key.id]?.request = false
+            if (key.network == "messenger" && chats[key.id]?.request == true) {
+                chats[key.id]?.request = false
+                emit("chat", key.id)
+            }
         }
         for ((key, person) in persons.toMap()) if (person == b) persons[key] = a
         personNames[b]?.let { personNames.putIfAbsent(a, it) }

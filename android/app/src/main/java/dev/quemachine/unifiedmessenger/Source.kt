@@ -226,7 +226,7 @@ class Inbox(val sources: List<Source>, internal val registry: EngineApi? = null,
     fun source(network: String): Source = sources.first { it.network == network }
 
     /** A network's chats, from the snapshot. Throws what the network throws. */
-    fun chatsOf(network: String): List<Chat> = snapshot.chats(source(network))
+    fun chatsOf(network: String): List<Chat> = read(source(network), null)
 
     /** What is pinned and snoozed. A registry that fails leaves the list as it is, undecorated. */
     fun organise(): OrganiseState =
@@ -240,7 +240,7 @@ class Inbox(val sources: List<Source>, internal val registry: EngineApi? = null,
         val chats = mutableListOf<Chat>()
         val failures = mutableListOf<String>()
         for (source in sources) {
-            runCatching { snapshot.chats(source) }.fold({ chats += it.filter { chat -> !chat.archived } }, { failures += it.message ?: it.toString() })
+            runCatching { read(source, null) }.fold({ chats += it.filter { chat -> !chat.archived } }, { failures += it.message ?: it.toString() })
         }
         val state = organise()
         val ordered = newestFirst(
@@ -251,24 +251,26 @@ class Inbox(val sources: List<Source>, internal val registry: EngineApi? = null,
     }
 
     /**
-     * The chats of every network but Messenger, as the engine is told of them, once each is a person there
-     * (a group has none), and what went wrong with the networks that are missing.
+     * A network's chats from the snapshot. A network that is not Messenger is told to the engine when it is read, once
+     * for each read, and told to have none when it fails: the engine links its chats and answers from what it was told.
      */
-    private fun external(api: EngineApi): Pair<List<Chat>, List<String>> {
+    private fun read(source: Source, api: EngineApi?): List<Chat> {
+        val engine = api ?: registry
+        if (engine == null || source.network == MESSENGER) return snapshot.chats(source)
+        return snapshot.chats(source, engine) { chats ->
+            engine.networkChanged(source.network, JSONArray(chats.map { it.toMemberJSON() }).toString())
+        }
+    }
+
+    /** The chats of every network but Messenger, read (so that the engine is told of them), and what went wrong with the others. */
+    private fun outside(api: EngineApi): Pair<List<Chat>, List<String>> {
         val failures = mutableListOf<String>()
         val chats = mutableListOf<Chat>()
         for (source in sources.filter { it.network != MESSENGER }) {
-            runCatching { snapshot.chats(source) }.fold({ chats += it }, { failures += it.message ?: it.toString() })
-        }
-        for (chat in chats) {
-            if (Engine.linked.add(chat.key)) {
-                runCatching { api.linkChat(chat.key.network, chat.key.id, chat.isGroup) }.onFailure { Engine.linked.remove(chat.key) }
-            }
+            runCatching { read(source, api) }.fold({ chats += it }, { failures += it.message ?: it.toString() })
         }
         return chats to failures
     }
-
-    private fun externalJSON(chats: List<Chat>) = JSONArray(chats.map { it.toMemberJSON() }).toString()
 
     /**
      * One row per person, newest first. api is Messenger's engine, which keeps who is who for every network.
@@ -278,10 +280,10 @@ class Inbox(val sources: List<Source>, internal val registry: EngineApi? = null,
 
     /** [rows], and whether the engine said who the people are: false when its answer failed and no chat is grouped. */
     fun rowsKnown(api: EngineApi): Triple<List<PersonRow>, List<String>, Boolean> {
-        val (outside, failures) = external(api)
+        val (outside, failures) = outside(api)
         val state = organise()
         // Only the engine failing leaves the others in view: a payload the app cannot read is a bug, not "down".
-        val rows = runCatching { api.people(externalJSON(outside)) }.fold({ parsePeopleRows(it) }, {
+        val rows = runCatching { api.people() }.fold({ parsePeopleRows(it) }, {
             return outside.map { chat ->
                 PersonRow(0, chat.name, chat.preview, chat.lastActivityMS, chat.unread, chat.muted, chat.request, chat.key, listOf(chat))
             }.filter { !it.members[0].archived }.map { decorated(it, state) }.let(::ordered).let { rows ->
@@ -303,13 +305,13 @@ class Inbox(val sources: List<Source>, internal val registry: EngineApi? = null,
         items.sortedWith(compareByDescending(woken).thenByDescending(pinned).thenByDescending(activity))
 
     fun suggestions(api: EngineApi): List<Suggestion> {
-        val (outside, _) = external(api)
-        return parseSuggestions(api.suggestions(externalJSON(outside)))
+        outside(api)
+        return parseSuggestions(api.suggestions())
     }
 
     fun replyTargets(api: EngineApi, personID: Long): ReplyTargets {
-        val (outside, _) = external(api)
-        return parseReplyTargets(api.replyTargets(personID, externalJSON(outside)))
+        outside(api)
+        return parseReplyTargets(api.replyTargets(personID))
     }
 
     /** One search over every network, newest first, and what went wrong with the networks that are missing from it. */

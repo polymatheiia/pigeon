@@ -75,9 +75,6 @@ object Engine {
     /** The chats of the person whose thread is being looked at: a message in any of them is seen. */
     @Volatile var onScreenPerson: Set<ChatKey> = emptySet()
 
-    /** The chats already told to the engine as people, so that this is done once for each. */
-    val linked: MutableSet<ChatKey> = java.util.concurrent.ConcurrentHashMap.newKeySet()
-
     /** Told true when the first screen starts listening and false when the last one has stopped, as well as the sources. */
     var onForeground: (Boolean) -> Unit = {}
 
@@ -241,7 +238,6 @@ object Engine {
         onScreen = null
         onScreenPerson = emptySet()
         snapshot.reset()
-        linked.clear()
         pendingSteps.clear()
         pendingWhatsApp.clear()
         waitingWhatsApp.clear()
