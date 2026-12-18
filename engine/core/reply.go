@@ -75,32 +75,22 @@ func (e *Engine) personMembers(ctx context.Context, personID int64, external []M
 	if err != nil {
 		return nil, err
 	}
-	chats, err := e.Chats(ctx)
+	all, err := e.members(ctx, external)
 	if err != nil {
 		return nil, err
 	}
 	var members []Member
 	for _, c := range own {
-		switch {
-		case c.Network == store.NetworkMessenger:
-			for _, chat := range chats {
-				if chat.ID == c.ChatID {
-					m := Member{
-						Network: c.Network, ChatID: chat.ID, Name: chat.Name, Preview: chat.Preview,
-						LastActivityMS: chat.LastActivityMS, Unread: chat.Unread, Muted: chat.Muted, Request: chat.Request,
-					}
-					if m.LastIncomingMS, err = e.st.LastIncomingMS(ctx, chat.ID); err != nil {
-						return nil, err
-					}
-					members = append(members, m)
+		for _, m := range all {
+			if m.Network != c.Network || m.ChatID != c.ChatID {
+				continue
+			}
+			if m.Network == store.NetworkMessenger {
+				if m.LastIncomingMS, err = e.st.LastIncomingMS(ctx, m.ChatID); err != nil {
+					return nil, err
 				}
 			}
-		default:
-			for _, m := range external {
-				if m.Network == c.Network && m.ChatID == c.ChatID {
-					members = append(members, m)
-				}
-			}
+			members = append(members, m)
 		}
 	}
 	return members, nil
