@@ -316,7 +316,7 @@ type dbMsg struct {
 
 func (r *runner) run(ctx context.Context, extra map[string]string) (res Result, err error) {
 	st := r.st
-	notes, err := tombs(ctx, st)
+	notes, err := st.Tombstones(ctx)
 	if err != nil {
 		return res, err
 	}
@@ -382,7 +382,7 @@ func (r *runner) run(ctx context.Context, extra map[string]string) (res Result, 
 	for l, hashes := range old.Pieces {
 		next.Pieces[l] = hashes
 	}
-	state, err := readState(ctx, st, r.header.FolderID)
+	state, err := st.BackupState(ctx, r.header.FolderID)
 	if err != nil {
 		return res, err
 	}
@@ -540,28 +540,11 @@ func (r *runner) mediaHash(m dbMsg, kept *pmedia, paths map[string]string) (stri
 	return hash, nil
 }
 
-func readState(ctx context.Context, st *store.Store, folderID string) (map[string]string, error) {
-	rows, err := st.DB().Query(ctx, "SELECT logical, digest FROM um_backup_state WHERE folder_id = $1", folderID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]string{}
-	for rows.Next() {
-		var l, d string
-		if err = rows.Scan(&l, &d); err != nil {
-			return nil, err
-		}
-		out[l] = d
-	}
-	return out, rows.Err()
-}
-
 // finishing is what a run has worked out when it comes to the app piece, the index and the clean-up.
 type finishing struct {
 	haveIndex bool
 	old, next index
-	notes     []tomb
+	notes     []store.Tombstone
 	chats     []pchat
 	links     []plink
 	rows      store.AppRows
@@ -670,14 +653,10 @@ func (r *runner) finish(ctx context.Context, res Result, f finishing) (Result, e
 			return res, err
 		}
 	}
-	for l, d := range newState {
-		_, err := r.st.DB().Exec(ctx, `INSERT INTO um_backup_state (folder_id, logical, digest) VALUES ($1, $2, $3)
-			ON CONFLICT (folder_id, logical) DO UPDATE SET digest = excluded.digest`, r.header.FolderID, l, d)
-		if err != nil {
-			return res, err
-		}
+	if err := r.st.SetBackupState(ctx, r.header.FolderID, newState); err != nil {
+		return res, err
 	}
-	if err := clearTombs(ctx, r.st, len(notes)); err != nil {
+	if err := r.st.ClearTombstones(ctx, len(notes)); err != nil {
 		return res, err
 	}
 	res.DoneMS = r.now().UnixMilli()

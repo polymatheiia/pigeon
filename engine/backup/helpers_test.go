@@ -41,3 +41,9 @@ func must(t *testing.T, err error) {
 		t.Fatal(err)
 	}
 }
+
+func addMsg(t *testing.T, st *store.Store, id, chat, body string, ts int64) {
+	t.Helper()
+	_, err := st.UpsertMessage(ctx, store.Message{ID: id, ChatID: chat, Body: body, Status: "sent", TimestampMS: ts})
+	must(t, err)
+}

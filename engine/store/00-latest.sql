@@ -1,4 +1,4 @@
--- v0 -> v12: Latest schema
+-- v0 -> v13: Latest schema
 
 CREATE TABLE um_chat (
 	id               TEXT    PRIMARY KEY,
@@ -114,4 +114,18 @@ CREATE TABLE um_scheduled (
 	detail     TEXT    NOT NULL DEFAULT '',
 	notified   BOOLEAN NOT NULL DEFAULT false,
 	created_ms BIGINT  NOT NULL
+);
+
+CREATE TABLE um_backup_tomb (
+	kind    TEXT   NOT NULL,
+	id      TEXT   NOT NULL,
+	chat_id TEXT   NOT NULL,
+	ts      BIGINT NOT NULL
+);
+
+CREATE TABLE um_backup_state (
+	folder_id TEXT NOT NULL,
+	logical   TEXT NOT NULL,
+	digest    TEXT NOT NULL,
+	PRIMARY KEY (folder_id, logical)
 );

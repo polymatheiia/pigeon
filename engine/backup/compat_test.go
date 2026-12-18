@@ -229,7 +229,7 @@ func stateDigests(t *testing.T, e *env) map[string]string {
 	must(t, err)
 	h, _, err := OpenHeaderWithMaster(raw, e.master)
 	must(t, err)
-	out, err := readState(ctx, e.st, h.FolderID)
+	out, err := e.st.BackupState(ctx, h.FolderID)
 	must(t, err)
 	return out
 }
