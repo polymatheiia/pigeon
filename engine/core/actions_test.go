@@ -127,6 +127,17 @@ func TestEditChangesTheTextOnTheNetworkAndHere(t *testing.T) {
 	require.Equal(t, "the", onlyChat(t, e).Preview)
 }
 
+func TestAnEditIsStoredWithItsMarkOrNotAtAll(t *testing.T) {
+	e, _, chatID, _, _ := withMessage(t)
+	sent := sendText(t, e, chatID, "teh")
+	_, err := e.st.DB().Exec(ctx, "CREATE TRIGGER no_mark BEFORE UPDATE OF edited ON um_message WHEN NEW.edited AND NOT OLD.edited BEGIN SELECT RAISE(ABORT, 'no'); END")
+	require.NoError(t, err)
+	require.Error(t, e.Edit(ctx, sent, "the"))
+	got := byID(t, e, chatID, sent)
+	require.Equal(t, "teh", got.Body, "the text changed although the edit failed")
+	require.False(t, got.Edited)
+}
+
 func TestAFailedEditKeepsTheOldText(t *testing.T) {
 	e, net, chatID, _, _ := withMessage(t)
 	sent := sendText(t, e, chatID, "teh")

@@ -256,10 +256,7 @@ func (e *Engine) Edit(ctx context.Context, messageID, text string) error {
 	if err = e.act(ctx, t.portal, e.actionEvent(t.msg.ChatID, event.EventMessage, event.Content{Parsed: edit})); err != nil {
 		return err
 	}
-	if err = e.st.EditMessage(ctx, messageID, text); err != nil {
-		return err
-	}
-	if err = e.st.MarkEdited(ctx, messageID); err != nil {
+	if err = e.st.EditMessageMarked(ctx, messageID, text); err != nil {
 		return err
 	}
 	e.sink(localmatrix.Event{Type: "message", ChatID: t.msg.ChatID, MessageID: messageID})
