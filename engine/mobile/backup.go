@@ -30,7 +30,7 @@ const (
 // against one that is, and returns the key to keep protected. It never logs or
 // stores the passphrase or the key.
 func (s *Session) BackupSetup(folder BackupFolder, passphrase string) ([]byte, error) {
-	if err := backup.Install(context.Background(), s.engine.BackupStore()); err != nil {
+	if err := s.engine.BackupStore().EnableTombstones(context.Background()); err != nil {
 		return nil, err
 	}
 	return backup.Setup(folder, passphrase, s.engine.BackupTempDir())
@@ -47,7 +47,7 @@ func (s *Session) BackupRun(folder BackupFolder, key []byte, extra, scope string
 		}
 	}
 	ctx := context.Background()
-	if err := backup.Install(ctx, s.engine.BackupStore()); err != nil {
+	if err := s.engine.BackupStore().EnableTombstones(ctx); err != nil {
 		return "", err
 	}
 	return toJSON(backup.Run(ctx, s.engine.BackupStore(), folder, key, data, s.engine.BackupTempDir(), scope))
@@ -58,7 +58,7 @@ func (s *Session) BackupRun(folder BackupFolder, key []byte, extra, scope string
 // sends nothing. The result is JSON with counts and the app's own data.
 func (s *Session) BackupRestore(folder BackupFolder, passphrase, scope string, confirm bool) (string, error) {
 	ctx := context.Background()
-	if err := backup.Install(ctx, s.engine.BackupStore()); err != nil {
+	if err := s.engine.BackupStore().EnableTombstones(ctx); err != nil {
 		return "", err
 	}
 	return toJSON(backup.Restore(ctx, s.engine.BackupStore(), folder, passphrase, s.engine.BackupMediaDir(), s.engine.BackupTempDir(), scope, confirm))

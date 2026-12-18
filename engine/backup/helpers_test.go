@@ -29,7 +29,7 @@ func newStore(t *testing.T) *store.Store {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = Install(ctx, st); err != nil {
+	if err = st.EnableTombstones(ctx); err != nil {
 		t.Fatal(err)
 	}
 	return st
