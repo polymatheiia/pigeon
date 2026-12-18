@@ -252,7 +252,9 @@ class OneThreadTest {
             // The people other than this chat's own.
             shows("Bob")
             onView(withText("Bob")).perform(click())
-            eventually { onView(withText("Link")).perform(click()) }
+            // The confirm dialog is the topmost window, but Android does not always give it window focus at once, and
+            // the default root matcher then keeps choosing the activity behind it. Asking for the dialog by kind is exact.
+            eventually { onView(withText("Link")).inRoot(isDialog()).perform(click()) }
             eventually { assertEquals(listOf(listOf("messenger", "c1", "messenger", "c2")), fake.linkCalls) }
         }
     }
