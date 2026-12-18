@@ -93,6 +93,16 @@ class BackupScreenTest {
     }
 
     @Test
+    fun aRestoreThatStoppedSaysHowFarItGot() {
+        fake.backupFailure = "restored 3 of 5 months (1 chats, 40 messages, 2 files); run it again to finish: sqlite3: constraint failed"
+        open().use {
+            type(R.id.backup_pass, "a long passphrase")
+            onView(withId(R.id.backup_restore)).perform(click())
+            shows("restored 3 of 5 months (1 chats, 40 messages, 2 files). Run the restore again to finish.")
+        }
+    }
+
+    @Test
     fun restoreOnAWipedPhoneNeedsNoConfirmation() {
         open().use {
             type(R.id.backup_pass, "a long passphrase")
