@@ -4,11 +4,8 @@ import dev.quemachine.unifiedmessenger.mobile.BackupFolder
 import dev.quemachine.unifiedmessenger.mobile.Mobile
 import dev.quemachine.unifiedmessenger.mobile.Session
 
-/**
- * The engine as the screens use it: a copy of the Go binding, so that tests can
- * put a fake behind it. Calls block; none belongs on the main thread.
- */
-interface EngineApi {
+/** Logging in and what the engine says about its connection. */
+interface EngineLogin {
     fun startLogin(flowID: String): String
     fun submitCookies(payload: String, userAgent: String): String
     fun submitInput(payload: String): String
@@ -20,10 +17,46 @@ interface EngineApi {
     fun accountName(): String
     fun loggedIn(): Boolean
     fun historySetUp(): Boolean
+
+    /** Why the engine stopped, or "" if it did not. */
+    fun halted(): String
+
+    /** True after a stop that says nothing about the account. */
+    fun reconnectable(): Boolean
+    fun reconnect()
+
+    /** When the engine will connect, in unix milliseconds, or 0. */
+    fun waitingUntil(): Long
+}
+
+/** Chats and their messages, requests, and finding people or messages. */
+interface EngineChats {
     fun chats(): String
     fun messages(chatID: String, beforeMS: Long, beforeID: String): String
-    fun send(chatID: String, text: String): String
     fun markRead(chatID: String)
+
+    /** True means there is nothing older. */
+    fun loadOlder(chatID: String): Boolean
+    fun acceptRequest(chatID: String)
+    fun deleteRequest(chatID: String)
+
+    /** The people found, as JSON. */
+    fun search(query: String): String
+    fun startChat(personID: String): String
+
+    /** personIDs is a JSON array. */
+    fun createGroup(name: String, personIDs: String): String
+
+    /** The path of the picture of the person in a one-to-one chat, "" when there is none. Asks the network once. */
+    fun profilePicture(chatID: String): String
+
+    /** Chats by name and messages by text, as JSON. A network the engine does not run is kept here too. */
+    fun searchAll(query: String): String = "[]"
+}
+
+/** Sending, and what can be done to a sent or received message. */
+interface EngineMessaging {
+    fun send(chatID: String, text: String): String
 
     /** Message actions: each returns once the network answered and throws with the reason if it did not. */
     fun react(messageID: String, emoji: String)
@@ -38,39 +71,63 @@ interface EngineApi {
      */
     fun sendFile(chatID: String, path: String, kind: String, mime: String, name: String, width: Long, height: Long, durationMS: Long): String
     fun retry(messageID: String): String
+}
 
+/** Files of messages. */
+interface EngineMedia {
     /** The path of the message's file, downloaded first unless it is cached. */
     fun fetch(messageID: String): String
     fun cancel(messageID: String)
 
     /** Notes that the files of these messages (a JSON array of IDs) were just seen. */
     fun touch(messageIDs: String)
+}
 
-    /** The people found, as JSON. */
-    fun search(query: String): String
-    fun startChat(personID: String): String
+/** Messages written now to be sent later. */
+interface EngineScheduling {
+    fun schedule(chatID: String, text: String, atMS: Long): String = throw UnsupportedOperationException("no scheduling")
+    fun scheduledMessages(): String = "[]"
+    fun editScheduled(id: String, text: String) {}
+    fun moveScheduled(id: String, atMS: Long) {}
+    fun cancelScheduled(id: String) {}
+    fun sendScheduledNow(id: String): String = throw UnsupportedOperationException("no scheduling")
+    fun runDue() {}
+    fun scheduledNotices(): String = "[]"
+    fun scheduledNoticed(id: String) {}
 
-    /** personIDs is a JSON array. */
-    fun createGroup(name: String, personIDs: String): String
+    /** When the next snooze ends or scheduled message is due, in unix milliseconds, or 0. */
+    fun nextDueMS(): Long = 0
+}
 
-    /** True means there is nothing older. */
-    fun loadOlder(chatID: String): Boolean
+/** Backup of the engine's own store to a folder. The calls of a network that has no backup fail. */
+interface EngineBackup {
+    /** Makes the folder a backup folder, or checks the passphrase against one that is, and returns the key to keep. */
+    fun backupSetup(folder: BackupFolder, passphrase: String): ByteArray = throw UnsupportedOperationException()
 
-    /** Why the engine stopped, or "" if it did not. */
-    fun halted(): String
-    fun acceptRequest(chatID: String)
-    fun deleteRequest(chatID: String)
+    /** One backup run. extra is a JSON object of strings; scope names this engine in the folder. Returns JSON. */
+    fun backupRun(folder: BackupFolder, key: ByteArray, extra: String, scope: String): String =
+        throw UnsupportedOperationException()
 
-    /** True after a stop that says nothing about the account. */
-    fun reconnectable(): Boolean
-    fun reconnect()
+    /** Adds the backup to what is here; with chats here it fails with [BackupNeedsConfirm] unless confirmed. Returns JSON. */
+    fun backupRestore(folder: BackupFolder, passphrase: String, scope: String, confirm: Boolean): String =
+        throw UnsupportedOperationException()
+}
 
-    /** When the engine will connect, in unix milliseconds, or 0. */
-    fun waitingUntil(): Long
+/**
+ * One network's engine, as its [Source] uses it: login state, chats, messages, files, scheduled messages and backup.
+ * Messenger's, WhatsApp's and Instagram's engines each are one.
+ */
+interface EngineNetwork : EngineLogin, EngineChats, EngineMessaging, EngineMedia, EngineScheduling, EngineBackup {
+    fun close()
+}
 
+/**
+ * Who is who, across networks: persons, the links between chats, and what the owner pinned and snoozed. Messenger's
+ * engine keeps it for every network.
+ */
+interface EngineRegistry {
     /** Records that a chat of a network the engine does not run (Telegram) is a person here. Groups have none. */
     fun linkChat(network: String, chatID: String, isGroup: Boolean) {}
-    fun unlinkChat(network: String, chatID: String) {}
 
     /**
      * Tells the engine what a network's chats are now (a JSON array of chats), replacing what it knew of them. The engine
@@ -100,32 +157,19 @@ interface EngineApi {
     /** Empty strings go back to the newest chat's picture. */
     fun setPersonPicture(personID: Long, network: String, chatID: String)
 
-    /** The path of the picture of the person in a one-to-one chat, "" when there is none. Asks the network once. */
-    fun profilePicture(chatID: String): String
-
-    /**
-     * Makes the folder a backup folder, or checks the passphrase against one that is, and returns the key to keep.
-     * The calls of a network that has no backup fail.
-     */
-    fun backupSetup(folder: BackupFolder, passphrase: String): ByteArray = throw UnsupportedOperationException()
-
-    /** One backup run. extra is a JSON object of strings; scope names this engine in the folder. Returns JSON. */
-    fun backupRun(folder: BackupFolder, key: ByteArray, extra: String, scope: String): String =
-        throw UnsupportedOperationException()
-
-    /** Adds the backup to what is here; with chats here it fails with [BackupNeedsConfirm] unless confirmed. Returns JSON. */
-    fun backupRestore(folder: BackupFolder, passphrase: String, scope: String, confirm: Boolean): String =
-        throw UnsupportedOperationException()
-
-    // Search, pin, snooze and scheduled messages. A network the engine does not run is kept here too:
-    // pins and snoozes are by (network, chat), and Messenger's engine is where they live.
-    fun searchAll(query: String): String = "[]"
+    // Pins and snoozes are by (network, chat), and Messenger's engine is where they live.
     fun pin(network: String, chatID: String, pinned: Boolean) {}
     fun snooze(network: String, chatID: String, untilMS: Long) {}
     fun unsnooze(network: String, chatID: String) {}
     fun organiseState(): String = """{"pinned":[],"snoozed":[]}"""
 
-    // Folders: named groups of people, kept by the engine. A person is in a folder by hand or by its rules.
+    /** The chats whose snooze ended and whose reminder was not shown, as JSON. */
+    fun dueReminders(): String = "[]"
+    fun reminded(network: String, chatID: String) {}
+}
+
+/** Folders: named groups of people, kept by the engine. A person is in a folder by hand or by its rules. */
+interface EngineFolders {
     /** The folders in order, as JSON for [parseFolders]. */
     fun folders(): String
 
@@ -152,24 +196,13 @@ interface EngineApi {
 
     /** Takes a chat, or its person, out of a folder; as [removeFromFolder] in a folder with rules. */
     fun removeChatFromFolder(folderID: Long, network: String, chatID: String)
-
-    /** The chats whose snooze ended and whose reminder was not shown, as JSON. */
-    fun dueReminders(): String = "[]"
-    fun reminded(network: String, chatID: String) {}
-
-    /** When the next snooze ends or scheduled message is due, in unix milliseconds, or 0. */
-    fun nextDueMS(): Long = 0
-    fun schedule(chatID: String, text: String, atMS: Long): String = throw UnsupportedOperationException("no scheduling")
-    fun scheduledMessages(): String = "[]"
-    fun editScheduled(id: String, text: String) {}
-    fun moveScheduled(id: String, atMS: Long) {}
-    fun cancelScheduled(id: String) {}
-    fun sendScheduledNow(id: String): String = throw UnsupportedOperationException("no scheduling")
-    fun runDue() {}
-    fun scheduledNotices(): String = "[]"
-    fun scheduledNoticed(id: String) {}
-    fun close()
 }
+
+/**
+ * The engine as the screens use it: a copy of the Go binding, so that tests can put a fake behind it. It is the parts
+ * above together; a caller takes only the part it needs. Calls block; none belongs on the main thread.
+ */
+interface EngineApi : EngineNetwork, EngineRegistry, EngineFolders
 
 class RealEngine(private val session: Session) : EngineApi {
     override fun startLogin(flowID: String): String = session.startLogin(flowID)
@@ -214,7 +247,6 @@ class RealEngine(private val session: Session) : EngineApi {
     override fun reconnect() = session.reconnect()
     override fun waitingUntil(): Long = session.waitingUntil()
     override fun linkChat(network: String, chatID: String, isGroup: Boolean) = session.linkChat(network, chatID, isGroup)
-    override fun unlinkChat(network: String, chatID: String) = session.unlinkChat(network, chatID)
     override fun networkChanged(network: String, chats: String) = session.networkChanged(network, chats)
     override fun people(): String = session.people()
     override fun suggestions(): String = session.suggestions()
