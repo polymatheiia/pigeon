@@ -297,3 +297,89 @@ func TestAnArchivedChatDoesNotPutAPersonInAFolderByNetwork(t *testing.T) {
 	f := w.folder(t, "Instagram", store.FolderRules{Networks: []string{"instagram"}})
 	require.Equal(t, []string{"Bob"}, w.names(t, f), "Cy's Instagram chat is archived: the inbox does not show it")
 }
+
+var teamChat = store.ChatRef{Network: "telegram", ChatID: "-1"}
+
+func TestAGroupAddedByHandIsListedAndCountedLikeAPerson(t *testing.T) {
+	w := newFolderWorld(t)
+	f := w.folder(t, "Family", store.FolderRules{}, w.anna)
+	require.NoError(t, w.st.AddChatToFolder(ctx, f, teamChat))
+	require.Equal(t, []string{"Anna", "Team"}, w.names(t, f))
+	got := w.info(t, f)
+	require.Equal(t, 2, got.People)
+	require.Equal(t, 2, got.Unread, "Anna and the group")
+	require.NoError(t, w.st.Snooze(ctx, teamChat, 9_000_000_000_000))
+	got = w.info(t, f)
+	require.Equal(t, 2, got.People, "a snoozed group stays in the list")
+	require.Equal(t, 1, got.Unread, "and does not count")
+	require.NoError(t, w.st.RemoveChatFromFolder(ctx, f, teamChat))
+	require.Equal(t, []string{"Anna"}, w.names(t, f))
+}
+
+func TestAMutedOrRequestGroupFollowsTheSameRulesAsAPerson(t *testing.T) {
+	w := newFolderWorld(t)
+	told(t, w.r, "telegram",
+		Member{ChatID: "-1", Name: "Team", IsGroup: true, Unread: true, Muted: true, LastActivityMS: 40},
+		Member{ChatID: "-2", Name: "Club", IsGroup: true, Unread: true, Request: true, LastActivityMS: 41},
+		Member{ChatID: "-3", Name: "Old", IsGroup: true, Unread: true, Archived: true, LastActivityMS: 42})
+	f := w.folder(t, "G", store.FolderRules{})
+	for _, id := range []string{"-1", "-2", "-3"} {
+		require.NoError(t, w.st.AddChatToFolder(ctx, f, store.ChatRef{Network: "telegram", ChatID: id}))
+	}
+	require.Equal(t, []string{"Team"}, w.names(t, f), "a request and an archived chat are not in the list")
+	require.Equal(t, 1, w.info(t, f).MutedUnread)
+	require.Zero(t, w.info(t, f).Unread)
+	q := w.folder(t, "Quiet", store.FolderRules{ExcludeMuted: true})
+	require.NoError(t, w.st.AddChatToFolder(ctx, q, teamChat))
+	require.Empty(t, w.names(t, q))
+}
+
+func TestAGroupCanBeLeftOutOfARuleFolder(t *testing.T) {
+	w := newFolderWorld(t)
+	f := w.folder(t, "Groups", store.FolderRules{GroupsOnly: true})
+	require.Equal(t, []string{"Team"}, w.names(t, f))
+	require.NoError(t, w.st.RemoveChatFromFolder(ctx, f, teamChat))
+	require.Empty(t, w.names(t, f))
+	require.NoError(t, w.st.AddChatToFolder(ctx, f, teamChat))
+	require.Equal(t, []string{"Team"}, w.names(t, f))
+}
+
+func TestAChatThatIsLinkedLaterKeepsItsFolder(t *testing.T) {
+	w := newFolderWorld(t)
+	// The owner takes Fay's chat off her person: a row with no person that is not a group.
+	require.NoError(t, w.st.UnlinkChat(ctx, "whatsapp1", "w2"))
+	f := w.folder(t, "F", store.FolderRules{})
+	require.NoError(t, w.st.AddChatToFolder(ctx, f, store.ChatRef{Network: "whatsapp1", ChatID: "w2"}))
+	require.Equal(t, []string{"Fay"}, w.names(t, f))
+	p, err := w.st.LinkChat(ctx, "whatsapp1", "w2", false)
+	require.NoError(t, err)
+	require.Equal(t, []string{"Fay"}, w.names(t, f), "still in it, now as a person")
+	ms, err := w.st.FolderMembers(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []store.FolderMember{{FolderID: f, PersonID: p}}, ms)
+}
+
+func TestTheEngineAddsAGroupByChat(t *testing.T) {
+	e, _, _, _, _ := loggedInClock(t)
+	require.NoError(t, e.Registry().NetworkChanged(ctx, "telegram", []Member{{ChatID: "-1", Name: "Team", IsGroup: true, LastActivityMS: 5}}))
+	f, err := e.CreateFolder(ctx, "Family", "", store.FolderRules{})
+	require.NoError(t, err)
+	require.NoError(t, e.AddChatToFolder(ctx, f, store.ChatRef{Network: "telegram", ChatID: "-1"}))
+	rows, err := e.FolderPeople(ctx, f)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.NoError(t, e.RemoveChatFromFolder(ctx, f, store.ChatRef{Network: "telegram", ChatID: "-1"}))
+	rows, err = e.FolderPeople(ctx, f)
+	require.NoError(t, err)
+	require.Empty(t, rows)
+	require.ErrorIs(t, e.AddChatToFolder(ctx, 99, store.ChatRef{Network: "telegram", ChatID: "-1"}), store.ErrNoFolder)
+}
+
+func TestTheEngineRefusesAFolderNamedAll(t *testing.T) {
+	e, _, _, _, _ := loggedInClock(t)
+	_, err := e.CreateFolder(ctx, " ALL ", "", store.FolderRules{})
+	require.ErrorIs(t, err, store.ErrFolderReserved)
+	id, err := e.CreateFolder(ctx, "Work", "", store.FolderRules{})
+	require.NoError(t, err)
+	require.ErrorIs(t, e.RenameFolder(ctx, id, "all", ""), store.ErrFolderReserved)
+}
