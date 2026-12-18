@@ -256,9 +256,8 @@ func TestContentTheStoreLacksStays(t *testing.T) {
 	e.run(nil)
 	// The cache evicted the file, and a new install of the store lacks the old message.
 	must(t, os.Remove(path))
-	_, err := e.st.DB().Exec(ctx, "DELETE FROM um_backup_tomb")
-	must(t, err)
-	_, err = e.st.DB().Exec(ctx, "UPDATE um_media SET path = ''")
+	must(t, e.st.ClearTombstones(ctx, 1<<30))
+	_, err := e.st.DB().Exec(ctx, "UPDATE um_media SET path = ''")
 	must(t, err)
 	e.msg("m3", "c1", "newer", dec2026+2)
 	e.run(nil)
