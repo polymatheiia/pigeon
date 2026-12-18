@@ -130,7 +130,8 @@ class FakeEngineApi : EngineApi {
             )
         }
         stored.getValue(chatID).add(message)
-        stored.getValue(chatID).sortBy { it.getLong("timestampMS") }
+        // The engine's order: time, then ID.
+        stored.getValue(chatID).sortWith(compareBy<JSONObject> { it.getLong("timestampMS") }.thenBy { it.getString("id") })
     }
 
     /** A message arriving while the app runs. */
@@ -388,6 +389,9 @@ class FakeEngineApi : EngineApi {
         },
     ).toString()
 
+    /** The most messages one read gives: two here, fifty in the engine. */
+    @Volatile var pageSize = 2
+
     /** Pages of two, like the engine's pages of fifty. */
     @Synchronized
     override fun messages(chatID: String, beforeMS: Long, beforeID: String): String = JSONArray(
@@ -396,7 +400,7 @@ class FakeEngineApi : EngineApi {
                 beforeMS <= 0 || it.getLong("timestampMS") < beforeMS ||
                     (it.getLong("timestampMS") == beforeMS && beforeID.isNotEmpty() && it.getString("id") < beforeID)
             }
-            .takeLast(2)
+            .takeLast(pageSize)
             .map { JSONObject(it.toString()).put("actions", allowedFor(it)) },
     ).toString()
 
@@ -529,6 +533,8 @@ class FakeEngineApi : EngineApi {
         }
         if (changed) emit("read", chatID)
         checkNotHalted()
+        // The engine says so for a chat it does not have.
+        check(synchronized(this) { chatID in chats }) { "unknown chat" }
         synchronized(this) { markedRead.add(chatID) }
     }
 
@@ -611,14 +617,45 @@ class FakeEngineApi : EngineApi {
     val snoozes = linkedMapOf<Pair<String, String>, Snoozed>()
     var organiseFailure: String? = null
 
+    /** What the engine's search does to text and terms: case and accents do not matter. */
+    private fun fold(text: String) = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"), "").lowercase()
+
+    /** Every term begins a word of the text. */
+    private fun matches(terms: List<String>, text: String) = (" " + fold(text)).let { folded -> terms.all { folded.contains(" $it") } }
+
+    /** Chats by name and messages by text: what the engine finds in what it stores. Requests are not searched. */
+    private fun storedHits(terms: List<String>): List<SearchHit> {
+        val found = mutableListOf<SearchHit>()
+        for ((id, chat) in chats) {
+            if (chat.request) continue
+            val list = stored.getValue(id)
+            val last = list.lastOrNull()
+            if (matches(terms, chat.name)) {
+                found += SearchHit(ChatKey(network.ifEmpty { "messenger" }, id), chat.name, chat.isGroup, "", last?.getString("body") ?: "", last?.getLong("timestampMS") ?: 0, false)
+            }
+            for (m in list) {
+                val text = m.getString("body").ifEmpty { m.optJSONObject("media")?.optString("name") ?: "" }
+                val file = m.optJSONObject("media")?.optString("name") ?: ""
+                if (matches(terms, m.getString("body") + " " + file)) {
+                    found += SearchHit(ChatKey(network.ifEmpty { "messenger" }, id), chat.name, chat.isGroup, m.getString("id"), text, m.getLong("timestampMS"), m.getBoolean("fromMe"))
+                }
+            }
+        }
+        return found
+    }
+
     @Synchronized
     override fun searchAll(query: String): String {
         searchedAll.add(query)
         searchAllFailure?.let { error(it) }
-        val q = query.trim().lowercase()
+        val terms = fold(query).split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (terms.isEmpty()) return "[]"
+        // Scripted hits are for chats a test does not seed.
+        val scripted = searchHits.filter { hit -> matches(terms, hit.chatName) || matches(terms, hit.text) }
+        val all = (storedHits(terms) + scripted).distinctBy { it.key to it.messageID }
         return JSONArray(
-            searchHits.filter { q.isNotEmpty() && (it.chatName.lowercase().contains(q) || it.text.lowercase().contains(q)) }
-                .sortedByDescending { it.timestampMS }.map {
+            all.sortedWith(compareByDescending<SearchHit> { it.timestampMS }.thenBy { !it.isChat }).map {
                     JSONObject().put("kind", if (it.isChat) "chat" else "message").put("chatID", it.key.id)
                         .put("chatName", it.chatName).put("isGroup", it.isGroup).put("messageID", it.messageID)
                         .put("text", it.text).put("timestampMS", it.timestampMS).put("fromMe", it.fromMe)
@@ -630,6 +667,7 @@ class FakeEngineApi : EngineApi {
     override fun pin(network: String, chatID: String, pinned: Boolean) {
         organiseFailure?.let { error(it) }
         if (pinned) this.pinned.add(network to chatID) else this.pinned.remove(network to chatID)
+        emit("organise", chatID)
     }
 
     @Synchronized
@@ -637,12 +675,14 @@ class FakeEngineApi : EngineApi {
         organiseFailure?.let { error(it) }
         check(untilMS > nowMS) { "that time has already passed" }
         snoozes[network to chatID] = Snoozed(untilMS)
+        emit("organise", chatID)
     }
 
     @Synchronized
     override fun unsnooze(network: String, chatID: String) {
         organiseFailure?.let { error(it) }
         snoozes.remove(network to chatID)
+        emit("organise", chatID)
     }
 
     @Synchronized
@@ -689,10 +729,16 @@ class FakeEngineApi : EngineApi {
     @Synchronized
     override fun schedule(chatID: String, text: String, atMS: Long): String {
         scheduleFailure?.let { error(it) }
+        // The engine's rules: something to send, a time to come, and a chat that takes it.
+        check(text.isNotBlank()) { "there is nothing to send" }
+        check(atMS > nowMS) { "that time has already passed" }
+        val chat = chats[chatID] ?: error("unknown chat")
+        check(!chat.request) { "a message request cannot be scheduled" }
         val row = JSONObject().put("id", "s${++scheduledIDs}").put("network", network.ifEmpty { "messenger" })
             .put("chatID", chatID).put("body", text).put("sendAtMS", atMS).put("state", "scheduled").put("detail", "")
             .put("notified", false)
         scheduledRows.add(row)
+        emit("scheduled", chatID)
         return row.toString()
     }
 
@@ -704,17 +750,22 @@ class FakeEngineApi : EngineApi {
 
     @Synchronized
     override fun editScheduled(id: String, text: String) {
+        check(text.isNotBlank()) { "there is nothing to send" }
         row(id).put("body", text)
+        emit("scheduled", "")
     }
 
     @Synchronized
     override fun moveScheduled(id: String, atMS: Long) {
+        check(atMS > nowMS) { "that time has already passed" }
         row(id).put("sendAtMS", atMS).put("state", "scheduled").put("detail", "").put("notified", false)
+        emit("scheduled", "")
     }
 
     @Synchronized
     override fun cancelScheduled(id: String) {
         scheduledRows.remove(row(id))
+        emit("scheduled", "")
     }
 
     /** When set, sending a scheduled message now fails with this. */
@@ -724,9 +775,25 @@ class FakeEngineApi : EngineApi {
     override fun sendScheduledNow(id: String): String {
         sendNowError?.let { error(it) }
         val row = row(id)
+        val messageID = deliverScheduled(row)
+        emit("scheduled", row.getString("chatID"))
+        return messageID
+    }
+
+    /** Sends a scheduled message to its chat as any send, and forgets it; a chat that is gone fails it. */
+    private fun deliverScheduled(row: JSONObject): String {
+        val chatID = row.getString("chatID")
+        if (chatID !in chats) {
+            row.put("state", "failed").put("detail", "unknown chat")
+            error("unknown chat")
+        }
         scheduledRows.remove(row)
         scheduledSent.add(row.getString("body"))
-        return "sent-$id"
+        sent.add(row.getString("body"))
+        val id = "sent-${sent.size}"
+        add(chatID, id, row.getString("body"), System.currentTimeMillis(), fromMe = true, status = "sent")
+        emit("message", chatID)
+        return id
     }
 
     /** Sends the ones due, and only those still waiting for their time. */
@@ -734,8 +801,7 @@ class FakeEngineApi : EngineApi {
     override fun runDue() {
         runDueCalls++
         for (row in scheduledRows.filter { it.getString("state") == "scheduled" && it.getLong("sendAtMS") <= nowMS }) {
-            scheduledRows.remove(row)
-            scheduledSent.add(row.getString("body"))
+            runCatching { deliverScheduled(row) }
         }
     }
 

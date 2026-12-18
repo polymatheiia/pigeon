@@ -195,7 +195,8 @@ class FakeSource(override val network: String = "fake", override val label: Stri
     private fun add(chatID: String, message: Message) {
         val messages = stored.getValue(chatID)
         messages.add(message)
-        messages.sortBy { it.timestampMS }
+        // An engine's order: time, then ID.
+        messages.sortWith(compareBy<Message> { it.timestampMS }.thenBy { it.id })
         val last = messages.last()
         change(chatID) { it.copy(preview = last.body, lastActivityMS = last.timestampMS) }
     }
@@ -421,13 +422,30 @@ class FakeSource(override val network: String = "fake", override val label: Stri
     var messageSearchError: String? = null
     val messageSearches = mutableListOf<String>()
 
+    /** What the engine's search does to text: case and accents do not matter. */
+    private fun fold(text: String) = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"), "").lowercase()
+
+    /** Every term begins a word of the text. */
+    private fun matches(terms: List<String>, text: String) = (" " + fold(text)).let { folded -> terms.all { folded.contains(" $it") } }
+
     @Synchronized
     override fun searchMessages(query: String): List<SearchHit> {
         messageSearches.add(query)
         messageSearchError?.let { error(it) }
-        val q = query.trim().lowercase()
-        return hits.filter { q.isNotEmpty() && (it.chatName.lowercase().contains(q) || it.text.lowercase().contains(q)) }
-            .sortedByDescending { it.timestampMS }
+        val terms = fold(query).split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (terms.isEmpty()) return emptyList()
+        // What the network stores: chats by name and messages by text, requests not searched. `hits` are scripted extras.
+        val stock = entries.values.filter { !it.request }.flatMap { chat ->
+            val own = stored[chat.key.id].orEmpty()
+            val chatHit = if (matches(terms, chat.name)) {
+                listOf(SearchHit(chat.key, chat.name, chat.isGroup, "", own.lastOrNull()?.body ?: "", own.lastOrNull()?.timestampMS ?: 0, false))
+            } else emptyList()
+            chatHit + own.filter { matches(terms, it.body) }.map { SearchHit(chat.key, chat.name, chat.isGroup, it.id, it.body, it.timestampMS, it.fromMe) }
+        }
+        val scripted = hits.filter { matches(terms, it.chatName) || matches(terms, it.text) }
+        return (stock + scripted).distinctBy { it.key to it.messageID }
+            .sortedWith(compareByDescending<SearchHit> { it.timestampMS }.thenBy { !it.isChat })
     }
 
     override val schedules get() = true
@@ -438,9 +456,17 @@ class FakeSource(override val network: String = "fake", override val label: Stri
         private set
     private var scheduledIDs = 0
 
+    /** The network's clock for scheduled messages. */
+    @Volatile var nowMS = System.currentTimeMillis()
+
     @Synchronized
     override fun schedule(chatID: String, text: String, atMS: Long): ScheduledMessage {
         scheduleError?.let { error(it) }
+        // The engine's rules: something to send, a time to come, and a chat that takes it.
+        check(text.isNotBlank()) { "there is nothing to send" }
+        check(atMS > nowMS) { "that time has already passed" }
+        val chat = entries[chatID] ?: error("unknown chat")
+        check(!chat.request) { "a message request cannot be scheduled" }
         return ScheduledMessage(ChatKey(network, chatID), "$network-s${++scheduledIDs}", text, atMS, ScheduleState.SCHEDULED)
             .also { scheduledList.add(it) }
     }
@@ -455,8 +481,15 @@ class FakeSource(override val network: String = "fake", override val label: Stri
         scheduledList[i] = edit(scheduledList[i])
     }
 
-    override fun editScheduled(id: String, text: String) = changeScheduled(id) { it.copy(body = text) }
-    override fun moveScheduled(id: String, atMS: Long) = changeScheduled(id) { it.copy(sendAtMS = atMS, state = ScheduleState.SCHEDULED, detail = "") }
+    override fun editScheduled(id: String, text: String) {
+        check(text.isNotBlank()) { "there is nothing to send" }
+        changeScheduled(id) { it.copy(body = text) }
+    }
+
+    override fun moveScheduled(id: String, atMS: Long) {
+        check(atMS > nowMS) { "that time has already passed" }
+        changeScheduled(id) { it.copy(sendAtMS = atMS, state = ScheduleState.SCHEDULED, detail = "") }
+    }
 
     @Synchronized
     override fun cancelScheduled(id: String) {
@@ -465,15 +498,27 @@ class FakeSource(override val network: String = "fake", override val label: Stri
 
     @Synchronized
     override fun sendScheduledNow(id: String): String {
-        val message = scheduledList.first { it.id == id }
+        val message = scheduledList.firstOrNull { it.id == id } ?: error("no such scheduled message")
+        return deliverScheduled(message)
+    }
+
+    /** Sends it to its chat as any send, and forgets it. */
+    private fun deliverScheduled(message: ScheduledMessage): String {
         scheduledList.remove(message)
         scheduledSent.add(message.key.id to message.body)
-        return "sent-$id"
+        sent.add(message.key.id to message.body)
+        val id = "sent-${sent.size}"
+        add(message.key.id, Message(id, "", message.body, "sent", System.currentTimeMillis(), true))
+        announce("message", message.key.id, id)
+        return id
     }
 
     @Synchronized
     override fun runDue() {
         runDueCalls++
+        for (message in scheduledList.filter { it.state == ScheduleState.SCHEDULED && it.sendAtMS <= nowMS }) {
+            runCatching { deliverScheduled(message) }
+        }
     }
 
     /** What waits for the owner, until told about. */
@@ -489,5 +534,8 @@ class FakeSource(override val network: String = "fake", override val label: Stri
     }
 
     @Volatile var nextDue = 0L
-    override fun nextDueMS() = nextDue
+
+    /** A test may script it; otherwise the soonest scheduled message that waits for its time. */
+    @Synchronized
+    override fun nextDueMS() = nextDue.takeIf { it != 0L } ?: scheduledList.filter { it.state == ScheduleState.SCHEDULED }.minOfOrNull { it.sendAtMS } ?: 0
 }

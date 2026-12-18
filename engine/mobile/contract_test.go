@@ -238,6 +238,7 @@ func TestContractSearchFindsChatsByNameAndMessagesByTextNewestFirst(t *testing.T
 	bob := w.chat("bob", fakenet.ChatSpec{})
 	req := w.chat("hello stranger", fakenet.ChatSpec{Request: true})
 	w.say("bob", "b1", "Hello there", 5_000, false)
+	w.say("bob", "b2", "Caf\u00e9 au lait", 1_500, false)
 	w.say("hello anna", "a1", "see you", 2_000, true)
 	w.say("hello stranger", "r1", "hello hello", 9_000, false)
 
@@ -266,6 +267,8 @@ func TestContractSearchFindsChatsByNameAndMessagesByTextNewestFirst(t *testing.T
 	require.Empty(t, search("ere"))
 	require.Len(t, search("hello there"), 1)
 	require.Empty(t, search("hello zzz"))
+	require.Len(t, search("CAFE"), 1, "accents do not matter")
+	require.Len(t, search("caf\u00e9"), 1)
 	require.Equal(t, []object{}, search("   "))
 	require.Equal(t, []object{}, search(""))
 	require.Equal(t, []object{}, search("zzz"))
