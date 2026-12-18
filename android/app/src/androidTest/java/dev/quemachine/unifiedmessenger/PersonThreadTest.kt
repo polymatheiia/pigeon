@@ -48,6 +48,20 @@ class PersonThreadTest {
     }
 
     @Test
+    fun aChatWithNothingShownIsReadFromTheMillisecondTheThreadStartsAt() {
+        val (source, inbox) = twoChats()
+        source.addStored("a", "z7", "seven", 20)
+        // Chat b has messages stamped in the very millisecond of the oldest shown message, and numbered like
+        // it in no way: the first is before it in the thread, the second after.
+        source.addStored("b", "b0", "zero", 10)
+        source.addStored("b", "b1", "one", 20)
+        source.addStored("b", "zz", "late", 20)
+        val shown = listOf(Message("z7", "Carol", "seven", "", 20, false, chat = a))
+        val older = PersonThread.page(inbox, listOf(a, b), shown, setOf(a, b))
+        assertEquals(listOf("b0", "b1"), older.messages.map { it.id })
+    }
+
+    @Test
     fun aMessageOfTheSameMillisecondAsTheOldestShownIsStillReached() {
         val (source, inbox) = twoChats()
         source.addStored("a", "a3", "three", 20)

@@ -18,10 +18,19 @@ internal object PersonThread {
     fun page(inbox: Inbox, chats: List<ChatKey>, shown: List<Message>, atStart: Set<ChatKey>): Page {
         val beforeMS = shown.minOfOrNull { it.timestampMS } ?: 0
         val pages = chats.associateWith { chat ->
-            // A chat with nothing shown yet is read from the time the thread starts at.
             val cursor = shown.filter { it.chat == chat }.minWithOrNull(order)
-            val (ms, id) = cursor?.let { it.timestampMS to it.id } ?: (beforeMS to "")
-            inbox.source(chat.network).messages(chat.id, ms, id).map { it.copy(chat = chat) }
+            if (cursor != null) {
+                inbox.source(chat.network).messages(chat.id, cursor.timestampMS, cursor.id).map { it.copy(chat = chat) }
+            } else if (beforeMS > 0) {
+                // A chat with nothing shown yet has no ID to page from, and an ID of another chat is not one of its own:
+                // it is read up to and including the millisecond the thread starts at, and what is not before the oldest
+                // shown message in the thread's order is dropped, so that none stamped alike with it is skipped.
+                val first = shown.minWith(order)
+                inbox.source(chat.network).messages(chat.id, beforeMS + 1, "")
+                    .filter { order.compare(it, first) < 0 }.map { it.copy(chat = chat) }
+            } else {
+                inbox.source(chat.network).messages(chat.id, 0, "").map { it.copy(chat = chat) }
+            }
         }
         val behind = if (beforeMS > 0) chats.filter { pages.getValue(it).isEmpty() && it !in atStart } else emptyList()
         if (behind.isNotEmpty()) return Page(emptyList(), behind)
