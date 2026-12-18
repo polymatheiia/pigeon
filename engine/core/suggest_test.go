@@ -1,7 +1,9 @@
 package core
 
 import (
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -144,4 +146,20 @@ func TestPhoneSuggestionsComeBeforeNameSuggestions(t *testing.T) {
 	got := suggestions(t, e, n1, n2, p1, p2)
 	require.Len(t, got, 2)
 	require.Equal(t, []string{"phone", "name"}, []string{got[0].Reason, got[1].Reason})
+}
+
+func TestSuggestingAmongThousandsOfChatsDoesNotCompareEveryPair(t *testing.T) {
+	var members []Member
+	links := map[store.ChatRef]int64{}
+	for i := range 3000 {
+		for n, network := range []string{"telegram", "whatsapp1"} {
+			m := Member{Network: network, ChatID: fmt.Sprintf("%s-%d", network, i),
+				Name: fmt.Sprintf("Zoë Número %d%s", i, network), Phone: fmt.Sprintf("+48 %d", 600000+n*100000+i)}
+			members = append(members, m)
+			links[m.ref()] = int64(len(members))
+		}
+	}
+	start := time.Now()
+	require.Empty(t, suggest(members, links, nil))
+	require.Less(t, time.Since(start), time.Second)
 }
