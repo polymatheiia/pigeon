@@ -25,3 +25,16 @@ Which one?
   reply goes to. Chosen by me: when every network of the person has stopped, the thread keeps the engine's default and shows no
   send box. The halt banner still names only the thread's own network. Is that the banner you want for a person?
 - Item 17 (Q#8): `Store.MarkEdited` is no longer used by the engine (only by tests); delete it, or keep it?
+
+## Batch 3 notes
+
+- Item 19 (Go#7): skipped. The claim is mostly wrong: the `GetPartByMXID` query runs only for the owner's own text messages that are
+  still inside the edit age limit (15 minutes) on a network with an edit count limit, so a page has a few of them, not one per
+  message. mautrix has no query of several parts by event id, so a batch would need raw SQL on the bridge's tables.
+- Item 20 (Go#9): the indexes are a new store migration (`12-indexes.sql`, v12). No column or backup format changes; old
+  databases get them on upgrade.
+- Item 21 (And#12, #13): skipped. The five `chats()` sweeps and the reload of person rows per event are what the inbox snapshot plan
+  (candidates 2+5) replaces; a local patch in `Notifier.look` would be thrown away there and touches what the notification shows.
+  `atStartChats` forgetting between screens means a thread asks each network for older messages again when opened: keeping it
+  would change how often a network is asked, so it was left alone (the Meta pacing rules apply). Say if you want it kept per
+  process, with the pacing rules checked.
