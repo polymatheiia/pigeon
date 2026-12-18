@@ -362,3 +362,28 @@ func TestFailedRestoreKeepsTheFilesOfMessagesItWouldHaveUnsent(t *testing.T) {
 		t.Fatalf("a failed restore took the file of a message that is still there: %v", err)
 	}
 }
+
+func TestRestoredFileIsFoundBySearchAndAnUnsentMessageIsNotThePreview(t *testing.T) {
+	e := newEnv(t)
+	e.chat("c1", "Anna")
+	e.msg("m1", "c1", "hello", dec2026+5)
+	e.file("m2", "c1", "PHOTO-CONTENT", dec2026+1)
+	e.msg("m3", "c1", "taken back", jan2026)
+	_, _, err := e.st.MarkUnsent(ctx, "m3")
+	must(t, err)
+	e.run(nil)
+
+	g := newTarget(t)
+	_, err = g.restore(t, e, "correct horse", false)
+	must(t, err)
+	hits, err := g.st.Search(ctx, "pic", 10)
+	must(t, err)
+	if len(hits) == 0 {
+		t.Fatal("a restored file is not found by its name")
+	}
+	chat, _, _ := g.st.Chat(ctx, "c1")
+	live, _, _ := e.st.Chat(ctx, "c1")
+	if chat.Preview != "hello" || live.Preview != "hello" {
+		t.Fatalf("preview %q, the live store shows %q", chat.Preview, live.Preview)
+	}
+}
