@@ -148,6 +148,13 @@ class ThreadActivity : Screen<ThreadState>() {
         findViewById<View>(R.id.mic).setOnClickListener { startRecording() }
         findViewById<View>(R.id.record_stop).setOnClickListener { finishRecording() }
         findViewById<View>(R.id.record_cancel).setOnClickListener { discardRecording() }
+        if (state != null) {
+            editing = state.getBundle(EDITING)?.let(::messageOf)
+            replyTo = state.getBundle(REPLYING)?.let(::messageOf)
+            state.getString(TARGET_NETWORK)?.let { target = ChatKey(it, state.getString(TARGET_ID).orEmpty()) }
+            chosen = state.getBoolean(CHOSEN)
+            showAction()
+        }
         updateControls()
         findViewById<View>(R.id.more).setOnClickListener { showMenu() }
         findViewById<View>(R.id.target).apply {
@@ -233,7 +240,28 @@ class ThreadActivity : Screen<ThreadState>() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         camera?.let { outState.putString(CAMERA, it.path) }
+        // What the next send is: an edit sent as a new message would be a duplicate.
+        editing?.let { outState.putBundle(EDITING, it.toBundle()) }
+        replyTo?.let { outState.putBundle(REPLYING, it.toBundle()) }
+        target?.let { outState.putString(TARGET_NETWORK, it.network); outState.putString(TARGET_ID, it.id) }
+        outState.putBoolean(CHOSEN, chosen)
     }
+
+    /** Enough of a message to name it and to send an action to it. */
+    private fun Message.toBundle() = Bundle().apply {
+        putString("id", id)
+        putString("senderName", senderName)
+        putString("body", body)
+        putLong("timestampMS", timestampMS)
+        putBoolean("fromMe", fromMe)
+        chat?.let { putString("network", it.network); putString("chatID", it.id) }
+    }
+
+    private fun messageOf(bundle: Bundle) = Message(
+        bundle.getString("id").orEmpty(), bundle.getString("senderName").orEmpty(), bundle.getString("body").orEmpty(), "",
+        bundle.getLong("timestampMS"), bundle.getBoolean("fromMe"),
+        chat = bundle.getString("network")?.let { ChatKey(it, bundle.getString("chatID").orEmpty()) },
+    )
 
     override fun onStop() {
         media.stopPlayback()
@@ -386,6 +414,10 @@ class ThreadActivity : Screen<ThreadState>() {
             val index = shown.indexOfFirst { it.id == focusID }
             if (index >= 0) list.post { list.setSelection(index) }
             focusID = ""
+            focusMS = 0
+            // A rotation would open the thread at the message again.
+            intent.removeExtra(FOCUS_ID)
+            intent.removeExtra(FOCUS_MS)
         }
         val request = chat?.request == true
         canSend = halted == "" && !request && (person == 0L || target != null)
@@ -1022,6 +1054,11 @@ class ThreadActivity : Screen<ThreadState>() {
         private const val PERSON = "person"
         private const val NAME = "name"
         private const val CAMERA = "camera"
+        private const val EDITING = "editing"
+        private const val REPLYING = "replying"
+        private const val TARGET_NETWORK = "targetNetwork"
+        private const val TARGET_ID = "targetID"
+        private const val CHOSEN = "chosen"
         private const val MAX_FOCUS_PAGES = 400
         private const val REQUEST_GALLERY = 4101
         private const val REQUEST_FILE = 4102
