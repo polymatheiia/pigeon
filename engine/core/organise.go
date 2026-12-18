@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"time"
 
 	"unifiedmessenger/engine/localmatrix"
 	"unifiedmessenger/engine/store"
@@ -97,6 +98,10 @@ func (e *Engine) Reminded(ctx context.Context, chat store.ChatRef) error {
 	return e.st.MarkReminded(ctx, chat)
 }
 
+// dueBackoff is how long the alarm waits when something due could not be done
+// yet, such as a message that waits for the network.
+const dueBackoff = 30 * time.Second
+
 // NextDueMS is when the next snooze ends or scheduled message is due, for the
 // alarm that wakes the app.
 func (e *Engine) NextDueMS(ctx context.Context) (ms int64, found bool, err error) {
@@ -110,10 +115,15 @@ func (e *Engine) NextDueMS(ctx context.Context) (ms int64, found bool, err error
 	}
 	switch {
 	case foundSnooze && foundScheduled:
-		return min(snooze, scheduled), true, nil
+		ms, found = min(snooze, scheduled), true
 	case foundSnooze:
-		return snooze, true, nil
+		ms, found = snooze, true
 	default:
-		return scheduled, foundScheduled, nil
+		ms, found = scheduled, foundScheduled
 	}
+	// Something due that is still here waits for the network: asking again at once would make a loop.
+	if now := e.now(); found && ms <= now.UnixMilli() {
+		ms = now.Add(dueBackoff).UnixMilli()
+	}
+	return ms, found, nil
 }

@@ -358,3 +358,29 @@ func TestNextDueCountsScheduledMessages(t *testing.T) {
 	require.True(t, found)
 	require.Equal(t, c.MS()+30_000, next)
 }
+
+func TestNextDueNeverNamesThePastWhileADueMessageWaitsForTheNetwork(t *testing.T) {
+	e, net, _, c, _ := loggedInClock(t)
+	chatID := scheduledChat(t, e, net, "c1")
+	schedule(t, e, chatID, "wait", c.MS()+1000)
+	c.Advance(time.Minute)
+	e.mu.Lock()
+	e.started = make(chan struct{})
+	e.mu.Unlock()
+	require.NoError(t, e.RunDue(ctx))
+	require.Equal(t, store.StateScheduled, one(t, e).State, "still waiting")
+	next, found, err := e.NextDueMS(ctx)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Greater(t, next, c.MS(), "an alarm in the past would fire at once, again and again")
+	require.LessOrEqual(t, next, c.MS()+dueBackoff.Milliseconds())
+}
+
+func TestNextDueKeepsATimeThatIsStillAhead(t *testing.T) {
+	e, net, _, c, _ := loggedInClock(t)
+	chatID := scheduledChat(t, e, net, "c1")
+	schedule(t, e, chatID, "soon", c.MS()+5000)
+	next, _, err := e.NextDueMS(ctx)
+	require.NoError(t, err)
+	require.Equal(t, c.MS()+5000, next)
+}
