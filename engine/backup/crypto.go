@@ -11,7 +11,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 
 	"golang.org/x/crypto/argon2"
@@ -311,5 +310,3 @@ func (k *Keys) openBytes(sealed []byte, name string) ([]byte, error) {
 	}
 	return out.Bytes(), nil
 }
-
-var _ = fmt.Sprint
