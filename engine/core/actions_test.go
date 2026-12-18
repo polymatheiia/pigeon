@@ -385,3 +385,15 @@ func TestAnAnswerThatNeverComesIsNotSure(t *testing.T) {
 	require.Error(t, err)
 	require.Equal(t, "x", byID(t, e, chatID, sent).Body)
 }
+
+func TestTheTimeLimitOfAnEditFollowsTheEnginesClock(t *testing.T) {
+	e, net, _, c, _ := loggedInClock(t)
+	net.Deliver("c1", "m1", "bob", "hi")
+	chatID := onlyChat(t, e).ID
+	sent := sendText(t, e, chatID, "old")
+	// The message is stamped with the real time; the engine's clock is a moment later, then 16 minutes later.
+	c.Advance(time.Since(c.Now()) + time.Minute)
+	require.True(t, byID(t, e, chatID, sent).Actions.Edit)
+	c.Advance(16 * time.Minute)
+	require.False(t, byID(t, e, chatID, sent).Actions.Edit)
+}
