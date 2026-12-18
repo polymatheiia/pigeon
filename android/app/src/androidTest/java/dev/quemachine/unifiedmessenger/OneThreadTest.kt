@@ -449,6 +449,26 @@ class OneThreadTest {
     }
 
     @Test
+    fun aReplyDoesNotReadAChatOfThePersonWhoseNewMessageItHasNotSeen() {
+        link()
+        openEngine()
+        manager.cancelAll()
+        SystemClock.sleep(500)
+        other.deliver("f1", "f-m2", "hello from Fake", 4000)
+        fake.deliver("c1", "m2", "hello from Messenger", 5000)
+        eventually { assertEquals(2, posted().single().notification.extras.getParcelableArray(Notification.EXTRA_MESSAGES)!!.size) }
+        val first = posted().single().notification
+        // While the reply goes out, Messenger gets one more that nobody has seen.
+        other.whileSending = { fake.deliver("c1", "m3", "not seen yet", 6000) }
+
+        reply(first, "ok")
+        eventually { assertEquals(listOf("f1" to "ok"), other.sent) }
+        eventually { assertEquals(listOf("f1"), other.markedRead) }
+        SystemClock.sleep(500)
+        assertEquals(emptyList<String>(), fake.markedRead)
+    }
+
+    @Test
     fun aMutedNetworkStaysSilentWhileTheOthersNotify() {
         other.addChat("f1", "Anna", muted = true)
         other.addStored("f1", "f-m1", "running late", 3000)
