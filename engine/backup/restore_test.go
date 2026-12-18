@@ -318,3 +318,47 @@ func TestTwoStoresShareOneFolder(t *testing.T) {
 }
 
 func (e *env) now() time.Time { return e.clock }
+
+func TestFailedRestoreKeepsTheFilesOfMessagesItWouldHaveUnsent(t *testing.T) {
+	e := newEnv(t)
+	e.chat("c1", "Anna")
+	e.chat("c2", "Anna too")
+	e.msg("m1", "c1", "hello", dec2026)
+	e.file("m2", "c1", "PHOTO-CONTENT", dec2026+1)
+	// One person with two chats, so that the restore has a link to make after the messages.
+	_, err := e.st.LinkChat(ctx, "messenger", "c1", false)
+	must(t, err)
+	_, err = e.st.LinkChat(ctx, "messenger", "c2", false)
+	must(t, err)
+	var anna int64
+	must(t, e.st.DB().QueryRow(ctx, "SELECT person_id FROM um_person_chat WHERE chat_id = 'c1'").Scan(&anna))
+	_, err = e.st.DB().Exec(ctx, "UPDATE um_person_chat SET person_id = $1 WHERE chat_id = 'c2'", anna)
+	must(t, err)
+	_, err = e.st.DB().Exec(ctx, "DELETE FROM um_person WHERE id <> $1", anna)
+	must(t, err)
+	_, _, err = e.st.MarkUnsent(ctx, "m2")
+	must(t, err)
+	e.run(nil)
+
+	g := newTarget(t)
+	must(t, g.st.UpsertChat(ctx, store.Chat{ID: "c1", Name: "Anna", Network: "messenger", AccountID: "me"}))
+	live := filepath.Join(g.media, "live-m2")
+	must(t, os.WriteFile(live, []byte("PHOTO-CONTENT"), 0o600))
+	_, err = g.st.UpsertMessage(ctx, store.Message{ID: "m2", ChatID: "c1", Status: "sent", TimestampMS: dec2026 + 1,
+		Media: &store.Media{Kind: "photo", Name: "pic.jpg", MIME: "image/jpeg", Size: 13, Path: live}})
+	must(t, err)
+	// The restore fails when it makes the person, after it has unsent the message.
+	_, err = g.st.DB().Exec(ctx, "CREATE TRIGGER no_person BEFORE INSERT ON um_person BEGIN SELECT RAISE(ABORT, 'no'); END")
+	must(t, err)
+
+	_, err = g.restore(t, e, "correct horse", true)
+	if err == nil {
+		t.Fatal("the restore was meant to fail")
+	}
+	if m, _, _ := g.st.Message(ctx, "m2"); m.Unsent {
+		t.Fatal("the failed restore was not rolled back")
+	}
+	if _, err := os.Stat(live); err != nil {
+		t.Fatalf("a failed restore took the file of a message that is still there: %v", err)
+	}
+}
