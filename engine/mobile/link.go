@@ -36,20 +36,6 @@ func (s *Session) SplitChat(network, chatID string) error {
 	return s.engine.SplitChat(context.Background(), store.ChatRef{Network: network, ChatID: chatID})
 }
 
-// PersonMessages returns a page of a person's merged thread as JSON, oldest
-// first: {"messages": [...], "behind": [chat IDs that must load older messages
-// before the thread goes further back]}. A zero beforeMS means the newest page.
-func (s *Session) PersonMessages(personID, beforeMS int64, beforeID string) (string, error) {
-	page, err := s.engine.PersonMessages(context.Background(), personID, beforeMS, beforeID)
-	page.Messages, page.Behind = list(page.Messages), list(page.Behind)
-	return toJSON(page, err)
-}
-
-// MarkPersonRead marks every chat of the person read and tells each network.
-func (s *Session) MarkPersonRead(personID int64) error {
-	return s.engine.MarkPersonRead(context.Background(), personID)
-}
-
 // People returns the inbox as JSON, one row per person, newest first. external
 // is a JSON array of the chats of every network but Messenger: network, chatID,
 // name, preview, lastActivityMS, unread, muted, request, isGroup, archived,

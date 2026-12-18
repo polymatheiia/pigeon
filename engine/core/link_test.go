@@ -50,13 +50,6 @@ func personOf(t *testing.T, e *Engine, c store.Chat) int64 {
 	return id
 }
 
-func thread(t *testing.T, e *Engine, person int64) store.ThreadPage {
-	t.Helper()
-	page, err := e.PersonMessages(ctx, person, 0, "")
-	require.NoError(t, err)
-	return page
-}
-
 func TestLinkedChatsShowOneThreadAndStayTwoChats(t *testing.T) {
 	e, net, c := twoDirectChats(t)
 	net.Deliver("anna", "m2", "them", "second")
@@ -65,12 +58,6 @@ func TestLinkedChatsShowOneThreadAndStayTwoChats(t *testing.T) {
 
 	person := personOf(t, e, c["anna"])
 	require.Equal(t, person, personOf(t, e, c["anna2"]))
-	var bodies []string
-	for _, m := range thread(t, e, person).Messages {
-		bodies = append(bodies, m.Body)
-	}
-	require.Subset(t, bodies, []string{"hi from anna", "hi from anna2", "second"})
-	require.Len(t, bodies, len(messages(t, e, c["anna"].ID))+len(messages(t, e, c["anna2"].ID)))
 	require.Len(t, messages(t, e, c["anna"].ID), 4, "each chat still has its own messages")
 	chats, err := e.Chats(ctx)
 	require.NoError(t, err)
@@ -139,51 +126,6 @@ func TestSplitChatLosesNoMessage(t *testing.T) {
 	require.NoError(t, e.LinkChats(ctx, ref(c["anna"]), ref(c["anna2"])))
 	require.NoError(t, e.SplitChat(ctx, ref(c["anna2"])))
 	require.NotEqual(t, personOf(t, e, c["anna"]), personOf(t, e, c["anna2"]))
-	require.Len(t, thread(t, e, personOf(t, e, c["anna"])).Messages, 1)
-	require.Len(t, thread(t, e, personOf(t, e, c["anna2"])).Messages, 1)
+	require.Len(t, messages(t, e, c["anna"].ID), 1)
 	require.Len(t, messages(t, e, c["anna2"].ID), 1)
-}
-
-func TestMarkPersonReadReadsEveryChatAndTellsEachNetwork(t *testing.T) {
-	e, net, c := twoDirectChats(t)
-	require.NoError(t, e.LinkChats(ctx, ref(c["anna"]), ref(c["anna2"])))
-	require.NoError(t, e.MarkPersonRead(ctx, personOf(t, e, c["anna"])))
-	require.ElementsMatch(t, []string{"m-anna", "m-anna2"}, net.ReadReceipts())
-	chats, err := e.Chats(ctx)
-	require.NoError(t, err)
-	for _, chat := range chats {
-		require.False(t, chat.Unread, chat.Name)
-	}
-}
-
-func TestMarkPersonReadLeavesOtherPeopleUnread(t *testing.T) {
-	e, net, c := twoDirectChats(t)
-	require.NoError(t, e.MarkPersonRead(ctx, personOf(t, e, c["anna"])))
-	require.Equal(t, []string{"m-anna"}, net.ReadReceipts())
-	chats, err := e.Chats(ctx)
-	require.NoError(t, err)
-	for _, chat := range chats {
-		require.Equal(t, chat.Name == "anna2", chat.Unread, chat.Name)
-	}
-}
-
-func TestThreadWaitsForAChatThatCanLoadOlder(t *testing.T) {
-	e, net, c := twoDirectChats(t)
-	require.NoError(t, e.LinkChats(ctx, ref(c["anna"]), ref(c["anna2"])))
-	person := personOf(t, e, c["anna"])
-
-	// anna2 wrote last, so its oldest message is the newer of the two. Nothing
-	// older than it shows until it has loaded.
-	page := thread(t, e, person)
-	require.Equal(t, []string{c["anna2"].ID}, page.Behind)
-	require.Len(t, page.Messages, 1)
-	require.Equal(t, c["anna2"].ID, page.Messages[0].ChatID)
-
-	loadAllHistory(t, e, net, c["anna2"])
-	page = thread(t, e, person)
-	require.Equal(t, []string{c["anna"].ID}, page.Behind, "now anna is the one behind")
-	loadAllHistory(t, e, net, c["anna"])
-	page = thread(t, e, person)
-	require.Empty(t, page.Behind)
-	require.Len(t, page.Messages, len(messages(t, e, c["anna"].ID))+len(messages(t, e, c["anna2"].ID)))
 }

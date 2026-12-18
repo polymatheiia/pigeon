@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 
 	"unifiedmessenger/engine/store"
 )
@@ -69,57 +68,4 @@ func (e *Engine) LinkChats(ctx context.Context, a, b store.ChatRef) error {
 func (e *Engine) SplitChat(ctx context.Context, chat store.ChatRef) error {
 	_, err := e.st.SplitChat(ctx, chat.Network, chat.ChatID)
 	return err
-}
-
-// PersonMessages returns a page of a person's thread, merged from all their
-// chats, before the message with time beforeMS and ID beforeID (zero or less
-// for the newest page), oldest first. Behind names the chats that have to load
-// older messages (LoadOlder) before the thread can go further back. While the
-// connection is down no chat counts as able to load.
-func (e *Engine) PersonMessages(ctx context.Context, personID, beforeMS int64, beforeID string) (store.ThreadPage, error) {
-	if beforeMS <= 0 {
-		beforeMS = math.MaxInt64
-	}
-	chats, err := e.st.PersonChats(ctx, personID)
-	if err != nil {
-		return store.ThreadPage{}, err
-	}
-	var loadable []string
-	for _, c := range chats {
-		if store.Local(c.Network) && e.canLoadOlder(ctx, c.ChatID) {
-			loadable = append(loadable, c.ChatID)
-		}
-	}
-	page, err := e.st.PersonMessages(ctx, personID, beforeMS, beforeID, pageSize, loadable)
-	if err != nil {
-		return store.ThreadPage{}, err
-	}
-	page.Messages, err = e.annotate(ctx, page.Messages)
-	return page, err
-}
-
-// canLoadOlder says whether the network may still have older messages of a chat.
-func (e *Engine) canLoadOlder(ctx context.Context, chatID string) bool {
-	portal, err := e.portal(ctx, chatID)
-	if err != nil {
-		return false
-	}
-	task, err := portal.Bridge.DB.BackfillTask.GetNextForPortal(ctx, portal.PortalKey, true)
-	return err == nil && (task == nil || !task.IsDone)
-}
-
-// MarkPersonRead marks every chat of a person that the thread shows as read,
-// and tells each network. A chat that fails does not stop the others.
-func (e *Engine) MarkPersonRead(ctx context.Context, personID int64) error {
-	chats, err := e.st.PersonChats(ctx, personID)
-	if err != nil {
-		return err
-	}
-	var errs []error
-	for _, c := range chats {
-		if store.Local(c.Network) {
-			errs = append(errs, e.MarkRead(ctx, c.ChatID))
-		}
-	}
-	return errors.Join(errs...)
 }
