@@ -222,7 +222,7 @@ class MessengerSource(override val api: EngineApi) : Source, EngineBacked {
  * All networks as one list. [registry] is the engine that keeps what the owner pinned and snoozed, for every
  * network: Messenger's. Without it nothing is pinned or snoozed.
  */
-class Inbox(val sources: List<Source>, private val registry: EngineApi? = null) {
+class Inbox(val sources: List<Source>, internal val registry: EngineApi? = null) {
     fun source(network: String): Source = sources.first { it.network == network }
 
     /** What is pinned and snoozed. A registry that fails leaves the list as it is, undecorated. */

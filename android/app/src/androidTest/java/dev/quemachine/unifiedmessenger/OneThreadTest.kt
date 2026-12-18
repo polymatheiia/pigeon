@@ -212,6 +212,21 @@ class OneThreadTest {
     }
 
     @Test
+    fun aSendEndsTheSnoozeOfEveryChatOfThePerson() {
+        link()
+        // Snoozing a person snoozes each of their chats.
+        fake.snooze("messenger", "c1", fake.nowMS + 3_600_000)
+        fake.snooze("fake", "f1", fake.nowMS + 3_600_000)
+        ActivityScenario.launch<ThreadActivity>(personIntent()).use {
+            eventually { chip().check(matches(withText("Fake"))) }
+            onView(withId(R.id.text)).perform(replaceText("on my way"))
+            onView(withId(R.id.send)).perform(click())
+            eventually { assertEquals(listOf("f1" to "on my way"), other.sent) }
+            eventually { assertEquals(emptySet<Pair<String, String>>(), fake.snoozes.keys.toSet()) }
+        }
+    }
+
+    @Test
     fun theChipSwitchesTheNetwork() {
         link()
         thread().use {
