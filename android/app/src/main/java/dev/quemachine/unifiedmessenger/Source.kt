@@ -271,16 +271,21 @@ class Inbox(val sources: List<Source>, private val registry: EngineApi? = null) 
      * One row per person, newest first. api is Messenger's engine, which keeps who is who for every network.
      * The second list says what went wrong with the networks that are missing.
      */
-    fun rows(api: EngineApi): Pair<List<PersonRow>, List<String>> {
+    fun rows(api: EngineApi): Pair<List<PersonRow>, List<String>> = rowsKnown(api).let { it.first to it.second }
+
+    /** [rows], and whether the engine said who the people are: false when its answer failed and no chat is grouped. */
+    fun rowsKnown(api: EngineApi): Triple<List<PersonRow>, List<String>, Boolean> {
         val (outside, failures) = external(api)
         val state = organise()
         // Only the engine failing leaves the others in view: a payload the app cannot read is a bug, not "down".
         val rows = runCatching { api.people(externalJSON(outside)) }.fold({ parsePeopleRows(it) }, {
             return outside.map { chat ->
                 PersonRow(0, chat.name, chat.preview, chat.lastActivityMS, chat.unread, chat.muted, chat.request, chat.key, listOf(chat))
-            }.filter { !it.members[0].archived }.map { decorated(it, state) }.let(::ordered) to failures + (it.message ?: it.toString())
+            }.filter { !it.members[0].archived }.map { decorated(it, state) }.let(::ordered).let { rows ->
+                Triple(rows, failures + (it.message ?: it.toString()), false)
+            }
         })
-        return ordered(rows.map { decorated(it, state) }) to failures
+        return Triple(ordered(rows.map { decorated(it, state) }), failures, true)
     }
 
     private fun decorated(row: PersonRow, state: OrganiseState) = row.copy(members = row.members.map(state::apply))

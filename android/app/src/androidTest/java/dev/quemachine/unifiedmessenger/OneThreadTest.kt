@@ -469,6 +469,23 @@ class OneThreadTest {
     }
 
     @Test
+    fun aPersonsNotificationStaysWhenTheEngineCannotSayWhoThePeopleAre() {
+        link()
+        openEngine()
+        manager.cancelAll()
+        SystemClock.sleep(500)
+        other.deliver("f1", "f-m2", "hello from Fake", 4000)
+        eventually { assertEquals(listOf("um://chat/person/${person()}"), posted().map { it.tag }.map { it.substringBefore('?') }) }
+
+        // Bob writes, and the person's chats cannot be listed meanwhile: nobody read Anna's.
+        fake.peopleError = "the engine is busy"
+        fake.deliver("c2", "m10", "hi again", 9000)
+        eventually { assertEquals(2, posted().size) }
+        SystemClock.sleep(1000)
+        assertTrue(posted().any { it.tag.startsWith("um://chat/person/") })
+    }
+
+    @Test
     fun aMutedNetworkStaysSilentWhileTheOthersNotify() {
         other.addChat("f1", "Anna", muted = true)
         other.addStored("f1", "f-m1", "running late", 3000)

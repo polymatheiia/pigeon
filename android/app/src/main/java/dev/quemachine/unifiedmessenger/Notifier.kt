@@ -92,6 +92,8 @@ class Notifier(context: Context) {
         val reacted: Reacted? = null,
         /** Chats put off: no notification, mentions and reactions included. */
         val snoozed: Set<ChatKey> = emptySet(),
+        /** False when the engine could not say who the people are: a person's notification is then neither judged read nor moved. */
+        val peopleKnown: Boolean = true,
     ) {
         /** The notification a chat belongs to: its person's if it has more than one chat, its own otherwise. */
         fun slot(key: ChatKey): ChatKey =
@@ -298,11 +300,12 @@ class Notifier(context: Context) {
                 Reacted(chat, news, inbox.source(news.key.network).messages(news.key.id, 0).firstOrNull { it.id == news.messageID })
             }
         }
-        val people = runCatching { inbox.rows(api).first }.getOrDefault(emptyList())
+        val found = runCatching { inbox.rowsKnown(api) }.getOrNull()
+        val people = (found?.takeIf { it.third }?.first ?: emptyList())
             .filter { it.personID != 0L && it.members.size > 1 && !it.request }
             .associateBy { ChatKey(PERSON_SLOT, it.personID.toString()) }
         val snoozed = inbox.organise().snoozed.filterValues { !it.second }.keys
-        return Seen(inbox.sources.associate { it.network to it.label }, chats, arrived, changed, people, reacted, snoozed)
+        return Seen(inbox.sources.associate { it.network to it.label }, chats, arrived, changed, people, reacted, snoozed, found?.third == true)
     }
 
     private fun update(seen: Seen) {
@@ -423,6 +426,7 @@ class Notifier(context: Context) {
         val read = shown.filter { key ->
             if (key in reactionOnly) return@filter false
             if (key.network == PERSON_SLOT) {
+                if (!seen.peopleKnown) return@filter false
                 // Read when none of the person's chats is unread, or the person has no more than one chat now.
                 seen.people[key]?.let { row -> row.members.none { it.unread && !it.archived } } != false
             } else {
