@@ -91,6 +91,27 @@ class ChatThread(chats: List<ChatKey>, private val stamped: Boolean = true) {
         return Older(page.messages, chats.all { it in atStart }, asked && chats.size > 1)
     }
 
+    /** The chats of the thread that [known] does not say are read: a chat it does not list counts as unread. */
+    fun unread(known: List<Chat>): List<ChatKey> = chats.filter { chat -> known.firstOrNull { it.key == chat }?.unread != false }
+
+    /** The newest message that came in on [chat], null when there is none or the network cannot say. */
+    fun newestIncoming(inbox: Inbox, chat: ChatKey): String? =
+        runCatching { inbox.source(chat.network).messages(chat.id, 0).lastOrNull { !it.fromMe }?.id }.getOrNull()
+
+    /**
+     * Marks the [unread] chats read, each on its own network. A chat named in [ifNothingNewSince] is left unread when
+     * something came into it since the ID given there was its newest incoming message: it was not seen. Every chat is
+     * tried, and the first failure is thrown after the last.
+     */
+    fun markRead(inbox: Inbox, unread: Collection<ChatKey> = chats, ifNothingNewSince: Map<ChatKey, String?> = emptyMap()) {
+        var failure: Throwable? = null
+        for (chat in unread) {
+            if (chat in ifNothingNewSince && newestIncoming(inbox, chat) != ifNothingNewSince[chat]) continue
+            runCatching { inbox.source(chat.network).markRead(chat.id) }.onFailure { failure = failure ?: it }
+        }
+        failure?.let { throw it }
+    }
+
     /**
      * Pages back from [newest] until the thread reaches [timeMS]: for a message a search found, and for a screen that
      * shows more than the newest page. The loop is capped, because a time that is never reached must not page forever.

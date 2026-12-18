@@ -913,11 +913,10 @@ class ThreadActivity : Screen<ThreadState>() {
         markedRead = incoming
         // When stopped this only clears the mark here, and then fails.
         val stopped = halted != ""
-        val unread = if (person != 0L) members.filter { member -> rowMembers.firstOrNull { it.key == member }?.unread != false } else listOf(key)
+        val unread = thread.unread(rowMembers)
         Engine.call(this, { api ->
-            val inbox = Engine.inbox(api)
             // Every chat the thread shows is read, and each network told.
-            for (chat in unread) inbox.source(chat.network).markRead(chat.id)
+            thread.markRead(Engine.inbox(api), unread)
         }) { result ->
             if (stopped) return@call
             result.onFailure {

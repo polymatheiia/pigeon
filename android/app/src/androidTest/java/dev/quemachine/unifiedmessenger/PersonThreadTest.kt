@@ -183,4 +183,41 @@ class PersonThreadTest {
         // One chat has nothing to be merged inside what is shown: no reread.
         assertFalse(older.asked)
     }
+
+    @Test
+    fun markReadReadsTheChatsThatAreUnreadOrNotKnownToBeRead() {
+        val (source, inbox) = twoChats()
+        val thread = ChatThread(listOf(a, b))
+        val known = listOf(Chat(a, "Anna", "", 0, unread = false))
+        // Chat a is known to be read; chat b is not known at all, so it is read to be safe.
+        assertEquals(listOf(b), thread.unread(known))
+        thread.markRead(inbox, thread.unread(known))
+        assertEquals(listOf("b"), source.markedRead)
+    }
+
+    @Test
+    fun markReadSkipsAChatThatGotSomethingNewSinceTheOwnerLastLooked() {
+        val (source, inbox) = twoChats()
+        source.addStored("a", "a1", "one", 10)
+        source.addStored("b", "b1", "two", 20)
+        val thread = ChatThread(listOf(a, b))
+        val seen = mapOf(a to thread.newestIncoming(inbox, a), b to thread.newestIncoming(inbox, b))
+        source.addStored("b", "b2", "three", 30)
+        thread.markRead(inbox, listOf(a, b), ifNothingNewSince = seen)
+        assertEquals(listOf("a"), source.markedRead)
+    }
+
+    @Test
+    fun markReadTriesEveryChatBeforeItReportsAFailure() {
+        val (source, _) = twoChats()
+        val failing = object : Source by source {
+            override fun markRead(chatID: String) {
+                if (chatID == "a") error("down") else source.markRead(chatID)
+            }
+        }
+        val inbox = Inbox(listOf(failing))
+        val failure = runCatching { ChatThread(listOf(a, b)).markRead(inbox, listOf(a, b)) }.exceptionOrNull()
+        assertEquals("down", failure?.message)
+        assertEquals(listOf("b"), source.markedRead)
+    }
 }
