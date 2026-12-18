@@ -125,6 +125,28 @@ interface EngineApi {
     fun unsnooze(network: String, chatID: String) {}
     fun organiseState(): String = """{"pinned":[],"snoozed":[]}"""
 
+    // Folders: named groups of people, kept by the engine. A person is in a folder by hand or by its rules.
+    /** The folders in order, as JSON for [parseFolders]. */
+    fun folders(): String
+
+    /** The rows of a folder in the order of the inbox, as JSON for [parsePeopleRows]. Fails for a folder that is not there. */
+    fun folderPeople(folderID: Long): String
+
+    /** Adds a folder after the others and returns its ID. Fails for a blank name or one that another folder has. */
+    fun createFolder(name: String, icon: String, rules: FolderRules): Long
+    fun renameFolder(folderID: Long, name: String, icon: String)
+    fun setFolderRules(folderID: Long, rules: FolderRules)
+
+    /** One place up or down; at either end nothing changes. */
+    fun moveFolder(folderID: Long, up: Boolean)
+    fun deleteFolder(folderID: Long)
+
+    /** Fails for person 0: a group has no person. */
+    fun addToFolder(folderID: Long, personID: Long)
+
+    /** In a folder whose rules would take the person in, this keeps them out; adding brings them back. */
+    fun removeFromFolder(folderID: Long, personID: Long)
+
     /** The chats whose snooze ended and whose reminder was not shown, as JSON. */
     fun dueReminders(): String = "[]"
     fun reminded(network: String, chatID: String) {}
@@ -213,6 +235,15 @@ class RealEngine(private val session: Session) : EngineApi {
     override fun snooze(network: String, chatID: String, untilMS: Long) = session.snooze(network, chatID, untilMS)
     override fun unsnooze(network: String, chatID: String) = session.unsnooze(network, chatID)
     override fun organiseState(): String = session.organiseState()
+    override fun folders(): String = session.folders()
+    override fun folderPeople(folderID: Long): String = session.folderPeople(folderID)
+    override fun createFolder(name: String, icon: String, rules: FolderRules): Long = session.createFolder(name, icon, rules.toJSON())
+    override fun renameFolder(folderID: Long, name: String, icon: String) = session.renameFolder(folderID, name, icon)
+    override fun setFolderRules(folderID: Long, rules: FolderRules) = session.setFolderRules(folderID, rules.toJSON())
+    override fun moveFolder(folderID: Long, up: Boolean) = session.moveFolder(folderID, up)
+    override fun deleteFolder(folderID: Long) = session.deleteFolder(folderID)
+    override fun addToFolder(folderID: Long, personID: Long) = session.addToFolder(folderID, personID)
+    override fun removeFromFolder(folderID: Long, personID: Long) = session.removeFromFolder(folderID, personID)
     override fun dueReminders(): String = session.dueReminders()
     override fun reminded(network: String, chatID: String) = session.reminded(network, chatID)
     override fun nextDueMS(): Long = session.nextDueMS()

@@ -196,6 +196,56 @@ fun parsePeopleRows(json: String): List<PersonRow> = JSONArray(json).objects {
     )
 }
 
+/**
+ * Who a folder takes in besides the people added by hand. Every rule that is set must hold. [excludeMuted] is
+ * not a way in: it keeps people whose chats are all muted out of the folder however they came.
+ */
+data class FolderRules(
+    val networks: List<String> = emptyList(),
+    val groupsOnly: Boolean = false,
+    val unreadOnly: Boolean = false,
+    val requests: Boolean = false,
+    val excludeMuted: Boolean = false,
+) {
+    fun toJSON(): String = JSONObject().put("networks", JSONArray(networks)).put("groupsOnly", groupsOnly)
+        .put("unreadOnly", unreadOnly).put("requests", requests).put("excludeMuted", excludeMuted).toString()
+}
+
+/**
+ * A folder as a tab shows it. [unread] counts the people with something unread who are not snoozed, not a
+ * message request and not muted; [mutedUnread] those who are muted. [people] is everyone the folder lists.
+ */
+data class Folder(
+    val id: Long,
+    val name: String,
+    val icon: String,
+    val position: Int,
+    val rules: FolderRules,
+    val people: Int,
+    val unread: Int,
+    val mutedUnread: Int,
+)
+
+fun parseFolders(json: String): List<Folder> = JSONArray(json).objects {
+    val rules = it.getJSONObject("rules")
+    Folder(
+        it.getLong("id"),
+        it.getString("name"),
+        it.getString("icon"),
+        it.getInt("position"),
+        FolderRules(
+            rules.getJSONArray("networks").map { i -> rules.getJSONArray("networks").getString(i) },
+            rules.getBoolean("groupsOnly"),
+            rules.getBoolean("unreadOnly"),
+            rules.getBoolean("requests"),
+            rules.getBoolean("excludeMuted"),
+        ),
+        it.getInt("people"),
+        it.getInt("unread"),
+        it.getInt("mutedUnread"),
+    )
+}
+
 fun parseSuggestions(json: String): List<Suggestion> = JSONArray(json).objects {
     Suggestion(
         it.getString("reason"),

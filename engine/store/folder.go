@@ -24,15 +24,15 @@ var (
 // people out of the folder however they came.
 type FolderRules struct {
 	// Networks takes a person with a chat on one of these networks.
-	Networks []string `json:"networks,omitempty"`
+	Networks []string `json:"networks"`
 	// GroupsOnly takes groups.
-	GroupsOnly bool `json:"groupsOnly,omitempty"`
+	GroupsOnly bool `json:"groupsOnly"`
 	// UnreadOnly takes people with something unread.
-	UnreadOnly bool `json:"unreadOnly,omitempty"`
+	UnreadOnly bool `json:"unreadOnly"`
 	// Requests takes message requests, which no other folder shows.
-	Requests bool `json:"requests,omitempty"`
+	Requests bool `json:"requests"`
 	// ExcludeMuted leaves out people whose chats are all muted.
-	ExcludeMuted bool `json:"excludeMuted,omitempty"`
+	ExcludeMuted bool `json:"excludeMuted"`
 }
 
 // Admits reports whether the rules take anyone in by themselves.
