@@ -4,8 +4,6 @@ import (
 	"context"
 	"os"
 
-	"go.mau.fi/util/dbutil"
-
 	"unifiedmessenger/engine/store"
 )
 
@@ -35,73 +33,6 @@ type pscheduled struct {
 	Detail    string `json:"detail,omitempty"`
 	Notified  bool   `json:"notified,omitempty"`
 	CreatedMS int64  `json:"createdMS"`
-}
-
-// attachReactions puts each message's reactions on it. A message is rewritten
-// in the backup whenever they change, because they are part of its digest.
-func attachReactions(ctx context.Context, st *store.Store, msgs []dbMsg) error {
-	rows, err := st.DB().Query(ctx, `
-		SELECT message_id, event_id, sender_id, sender_name, emoji, from_me, timestamp_ms
-		FROM um_reaction ORDER BY timestamp_ms, event_id`)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	by := map[string][]preaction{}
-	for rows.Next() {
-		var id string
-		var r preaction
-		if err = rows.Scan(&id, &r.EventID, &r.SenderID, &r.SenderName, &r.Emoji, &r.FromMe, &r.TS); err != nil {
-			return err
-		}
-		by[id] = append(by[id], r)
-	}
-	if err = rows.Err(); err != nil {
-		return err
-	}
-	for i := range msgs {
-		if !msgs[i].Unsent {
-			msgs[i].Reactions = by[msgs[i].ID]
-		}
-	}
-	return nil
-}
-
-// organising fills in what the owner pinned, snoozed and scheduled. The store's
-// answer replaces the backup's: an unpinned chat stays unpinned. A store with no
-// chats at all (a new install that has not restored yet) leaves the backup's.
-func (r *runner) organising(ctx context.Context, app *appPiece, prior appPiece, fresh bool) error {
-	db := r.st.DB()
-	rows, err := db.Query(ctx, "SELECT network, chat_id FROM um_pin ORDER BY network, chat_id")
-	pins, err := dbutil.NewRowIterWithError(rows, func(s dbutil.Scannable) (p ppin, err error) {
-		err = s.Scan(&p.Network, &p.ChatID)
-		return
-	}, err).AsList()
-	if err != nil {
-		return err
-	}
-	rows, err = db.Query(ctx, "SELECT network, chat_id, until_ms, woken, reminded FROM um_snooze ORDER BY network, chat_id")
-	snoozes, err := dbutil.NewRowIterWithError(rows, func(s dbutil.Scannable) (n psnooze, err error) {
-		err = s.Scan(&n.Network, &n.ChatID, &n.UntilMS, &n.Woken, &n.Reminded)
-		return
-	}, err).AsList()
-	if err != nil {
-		return err
-	}
-	rows, err = db.Query(ctx, `SELECT id, network, chat_id, body, reply_to, send_at_ms, state, detail, notified, created_ms
-		FROM um_scheduled ORDER BY id`)
-	scheduled, err := dbutil.NewRowIterWithError(rows, func(s dbutil.Scannable) (m pscheduled, err error) {
-		err = s.Scan(&m.ID, &m.Network, &m.ChatID, &m.Body, &m.ReplyTo, &m.SendAtMS, &m.State, &m.Detail, &m.Notified, &m.CreatedMS)
-		return
-	}, err).AsList()
-	if err != nil {
-		return err
-	}
-	if fresh && len(pins)+len(snoozes)+len(scheduled) == 0 {
-		pins, snoozes, scheduled = prior.Pins, prior.Snoozes, prior.Scheduled
-	}
-	app.Pins, app.Snoozes, app.Scheduled = pins, snoozes, scheduled
-	return nil
 }
 
 // restoreOrganising adds the pins, snoozes and scheduled messages the store does not have.

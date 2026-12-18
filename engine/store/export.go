@@ -1,0 +1,196 @@
+package store
+
+import (
+	"context"
+
+	"go.mau.fi/util/dbutil"
+)
+
+// The rows below are what a backup carries out of the store and back in. They
+// are plain values with no schema in them: the store decides which rows are
+// backed up and how they are written back.
+
+// ChatRow is a chat as a backup keeps it: no preview, unread mark or request flag.
+type ChatRow struct {
+	ID        string
+	Name      string
+	Network   string
+	AccountID string
+	IsGroup   bool
+}
+
+// MediaRow is a message's file. Path is the cached file, "" if it is not here.
+type MediaRow struct {
+	Kind       string
+	Name       string
+	MIME       string
+	Size       int64
+	Width      int
+	Height     int
+	DurationMS int64
+	Path       string
+}
+
+type ReactionRow struct {
+	EventID     string
+	SenderID    string
+	SenderName  string
+	Emoji       string
+	FromMe      bool
+	TimestampMS int64
+}
+
+// MessageRow is a message with what the owner sees besides its text. An unsent
+// message has no body, file or reactions.
+type MessageRow struct {
+	ChatID      string
+	ID          string
+	SenderID    string
+	SenderName  string
+	Body        string
+	TimestampMS int64
+	FromMe      bool
+	ReplyTo     string
+	ReplyGone   bool
+	Edited      bool
+	Unsent      bool
+	Media       *MediaRow
+	Reactions   []ReactionRow
+}
+
+// LinkRow puts a chat on a person. Person is the store's ID of the person,
+// the same on every row of a group of chats; Name and the picture are what the
+// owner chose for that person.
+type LinkRow struct {
+	Network    string
+	ChatID     string
+	Person     int64
+	Name       string
+	PicNetwork string
+	PicChat    string
+}
+
+type SnoozeRow struct {
+	Network  string
+	ChatID   string
+	UntilMS  int64
+	Woken    bool
+	Reminded bool
+}
+
+// AppRows is everything a backup keeps besides messages.
+type AppRows struct {
+	Chats     []ChatRow
+	Links     []LinkRow
+	Pins      []ChatRef
+	Snoozes   []SnoozeRow
+	Scheduled []Scheduled
+}
+
+// ExportApp returns the chats (message requests are left out, they are not the
+// owner's yet), their links, and the pins, snoozes and scheduled messages.
+func (s *Store) ExportApp(ctx context.Context) (AppRows, error) {
+	var app AppRows
+	rows, err := s.db.Query(ctx, "SELECT id, name, network, account_id, is_group FROM um_chat WHERE NOT request ORDER BY id")
+	if app.Chats, err = dbutil.NewRowIterWithError(rows, func(r dbutil.Scannable) (c ChatRow, err error) {
+		err = r.Scan(&c.ID, &c.Name, &c.Network, &c.AccountID, &c.IsGroup)
+		return
+	}, err).AsList(); err != nil {
+		return AppRows{}, err
+	}
+	rows, err = s.db.Query(ctx, `
+		SELECT l.network, l.chat_id, l.person_id, p.name, p.picture_network, p.picture_chat
+		FROM um_person_chat l JOIN um_person p ON p.id = l.person_id
+		WHERE NOT EXISTS (SELECT 1 FROM um_chat WHERE id = l.chat_id AND request)
+		ORDER BY l.person_id, l.network, l.chat_id`)
+	if app.Links, err = dbutil.NewRowIterWithError(rows, func(r dbutil.Scannable) (l LinkRow, err error) {
+		err = r.Scan(&l.Network, &l.ChatID, &l.Person, &l.Name, &l.PicNetwork, &l.PicChat)
+		return
+	}, err).AsList(); err != nil {
+		return AppRows{}, err
+	}
+	rows, err = s.db.Query(ctx, "SELECT network, chat_id FROM um_pin ORDER BY network, chat_id")
+	if app.Pins, err = dbutil.NewRowIterWithError(rows, func(r dbutil.Scannable) (p ChatRef, err error) {
+		err = r.Scan(&p.Network, &p.ChatID)
+		return
+	}, err).AsList(); err != nil {
+		return AppRows{}, err
+	}
+	rows, err = s.db.Query(ctx, "SELECT network, chat_id, until_ms, woken, reminded FROM um_snooze ORDER BY network, chat_id")
+	if app.Snoozes, err = dbutil.NewRowIterWithError(rows, func(r dbutil.Scannable) (n SnoozeRow, err error) {
+		err = r.Scan(&n.Network, &n.ChatID, &n.UntilMS, &n.Woken, &n.Reminded)
+		return
+	}, err).AsList(); err != nil {
+		return AppRows{}, err
+	}
+	rows, err = s.db.Query(ctx, "SELECT "+scheduledColumns+" FROM um_scheduled ORDER BY id")
+	if app.Scheduled, err = dbutil.NewRowIterWithError(rows, scanScheduled, err).AsList(); err != nil {
+		return AppRows{}, err
+	}
+	return app, nil
+}
+
+// ExportMessages calls fn with every message a backup keeps, by chat, then
+// time, then ID: those of chats that are not message requests, leaving out what
+// was never sent or may not have been (pending, failed or unknown). It stops at
+// the first error fn returns. fn must not use the store.
+func (s *Store) ExportMessages(ctx context.Context, fn func(MessageRow) error) error {
+	reactions, err := s.exportReactions(ctx)
+	if err != nil {
+		return err
+	}
+	rows, err := s.db.Query(ctx, `
+		SELECT m.chat_id, m.id, m.sender_id, m.sender_name, m.body, m.timestamp_ms, m.from_me,
+			m.reply_to, m.reply_gone, m.edited, m.unsent,
+			x.message_id IS NOT NULL, COALESCE(x.kind, ''), COALESCE(x.name, ''), COALESCE(x.mime, ''),
+			COALESCE(x.size, 0), COALESCE(x.width, 0), COALESCE(x.height, 0), COALESCE(x.duration_ms, 0), COALESCE(x.path, '')
+		FROM um_message m
+		JOIN um_chat c ON c.id = m.chat_id AND NOT c.request
+		LEFT JOIN um_media x ON x.message_id = m.id
+		WHERE m.status NOT IN ('pending', 'failed', 'unknown')
+		ORDER BY m.chat_id, m.timestamp_ms, m.id`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var m MessageRow
+		var media MediaRow
+		var has bool
+		if err = rows.Scan(&m.ChatID, &m.ID, &m.SenderID, &m.SenderName, &m.Body, &m.TimestampMS, &m.FromMe,
+			&m.ReplyTo, &m.ReplyGone, &m.Edited, &m.Unsent,
+			&has, &media.Kind, &media.Name, &media.MIME, &media.Size, &media.Width, &media.Height, &media.DurationMS, &media.Path); err != nil {
+			return err
+		}
+		if has {
+			m.Media = &media
+		}
+		if !m.Unsent {
+			m.Reactions = reactions[m.ID]
+		}
+		if err = fn(m); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
+func (s *Store) exportReactions(ctx context.Context) (map[string][]ReactionRow, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT message_id, event_id, sender_id, sender_name, emoji, from_me, timestamp_ms
+		FROM um_reaction ORDER BY timestamp_ms, event_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	by := map[string][]ReactionRow{}
+	for rows.Next() {
+		var id string
+		var r ReactionRow
+		if err = rows.Scan(&id, &r.EventID, &r.SenderID, &r.SenderName, &r.Emoji, &r.FromMe, &r.TimestampMS); err != nil {
+			return nil, err
+		}
+		by[id] = append(by[id], r)
+	}
+	return by, rows.Err()
+}
