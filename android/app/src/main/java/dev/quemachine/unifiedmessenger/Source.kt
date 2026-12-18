@@ -274,8 +274,8 @@ class Inbox(val sources: List<Source>, private val registry: EngineApi? = null) 
     fun rows(api: EngineApi): Pair<List<PersonRow>, List<String>> {
         val (outside, failures) = external(api)
         val state = organise()
-        val rows = runCatching { parsePeopleRows(api.people(externalJSON(outside))) }.fold({ it }, {
-            // Messenger's own failure leaves the others in view.
+        // Only the engine failing leaves the others in view: a payload the app cannot read is a bug, not "down".
+        val rows = runCatching { api.people(externalJSON(outside)) }.fold({ parsePeopleRows(it) }, {
             return outside.map { chat ->
                 PersonRow(0, chat.name, chat.preview, chat.lastActivityMS, chat.unread, chat.muted, chat.request, chat.key, listOf(chat))
             }.filter { !it.members[0].archived }.map { decorated(it, state) }.let(::ordered) to failures + (it.message ?: it.toString())

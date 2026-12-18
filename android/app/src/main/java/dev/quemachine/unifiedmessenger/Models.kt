@@ -191,7 +191,7 @@ fun parsePeopleRows(json: String): List<PersonRow> = JSONArray(json).objects {
         it.getBoolean("unread"),
         it.getBoolean("muted"),
         it.getBoolean("request"),
-        ChatKey(picture.getString("Network"), picture.getString("ChatID")),
+        ChatKey(picture.getString("network"), picture.getString("chatID")),
         members,
     )
 }
@@ -209,7 +209,7 @@ fun parseSuggestions(json: String): List<Suggestion> = JSONArray(json).objects {
 fun parseReplyTargets(json: String): ReplyTargets = JSONObject(json).let {
     val default = it.getJSONObject("default")
     ReplyTargets(
-        default.optString("Network").takeIf { network -> network.isNotEmpty() }?.let { network -> ChatKey(network, default.getString("ChatID")) },
+        default.optString("network").takeIf { network -> network.isNotEmpty() }?.let { network -> ChatKey(network, default.getString("chatID")) },
         it.getJSONArray("choices").objects(::parseMember),
     )
 }
