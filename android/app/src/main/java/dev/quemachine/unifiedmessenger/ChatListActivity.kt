@@ -63,6 +63,11 @@ class ChatListActivity : Screen<ChatListState>() {
     private var all = emptyList<PersonRow>()
     private var freeSlot: String? = null
 
+    override fun onDestroy() {
+        Pictures.unlisten(this)
+        super.onDestroy()
+    }
+
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         content(R.layout.chat_list)
@@ -70,7 +75,7 @@ class ChatListActivity : Screen<ChatListState>() {
         if (Engine.pendingStep == null && Engine.pendingStepFor("instagram") == null) LoginWeb.wipe(null)
 
         chats = PersonRowAdapter(this)
-        Pictures.onLoaded = { chats.notifyDataSetChanged() }
+        Pictures.listen(this) { chats.notifyDataSetChanged() }
         findViewById<ListView>(R.id.chats).apply {
             adapter = chats
             setOnItemClickListener { _, _, position, _ ->

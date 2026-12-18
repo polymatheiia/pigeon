@@ -31,12 +31,17 @@ internal fun confirmLink(context: Context, a: Chat, b: Chat, labels: Map<String,
 class SuggestionsActivity : Screen<Pair<List<Suggestion>, Map<String, String>>>() {
     private lateinit var adapter: SuggestionAdapter
 
+    override fun onDestroy() {
+        Pictures.unlisten(this)
+        super.onDestroy()
+    }
+
     override fun onCreate(state: android.os.Bundle?) {
         super.onCreate(state)
         content(R.layout.suggestions)
         adapter = SuggestionAdapter(this, ::link, ::dismiss)
         findViewById<ListView>(R.id.list).adapter = adapter
-        Pictures.onLoaded = { adapter.notifyDataSetChanged() }
+        Pictures.listen(this) { adapter.notifyDataSetChanged() }
     }
 
     override fun load(api: EngineApi, halted: String): Pair<List<Suggestion>, Map<String, String>> {
