@@ -27,7 +27,8 @@ type FolderInfo struct {
 type folderView struct {
 	rows    []PersonRow
 	folders []store.Folder
-	by      map[int64]map[int64]bool // folder -> person -> excluded
+	by      map[int64]map[int64]bool         // folder -> person -> excluded
+	byChat  map[int64]map[store.ChatRef]bool // folder -> chat with no person -> excluded
 	snoozed func(PersonRow) bool
 }
 
@@ -44,11 +45,21 @@ func (r *Registry) folderView(ctx context.Context) (folderView, error) {
 	if err != nil {
 		return folderView{}, err
 	}
+	chatHand, err := r.st.FolderChatMembers(ctx)
+	if err != nil {
+		return folderView{}, err
+	}
 	organised, err := r.st.OrganiseByPerson(ctx)
 	if err != nil {
 		return folderView{}, err
 	}
-	w := folderView{rows: rows, folders: folders, by: map[int64]map[int64]bool{}}
+	w := folderView{rows: rows, folders: folders, by: map[int64]map[int64]bool{}, byChat: map[int64]map[store.ChatRef]bool{}}
+	for _, m := range chatHand {
+		if w.byChat[m.FolderID] == nil {
+			w.byChat[m.FolderID] = map[store.ChatRef]bool{}
+		}
+		w.byChat[m.FolderID][m.Chat] = m.Excluded
+	}
 	for _, m := range hand {
 		if w.by[m.FolderID] == nil {
 			w.by[m.FolderID] = map[int64]bool{}
@@ -102,6 +113,10 @@ func (w folderView) in(f store.Folder) []PersonRow {
 	var out []PersonRow
 	for _, row := range w.rows {
 		excluded, byHand := w.by[f.ID][row.PersonID]
+		if row.PersonID == 0 {
+			// A group, or a chat nobody linked, is in by its chat.
+			excluded, byHand = w.byChat[f.ID][row.Members[0].ref()]
+		}
 		switch {
 		case byHand && excluded:
 			continue
@@ -198,7 +213,17 @@ func (e *Engine) DeleteFolder(ctx context.Context, id int64) error {
 	return e.changedFolders(e.st.DeleteFolder(ctx, id))
 }
 
-// AddToFolder puts a person in a folder. A group has no person: 0 is refused.
+// AddChatToFolder puts a chat in a folder: its person if it has one, else the chat by itself (a group).
+func (e *Engine) AddChatToFolder(ctx context.Context, folderID int64, chat store.ChatRef) error {
+	return e.changedFolders(e.st.AddChatToFolder(ctx, folderID, chat))
+}
+
+// RemoveChatFromFolder takes a chat, or its person, out of a folder.
+func (e *Engine) RemoveChatFromFolder(ctx context.Context, folderID int64, chat store.ChatRef) error {
+	return e.changedFolders(e.st.RemoveChatFromFolder(ctx, folderID, chat))
+}
+
+// AddToFolder puts a person in a folder. 0 is refused: a group is added by its chat.
 func (e *Engine) AddToFolder(ctx context.Context, folderID, personID int64) error {
 	return e.changedFolders(e.st.AddToFolder(ctx, folderID, personID))
 }
