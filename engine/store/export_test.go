@@ -145,6 +145,7 @@ func TestExportAppOfAnEmptyStore(t *testing.T) {
 var coveredTables = map[string]string{
 	"um_chat": "chats", "um_message": "messages, quotes, marks", "um_media": "files", "um_person": "chosen name and picture",
 	"um_person_chat": "links", "um_reaction": "reactions", "um_pin": "pins", "um_snooze": "snoozes and reminders",
+	"um_pin_person": "pins, written as the chats of the person", "um_snooze_person": "snoozes, written as the chats of the person",
 	"um_scheduled": "scheduled messages",
 }
 

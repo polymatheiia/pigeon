@@ -1,6 +1,6 @@
 # Inbox snapshot and person registry: decisions and open questions (2026-12-18)
 
-Plan: `2026-12-18-inbox-snapshot-person-registry.md`. Steps 1-5 and 7 are built on `one-thread`. Step 6 (pins and snoozes by person) is NOT built: it waits for branch `store-export-import` to be merged, because its export/import code is where the backup change goes. No migration was added.
+Plan: `2026-12-18-inbox-snapshot-person-registry.md`. Steps 1-5 and 7 are built on `one-thread`. Step 6 (pins and snoozes by person) is built on branch `pins-by-person` (see the last section); it needed `store-export-import` merged first.
 
 ## What step 6 will need (written down, nothing done)
 
@@ -46,3 +46,27 @@ Pins and snoozes are stored by chat: `um_pin (network, chat_id)` and `um_snooze 
 - A race of `NetworkChanged` calls for one network from two threads: the registry takes a mutex per call, the Snapshot holds a per-network lock around read-and-tell, but there is no stress test.
 - Rotation and process restart: the registry starts empty; the first read of each network tells it. No test kills the Go session while Kotlin keeps its snapshot (`Engine.reset` clears both).
 - The 60 s refresh with a real clock: tested with an injected clock only.
+
+## Owner answers (2026-12-18)
+1. The app's pins and snoozes are keyed by person ID.
+2. Groups: the owner had no opinion; default chosen: a group chat (no person) keeps its chat key.
+3. A chat split off a person stays pinned if it was pinned.
+
+## Step 6 built: pins and snoozes by person (branch `pins-by-person`)
+
+Owner answer 1 says "keyed by person ID"; that is how the store keeps them. The app is not given person IDs: Go still takes chat refs and finds the person itself (the recommendation of question 1, and the brief for this step), so `EngineApi`, `OrganiseState` and every Android call are unchanged.
+
+Decisions:
+1. Two new tables, `um_pin_person` and `um_snooze_person` (`person_id` PRIMARY KEY, `ON DELETE CASCADE` on `um_person`). `um_pin` and `um_snooze` stay, for a chat with no person: a group (answer 2), or a chat nobody linked. A chat has rows of one kind only.
+2. Migration `14-organise-by-person.sql` folds the old rows: a person is pinned if any chat of it was; its snooze is the one with the latest `until_ms`, `woken` and `reminded` taken from that row (ties: woken first, then reminded). Folded chat rows are deleted. `00-latest.sql` is v14 and a test compares its schema with a v13 database upgraded.
+3. Linking a chat folds its own rows into the new person (`newPerson`, used by `LinkChat`, Messenger's `syncPerson` and the backup import). Merging two persons keeps one pin and the later snooze with its state (before, the merge reset `woken` and `reminded` of the later snooze: that was a side effect of calling `Snooze`, not a choice; it is now kept as it was).
+4. Answer 3: `SplitChat` gives the new person a copy of the pin and snooze of the old one (as snoozes were copied before). The same rule for a chat taken off a person that has other chats (`UnlinkChat`), and for a chat that becomes a group (`LinkChat(isGroup)`, Messenger's `syncPerson`): it keeps the person's pin and snooze as chat rows.
+5. `UnlinkChat` of a person's last chat drops the person and, by cascade, its pin and snooze: that is the "deleted non-Messenger chat leaves no orphan" case. Deleting a Messenger chat does the same through `unlinkPerson`. A person with other chats keeps its pin.
+6. `Store.Organise()` still answers per chat (every chat of a pinned person), so the app and `OrganiseState.apply` are unchanged. `Store.OrganiseByPerson()` answers as kept, and `orderRows` reads it: a row with a `PersonID` by person, a row without by its chat key.
+7. Backup: the format and digests do not change. `ExportApp` writes a pin or snooze for every chat of the person (`pinsAndSnoozesByChat`), exactly what the build before wrote; `TestDigestsDoNotChange` pins this. Import (`importOrganising`) runs after the links and folds chat rows into the person (the latest snooze of a person's chats wins, as in the migration); a person that already has a pin or snooze keeps it; a chat with no person gets a chat row. The `oldcode` fixture was regenerated with the build before this change and now holds a pinned and snoozed telegram chat with a person of its own (`tg8`) and one with none (`tg7`), besides the `c1`/`tg9` person.
+8. `WakeDue` returns, for a woken person, their first chat in network order (before: the first of the chats that had a row, which was the same chat).
+
+Not done or not solved:
+- A chat with no person that the app stops reporting (a group, or an unlinked chat) keeps its chat row: nothing deletes it. Only a person's rows are cleaned. Groups are few and a row is two strings; a clean-up needs the registry to say which chats are gone, which is its own change.
+- Android was not changed, so no Android code reads person IDs. If the app should one day pin by person ID, `pinPerson(personID)` is a small addition on top of `Store.Pin`.
+- `Store.Organise()` expands a person into a row per chat, including chats the app does not show (archived, requests): same as before.

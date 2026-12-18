@@ -151,20 +151,22 @@ func (s *Store) syncPerson(ctx context.Context, chatID string, isGroup bool) err
 		return err
 	}
 	if isGroup {
-		return s.unlinkPerson(ctx, chatID)
+		return s.unlinkPerson(ctx, chatID, true)
 	}
-	var personID int64
-	if err = s.db.QueryRow(ctx, "INSERT INTO um_person DEFAULT VALUES RETURNING id").Scan(&personID); err != nil {
-		return err
-	}
-	_, err = s.db.Exec(ctx, "INSERT INTO um_person_chat (network, chat_id, person_id) VALUES ($1, $2, $3)",
-		NetworkMessenger, chatID, personID)
+	_, err = s.newPerson(ctx, ChatRef{NetworkMessenger, chatID})
 	return err
 }
 
 // unlinkPerson removes the chat from its person, and the person if that was
-// their last chat.
-func (s *Store) unlinkPerson(ctx context.Context, chatID string) error {
+// their last chat. A chat that is now a group keeps the person's pin and snooze.
+func (s *Store) unlinkPerson(ctx context.Context, chatID string, keep bool) error {
+	if person, found, err := s.Person(ctx, NetworkMessenger, chatID); err != nil {
+		return err
+	} else if found && keep {
+		if err = s.giveChatOrganising(ctx, person, ChatRef{NetworkMessenger, chatID}); err != nil {
+			return err
+		}
+	}
 	_, err := s.db.Exec(ctx, "DELETE FROM um_person_chat WHERE network = $1 AND chat_id = $2", NetworkMessenger, chatID)
 	if err != nil {
 		return err
@@ -266,7 +268,7 @@ func (s *Store) DeleteChat(ctx context.Context, chatID string) (paths []string, 
 		if _, err = s.db.Exec(ctx, "DELETE FROM um_scheduled WHERE chat_id = $1", chatID); err != nil {
 			return err
 		}
-		return s.unlinkPerson(ctx, chatID)
+		return s.unlinkPerson(ctx, chatID, false)
 	})
 	if err != nil {
 		return nil, err
