@@ -272,8 +272,19 @@ class ScheduledActionReceiver : BroadcastReceiver() {
                 "send" -> source.sendScheduledNow(id)
                 "delete" -> source.cancelScheduled(id)
             }
-        }) {
-            context.getSystemService(NotificationManager::class.java).cancel(id, SCHEDULED_NOTIFICATION)
+        }) { result ->
+            val manager = context.getSystemService(NotificationManager::class.java)
+            result.fold({ manager.cancel(id, SCHEDULED_NOTIFICATION) }, { error ->
+                // Still there, with the reason, so that the owner can try again or choose another way out.
+                manager.activeNotifications.firstOrNull { it.id == SCHEDULED_NOTIFICATION && it.tag == id }?.let { shown ->
+                    val why = "Not done: ${error.message ?: error}"
+                    manager.notify(
+                        id, SCHEDULED_NOTIFICATION,
+                        Notification.Builder.recoverBuilder(context, shown.notification)
+                            .setContentText(why).setStyle(Notification.BigTextStyle().bigText(why)).build(),
+                    )
+                }
+            })
             pending.finish()
         }
     }

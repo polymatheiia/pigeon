@@ -714,8 +714,12 @@ class FakeEngineApi : EngineApi {
         scheduledRows.remove(row(id))
     }
 
+    /** When set, sending a scheduled message now fails with this. */
+    @Volatile var sendNowError: String? = null
+
     @Synchronized
     override fun sendScheduledNow(id: String): String {
+        sendNowError?.let { error(it) }
         val row = row(id)
         scheduledRows.remove(row)
         scheduledSent.add(row.getString("body"))
