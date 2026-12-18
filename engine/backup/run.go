@@ -96,6 +96,7 @@ type appPiece struct {
 	Pins      []ppin       `json:"pins,omitempty"`
 	Snoozes   []psnooze    `json:"snoozes,omitempty"`
 	Scheduled []pscheduled `json:"scheduled,omitempty"`
+	Folders   []pfolder    `json:"folders,omitempty"`
 }
 
 type index struct {

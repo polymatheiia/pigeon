@@ -24,6 +24,7 @@ const maxScanSize = 32 << 20 // a piece found without the index is not larger th
 // Restored says what a restore did. It holds counts and the host's data, never message text.
 type Restored struct {
 	Chats    int               `json:"chats"`
+	Folders  int               `json:"folders"`
 	Messages int               `json:"messages"`
 	Files    int               `json:"files"`
 	Missing  []string          `json:"missing"` // pieces the index lists that are not in the folder
@@ -173,6 +174,7 @@ func Restore(ctx context.Context, st *store.Store, f Folder, passphrase, mediaDi
 		return res, stopped(0, err)
 	}
 	res.Chats += counted.Chats
+	res.Folders += counted.Folders
 	for done, p := range months {
 		msgs := make([]store.MessageRow, 0, len(p.Messages))
 		for _, m := range p.Messages {
@@ -217,6 +219,18 @@ func importApp(app appPiece) store.ImportApp {
 	}
 	for _, n := range app.Snoozes {
 		out.Snoozes = append(out.Snoozes, store.SnoozeRow{Network: n.Network, ChatID: n.ChatID, UntilMS: n.UntilMS, Woken: n.Woken, Reminded: n.Reminded})
+	}
+	for _, f := range app.Folders {
+		row := store.FolderRow{Name: f.Name, Icon: f.Icon, Rules: store.FolderRules{Networks: f.Rules.Networks, GroupsOnly: f.Rules.GroupsOnly,
+			UnreadOnly: f.Rules.UnreadOnly, Requests: f.Rules.Requests, ExcludeMuted: f.Rules.ExcludeMuted}}
+		for _, p := range f.People {
+			person := store.FolderPersonRow{Excluded: p.Excluded}
+			for _, c := range p.Chats {
+				person.Chats = append(person.Chats, store.ChatRef{Network: c.Network, ChatID: c.ChatID})
+			}
+			row.People = append(row.People, person)
+		}
+		out.Folders = append(out.Folders, row)
 	}
 	for _, m := range app.Scheduled {
 		out.Scheduled = append(out.Scheduled, store.Scheduled{ID: m.ID, Network: m.Network, ChatID: m.ChatID, Body: m.Body, ReplyTo: m.ReplyTo,

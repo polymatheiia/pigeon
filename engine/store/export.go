@@ -85,6 +85,22 @@ type AppRows struct {
 	Pins      []ChatRef
 	Snoozes   []SnoozeRow
 	Scheduled []Scheduled
+	Folders   []FolderRow
+}
+
+// FolderRow is a folder as a backup keeps it, in the order of the tabs. A person is written as their
+// chats, never by the store's ID, which is another on another phone.
+type FolderRow struct {
+	Name   string
+	Icon   string
+	Rules  FolderRules
+	People []FolderPersonRow
+}
+
+// FolderPersonRow is a person added to a folder by hand, or, if Excluded, taken out of it.
+type FolderPersonRow struct {
+	Chats    []ChatRef
+	Excluded bool
 }
 
 // ExportApp returns the chats (message requests are left out, they are not the
@@ -116,7 +132,70 @@ func (s *Store) ExportApp(ctx context.Context) (AppRows, error) {
 	if app.Scheduled, err = dbutil.NewRowIterWithError(rows, scanScheduled, err).AsList(); err != nil {
 		return AppRows{}, err
 	}
+	if app.Folders, err = s.exportFolders(ctx); err != nil {
+		return AppRows{}, err
+	}
 	return app, nil
+}
+
+// exportFolders writes each folder with its by-hand people as the chats a backup keeps of them.
+func (s *Store) exportFolders(ctx context.Context) ([]FolderRow, error) {
+	all, err := s.Folders(ctx)
+	if err != nil || len(all) == 0 {
+		return nil, err
+	}
+	hand, err := s.FolderMembers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Query(ctx, `
+		SELECT l.person_id, l.network, l.chat_id FROM um_person_chat l
+		WHERE NOT EXISTS (SELECT 1 FROM um_chat WHERE id = l.chat_id AND request)
+		ORDER BY l.person_id, l.network, l.chat_id`)
+	type personChat struct {
+		person int64
+		ref    ChatRef
+	}
+	chats, err := dbutil.NewRowIterWithError(rows, func(r dbutil.Scannable) (c personChat, err error) {
+		err = r.Scan(&c.person, &c.ref.Network, &c.ref.ChatID)
+		return
+	}, err).AsList()
+	if err != nil {
+		return nil, err
+	}
+	byPerson := map[int64][]ChatRef{}
+	for _, c := range chats {
+		byPerson[c.person] = append(byPerson[c.person], c.ref)
+	}
+	out := make([]FolderRow, 0, len(all))
+	index := map[int64]int{}
+	for _, f := range all {
+		index[f.ID] = len(out)
+		out = append(out, FolderRow{Name: f.Name, Icon: f.Icon, Rules: f.Rules})
+	}
+	for _, m := range hand {
+		if refs := byPerson[m.PersonID]; len(refs) > 0 {
+			row := &out[index[m.FolderID]]
+			row.People = append(row.People, FolderPersonRow{Chats: refs, Excluded: m.Excluded})
+		}
+	}
+	// A chat with no person is written as an entry of one chat, as a person with one chat is.
+	byChat, err := s.db.Query(ctx, `
+		SELECT f.folder_id, f.network, f.chat_id, f.excluded FROM um_folder_chat f
+		WHERE NOT EXISTS (SELECT 1 FROM um_chat WHERE id = f.chat_id AND request)
+		ORDER BY f.folder_id, f.network, f.chat_id`)
+	chatRows, err := dbutil.NewRowIterWithError(byChat, func(r dbutil.Scannable) (m FolderChatMember, err error) {
+		err = r.Scan(&m.FolderID, &m.Chat.Network, &m.Chat.ChatID, &m.Excluded)
+		return
+	}, err).AsList()
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range chatRows {
+		row := &out[index[m.FolderID]]
+		row.People = append(row.People, FolderPersonRow{Chats: []ChatRef{m.Chat}, Excluded: m.Excluded})
+	}
+	return out, nil
 }
 
 // ExportMessages calls fn with every message a backup keeps, by chat, then

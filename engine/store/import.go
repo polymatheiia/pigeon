@@ -29,6 +29,7 @@ type ImportApp struct {
 	Pins      []ChatRef
 	Snoozes   []SnoozeRow
 	Scheduled []Scheduled
+	Folders   []FolderRow
 }
 
 // ImportResult counts what an import added, by what is new. Orphaned lists
@@ -36,6 +37,7 @@ type ImportApp struct {
 // once the import has returned without an error.
 type ImportResult struct {
 	Chats    int
+	Folders  int
 	Messages int
 	Files    int
 	Orphaned []string
@@ -76,12 +78,61 @@ func (s *Store) ImportApp(ctx context.Context, app ImportApp) (res ImportResult,
 				return err
 			}
 		}
+		for _, f := range app.Folders {
+			added, err := s.importFolder(ctx, f)
+			if err != nil {
+				return err
+			}
+			if added {
+				res.Folders++
+			}
+		}
 		return nil
 	})
 	if err != nil {
 		return ImportResult{}, err
 	}
 	return res, nil
+}
+
+// importFolder adds a folder no folder has the name of, with the people whose chats have a person
+// here (the links are restored before this). A folder the owner has by that name is left as it is,
+// with its people: a restore adds and never changes. A person is found by any of their chats; a
+// chat of the backup that now belongs to another person puts that person in too.
+func (s *Store) importFolder(ctx context.Context, f FolderRow) (added bool, err error) {
+	id, err := s.CreateFolder(ctx, f.Name, f.Icon, f.Rules)
+	switch {
+	case errors.Is(err, ErrFolderExists), errors.Is(err, ErrFolderName), errors.Is(err, ErrFolderReserved):
+		return false, nil
+	case err != nil:
+		return false, err
+	}
+	for _, p := range f.People {
+		resolved := false
+		for _, c := range p.Chats {
+			person, ok, err := s.Person(ctx, c.Network, c.ChatID)
+			if err != nil {
+				return false, err
+			}
+			if !ok {
+				continue
+			}
+			resolved = true
+			if _, err = s.db.Exec(ctx, `INSERT INTO um_folder_person (folder_id, person_id, excluded) VALUES ($1, $2, $3)
+				ON CONFLICT DO NOTHING`, id, person, p.Excluded); err != nil {
+				return false, err
+			}
+		}
+		// One chat nobody here has a person for is a group, or a chat that gets a person later:
+		// kept by its key. Several are a person we cannot find, and are left out.
+		if !resolved && len(p.Chats) == 1 {
+			if _, err = s.db.Exec(ctx, `INSERT INTO um_folder_chat (folder_id, network, chat_id, excluded) VALUES ($1, $2, $3, $4)
+				ON CONFLICT DO NOTHING`, id, p.Chats[0].Network, p.Chats[0].ChatID, p.Excluded); err != nil {
+				return false, err
+			}
+		}
+	}
+	return true, nil
 }
 
 // importGroup puts the group's chats that have no person on one new person. A
