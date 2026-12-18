@@ -216,8 +216,12 @@ class FakeSource(override val network: String = "fake", override val label: Stri
             .put("messageID", messageID).put("notify", notify).put("status", status).toString(),
     )
 
+    /** How many times chats() was asked. */
+    val chatsCalls = java.util.concurrent.atomic.AtomicInteger()
+
     @Synchronized
     override fun chats(): List<Chat> {
+        chatsCalls.incrementAndGet()
         chatsError?.let { error(it) }
         return entries.values.toList()
     }
@@ -386,13 +390,17 @@ class FakeSource(override val network: String = "fake", override val label: Stri
     @Synchronized
     override fun markRead(chatID: String) {
         markedRead.add(chatID)
+        val was = synchronized(this) { entries[chatID]?.unread == true }
         change(chatID) { it.copy(unread = false) }
+        // A network says so when a chat is read, as Telegram's updates do.
+        if (was) announce("read", chatID)
     }
 
     @Synchronized
     override fun acceptRequest(chatID: String) {
         accepted.add(chatID)
         change(chatID) { it.copy(request = false) }
+        announce("chat", chatID)
     }
 
     @Synchronized
@@ -400,6 +408,7 @@ class FakeSource(override val network: String = "fake", override val label: Stri
         deleted.add(chatID)
         entries.remove(chatID)
         stored.remove(chatID)
+        announce("chat", chatID)
     }
 
     override fun state() = currentState

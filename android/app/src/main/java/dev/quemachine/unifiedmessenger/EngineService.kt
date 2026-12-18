@@ -89,7 +89,12 @@ object Engine {
     private var session: Result<EngineApi>? = null
     private val listeners = CopyOnWriteArraySet<(String) -> Unit>()
     private val main = Handler(Looper.getMainLooper())
+    /** Each network's chats, kept until an event of that network says they changed. */
+    val snapshot = Snapshot()
+
     private val emit: (String) -> Unit = { payload ->
+        // Before anything that reads: whoever looks after the event must see it.
+        runCatching { snapshot.changed(parseEvent(payload).key.network) }
         main.post {
             // Screen or no screen.
             notifier?.onEvent(parseEvent(payload))
@@ -192,7 +197,7 @@ object Engine {
     }
 
     @Synchronized
-    fun inbox(api: EngineApi) = Inbox(listOf(MessengerSource(api)) + others, api)
+    fun inbox(api: EngineApi) = Inbox(listOf(MessengerSource(api)) + others, api, snapshot)
 
     private fun <T> run(on: Executor, context: Context, work: (EngineApi) -> T, done: (Result<T>) -> Unit) {
         val application = context.applicationContext
@@ -235,6 +240,7 @@ object Engine {
         notifier = null
         onScreen = null
         onScreenPerson = emptySet()
+        snapshot.reset()
         linked.clear()
         pendingSteps.clear()
         pendingWhatsApp.clear()
