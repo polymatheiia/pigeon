@@ -799,7 +799,7 @@ class FakeEngineApi : EngineApi {
     private fun parsePeopleRowsChat(json: JSONObject) = parsePeopleRows(
         JSONArray().put(
             JSONObject().put("personID", 0).put("name", "").put("preview", "").put("lastActivityMS", 0).put("unread", false)
-                .put("muted", false).put("request", false).put("picture", JSONObject().put("Network", "").put("ChatID", ""))
+                .put("muted", false).put("request", false).put("picture", JSONObject().put("network", "").put("chatID", ""))
                 .put("members", JSONArray().put(json)),
         ).toString(),
     ).single().members.single()
@@ -823,7 +823,7 @@ class FakeEngineApi : EngineApi {
             return JSONObject().put("personID", person).put("name", name).put("preview", shown[0].preview)
                 .put("lastActivityMS", shown[0].lastActivityMS).put("unread", shown.any { it.unread })
                 .put("muted", shown.all { it.muted }).put("request", shown.all { it.request })
-                .put("picture", JSONObject().put("Network", picture.network).put("ChatID", picture.id))
+                .put("picture", JSONObject().put("network", picture.network).put("chatID", picture.id))
                 .put("members", JSONArray(sorted.map { it.toMemberJSON() }))
         }
         for ((person, own) in grouped) {
@@ -869,7 +869,7 @@ class FakeEngineApi : EngineApi {
             )
         val default = own.firstOrNull()?.takeIf { !it.archived }?.key
         return JSONObject()
-            .put("default", JSONObject().put("Network", default?.network ?: "").put("ChatID", default?.id ?: ""))
+            .put("default", JSONObject().put("network", default?.network ?: "").put("chatID", default?.id ?: ""))
             .put("choices", JSONArray(own.map { it.toMemberJSON() })).toString()
     }
 

@@ -89,6 +89,8 @@ func TestPeopleThroughSessionMergesTheAppsChats(t *testing.T) {
 	require.True(t, rows[0].Unread, "the Messenger chat is unread")
 	require.False(t, rows[0].Muted)
 	require.Len(t, rows[0].Members, 2)
+	// The app reads the picture and the default target by these exact names.
+	require.Contains(t, payload, `"picture":{"network":"telegram","chatID":"t1"}`)
 
 	_, err = s.People("not json")
 	require.Error(t, err)
@@ -129,6 +131,7 @@ func TestSuggestionsAndReplyTargetsThroughSession(t *testing.T) {
 		Choices []object
 	}](t, payload, err)
 	require.Equal(t, "telegram", targets.Default.Network)
+	require.Contains(t, payload, `"default":{"network":"telegram","chatID":"t1"}`)
 	require.Len(t, targets.Choices, 1)
 
 	require.NoError(t, s.CheckReplyTarget(person, "telegram", "t1"))
