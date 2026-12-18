@@ -25,7 +25,7 @@ private const val MIN_PASSPHRASE = 8
  * Backup settings: the folder, the passphrase, when the last backup finished, and the restore. The passphrase is
  * typed here only to set up or to restore, goes to the engine and is not kept; the key it makes is kept protected.
  */
-class BackupActivity : Activity() {
+class BackupActivity : ThemedActivity() {
     private var chosen: String? = null
     private lateinit var settings: BackupSettings
 
