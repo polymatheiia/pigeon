@@ -260,7 +260,7 @@ class InstagramLoginTest {
             { emit ->
                 instagram.listener = emit
                 instagram.network = "instagram"
-                InstagramSource(instagram)
+                instagramSource(instagram)
             }
         }
         instagram.loginSteps.add { cookieStep("http://127.0.0.1:9/") }

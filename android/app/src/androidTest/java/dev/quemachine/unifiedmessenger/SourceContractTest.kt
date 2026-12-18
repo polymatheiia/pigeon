@@ -242,3 +242,24 @@ class EngineAdapterSourceContractTest : SourceContract() {
         override fun close() = fake.close()
     }
 }
+
+/** What differs between the networks one EngineSource serves, and nothing else. */
+class EngineConfigTest {
+    private val api = FakeEngineApi()
+
+    @Test
+    fun eachNetworkHasItsOwnIDLabelNoticeLimitAndVoice() {
+        val messenger = EngineSource.messenger(api)
+        assertEquals(listOf("messenger", "Messenger", "not end-to-end encrypted", 100_000_000L, VoiceFormat.M4A),
+            listOf(messenger.network, messenger.label, messenger.groupNotice, messenger.maxFileBytes, messenger.voice))
+        val whatsApp = whatsAppSource("whatsapp2", api)
+        assertEquals(listOf("whatsapp2", "WhatsApp 2", "", 100_000_000L, VoiceFormat.OGG_OPUS),
+            listOf(whatsApp.network, whatsApp.label, whatsApp.groupNotice, whatsApp.maxFileBytes, whatsApp.voice))
+        api.accountName = "+4912345"
+        assertEquals("the label follows the account", "WhatsApp 2 +4912345", whatsApp.label)
+        assertEquals("Named", whatsAppSource("whatsapp1", api) { "Named" }.label)
+        val instagram = instagramSource(api)
+        assertEquals(listOf("instagram", "Instagram", "not end-to-end encrypted", 25_000_000L, VoiceFormat.M4A),
+            listOf(instagram.network, instagram.label, instagram.groupNotice, instagram.maxFileBytes, instagram.voice))
+    }
+}

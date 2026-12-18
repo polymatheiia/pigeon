@@ -60,7 +60,7 @@ object Engine {
 
     /** Makes the source of the Instagram account. Tests put a fake here. */
     var instagramFactory: (Context) -> (((String) -> Unit) -> Source) = { context ->
-        { emit -> InstagramSource(openInstagramEngine(context, emit)) }
+        { emit -> instagramSource(openInstagramEngine(context, emit)) }
     }
 
     /** The display_and_wait step each WhatsApp account's login is at, so that a screen left can be opened again. */
@@ -242,7 +242,7 @@ object Engine {
         pendingWhatsApp.clear()
         waitingWhatsApp.clear()
         whatsAppFactory = { context, slot -> { emit -> whatsAppSource(slot, openWhatsAppEngine(context, slot, emit)) } }
-        instagramFactory = { context -> { emit -> InstagramSource(openInstagramEngine(context, emit)) } }
+        instagramFactory = { context -> { emit -> instagramSource(openInstagramEngine(context, emit)) } }
         listeners.clear()
     }
 }
