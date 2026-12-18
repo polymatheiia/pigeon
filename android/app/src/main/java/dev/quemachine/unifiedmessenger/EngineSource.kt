@@ -10,11 +10,11 @@ data class EngineConfig(val groupNotice: String, val maxFileBytes: Long, val voi
  * What differs between the networks is the network ID, the label and the [EngineConfig]. Logging in stays on the engine.
  */
 class EngineSource(
-    override val api: EngineApi,
+    val api: EngineApi,
     override val network: String,
     private val labelOf: () -> String,
     config: EngineConfig,
-) : Source, EngineBacked {
+) : Source, Searchable, Schedulable {
     override val label: String get() = labelOf()
     override val voice = config.voice
     override val groupNotice = config.groupNotice
@@ -51,6 +51,20 @@ class EngineSource(
     override fun deleteRequest(chatID: String) = api.deleteRequest(chatID)
     override fun state() = SourceState(api.halted(), api.reconnectable(), api.waitingUntil())
     override fun reconnect() = api.reconnect()
+
+    override val searches get() = this
+    override val schedules get() = this
+    override fun searchMessages(query: String) = parseHits(api.searchAll(query), network)
+    override fun schedule(chatID: String, text: String, atMS: Long) = parseScheduled("[" + api.schedule(chatID, text, atMS) + "]", network).single()
+    override fun scheduled() = parseScheduled(api.scheduledMessages(), network)
+    override fun editScheduled(id: String, text: String) = api.editScheduled(id, text)
+    override fun moveScheduled(id: String, atMS: Long) = api.moveScheduled(id, atMS)
+    override fun cancelScheduled(id: String) = api.cancelScheduled(id)
+    override fun sendScheduledNow(id: String) = api.sendScheduledNow(id)
+    override fun runDue() = api.runDue()
+    override fun scheduledNotices() = parseScheduled(api.scheduledNotices(), network)
+    override fun scheduledNoticed(id: String) = api.scheduledNoticed(id)
+    override fun nextDueMS() = api.nextDueMS()
 
     companion object {
         /** Messenger's groups are not end-to-end encrypted. */

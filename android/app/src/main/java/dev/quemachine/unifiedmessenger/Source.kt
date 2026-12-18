@@ -137,46 +137,46 @@ interface Source {
     /** True while a screen of the app is shown, false once none is: for a network that shows the owner as online. */
     fun foreground(on: Boolean) {}
 
-    // Search and scheduled messages. A source with an engine gets them from it; Telegram brings its own.
+    /** What this network can search; null when it cannot. */
+    val searches: Searchable? get() = null
 
+    /** What this network does with scheduled messages; null when it takes none. */
+    val schedules: Schedulable? get() = null
+}
+
+/** Searching what a network holds. Telegram asks its servers too; an engine searches its store. */
+interface Searchable {
     /** Chats by name and messages by text, caption or file name, newest first. Requests are not searched. */
-    fun searchMessages(query: String): List<SearchHit> =
-        (this as? EngineBacked)?.api?.let { parseHits(it.searchAll(query), network) } ?: emptyList()
+    fun searchMessages(query: String): List<SearchHit>
+}
 
+/** A network that sends a message at a time the owner chose. */
+interface Schedulable {
     /** Writes a message now to be sent to the chat at atMS. */
-    fun schedule(chatID: String, text: String, atMS: Long): ScheduledMessage =
-        parseScheduled("[" + engine().schedule(chatID, text, atMS) + "]", network).single()
+    fun schedule(chatID: String, text: String, atMS: Long): ScheduledMessage
 
     /** The scheduled messages of this network, soonest first. */
-    fun scheduled(): List<ScheduledMessage> =
-        (this as? EngineBacked)?.api?.let { parseScheduled(it.scheduledMessages(), network) } ?: emptyList()
-    fun editScheduled(id: String, text: String) = engine().editScheduled(id, text)
-    fun moveScheduled(id: String, atMS: Long) = engine().moveScheduled(id, atMS)
-    fun cancelScheduled(id: String) = engine().cancelScheduled(id)
+    fun scheduled(): List<ScheduledMessage>
+    fun editScheduled(id: String, text: String)
+    fun moveScheduled(id: String, atMS: Long)
+    fun cancelScheduled(id: String)
 
     /** Sends it now and returns the sent message's ID. */
-    fun sendScheduledNow(id: String): String = engine().sendScheduledNow(id)
+    fun sendScheduledNow(id: String): String
 
     /** Sends what is due. Called by the app's timer; a network that holds its own scheduled messages does nothing. */
-    fun runDue() {
-        (this as? EngineBacked)?.api?.runDue()
-    }
+    fun runDue()
 
     /** Messages that wait for the owner and that the owner was not told about. */
-    fun scheduledNotices(): List<ScheduledMessage> =
-        (this as? EngineBacked)?.api?.let { parseScheduled(it.scheduledNotices(), network) } ?: emptyList()
-    fun scheduledNoticed(id: String) {
-        (this as? EngineBacked)?.api?.scheduledNoticed(id)
-    }
+    fun scheduledNotices(): List<ScheduledMessage>
+    fun scheduledNoticed(id: String)
 
     /** When this network's next snooze or scheduled message is due, in unix milliseconds, or 0. */
-    fun nextDueMS(): Long = (this as? EngineBacked)?.api?.nextDueMS() ?: 0
-
-    /** Whether this source takes scheduled messages. */
-    val schedules: Boolean get() = this is EngineBacked
-
-    private fun engine(): EngineApi = (this as? EngineBacked)?.api ?: throw UnsupportedOperationException("$label cannot schedule")
+    fun nextDueMS(): Long
 }
+
+/** The scheduling of a source, or an error that says it has none. */
+fun Source.scheduler(): Schedulable = schedules ?: throw UnsupportedOperationException("$label cannot schedule")
 
 /**
  * All networks as one list. [registry] is the engine that keeps what the owner pinned and snoozed, for every
@@ -274,7 +274,7 @@ class Inbox(val sources: List<Source>, internal val registry: EngineApi? = null,
         val hits = mutableListOf<SearchHit>()
         val failures = mutableListOf<String>()
         for (source in sources) {
-            runCatching { source.searchMessages(query) }.fold({ hits += it }, { failures += it.message ?: it.toString() })
+            runCatching { source.searches?.searchMessages(query).orEmpty() }.fold({ hits += it }, { failures += it.message ?: it.toString() })
         }
         return hits.sortedWith(compareByDescending<SearchHit> { it.timestampMS }.thenBy { !it.isChat }) to failures
     }

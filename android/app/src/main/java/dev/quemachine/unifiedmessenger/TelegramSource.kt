@@ -24,7 +24,7 @@ class TelegramSource(
     /** How long a send waits for Telegram's answer before it says the message is still pending. */
     private val sendWaitMS: Long = 15_000,
     private val link: (chatID: String, isGroup: Boolean) -> Unit = { _, _ -> },
-) : Source {
+) : Source, Searchable, Schedulable {
     /** The current session: [restart] replaces it, because an ended session is never reused. */
     @Volatile var session: TelegramSession = first
         private set
@@ -566,7 +566,14 @@ class TelegramSource(
         return hits.values.sortedByDescending { it.timestampMS }
     }
 
-    override val schedules get() = true
+    override val searches get() = this
+    override val schedules get() = this
+
+    // Telegram sends its scheduled messages itself: the phone has nothing to run, tell or wait for.
+    override fun runDue() {}
+    override fun scheduledNotices(): List<ScheduledMessage> = emptyList()
+    override fun scheduledNoticed(id: String) {}
+    override fun nextDueMS(): Long = 0
 
     override fun schedule(chatID: String, text: String, atMS: Long): ScheduledMessage = scheduling.schedule(chatID, text, atMS)
 

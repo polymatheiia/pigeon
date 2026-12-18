@@ -20,11 +20,6 @@ object InstagramAccount {
     }
 }
 
-/** A source that has an engine of its own, which logging in stays on. */
-interface EngineBacked {
-    val api: EngineApi
-}
-
 /**
  * Instagram: direct messages, one to one and in groups. Its chats are not end-to-end encrypted, groups included. The file
  * limit is what the connector's web session sends: a file over it is refused before it is copied.

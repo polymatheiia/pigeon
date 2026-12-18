@@ -210,7 +210,7 @@ object Engine {
      */
     fun <T> callFor(context: Context, network: String, work: (EngineApi) -> T, done: (Result<T>) -> Unit) =
         call(context, { api ->
-            if (network == "messenger") work(api) else work((inbox(api).source(network) as EngineBacked).api)
+            if (network == "messenger") work(api) else work((inbox(api).source(network) as EngineSource).api)
         }, done)
 
     /** Runs a read in the background and hands the result to the main thread. */
