@@ -390,4 +390,81 @@ class FakeSource(override val network: String = "fake", override val label: Stri
 
     override fun state() = currentState
     override fun reconnect() {}
+
+    // Search and scheduled messages
+
+    /** What a search finds. */
+    var hits = listOf<SearchHit>()
+    var messageSearchError: String? = null
+    val messageSearches = mutableListOf<String>()
+
+    @Synchronized
+    override fun searchMessages(query: String): List<SearchHit> {
+        messageSearches.add(query)
+        messageSearchError?.let { error(it) }
+        val q = query.trim().lowercase()
+        return hits.filter { q.isNotEmpty() && (it.chatName.lowercase().contains(q) || it.text.lowercase().contains(q)) }
+            .sortedByDescending { it.timestampMS }
+    }
+
+    override val schedules get() = true
+    val scheduledList = mutableListOf<ScheduledMessage>()
+    val scheduledSent = mutableListOf<Pair<String, String>>()
+    var scheduleError: String? = null
+    var runDueCalls = 0
+        private set
+    private var scheduledIDs = 0
+
+    @Synchronized
+    override fun schedule(chatID: String, text: String, atMS: Long): ScheduledMessage {
+        scheduleError?.let { error(it) }
+        return ScheduledMessage(ChatKey(network, chatID), "$network-s${++scheduledIDs}", text, atMS, ScheduleState.SCHEDULED)
+            .also { scheduledList.add(it) }
+    }
+
+    @Synchronized
+    override fun scheduled(): List<ScheduledMessage> = scheduledList.sortedBy { it.sendAtMS }
+
+    @Synchronized
+    private fun changeScheduled(id: String, edit: (ScheduledMessage) -> ScheduledMessage) {
+        val i = scheduledList.indexOfFirst { it.id == id }
+        check(i >= 0) { "no such scheduled message" }
+        scheduledList[i] = edit(scheduledList[i])
+    }
+
+    override fun editScheduled(id: String, text: String) = changeScheduled(id) { it.copy(body = text) }
+    override fun moveScheduled(id: String, atMS: Long) = changeScheduled(id) { it.copy(sendAtMS = atMS, state = ScheduleState.SCHEDULED, detail = "") }
+
+    @Synchronized
+    override fun cancelScheduled(id: String) {
+        check(scheduledList.removeAll { it.id == id }) { "no such scheduled message" }
+    }
+
+    @Synchronized
+    override fun sendScheduledNow(id: String): String {
+        val message = scheduledList.first { it.id == id }
+        scheduledList.remove(message)
+        scheduledSent.add(message.key.id to message.body)
+        return "sent-$id"
+    }
+
+    @Synchronized
+    override fun runDue() {
+        runDueCalls++
+    }
+
+    /** What waits for the owner, until told about. */
+    val notices = mutableListOf<ScheduledMessage>()
+    val noticed = mutableListOf<String>()
+
+    @Synchronized
+    override fun scheduledNotices(): List<ScheduledMessage> = notices.filter { it.id !in noticed }
+
+    @Synchronized
+    override fun scheduledNoticed(id: String) {
+        noticed.add(id)
+    }
+
+    @Volatile var nextDue = 0L
+    override fun nextDueMS() = nextDue
 }

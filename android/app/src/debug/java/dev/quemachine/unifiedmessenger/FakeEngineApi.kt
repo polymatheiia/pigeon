@@ -592,6 +592,156 @@ class FakeEngineApi : EngineApi {
         return restoreResult
     }
 
+    // Search, pin, snooze and scheduled messages
+
+    /** What the engine's clock says, for snoozes and scheduled sends. */
+    @Volatile var nowMS = System.currentTimeMillis()
+
+    /** What a search finds, as the engine would: chats by name, messages by text. */
+    var searchHits = listOf<SearchHit>()
+    var searchAllFailure: String? = null
+    val searchedAll = mutableListOf<String>()
+    val pinned = linkedSetOf<Pair<String, String>>()
+
+    class Snoozed(var untilMS: Long, var woken: Boolean = false, var reminded: Boolean = false)
+
+    val snoozes = linkedMapOf<Pair<String, String>, Snoozed>()
+    var organiseFailure: String? = null
+
+    @Synchronized
+    override fun searchAll(query: String): String {
+        searchedAll.add(query)
+        searchAllFailure?.let { error(it) }
+        val q = query.trim().lowercase()
+        return JSONArray(
+            searchHits.filter { q.isNotEmpty() && (it.chatName.lowercase().contains(q) || it.text.lowercase().contains(q)) }
+                .sortedByDescending { it.timestampMS }.map {
+                    JSONObject().put("kind", if (it.isChat) "chat" else "message").put("chatID", it.key.id)
+                        .put("chatName", it.chatName).put("isGroup", it.isGroup).put("messageID", it.messageID)
+                        .put("text", it.text).put("timestampMS", it.timestampMS).put("fromMe", it.fromMe)
+                },
+        ).toString()
+    }
+
+    @Synchronized
+    override fun pin(network: String, chatID: String, pinned: Boolean) {
+        organiseFailure?.let { error(it) }
+        if (pinned) this.pinned.add(network to chatID) else this.pinned.remove(network to chatID)
+    }
+
+    @Synchronized
+    override fun snooze(network: String, chatID: String, untilMS: Long) {
+        organiseFailure?.let { error(it) }
+        check(untilMS > nowMS) { "that time has already passed" }
+        snoozes[network to chatID] = Snoozed(untilMS)
+    }
+
+    @Synchronized
+    override fun unsnooze(network: String, chatID: String) {
+        organiseFailure?.let { error(it) }
+        snoozes.remove(network to chatID)
+    }
+
+    @Synchronized
+    override fun organiseState(): String {
+        organiseFailure?.let { error(it) }
+        return JSONObject()
+            .put("pinned", JSONArray(pinned.map { JSONObject().put("network", it.first).put("chatID", it.second) }))
+            .put(
+                "snoozed",
+                JSONArray(
+                    snoozes.map { (key, s) ->
+                        JSONObject().put("network", key.first).put("chatID", key.second).put("untilMS", s.untilMS).put("woken", s.woken)
+                    },
+                ),
+            ).toString()
+    }
+
+    @Synchronized
+    override fun dueReminders(): String {
+        snoozes.values.filter { !it.woken && it.untilMS <= nowMS }.forEach { it.woken = true }
+        return JSONArray(
+            snoozes.filterValues { it.woken && !it.reminded }.keys
+                .map { JSONObject().put("network", it.first).put("chatID", it.second) },
+        ).toString()
+    }
+
+    @Synchronized
+    override fun reminded(network: String, chatID: String) {
+        snoozes[network to chatID]?.reminded = true
+    }
+
+    @Synchronized
+    override fun nextDueMS(): Long = (snoozes.values.filter { !it.woken }.map { it.untilMS } +
+        scheduledRows.filter { it.getString("state") == "scheduled" }.map { it.getLong("sendAtMS") }).minOrNull() ?: 0
+
+    /** The engine's scheduled messages. A test may script the state of one. */
+    val scheduledRows = mutableListOf<JSONObject>()
+    var scheduleFailure: String? = null
+    val scheduledSent = mutableListOf<String>()
+    var runDueCalls = 0
+        private set
+    private var scheduledIDs = 0
+
+    @Synchronized
+    override fun schedule(chatID: String, text: String, atMS: Long): String {
+        scheduleFailure?.let { error(it) }
+        val row = JSONObject().put("id", "s${++scheduledIDs}").put("network", network.ifEmpty { "messenger" })
+            .put("chatID", chatID).put("body", text).put("sendAtMS", atMS).put("state", "scheduled").put("detail", "")
+            .put("notified", false)
+        scheduledRows.add(row)
+        return row.toString()
+    }
+
+    @Synchronized
+    override fun scheduledMessages(): String = JSONArray(scheduledRows.sortedBy { it.getLong("sendAtMS") }).toString()
+
+    @Synchronized
+    private fun row(id: String) = scheduledRows.first { it.getString("id") == id }
+
+    @Synchronized
+    override fun editScheduled(id: String, text: String) {
+        row(id).put("body", text)
+    }
+
+    @Synchronized
+    override fun moveScheduled(id: String, atMS: Long) {
+        row(id).put("sendAtMS", atMS).put("state", "scheduled").put("detail", "").put("notified", false)
+    }
+
+    @Synchronized
+    override fun cancelScheduled(id: String) {
+        scheduledRows.remove(row(id))
+    }
+
+    @Synchronized
+    override fun sendScheduledNow(id: String): String {
+        val row = row(id)
+        scheduledRows.remove(row)
+        scheduledSent.add(row.getString("body"))
+        return "sent-$id"
+    }
+
+    /** Sends the ones due, and only those still waiting for their time. */
+    @Synchronized
+    override fun runDue() {
+        runDueCalls++
+        for (row in scheduledRows.filter { it.getString("state") == "scheduled" && it.getLong("sendAtMS") <= nowMS }) {
+            scheduledRows.remove(row)
+            scheduledSent.add(row.getString("body"))
+        }
+    }
+
+    @Synchronized
+    override fun scheduledNotices(): String = JSONArray(
+        scheduledRows.filter { it.getString("state") in listOf("late", "failed", "unknown") && !it.getBoolean("notified") },
+    ).toString()
+
+    @Synchronized
+    override fun scheduledNoticed(id: String) {
+        row(id).put("notified", true)
+    }
+
     override fun close() {}
 
     // People. The engine's rules, as simply as the screens need them.

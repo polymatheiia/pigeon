@@ -1,4 +1,4 @@
--- v0 -> v8: Latest schema
+-- v0 -> v11: Latest schema
 
 CREATE TABLE um_chat (
 	id               TEXT    PRIMARY KEY,
@@ -9,7 +9,8 @@ CREATE TABLE um_chat (
 	is_group         BOOLEAN NOT NULL,
 	last_activity_ms BIGINT  NOT NULL,
 	unread           BOOLEAN NOT NULL DEFAULT false,
-	request          BOOLEAN NOT NULL DEFAULT false
+	request          BOOLEAN NOT NULL DEFAULT false,
+	folded_name      TEXT
 );
 
 CREATE TABLE um_message (
@@ -24,7 +25,8 @@ CREATE TABLE um_message (
 	reply_to     TEXT    NOT NULL DEFAULT '',
 	reply_gone   BOOLEAN NOT NULL DEFAULT false,
 	edited       BOOLEAN NOT NULL DEFAULT false,
-	unsent       BOOLEAN NOT NULL DEFAULT false
+	unsent       BOOLEAN NOT NULL DEFAULT false,
+	folded       TEXT
 );
 
 CREATE INDEX um_message_chat_idx ON um_message (chat_id, timestamp_ms);
@@ -40,7 +42,8 @@ CREATE TABLE um_media (
 	used_ms     BIGINT NOT NULL,
 	width       BIGINT NOT NULL DEFAULT 0,
 	height      BIGINT NOT NULL DEFAULT 0,
-	duration_ms BIGINT NOT NULL DEFAULT 0
+	duration_ms BIGINT NOT NULL DEFAULT 0,
+	folded_name TEXT
 );
 
 CREATE TABLE um_person (
@@ -83,3 +86,30 @@ CREATE TABLE um_reaction (
 	timestamp_ms BIGINT  NOT NULL
 );
 CREATE INDEX um_reaction_message_idx ON um_reaction (message_id);
+CREATE TABLE um_pin (
+	network TEXT NOT NULL,
+	chat_id TEXT NOT NULL,
+	PRIMARY KEY (network, chat_id)
+);
+
+CREATE TABLE um_snooze (
+	network  TEXT    NOT NULL,
+	chat_id  TEXT    NOT NULL,
+	until_ms BIGINT  NOT NULL,
+	woken    BOOLEAN NOT NULL DEFAULT false,
+	reminded BOOLEAN NOT NULL DEFAULT false,
+	PRIMARY KEY (network, chat_id)
+);
+
+CREATE TABLE um_scheduled (
+	id         TEXT    PRIMARY KEY,
+	network    TEXT    NOT NULL,
+	chat_id    TEXT    NOT NULL,
+	body       TEXT    NOT NULL,
+	reply_to   TEXT    NOT NULL DEFAULT '',
+	send_at_ms BIGINT  NOT NULL,
+	state      TEXT    NOT NULL,
+	detail     TEXT    NOT NULL DEFAULT '',
+	notified   BOOLEAN NOT NULL DEFAULT false,
+	created_ms BIGINT  NOT NULL
+);
