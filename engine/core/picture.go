@@ -24,6 +24,10 @@ const (
 	maxPictureBytes = 8 << 20
 )
 
+// errNoInfo means the network answered nothing about the person, which says
+// nothing about whether they have a picture.
+var errNoInfo = errors.New("the network knows nothing more of this person")
+
 // ErrPictureFailed means the picture could not be had a moment ago, and the
 // network was not asked again.
 var ErrPictureFailed = errors.New("the profile picture could not be fetched")
@@ -47,6 +51,13 @@ func (e *Engine) ProfilePicture(ctx context.Context, chatID string) (string, err
 		return "", ErrPictureFailed
 	}
 	path, err := e.fetchPicture(ctx, chatID)
+	if errors.Is(err, errNoInfo) {
+		// Not remembered as "no picture": the network only did not say, and is asked again after the short wait.
+		e.pictureMu.Lock()
+		e.pictureFailed[chatID] = time.Now()
+		e.pictureMu.Unlock()
+		return "", nil
+	}
 	if err != nil {
 		e.pictureMu.Lock()
 		e.pictureFailed[chatID] = time.Now()
@@ -110,7 +121,10 @@ func (e *Engine) fetchPicture(ctx context.Context, chatID string) (string, error
 	if err != nil {
 		return "", err
 	}
-	if info == nil || info.Avatar == nil || info.Avatar.Remove || info.Avatar.Get == nil {
+	if info == nil {
+		return "", errNoInfo
+	}
+	if info.Avatar == nil || info.Avatar.Remove || info.Avatar.Get == nil {
 		// Asked once: the network is not asked again for a week.
 		return "", e.st.SetPicture(ctx, chatID, "", 0, time.Now().UnixMilli())
 	}
