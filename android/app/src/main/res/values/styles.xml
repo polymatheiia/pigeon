@@ -37,6 +37,14 @@
         <item name="android:paddingHorizontal">@dimen/space_l</item>
     </style>
 
+    <!-- For a row of several buttons that share the width (the list filters). -->
+    <style name="App.Button.Compact">
+        <item name="android:textAppearance">@style/TextAppearance.App.Secondary</item>
+        <item name="android:textColor">@color/button_text</item>
+        <item name="android:paddingHorizontal">@dimen/space_xs</item>
+        <item name="android:minWidth">0dp</item>
+    </style>
+
     <!-- Text only, for the actions that sit inside content. -->
     <style name="App.Button.Text">
         <item name="android:background">@drawable/button_text</item>
