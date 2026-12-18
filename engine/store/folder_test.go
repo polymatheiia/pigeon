@@ -244,3 +244,143 @@ func TestUpgradingFromVersion14GivesTheSchemaOfANewStoreAndKeepsTheData(t *testi
 	require.Equal(t, []int64{4}, func() []int64 { o, _ := s.OrganiseByPerson(ctx); return o.PinnedPeople }())
 	require.NoError(t, s.AddToFolder(ctx, newFolder(t, s, "F"), 4))
 }
+
+func chatMembers(t *testing.T, s *Store) []FolderChatMember {
+	t.Helper()
+	out, err := s.FolderChatMembers(ctx)
+	require.NoError(t, err)
+	return out
+}
+
+func groupChat(t *testing.T, s *Store, c ChatRef) {
+	t.Helper()
+	_, err := s.LinkChat(ctx, c.Network, c.ChatID, true)
+	require.NoError(t, err)
+}
+
+func TestAGroupJoinsAFolderByItsChatAndLeaves(t *testing.T) {
+	s := open(t)
+	groupChat(t, s, team)
+	f := newFolder(t, s, "Family")
+	require.NoError(t, s.AddChatToFolder(ctx, f, team))
+	require.NoError(t, s.AddChatToFolder(ctx, f, team), "twice is fine")
+	require.Equal(t, []FolderChatMember{{FolderID: f, Chat: team}}, chatMembers(t, s))
+	require.Empty(t, members(t, s), "a group is not a person")
+	require.NoError(t, s.RemoveChatFromFolder(ctx, f, team))
+	require.Empty(t, chatMembers(t, s))
+	require.NoError(t, s.RemoveChatFromFolder(ctx, f, team), "leaving twice is fine")
+	require.ErrorIs(t, s.AddChatToFolder(ctx, 999, team), ErrNoFolder)
+	require.ErrorIs(t, s.RemoveChatFromFolder(ctx, 999, team), ErrNoFolder)
+}
+
+func TestLeavingARuleFolderWithAGroupIsAnExclusion(t *testing.T) {
+	s := open(t)
+	groupChat(t, s, team)
+	f := newFolder(t, s, "Groups", FolderRules{GroupsOnly: true})
+	require.NoError(t, s.RemoveChatFromFolder(ctx, f, team))
+	require.Equal(t, []FolderChatMember{{FolderID: f, Chat: team, Excluded: true}}, chatMembers(t, s))
+	require.NoError(t, s.AddChatToFolder(ctx, f, team))
+	require.Equal(t, []FolderChatMember{{FolderID: f, Chat: team}}, chatMembers(t, s))
+	require.NoError(t, s.RemoveChatFromFolder(ctx, f, team))
+	require.True(t, chatMembers(t, s)[0].Excluded)
+}
+
+func TestAChatThatHasAPersonJoinsAsThePerson(t *testing.T) {
+	s := open(t)
+	p := linked(t, s, anna, annaWA)
+	f := newFolder(t, s, "F")
+	require.NoError(t, s.AddChatToFolder(ctx, f, annaWA))
+	require.Equal(t, []FolderMember{{f, p, false}}, members(t, s))
+	require.Empty(t, chatMembers(t, s))
+	require.NoError(t, s.RemoveChatFromFolder(ctx, f, anna))
+	require.Empty(t, members(t, s))
+}
+
+func TestAChatThatGetsAPersonLaterBringsItsFoldersToThePerson(t *testing.T) {
+	s := open(t)
+	f, g := newFolder(t, s, "F"), newFolder(t, s, "G", FolderRules{UnreadOnly: true})
+	require.NoError(t, s.AddChatToFolder(ctx, f, anna))
+	require.NoError(t, s.RemoveChatFromFolder(ctx, g, anna))
+	p, err := s.LinkChat(ctx, anna.Network, anna.ChatID, false)
+	require.NoError(t, err)
+	require.Empty(t, chatMembers(t, s), "the chat's own rows moved to the person")
+	require.Equal(t, []FolderMember{{f, p, false}, {g, p, true}}, members(t, s))
+
+	// A person that is in a folder already keeps what it has; in by hand on either side wins.
+	require.NoError(t, s.AddChatToFolder(ctx, g, annaWA))
+	q, err := s.LinkChat(ctx, annaWA.Network, annaWA.ChatID, false)
+	require.NoError(t, err)
+	require.Equal(t, []FolderMember{{g, q, false}}, func() (out []FolderMember) {
+		for _, m := range members(t, s) {
+			if m.PersonID == q {
+				out = append(out, m)
+			}
+		}
+		return
+	}())
+}
+
+func TestAChatThatLeavesItsPersonOrBecomesAGroupTakesTheFoldersAsItsOwn(t *testing.T) {
+	s := open(t)
+	p := linked(t, s, anna, annaWA)
+	f := newFolder(t, s, "F")
+	require.NoError(t, s.AddToFolder(ctx, f, p))
+	require.NoError(t, s.UnlinkChat(ctx, annaWA.Network, annaWA.ChatID))
+	require.Equal(t, []FolderChatMember{{FolderID: f, Chat: annaWA}}, chatMembers(t, s))
+	require.Equal(t, []FolderMember{{f, p, false}}, members(t, s))
+	_, err := s.LinkChat(ctx, anna.Network, anna.ChatID, true)
+	require.NoError(t, err)
+	require.Equal(t, []FolderChatMember{{f, anna, false}, {f, annaWA, false}}, chatMembers(t, s))
+	require.Empty(t, members(t, s), "the person had no other chat: it is gone")
+}
+
+func TestDeletingAFolderOrAMessengerChatLeavesNoChatRows(t *testing.T) {
+	s := open(t)
+	require.NoError(t, s.UpsertChat(ctx, Chat{ID: "g1", Name: "Team", IsGroup: true}))
+	g1 := ChatRef{NetworkMessenger, "g1"}
+	f, h := newFolder(t, s, "F"), newFolder(t, s, "H")
+	require.NoError(t, s.AddChatToFolder(ctx, f, g1))
+	require.NoError(t, s.AddChatToFolder(ctx, h, g1))
+	require.NoError(t, s.DeleteFolder(ctx, f))
+	require.Equal(t, []FolderChatMember{{h, g1, false}}, chatMembers(t, s))
+	_, err := s.DeleteChat(ctx, "g1")
+	require.NoError(t, err)
+	require.Zero(t, rows(t, s, "um_folder_chat"))
+}
+
+func TestAFolderOfAMessengerGroupSurvivesAReopen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "um.db")
+	s := openAt(t, path)
+	f := newFolder(t, s, "F")
+	require.NoError(t, s.AddChatToFolder(ctx, f, team))
+	require.NoError(t, s.DB().Close())
+	s = openAt(t, path)
+	require.Len(t, chatMembers(t, s), 1)
+}
+
+func TestNoFolderIsNamedAll(t *testing.T) {
+	s := open(t)
+	for _, name := range []string{"All", "all", "  ALL ", "aLl"} {
+		_, err := s.CreateFolder(ctx, name, "", FolderRules{})
+		require.ErrorIs(t, err, ErrFolderReserved, name)
+	}
+	f := newFolder(t, s, "Everyone")
+	require.ErrorIs(t, s.RenameFolder(ctx, f, " All", ""), ErrFolderReserved)
+	require.NoError(t, s.RenameFolder(ctx, f, "All of us", ""), "only the whole name is taken")
+	_, err := s.CreateFolder(ctx, "Allies", "", FolderRules{})
+	require.NoError(t, err)
+	require.Equal(t, []string{"All of us", "Allies"}, names(folders(t, s)))
+}
+
+func TestTwoChatsMadeOnePersonKeepAByHandAddOverAnExclusion(t *testing.T) {
+	s := open(t)
+	g := newFolder(t, s, "G", FolderRules{UnreadOnly: true})
+	h := newFolder(t, s, "H", FolderRules{UnreadOnly: true})
+	require.NoError(t, s.RemoveChatFromFolder(ctx, g, anna))
+	require.NoError(t, s.AddChatToFolder(ctx, g, annaWA))
+	require.NoError(t, s.RemoveChatFromFolder(ctx, h, anna))
+	require.NoError(t, s.RemoveChatFromFolder(ctx, h, annaWA))
+	p, err := s.newPerson(ctx, anna, annaWA)
+	require.NoError(t, err)
+	require.Equal(t, []FolderMember{{g, p, false}, {h, p, true}}, members(t, s))
+}
