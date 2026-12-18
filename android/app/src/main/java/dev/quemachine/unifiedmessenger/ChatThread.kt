@@ -14,6 +14,13 @@ class ChatThread(chats: List<ChatKey>, private val stamped: Boolean = true) {
     /** [behind] are the chats that have to load older messages before the thread can go further back. */
     class Page(val messages: List<Message>, val behind: List<ChatKey>)
 
+    /**
+     * What [loadOlder] found. [atStartOfAll]: every chat's network has said it has no more. [asked]: a network was
+     * asked in a thread of several chats, so that what it gave may belong inside what is already shown and the whole
+     * shown range is to be merged again.
+     */
+    class Older(val messages: List<Message>, val atStartOfAll: Boolean, val asked: Boolean)
+
     /** The chats of the thread; they change when a person gains or loses one. */
     @Volatile var chats: List<ChatKey> = chats
 
@@ -62,6 +69,26 @@ class ChatThread(chats: List<ChatKey>, private val stamped: Boolean = true) {
         }.maxWithOrNull(order)
         val merged = pages.values.flatten().sortedWith(order).filter { floor == null || order.compare(it, floor) >= 0 }
         return Page(merged, emptyList())
+    }
+
+    /**
+     * Older messages: stored ones first. When the thread is held at a chat that has nothing older stored, only that
+     * chat asks its network, and then the page is read again: no chat is passed over while it still has more to load.
+     * The networks that hold the thread are asked one after the other.
+     */
+    fun loadOlder(inbox: Inbox, shown: List<Message>): Older {
+        var page = before(inbox, shown)
+        var asked = false
+        if (page.messages.isEmpty()) {
+            // With nothing shown no chat holds the thread yet, and every chat that may have more is asked.
+            val holding = page.behind.ifEmpty { if (shown.isEmpty()) chats.filter { it !in atStart } else emptyList() }
+            for (chat in holding) {
+                asked = true
+                if (inbox.source(chat.network).loadOlder(chat.id)) atStart.add(chat)
+            }
+            page = before(inbox, shown)
+        }
+        return Older(page.messages, chats.all { it in atStart }, asked && chats.size > 1)
     }
 
     /**

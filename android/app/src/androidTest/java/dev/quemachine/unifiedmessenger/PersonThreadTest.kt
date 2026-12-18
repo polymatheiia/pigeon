@@ -1,6 +1,7 @@
 package dev.quemachine.unifiedmessenger
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -126,5 +127,60 @@ class PersonThreadTest {
         val thread = ChatThread(listOf(a), stamped = false)
         val all = thread.through(inbox, thread.newest(inbox).messages, 30)
         assertEquals(listOf("a3", "a5", "a7", "a9"), all.map { it.id })
+    }
+
+    @Test
+    fun loadOlderAsksNoNetworkWhileStoredMessagesRemain() {
+        val (source, inbox) = twoChats()
+        source.addStored("a", "a1", "one", 10)
+        source.addStored("a", "a3", "three", 30)
+        val shown = listOf(Message("a3", "Carol", "three", "", 30, false))
+        val older = ChatThread(listOf(a), stamped = false).loadOlder(inbox, shown)
+        assertEquals(listOf("a1"), older.messages.map { it.id })
+        assertTrue(source.olderAsked.isEmpty())
+        assertFalse(older.atStartOfAll)
+    }
+
+    @Test
+    fun loadOlderAsksOnlyTheChatThatHoldsTheThreadAndThenGoesOn() {
+        val (source, inbox) = twoChats()
+        source.addStored("a", "a1", "one", 10)
+        source.addStored("b", "b4", "four", 40)
+        val shown = listOf(Message("b4", "Carol", "four", "", 40, false, chat = b))
+        val older = ChatThread(listOf(a, b)).loadOlder(inbox, shown)
+        // Chat a has older messages stored and so is not asked; chat b has none and is.
+        assertEquals(listOf("b"), source.olderAsked)
+        assertEquals(listOf("a1"), older.messages.map { it.id })
+        assertTrue(older.asked)
+        // Chat a has not said that it has no more.
+        assertFalse(older.atStartOfAll)
+    }
+
+    @Test
+    fun theThreadIsAtItsStartWhenEveryChatHasSaidSoAndNoChatIsAskedTwice() {
+        val (source, inbox) = twoChats()
+        source.addStored("a", "a2", "two", 20)
+        source.addStored("b", "b4", "four", 40)
+        val thread = ChatThread(listOf(a, b))
+        val shown = listOf(
+            Message("a2", "Carol", "two", "", 20, false, chat = a),
+            Message("b4", "Carol", "four", "", 40, false, chat = b),
+        )
+        val first = thread.loadOlder(inbox, shown)
+        assertEquals(emptyList<String>(), first.messages.map { it.id })
+        assertTrue(first.atStartOfAll)
+        assertEquals(listOf("a", "b"), source.olderAsked.sorted())
+        thread.loadOlder(inbox, shown)
+        assertEquals(2, source.olderAsked.size)
+    }
+
+    @Test
+    fun aThreadOfOneChatWithNothingShownYetAsksItsNetwork() {
+        val (source, inbox) = twoChats()
+        val older = ChatThread(listOf(a), stamped = false).loadOlder(inbox, emptyList())
+        assertEquals(listOf("a"), source.olderAsked)
+        assertTrue(older.atStartOfAll)
+        // One chat has nothing to be merged inside what is shown: no reread.
+        assertFalse(older.asked)
     }
 }
