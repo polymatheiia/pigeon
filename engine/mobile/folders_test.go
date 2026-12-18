@@ -91,3 +91,28 @@ func TestFolderCallsRefuseWhatIsWrong(t *testing.T) {
 	_, err = s.FolderPeople(99)
 	require.Error(t, err)
 }
+
+func TestAGroupIsAddedToAFolderByItsChat(t *testing.T) {
+	s, _ := folderSession(t)
+	id, err := s.CreateFolder("Family", "", "")
+	require.NoError(t, err)
+	require.NoError(t, s.AddChatToFolder(id, "telegram", "-1"))
+	rows := viaJSON[[]object](t)(s.FolderPeople(id))
+	require.Len(t, rows, 1)
+	require.Equal(t, "Team", rows[0]["name"])
+	require.EqualValues(t, 1, viaJSON[[]object](t)(s.Folders())[0]["people"])
+	require.NoError(t, s.AddChatToFolder(id, "telegram", "t1"), "a chat with a person adds the person")
+	require.Len(t, viaJSON[[]object](t)(s.FolderPeople(id)), 2)
+	require.NoError(t, s.RemoveChatFromFolder(id, "telegram", "-1"))
+	require.Len(t, viaJSON[[]object](t)(s.FolderPeople(id)), 1)
+	require.Error(t, s.AddChatToFolder(99, "telegram", "-1"))
+}
+
+func TestAFolderCannotBeNamedAll(t *testing.T) {
+	s, _ := folderSession(t)
+	_, err := s.CreateFolder(" All ", "", "")
+	require.Error(t, err)
+	id, err := s.CreateFolder("Work", "", "")
+	require.NoError(t, err)
+	require.Error(t, s.RenameFolder(id, "ALL", ""))
+}
