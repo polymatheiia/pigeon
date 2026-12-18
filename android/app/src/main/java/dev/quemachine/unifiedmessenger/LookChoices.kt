@@ -1,0 +1,70 @@
+package dev.quemachine.unifiedmessenger
+
+/** The answer to "may I use this accent?": both themes are asked, and either one refusing refuses it. */
+sealed interface AccentCheck {
+    data class Ok(val light: Palette, val dark: Palette, val adjusted: Boolean) : AccentCheck
+    data class Refused(val reason: String) : AccentCheck
+}
+
+sealed interface NetworkCheck {
+    /** [light] and [dark] are the colours as they will be drawn in each theme. */
+    data class Ok(val light: Int, val dark: Int, val adjusted: Boolean) : NetworkCheck
+    data class Refused(val reason: String) : NetworkCheck
+}
+
+object LookChoices {
+    /** Every network keeps a text mark, so a colour is never the only sign of which network a chat is on. */
+    val MARKS = mapOf("messenger" to "M", "telegram" to "T", "instagram" to "I", "whatsapp" to "W")
+
+    fun checkAccent(accent: Int): AccentCheck {
+        val light = PaletteGenerator.generate(accent, dark = false)
+        val dark = PaletteGenerator.generate(accent, dark = true)
+        if (light is PaletteResult.Ok && dark is PaletteResult.Ok) {
+            return AccentCheck.Ok(light.palette, dark.palette, light.adjusted || dark.adjusted)
+        }
+        val reasons = listOfNotNull(
+            (light as? PaletteResult.Refused)?.reason,
+            (dark as? PaletteResult.Refused)?.reason?.takeIf { light !is PaletteResult.Refused || it != light.reason },
+        )
+        return AccentCheck.Refused(reasons.joinToString(" ") + " Pick a colour that is not so light or so dark.")
+    }
+
+    /** The palette for the accent in settings, in one theme; the default if the stored accent is refused (it never is). */
+    fun palette(settings: AppSettings, dark: Boolean): Palette =
+        ((PaletteGenerator.generate(settings.accent, dark) as? PaletteResult.Ok)
+            ?: PaletteGenerator.generate(PaletteGenerator.DEFAULT_ACCENT, dark) as PaletteResult.Ok).palette
+
+    /** Checks the colour against what it will sit on in both themes: the surfaces, the bubble and the backgrounds. */
+    fun checkNetwork(network: String, colour: Int, accent: Int): NetworkCheck {
+        val name = networkLabel(network)
+        val fitted = listOf(false, true).map { dark ->
+            val p = (PaletteGenerator.generate(accent, dark) as? PaletteResult.Ok)?.palette
+                ?: return NetworkCheck.Refused("The accent colour is not usable, so $name cannot be checked.")
+            val against = listOf(p.surface, p.surfaceContainerLow, p.surfaceContainer, p.surfaceContainerHigh, p.accentContainer) +
+                Backgrounds.offered(dark, p).map { it.second }
+            PaletteGenerator.fit(colour, dark, against, name)
+        }
+        fitted.filterIsInstance<FitResult.Refused>().firstOrNull()?.let {
+            return NetworkCheck.Refused(it.reason + " Pick a colour that is not so light or so dark.")
+        }
+        val (light, dark) = fitted.map { it as FitResult.Ok }
+        return NetworkCheck.Ok(light.colour, dark.colour, light.adjusted || dark.adjusted)
+    }
+
+    /** The palette as drawn: the accent's, with the networks' own colours if they are switched on and pass the check. */
+    fun resolved(settings: AppSettings, dark: Boolean): Palette {
+        val base = palette(settings, dark)
+        if (!settings.networkColours) return base
+        fun mine(network: String, generated: Int): Int {
+            val chosen = settings.networkColour(network) ?: return generated
+            val ok = checkNetwork(network, chosen, settings.accent) as? NetworkCheck.Ok ?: return generated
+            return if (dark) ok.dark else ok.light
+        }
+        return base.copy(
+            networkMessenger = mine("messenger", base.networkMessenger),
+            networkTelegram = mine("telegram", base.networkTelegram),
+            networkInstagram = mine("instagram", base.networkInstagram),
+            networkWhatsapp = mine("whatsapp", base.networkWhatsapp),
+        )
+    }
+}
