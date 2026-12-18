@@ -13,8 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"go.mau.fi/util/dbutil"
-
 	"unifiedmessenger/engine/store"
 )
 
@@ -322,19 +320,16 @@ func (r *runner) run(ctx context.Context, extra map[string]string) (res Result, 
 	if err != nil {
 		return res, err
 	}
-	chats, err := readChats(ctx, st)
+	rows, err := st.ExportApp(ctx)
 	if err != nil {
 		return res, err
 	}
-	msgs, err := readMessages(ctx, st)
-	if err != nil {
-		return res, err
-	}
-	if err = attachReactions(ctx, st, msgs); err != nil {
-		return res, err
-	}
-	links, err := readLinks(ctx, st)
-	if err != nil {
+	chats, links := wireChats(rows.Chats), wireLinks(rows.Links)
+	var msgs []dbMsg
+	if err = st.ExportMessages(ctx, func(m store.MessageRow) error {
+		msgs = append(msgs, wireMessage(m))
+		return nil
+	}); err != nil {
 		return res, err
 	}
 
@@ -472,7 +467,7 @@ func (r *runner) run(ctx context.Context, extra map[string]string) (res Result, 
 		newState[l] = digest
 	}
 	return r.finish(ctx, res, finishing{
-		haveIndex: haveIndex && !indexDamaged, old: old, next: next, notes: notes, chats: chats, links: links,
+		haveIndex: haveIndex && !indexDamaged, old: old, next: next, notes: notes, chats: chats, links: links, rows: rows,
 		deletedChat: deletedChat, deletedLink: deletedLink, extra: extra, state: state, newState: newState,
 	})
 }
@@ -562,79 +557,6 @@ func readState(ctx context.Context, st *store.Store, folderID string) (map[strin
 	return out, rows.Err()
 }
 
-func readChats(ctx context.Context, st *store.Store) ([]pchat, error) {
-	rows, err := st.DB().Query(ctx, "SELECT id, name, network, account_id, is_group FROM um_chat WHERE NOT request ORDER BY id")
-	return dbutil.NewRowIterWithError(rows, func(s dbutil.Scannable) (c pchat, err error) {
-		err = s.Scan(&c.ID, &c.Name, &c.Network, &c.AccountID, &c.IsGroup)
-		return
-	}, err).AsList()
-}
-
-func readMessages(ctx context.Context, st *store.Store) ([]dbMsg, error) {
-	rows, err := st.DB().Query(ctx, `
-		SELECT m.chat_id, m.id, m.sender_id, m.sender_name, m.body, m.timestamp_ms, m.from_me,
-			m.reply_to, m.reply_gone, m.edited, m.unsent,
-			x.message_id IS NOT NULL, COALESCE(x.kind, ''), COALESCE(x.name, ''), COALESCE(x.mime, ''),
-			COALESCE(x.size, 0), COALESCE(x.width, 0), COALESCE(x.height, 0), COALESCE(x.duration_ms, 0), COALESCE(x.path, '')
-		FROM um_message m
-		JOIN um_chat c ON c.id = m.chat_id AND NOT c.request
-		LEFT JOIN um_media x ON x.message_id = m.id
-		WHERE m.status NOT IN ('pending', 'failed', 'unknown')
-		ORDER BY m.chat_id, m.timestamp_ms, m.id`)
-	return dbutil.NewRowIterWithError(rows, func(s dbutil.Scannable) (m dbMsg, err error) {
-		var media pmedia
-		var has bool
-		err = s.Scan(&m.chat, &m.ID, &m.SenderID, &m.SenderName, &m.Body, &m.TS, &m.FromMe,
-			&m.ReplyTo, &m.ReplyGone, &m.Edited, &m.Unsent,
-			&has, &media.Kind, &media.Name, &media.MIME, &media.Size, &media.Width, &media.Height, &media.DurationMS, &m.path)
-		if has {
-			m.Media = &media
-		}
-		return
-	}, err).AsList()
-}
-
-func readLinks(ctx context.Context, st *store.Store) ([]plink, error) {
-	rows, err := st.DB().Query(ctx, `
-		SELECT l.network, l.chat_id, l.person_id, p.name, p.picture_network, p.picture_chat
-		FROM um_person_chat l JOIN um_person p ON p.id = l.person_id
-		WHERE NOT EXISTS (SELECT 1 FROM um_chat WHERE id = l.chat_id AND request)
-		ORDER BY l.person_id, l.network, l.chat_id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	groups := map[int64][]plink{}
-	for rows.Next() {
-		var l plink
-		var person int64
-		if err = rows.Scan(&l.Network, &l.ChatID, &person, &l.Name, &l.PicNetwork, &l.PicChat); err != nil {
-			return nil, err
-		}
-		groups[person] = append(groups[person], l)
-	}
-	if err = rows.Err(); err != nil {
-		return nil, err
-	}
-	var out []plink
-	for _, g := range groups {
-		label := ""
-		for _, l := range g {
-			if k := linkKey(l.Network, l.ChatID); label == "" || k < label {
-				label = k
-			}
-		}
-		for _, l := range g {
-			l.Group = label
-			out = append(out, l)
-		}
-	}
-	slices.SortFunc(out, func(a, b plink) int {
-		return strings.Compare(linkKey(a.Network, a.ChatID), linkKey(b.Network, b.ChatID))
-	})
-	return out, rows.Err()
-}
-
 // finishing is what a run has worked out when it comes to the app piece, the index and the clean-up.
 type finishing struct {
 	haveIndex bool
@@ -642,6 +564,7 @@ type finishing struct {
 	notes     []tomb
 	chats     []pchat
 	links     []plink
+	rows      store.AppRows
 	// deletedChat and deletedLink are the chats and links the owner deleted since the last run.
 	deletedChat, deletedLink map[string]bool
 	extra                    map[string]string
@@ -684,9 +607,7 @@ func (r *runner) finish(ctx context.Context, res Result, f finishing) (Result, e
 	slices.SortFunc(app.Links, func(a, b plink) int {
 		return strings.Compare(linkKey(a.Network, a.ChatID), linkKey(b.Network, b.ChatID))
 	})
-	if err = r.organising(ctx, &app, prior, len(chats) == 0); err != nil {
-		return res, err
-	}
+	r.organising(&app, prior, f.rows, len(chats) == 0)
 	for k, v := range prior.Extra {
 		app.Extra[k] = v
 	}

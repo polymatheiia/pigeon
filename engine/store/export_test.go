@@ -1,0 +1,141 @@
+package store
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+var errBoom = errors.New("boom")
+
+func exported(t *testing.T, s *Store) (out []MessageRow) {
+	t.Helper()
+	require.NoError(t, s.ExportMessages(ctx, func(m MessageRow) error {
+		out = append(out, m)
+		return nil
+	}))
+	return out
+}
+
+func TestExportMessagesLeavesOutWhatIsNotBackedUp(t *testing.T) {
+	s := open(t)
+	require.NoError(t, s.UpsertChat(ctx, Chat{ID: "c1", Name: "A"}))
+	require.NoError(t, s.UpsertChat(ctx, Chat{ID: "req", Name: "Stranger"}))
+	require.NoError(t, s.SetRequest(ctx, "req", true))
+	insert(t, s, Message{ID: "ok", ChatID: "c1", Body: "kept", Status: "sent", TimestampMS: 1})
+	insert(t, s, Message{ID: "received", ChatID: "c1", Body: "kept too", TimestampMS: 2})
+	for i, status := range []string{"pending", "failed", "unknown"} {
+		insert(t, s, Message{ID: status, ChatID: "c1", Body: "x", Status: status, TimestampMS: int64(10 + i)})
+	}
+	insert(t, s, Message{ID: "asked", ChatID: "req", Body: "x", TimestampMS: 3})
+
+	var ids []string
+	for _, m := range exported(t, s) {
+		ids = append(ids, m.ID)
+	}
+	require.Equal(t, []string{"ok", "received"}, ids)
+}
+
+func TestExportMessagesInOrderWithMediaReactionsAndMarks(t *testing.T) {
+	s := open(t)
+	insert(t, s, Message{ID: "b", ChatID: "c2", Body: "later chat", TimestampMS: 1})
+	insert(t, s, Message{ID: "z", ChatID: "c1", Body: "same time, higher id", TimestampMS: 5})
+	insert(t, s, Message{ID: "a", ChatID: "c1", Body: "same time", TimestampMS: 5})
+	insert(t, s, Message{ID: "p", ChatID: "c1", TimestampMS: 3, Media: &Media{Kind: "photo", Name: "P.jpg", MIME: "image/jpeg",
+		Size: 9, Path: "/m/p", MediaInfo: MediaInfo{Width: 4, Height: 3, DurationMS: 7}}})
+	require.NoError(t, s.SetReplyTo(ctx, "a", "p"))
+	require.NoError(t, s.EditMessage(ctx, "z", "edited"))
+	require.NoError(t, s.MarkEdited(ctx, "z"))
+	_, err := s.SetReaction(ctx, Reaction{EventID: "r2", MessageID: "p", SenderID: "me", SenderName: "Me", Emoji: "x", FromMe: true, TimestampMS: 9})
+	require.NoError(t, err)
+	_, err = s.SetReaction(ctx, Reaction{EventID: "r1", MessageID: "p", SenderID: "u", SenderName: "U", Emoji: "y", TimestampMS: 9})
+	require.NoError(t, err)
+
+	got := exported(t, s)
+	var ids []string
+	for _, m := range got {
+		ids = append(ids, m.ChatID+"/"+m.ID)
+	}
+	require.Equal(t, []string{"c1/p", "c1/a", "c1/z", "c2/b"}, ids)
+	require.Equal(t, &MediaRow{Kind: "photo", Name: "P.jpg", MIME: "image/jpeg", Size: 9, Width: 4, Height: 3, DurationMS: 7, Path: "/m/p"}, got[0].Media)
+	require.Equal(t, []ReactionRow{
+		{EventID: "r1", SenderID: "u", SenderName: "U", Emoji: "y", TimestampMS: 9},
+		{EventID: "r2", SenderID: "me", SenderName: "Me", Emoji: "x", FromMe: true, TimestampMS: 9},
+	}, got[0].Reactions)
+	require.Equal(t, "p", got[1].ReplyTo)
+	require.True(t, got[2].Edited)
+	require.Equal(t, "edited", got[2].Body)
+	require.Nil(t, got[3].Media)
+}
+
+func TestExportMessagesUnsentCarriesNothing(t *testing.T) {
+	s := open(t)
+	insert(t, s, Message{ID: "u", ChatID: "c1", Body: "SECRET", TimestampMS: 1})
+	_, err := s.SetReaction(ctx, Reaction{EventID: "r", MessageID: "u", SenderID: "x", Emoji: "y", TimestampMS: 2})
+	require.NoError(t, err)
+	_, _, err = s.MarkUnsent(ctx, "u")
+	require.NoError(t, err)
+	got := exported(t, s)
+	require.Len(t, got, 1)
+	require.True(t, got[0].Unsent)
+	require.Empty(t, got[0].Body)
+	require.Empty(t, got[0].Reactions)
+	require.Nil(t, got[0].Media)
+}
+
+func TestExportMessagesStopsOnTheCallbacksError(t *testing.T) {
+	s := open(t)
+	insert(t, s, Message{ID: "a", ChatID: "c1", Body: "x", TimestampMS: 1})
+	insert(t, s, Message{ID: "b", ChatID: "c1", Body: "x", TimestampMS: 2})
+	calls := 0
+	err := s.ExportMessages(ctx, func(MessageRow) error { calls++; return errBoom })
+	require.ErrorIs(t, err, errBoom)
+	require.Equal(t, 1, calls)
+}
+
+func TestExportAppHasChatsLinksAndOrganising(t *testing.T) {
+	s := open(t)
+	require.NoError(t, s.UpsertChat(ctx, Chat{ID: "c1", Name: "Anna", Network: "messenger", AccountID: "me"}))
+	require.NoError(t, s.UpsertChat(ctx, Chat{ID: "g1", Name: "Group", IsGroup: true, Network: "messenger", AccountID: "me"}))
+	require.NoError(t, s.UpsertChat(ctx, Chat{ID: "req", Name: "R"}))
+	require.NoError(t, s.SetRequest(ctx, "req", true))
+	anna, found, err := s.Person(ctx, NetworkMessenger, "c1")
+	require.NoError(t, err)
+	require.True(t, found)
+	_, err = s.LinkChat(ctx, "telegram", "tg9", false)
+	require.NoError(t, err)
+	tg, _, _ := s.Person(ctx, "telegram", "tg9")
+	require.NoError(t, s.MergePersons(ctx, anna, tg))
+	require.NoError(t, s.SetPersonName(ctx, anna, "Ania"))
+	require.NoError(t, s.SetPersonPicture(ctx, anna, ChatRef{Network: "telegram", ChatID: "tg9"}))
+	require.NoError(t, s.Pin(ctx, ChatRef{Network: NetworkMessenger, ChatID: "c1"}, true))
+	require.NoError(t, s.Snooze(ctx, ChatRef{Network: NetworkMessenger, ChatID: "c1"}, 77))
+	require.NoError(t, s.AddScheduled(ctx, Scheduled{ID: "s1", Network: NetworkMessenger, ChatID: "c1", Body: "b", ReplyTo: "m", SendAtMS: 5, CreatedMS: 4}))
+
+	app, err := s.ExportApp(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []ChatRow{
+		{ID: "c1", Name: "Anna", Network: "messenger", AccountID: "me"},
+		{ID: "g1", Name: "Group", Network: "messenger", AccountID: "me", IsGroup: true},
+	}, app.Chats)
+	require.Equal(t, []LinkRow{
+		{Network: NetworkMessenger, ChatID: "c1", Person: anna, Name: "Ania", PicNetwork: "telegram", PicChat: "tg9"},
+		{Network: "telegram", ChatID: "tg9", Person: anna, Name: "Ania", PicNetwork: "telegram", PicChat: "tg9"},
+	}, app.Links)
+	require.Equal(t, []ChatRef{{Network: NetworkMessenger, ChatID: "c1"}, {Network: "telegram", ChatID: "tg9"}}, app.Pins)
+	require.Len(t, app.Snoozes, 2)
+	require.Equal(t, SnoozeRow{Network: NetworkMessenger, ChatID: "c1", UntilMS: 77}, app.Snoozes[0])
+	require.Len(t, app.Scheduled, 1)
+	require.Equal(t, "m", app.Scheduled[0].ReplyTo)
+}
+
+func TestExportAppOfAnEmptyStore(t *testing.T) {
+	app, err := open(t).ExportApp(ctx)
+	require.NoError(t, err)
+	require.Empty(t, app.Chats)
+	require.Empty(t, app.Links)
+	require.Empty(t, app.Pins)
+	require.Empty(t, app.Snoozes)
+	require.Empty(t, app.Scheduled)
+}
