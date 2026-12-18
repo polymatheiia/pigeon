@@ -376,7 +376,7 @@ class ThreadActivity : Screen<ThreadState>() {
         scheduling = source.schedules
         // A chat whose snooze ended sits at the top until it is opened: now it is.
         if (inbox.organise().snoozed[key]?.second == true) runCatching { inbox.unsnooze(key) }
-        val chat = source.chats().firstOrNull { it.key == key }
+        val chat = inbox.chatsOf(key.network).firstOrNull { it.key == key }
         val newest = thread.newest(inbox).messages
         if (focusID.isNotEmpty() && focusMS > 0) {
             // Page back until the found message is covered, so that nothing is skipped between it and the newest.

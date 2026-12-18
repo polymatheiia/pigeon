@@ -307,7 +307,7 @@ class Notifier(context: Context) {
     private fun look(api: EngineApi, inbox: Inbox, event: SourceEvent): Seen {
         val chats = mutableMapOf<String, Map<ChatKey, Chat>>()
         for (source in inbox.sources) {
-            runCatching { source.chats() }.onSuccess { found -> chats[source.network] = found.associateBy { it.key } }
+            runCatching { inbox.chatsOf(source.network) }.onSuccess { found -> chats[source.network] = found.associateBy { it.key } }
         }
         val arrived = chats[event.key.network]?.get(event.key)
             ?.takeIf { event.type == "message" && event.notify }

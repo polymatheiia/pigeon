@@ -102,4 +102,50 @@ class InboxSnapshotTest {
             assertEquals(before.first + 2 to before.second + 1, a.chatsCalls.get() to b.chatsCalls.get())
         }
     }
+
+    // What the engine is told
+
+    private val api = FakeEngineApi()
+    private fun toldInbox() = Inbox(listOf(MessengerSource(api), a, b, c), api, snapshot)
+
+    @Test
+    fun aNetworkIsToldOfItsChatsOnceForEachReadAndNotAgainFromTheCopy() {
+        toldInbox().rows(api)
+        toldInbox().rows(api)
+        toldInbox().suggestions(api)
+        assertEquals(listOf("alpha", "beta", "gamma"), api.told.map { it.first }.sorted())
+
+        snapshot.changed("beta")
+        toldInbox().rows(api)
+        assertEquals(listOf("alpha", "beta", "beta", "gamma"), api.told.map { it.first }.sorted())
+        assertEquals(listOf(ChatKey("beta", "b1")), api.told.last().second)
+    }
+
+    @Test
+    fun theRowsAreWhatTheNetworksToldAndAFailingNetworkIsToldToHaveNoChats() {
+        assertEquals(listOf("Ann", "Bea", "Cy"), toldInbox().rows(api).first.map { it.name }.sorted())
+
+        b.chatsError = "down"
+        snapshot.changed("beta")
+        val (rows, failures) = toldInbox().rows(api)
+        assertEquals(listOf("Ann", "Cy"), rows.map { it.name }.sorted())
+        assertEquals(listOf("down"), failures)
+        assertEquals("beta" to emptyList<ChatKey>(), api.told.last())
+    }
+
+    @Test
+    fun aSnapshotNotToldToThisEngineYetTellsItFromTheCopy() {
+        Inbox(listOf(a, b, c), null, snapshot).chats()
+        val reads = calls()
+        toldInbox().rows(api)
+        assertEquals("the copy is used", reads, calls())
+        assertEquals(listOf("alpha", "beta", "gamma"), api.told.map { it.first }.sorted())
+    }
+
+    @Test
+    fun rowsAskTheEngineForNoLinkingOfTheirOwn() {
+        toldInbox().rows(api)
+        assertEquals(emptyList<List<String>>(), api.linkCalls)
+        assertTrue("every one-to-one chat has a person", listOf(a, b, c).all { src -> api.personOf(src.network, src.chats().single().key.id) != 0L })
+    }
 }

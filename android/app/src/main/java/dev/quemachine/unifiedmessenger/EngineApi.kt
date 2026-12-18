@@ -73,17 +73,20 @@ interface EngineApi {
     fun unlinkChat(network: String, chatID: String) {}
 
     /**
-     * The inbox as JSON, one row per person. external is a JSON array of the chats of every network but
-     * Messenger, which the engine does not keep.
+     * Tells the engine what a network's chats are now (a JSON array of chats), replacing what it knew of them. The engine
+     * gives each one-to-one chat it did not know a person. Messenger's are the engine's own and are not told.
      */
-    fun people(external: String): String
+    fun networkChanged(network: String, chats: String) {}
+
+    /** The inbox as JSON, one row per person, from the chats the networks last told. */
+    fun people(): String
 
     /** The pairs of chats that may be one person, as JSON. Nothing is linked by it. */
-    fun suggestions(external: String): String
+    fun suggestions(): String
     fun dismissSuggestion(networkA: String, chatA: String, networkB: String, chatB: String)
 
     /** Where a reply to the person may go, as JSON. */
-    fun replyTargets(personID: Long, external: String): String
+    fun replyTargets(personID: Long): String
 
     /** Fails unless the chat is one of the person's: the check before a send on any network. */
     fun checkReplyTarget(personID: Long, network: String, chatID: String)
@@ -184,11 +187,12 @@ class RealEngine(private val session: Session) : EngineApi {
     override fun waitingUntil(): Long = session.waitingUntil()
     override fun linkChat(network: String, chatID: String, isGroup: Boolean) = session.linkChat(network, chatID, isGroup)
     override fun unlinkChat(network: String, chatID: String) = session.unlinkChat(network, chatID)
-    override fun people(external: String): String = session.people(external)
-    override fun suggestions(external: String): String = session.suggestions(external)
+    override fun networkChanged(network: String, chats: String) = session.networkChanged(network, chats)
+    override fun people(): String = session.peopleKnown()
+    override fun suggestions(): String = session.suggestionsKnown()
     override fun dismissSuggestion(networkA: String, chatA: String, networkB: String, chatB: String) =
         session.dismissSuggestion(networkA, chatA, networkB, chatB)
-    override fun replyTargets(personID: Long, external: String): String = session.replyTargets(personID, external)
+    override fun replyTargets(personID: Long): String = session.replyTargetsKnown(personID)
     override fun checkReplyTarget(personID: Long, network: String, chatID: String) =
         session.checkReplyTarget(personID, network, chatID)
     override fun linkChats(networkA: String, chatA: String, networkB: String, chatB: String) =
