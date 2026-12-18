@@ -236,8 +236,11 @@ class FakeSource(override val network: String = "fake", override val label: Stri
         require(beforeID.isEmpty() || stored[chatID].orEmpty().any { it.id == beforeID }) { "Not a message of this chat" }
         return stored[chatID].orEmpty().filter {
             beforeMS <= 0 || it.timestampMS < beforeMS || (it.timestampMS == beforeMS && beforeID.isNotEmpty() && it.id < beforeID)
-        }
+        }.takeLast(pageLimit)
     }
+
+    /** The most messages one read returns, the newest of those before the cursor, as a network's page is. */
+    @Volatile var pageLimit = Int.MAX_VALUE
 
     /** The chats the network was asked for older messages of. */
     val olderAsked = mutableListOf<String>()
