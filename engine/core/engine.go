@@ -100,7 +100,7 @@ type Engine struct {
 	mediaFiles  sync.Mutex // held while cached files are recorded, used or evicted
 
 	pictureMu     sync.Mutex // guards pictureLocks and pictureFailed
-	pictureLocks  map[string]*sync.Mutex
+	pictureLocks  map[string]*pictureLock
 	pictureFailed map[string]time.Time
 	dueMu         sync.Mutex    // held while scheduled messages are sent
 	dueGap        time.Duration // waited between two scheduled messages sent in one run
