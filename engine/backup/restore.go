@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -29,6 +30,21 @@ type Restored struct {
 	Damaged  []string          `json:"damaged"` // pieces that did not open
 	Extra    map[string]string `json:"extra"`
 }
+
+// StoppedError says a restore stopped after some pieces were committed. What it holds is
+// counts only; Err is the cause. Running the restore again finishes the rest.
+type StoppedError struct {
+	Months, OfMonths       int // chat-months committed, and found in the backup
+	Chats, Messages, Files int // what the committed pieces added
+	Err                    error
+}
+
+func (e *StoppedError) Error() string {
+	return fmt.Sprintf("restored %d of %d months (%d chats, %d messages, %d files); run it again to finish: %v",
+		e.Months, e.OfMonths, e.Chats, e.Messages, e.Files, e.Err)
+}
+
+func (e *StoppedError) Unwrap() error { return e.Err }
 
 // Restore adds what the backup holds to the store, files to mediaDir. It only
 // adds: what the store already has, a live edit or link, stays. It touches no
@@ -149,12 +165,15 @@ func Restore(ctx context.Context, st *store.Store, f Folder, passphrase, mediaDi
 
 	// The app piece first, so that every chat is there when its messages come. Each piece is its own
 	// transaction: a restore that stops halfway has added whole pieces, and a second one finishes it.
+	stopped := func(done int, cause error) error {
+		return &StoppedError{Months: done, OfMonths: len(months), Chats: res.Chats, Messages: res.Messages, Files: res.Files, Err: cause}
+	}
 	counted, err := st.ImportApp(ctx, importApp(app))
 	if err != nil {
-		return res, err
+		return res, stopped(0, err)
 	}
 	res.Chats += counted.Chats
-	for _, p := range months {
+	for done, p := range months {
 		msgs := make([]store.MessageRow, 0, len(p.Messages))
 		for _, m := range p.Messages {
 			msgs = append(msgs, importMessage(p.Chat, m, paths))
@@ -162,7 +181,7 @@ func Restore(ctx context.Context, st *store.Store, f Folder, passphrase, mediaDi
 		counted, err = st.ImportMessages(ctx, p.Chat, msgs)
 		if err != nil {
 			// This piece is rolled back, so the files of messages it would have unsent are still wanted.
-			return res, err
+			return res, stopped(done, err)
 		}
 		res.Messages += counted.Messages
 		res.Files += counted.Files

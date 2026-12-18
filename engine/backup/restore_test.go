@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -355,6 +356,13 @@ func TestARestoreThatStopsBetweenPiecesIsFinishedByTheNext(t *testing.T) {
 	}
 	if res.Messages != 1 {
 		t.Fatalf("the finished piece is not counted: %+v", res)
+	}
+	var stopped *StoppedError
+	if !errors.As(err, &stopped) || stopped.Months != 1 || stopped.OfMonths != 2 || stopped.Messages != 1 {
+		t.Fatalf("the error does not carry the counts: %v", err)
+	}
+	if !strings.Contains(err.Error(), "restored 1 of 2 months") || !strings.Contains(err.Error(), "run it again") {
+		t.Fatalf("the message does not say how far it got: %v", err)
 	}
 	if m, _, _ := g.st.Message(ctx, "m1"); m.Body != "december" {
 		t.Fatal("the first piece was lost with the second")
