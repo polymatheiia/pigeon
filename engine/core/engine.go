@@ -102,7 +102,8 @@ type Engine struct {
 	pictureMu     sync.Mutex // guards pictureLocks and pictureFailed
 	pictureLocks  map[string]*sync.Mutex
 	pictureFailed map[string]time.Time
-	dueMu         sync.Mutex // held while scheduled messages are sent
+	dueMu         sync.Mutex    // held while scheduled messages are sent
+	dueGap        time.Duration // waited between two scheduled messages sent in one run
 }
 
 func bridgeConfig(historyDelaySeconds int, profile *Profile) *bridgeconfig.BridgeConfig {
@@ -170,6 +171,7 @@ func Open(ctx context.Context, cfg Config) (_ *Engine, err error) {
 		stopBridge:   func() {},
 		historyDelay: time.Duration(cfg.HistoryDelaySeconds) * time.Second,
 		historySlot:  make(chan struct{}, 1),
+		dueGap:       dueGap,
 		mediaLimit:   maxCacheBytes,
 		fetches:      map[string]*mediaFetch{},
 	}

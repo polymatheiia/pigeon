@@ -15,6 +15,10 @@ import (
 // lateAfter is how late a scheduled message may still be sent by itself.
 const lateAfter = time.Hour
 
+// dueGap is how long RunDue waits between two messages it sends: a burst of
+// sends in the same second is what the network takes for a bot.
+const dueGap = 3 * time.Second
+
 // ErrEmpty means there is no text to send.
 var ErrEmpty = errors.New("there is nothing to send")
 
@@ -128,6 +132,7 @@ func (e *Engine) RunDue(ctx context.Context) error {
 		return err
 	}
 	var errs []error
+	sent := false
 	for _, m := range due {
 		late := now.Sub(time.UnixMilli(m.SendAtMS)) > lateAfter
 		reason, wait := e.cannotSend(ctx)
@@ -140,6 +145,14 @@ func (e *Engine) RunDue(ctx context.Context) error {
 		case late:
 			errs = append(errs, e.hold(ctx, m, "it is over an hour late"))
 		default:
+			if sent {
+				select {
+				case <-time.After(e.dueGap):
+				case <-ctx.Done():
+					return errors.Join(append(errs, ctx.Err())...)
+				}
+			}
+			sent = true
 			_, err := e.deliver(ctx, m.ID)
 			if err != nil && !errors.Is(err, store.ErrNoScheduled) {
 				// Held or failed: the owner is told through the notices.
