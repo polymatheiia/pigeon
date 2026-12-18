@@ -223,10 +223,13 @@ class FakeSource(override val network: String = "fake", override val label: Stri
     }
 
     @Synchronized
-    override fun messages(chatID: String, beforeMS: Long, beforeID: String): List<Message> =
-        stored[chatID].orEmpty().filter {
+    override fun messages(chatID: String, beforeMS: Long, beforeID: String): List<Message> {
+        // Like Telegram: a cursor of another chat is an error, not an empty page.
+        require(beforeID.isEmpty() || stored[chatID].orEmpty().any { it.id == beforeID }) { "Not a message of this chat" }
+        return stored[chatID].orEmpty().filter {
             beforeMS <= 0 || it.timestampMS < beforeMS || (it.timestampMS == beforeMS && beforeID.isNotEmpty() && it.id < beforeID)
         }
+    }
 
     /** The chats the network was asked for older messages of. */
     val olderAsked = mutableListOf<String>()

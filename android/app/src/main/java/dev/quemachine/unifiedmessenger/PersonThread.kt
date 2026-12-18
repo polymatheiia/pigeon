@@ -8,16 +8,20 @@ internal object PersonThread {
     private val order = compareBy<Message>({ it.timestampMS }, { it.id })
 
     /**
-     * A page of the merged thread before the message with time [beforeMS] and ID [beforeID] (0: the newest),
-     * oldest first. It reaches back only as far as the chats that have more stored reach back, so that a page
+     * A page of the merged thread before what is [shown] (nothing: the newest), oldest first. Each chat pages
+     * from its own oldest shown message, because message IDs mean something only inside their chat. It reaches back only as far as the chats that have more stored reach back, so that a page
      * is never cut inside a chat: what is older in that chat is the next page's. A chat with nothing older
      * stored that its network may still have more of holds the thread there instead, and is named in
      * [Page.behind]: nothing passes it before its network has been asked, because what it loads then would
      * belong inside what is already shown. atStart says which chats the network has no more of.
      */
-    fun page(inbox: Inbox, chats: List<ChatKey>, beforeMS: Long, beforeID: String, atStart: Set<ChatKey>): Page {
+    fun page(inbox: Inbox, chats: List<ChatKey>, shown: List<Message>, atStart: Set<ChatKey>): Page {
+        val beforeMS = shown.minOfOrNull { it.timestampMS } ?: 0
         val pages = chats.associateWith { chat ->
-            inbox.source(chat.network).messages(chat.id, beforeMS, beforeID).map { it.copy(chat = chat) }
+            // A chat with nothing shown yet is read from the time the thread starts at.
+            val cursor = shown.filter { it.chat == chat }.minWithOrNull(order)
+            val (ms, id) = cursor?.let { it.timestampMS to it.id } ?: (beforeMS to "")
+            inbox.source(chat.network).messages(chat.id, ms, id).map { it.copy(chat = chat) }
         }
         val behind = if (beforeMS > 0) chats.filter { pages.getValue(it).isEmpty() && it !in atStart } else emptyList()
         if (behind.isNotEmpty()) return Page(emptyList(), behind)
@@ -34,7 +38,7 @@ internal object PersonThread {
     fun back(inbox: Inbox, chats: List<ChatKey>, newest: List<Message>, oldestMS: Long, atStart: Set<ChatKey>): List<Message> {
         var all = newest
         while (all.isNotEmpty() && all.first().timestampMS > oldestMS) {
-            val page = page(inbox, chats, all.first().timestampMS, all.first().id, atStart).messages
+            val page = page(inbox, chats, all, atStart).messages
             if (page.isEmpty()) break
             all = page + all
         }
