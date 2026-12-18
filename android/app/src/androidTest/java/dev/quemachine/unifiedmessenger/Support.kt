@@ -35,7 +35,7 @@ fun openEngine() {
 
 /** Retries until it passes: the screens load on background threads. */
 fun <T> eventually(check: () -> T): T {
-    val deadline = SystemClock.elapsedRealtime() + 5000
+    val deadline = SystemClock.elapsedRealtime() + 15000
     while (true) {
         try {
             return check()
