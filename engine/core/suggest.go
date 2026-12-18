@@ -61,19 +61,9 @@ func foldName(name string) string {
 // as for People. Groups, requests, chats with no person and pairs the owner
 // dismissed are left out; so are two chats of one network.
 func (e *Engine) Suggestions(ctx context.Context, external []Member) ([]Suggestion, error) {
-	chats, err := e.Chats(ctx)
+	members, err := e.members(ctx, external)
 	if err != nil {
 		return nil, err
-	}
-	var members []Member
-	for _, c := range chats {
-		members = append(members, Member{Network: store.NetworkMessenger, ChatID: c.ID, Name: c.Name, Preview: c.Preview,
-			LastActivityMS: c.LastActivityMS, Unread: c.Unread, Muted: c.Muted, Request: c.Request, IsGroup: c.IsGroup})
-	}
-	for _, m := range external {
-		if m.Network != store.NetworkMessenger {
-			members = append(members, m)
-		}
 	}
 	links, err := e.st.PersonOfAll(ctx)
 	if err != nil {

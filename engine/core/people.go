@@ -61,9 +61,9 @@ func (r PersonRow) Notifies(network, chatID string) bool {
 	return false
 }
 
-// People returns the inbox, one row per person, newest first. external are the
-// chats of every network but Messenger.
-func (e *Engine) People(ctx context.Context, external []Member) ([]PersonRow, error) {
+// members returns every chat the inbox shows: Messenger's from the store and
+// the chats of the other networks that the app passed in external.
+func (e *Engine) members(ctx context.Context, external []Member) ([]Member, error) {
 	chats, err := e.Chats(ctx)
 	if err != nil {
 		return nil, err
@@ -79,6 +79,16 @@ func (e *Engine) People(ctx context.Context, external []Member) ([]PersonRow, er
 		if m.Network != store.NetworkMessenger {
 			members = append(members, m)
 		}
+	}
+	return members, nil
+}
+
+// People returns the inbox, one row per person, newest first. external are the
+// chats of every network but Messenger.
+func (e *Engine) People(ctx context.Context, external []Member) ([]PersonRow, error) {
+	members, err := e.members(ctx, external)
+	if err != nil {
+		return nil, err
 	}
 	links, err := e.st.PersonOfAll(ctx)
 	if err != nil {
