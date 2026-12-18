@@ -179,6 +179,22 @@ func (s *Store) exportFolders(ctx context.Context) ([]FolderRow, error) {
 			row.People = append(row.People, FolderPersonRow{Chats: refs, Excluded: m.Excluded})
 		}
 	}
+	// A chat with no person is written as an entry of one chat, as a person with one chat is.
+	byChat, err := s.db.Query(ctx, `
+		SELECT f.folder_id, f.network, f.chat_id, f.excluded FROM um_folder_chat f
+		WHERE NOT EXISTS (SELECT 1 FROM um_chat WHERE id = f.chat_id AND request)
+		ORDER BY f.folder_id, f.network, f.chat_id`)
+	chatRows, err := dbutil.NewRowIterWithError(byChat, func(r dbutil.Scannable) (m FolderChatMember, err error) {
+		err = r.Scan(&m.FolderID, &m.Chat.Network, &m.Chat.ChatID, &m.Excluded)
+		return
+	}, err).AsList()
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range chatRows {
+		row := &out[index[m.FolderID]]
+		row.People = append(row.People, FolderPersonRow{Chats: []ChatRef{m.Chat}, Excluded: m.Excluded})
+	}
 	return out, nil
 }
 

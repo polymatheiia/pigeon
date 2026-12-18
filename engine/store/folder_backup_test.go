@@ -102,9 +102,21 @@ func TestImportSkipsPeopleItCannotFindAndKeepsTheFolder(t *testing.T) {
 	s := open(t)
 	p := linked(t, s, anna)
 	importFolders(t, s, FolderRow{Name: "F", People: []FolderPersonRow{
-		{Chats: []ChatRef{{"telegram", "unknown"}}}, {Chats: []ChatRef{{"telegram", "unknown"}, anna}}, {}}})
+		{Chats: []ChatRef{{"telegram", "u1"}, {"telegram", "u2"}}}, {Chats: []ChatRef{{"telegram", "u3"}, anna}}, {}}})
+	f := folders(t, s)[0].ID
 	require.Equal(t, []string{"F"}, names(folders(t, s)))
-	require.Equal(t, []FolderMember{{folders(t, s)[0].ID, p, false}}, members(t, s), "one chat of a person is enough")
+	require.Equal(t, []FolderMember{{f, p, false}}, members(t, s), "one chat of a person is enough")
+	require.Empty(t, chatMembers(t, s), "two chats nobody knows are a person, not a group: left out")
+}
+
+func TestImportKeepsAChatNobodyKnowsForWhenItGetsAPerson(t *testing.T) {
+	s := open(t)
+	importFolders(t, s, FolderRow{Name: "F", People: []FolderPersonRow{{Chats: []ChatRef{anna}}}})
+	f := folders(t, s)[0].ID
+	require.Equal(t, []FolderChatMember{{f, anna, false}}, chatMembers(t, s))
+	p, err := s.LinkChat(ctx, anna.Network, anna.ChatID, false)
+	require.NoError(t, err)
+	require.Equal(t, []FolderMember{{f, p, false}}, members(t, s))
 }
 
 func TestImportPutsEachOfTheChatsPeopleInWhenTheyAreSeparateHere(t *testing.T) {
@@ -116,9 +128,47 @@ func TestImportPutsEachOfTheChatsPeopleInWhenTheyAreSeparateHere(t *testing.T) {
 	require.Equal(t, []FolderMember{{f, p, false}, {f, q, false}}, members(t, s))
 }
 
+func TestImportRefusesAFolderNamedAll(t *testing.T) {
+	s := open(t)
+	res := importFolders(t, s, FolderRow{Name: " all "}, FolderRow{Name: "Ok"})
+	require.Equal(t, 1, res.Folders)
+	require.Equal(t, []string{"Ok"}, names(folders(t, s)))
+}
+
+func TestExportAndImportCarryGroupsAsOneChatEntries(t *testing.T) {
+	s := open(t)
+	groupChat(t, s, team)
+	p := linked(t, s, anna)
+	f := newFolder(t, s, "Groups", FolderRules{GroupsOnly: true})
+	require.NoError(t, s.AddToFolder(ctx, f, p))
+	require.NoError(t, s.AddChatToFolder(ctx, f, team))
+	require.NoError(t, s.RemoveChatFromFolder(ctx, f, ChatRef{"telegram", "g2"}))
+	want := []FolderPersonRow{{Chats: []ChatRef{anna}}, {Chats: []ChatRef{team}}, {Chats: []ChatRef{{"telegram", "g2"}}, Excluded: true}}
+	require.Equal(t, want, exportedFolders(t, s)[0].People, "people first, then chats by network and ID")
+
+	t2 := open(t)
+	groupChat(t, t2, team)
+	q := linked(t, t2, anna)
+	importFolders(t, t2, exportedFolders(t, s)...)
+	got := folders(t, t2)
+	require.Equal(t, []FolderMember{{got[0].ID, q, false}}, members(t, t2))
+	require.Equal(t, []FolderChatMember{{got[0].ID, team, false}, {got[0].ID, ChatRef{"telegram", "g2"}, true}}, chatMembers(t, t2))
+	importFolders(t, t2, exportedFolders(t, s)...)
+	require.Equal(t, 2, rows(t, t2, "um_folder_chat"), "a second import adds nothing")
+}
+
 func TestImportRefusesAFolderWithNoName(t *testing.T) {
 	s := open(t)
 	res := importFolders(t, s, FolderRow{Name: " "}, FolderRow{Name: "Ok"})
 	require.Equal(t, 1, res.Folders, "a damaged row does not stop the rest")
 	require.Equal(t, []string{"Ok"}, names(folders(t, s)))
+}
+
+func TestAMessageRequestChatIsNotExportedInAFolder(t *testing.T) {
+	s := open(t)
+	require.NoError(t, s.UpsertChat(ctx, Chat{ID: "g1", Name: "Team", IsGroup: true}))
+	require.NoError(t, s.SetRequest(ctx, "g1", true))
+	f := newFolder(t, s, "F")
+	require.NoError(t, s.AddChatToFolder(ctx, f, ChatRef{NetworkMessenger, "g1"}))
+	require.Empty(t, exportedFolders(t, s)[0].People)
 }

@@ -284,7 +284,7 @@ func (s *Store) NextSnoozeMS(ctx context.Context) (ms int64, found bool, err err
 // forgetOrganising drops the pin and snooze of a chat that is gone: its own, as a
 // chat with no person. A person's go with the person, when its last chat does.
 func (s *Store) forgetOrganising(ctx context.Context, network, chatID string) error {
-	for _, table := range []string{"um_pin", "um_snooze"} {
+	for _, table := range []string{"um_pin", "um_snooze", "um_folder_chat"} {
 		if _, err := s.db.Exec(ctx, "DELETE FROM "+table+" WHERE network = $1 AND chat_id = $2", network, chatID); err != nil {
 			return err
 		}
@@ -305,12 +305,18 @@ func (s *Store) foldChatOrganising(ctx context.Context, personID int64, ref Chat
 			WHERE excluded.until_ms > um_snooze_person.until_ms`, personID, ref.Network, ref.ChatID); err != nil {
 		return err
 	}
+	if err := s.foldChatFolders(ctx, personID, ref); err != nil {
+		return err
+	}
 	return s.forgetOrganising(ctx, ref.Network, ref.ChatID)
 }
 
 // giveChatOrganising gives the chat, which is leaving the person, the person's
 // pin and snooze as its own. A chat taken off a person stays pinned and snoozed.
 func (s *Store) giveChatOrganising(ctx context.Context, personID int64, ref ChatRef) error {
+	if err := s.giveChatFolders(ctx, personID, ref); err != nil {
+		return err
+	}
 	if _, err := s.db.Exec(ctx, `INSERT INTO um_pin (network, chat_id)
 		SELECT $2, $3 FROM um_pin_person WHERE person_id = $1 ON CONFLICT DO NOTHING`, personID, ref.Network, ref.ChatID); err != nil {
 		return err

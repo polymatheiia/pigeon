@@ -15,6 +15,8 @@ var (
 	ErrNoFolder = errors.New("no such folder")
 	// ErrFolderName means a folder was given no name.
 	ErrFolderName = errors.New("a folder needs a name")
+	// ErrFolderReserved means the name is the tab bar's own: "All".
+	ErrFolderReserved = errors.New("a folder cannot be named All")
 	// ErrFolderExists means another folder has the name.
 	ErrFolderExists = errors.New("a folder with that name exists")
 )
@@ -63,6 +65,9 @@ func foldName(name string) string { return Fold(strings.TrimSpace(name)) }
 func (s *Store) freeFolderName(ctx context.Context, name string, except int64) error {
 	if foldName(name) == "" {
 		return ErrFolderName
+	}
+	if foldName(name) == "all" {
+		return ErrFolderReserved
 	}
 	all, err := s.Folders(ctx)
 	if err != nil {
@@ -281,5 +286,90 @@ func (s *Store) mergeFolders(ctx context.Context, keep, drop int64) error {
 	_, err := s.db.Exec(ctx, `INSERT INTO um_folder_person (folder_id, person_id, excluded)
 		SELECT folder_id, $1, excluded FROM um_folder_person WHERE person_id = $2
 		ON CONFLICT (folder_id, person_id) DO UPDATE SET excluded = um_folder_person.excluded AND excluded.excluded`, keep, drop)
+	return err
+}
+
+// FolderChatMember says a chat with no person was added to a folder by hand, or, if Excluded, taken
+// out of one whose rules would take it in.
+type FolderChatMember struct {
+	FolderID int64
+	Chat     ChatRef
+	Excluded bool
+}
+
+// AddChatToFolder puts a chat in a folder by hand. A chat that has a person puts the person in; a
+// chat with none (a group) is kept by its own key.
+func (s *Store) AddChatToFolder(ctx context.Context, folderID int64, chat ChatRef) error {
+	return s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
+		person, found, err := s.Person(ctx, chat.Network, chat.ChatID)
+		if err != nil {
+			return err
+		}
+		if found {
+			return s.AddToFolder(ctx, folderID, person)
+		}
+		if err = s.checkFolder(ctx, folderID); err != nil {
+			return err
+		}
+		_, err = s.db.Exec(ctx, `INSERT INTO um_folder_chat (folder_id, network, chat_id, excluded) VALUES ($1, $2, $3, false)
+			ON CONFLICT (folder_id, network, chat_id) DO UPDATE SET excluded = false`, folderID, chat.Network, chat.ChatID)
+		return err
+	})
+}
+
+// RemoveChatFromFolder is RemoveFromFolder for a chat: of its person if it has one.
+func (s *Store) RemoveChatFromFolder(ctx context.Context, folderID int64, chat ChatRef) error {
+	return s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
+		person, found, err := s.Person(ctx, chat.Network, chat.ChatID)
+		if err != nil {
+			return err
+		}
+		if found {
+			return s.RemoveFromFolder(ctx, folderID, person)
+		}
+		var rules string
+		if err = s.db.QueryRow(ctx, "SELECT rules FROM um_folder WHERE id = $1", folderID).Scan(&rules); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNoFolder
+			}
+			return err
+		}
+		var r FolderRules
+		_ = json.Unmarshal([]byte(rules), &r)
+		if !r.Admits() {
+			_, err = s.db.Exec(ctx, "DELETE FROM um_folder_chat WHERE folder_id = $1 AND network = $2 AND chat_id = $3",
+				folderID, chat.Network, chat.ChatID)
+			return err
+		}
+		_, err = s.db.Exec(ctx, `INSERT INTO um_folder_chat (folder_id, network, chat_id, excluded) VALUES ($1, $2, $3, true)
+			ON CONFLICT (folder_id, network, chat_id) DO UPDATE SET excluded = true`, folderID, chat.Network, chat.ChatID)
+		return err
+	})
+}
+
+// FolderChatMembers returns every by-hand row of a chat with no person, by folder, network and chat.
+func (s *Store) FolderChatMembers(ctx context.Context) ([]FolderChatMember, error) {
+	rows, err := s.db.Query(ctx, "SELECT folder_id, network, chat_id, excluded FROM um_folder_chat ORDER BY folder_id, network, chat_id")
+	return dbutil.NewRowIterWithError(rows, func(r dbutil.Scannable) (m FolderChatMember, err error) {
+		err = r.Scan(&m.FolderID, &m.Chat.Network, &m.Chat.ChatID, &m.Excluded)
+		return
+	}, err).AsList()
+}
+
+// foldChatFolders moves the chat's own folder rows to its person: linking a chat does this. The
+// person's own rows stay, but in by hand on either side wins over an exclusion.
+func (s *Store) foldChatFolders(ctx context.Context, personID int64, ref ChatRef) error {
+	_, err := s.db.Exec(ctx, `INSERT INTO um_folder_person (folder_id, person_id, excluded)
+		SELECT folder_id, $1, excluded FROM um_folder_chat WHERE network = $2 AND chat_id = $3
+		ON CONFLICT (folder_id, person_id) DO UPDATE SET excluded = um_folder_person.excluded AND excluded.excluded`,
+		personID, ref.Network, ref.ChatID)
+	return err
+}
+
+// giveChatFolders gives the chat, which is leaving the person, the person's folders as its own.
+func (s *Store) giveChatFolders(ctx context.Context, personID int64, ref ChatRef) error {
+	_, err := s.db.Exec(ctx, `INSERT INTO um_folder_chat (folder_id, network, chat_id, excluded)
+		SELECT folder_id, $2, $3, excluded FROM um_folder_person WHERE person_id = $1 ON CONFLICT DO NOTHING`,
+		personID, ref.Network, ref.ChatID)
 	return err
 }

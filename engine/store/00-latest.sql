@@ -156,3 +156,13 @@ CREATE TABLE um_folder_person (
 	excluded  BOOLEAN NOT NULL DEFAULT false,
 	PRIMARY KEY (folder_id, person_id)
 );
+
+-- A chat with no person (a group, or a chat nobody linked) is in a folder by its own key, as with um_pin.
+-- Linking it to a person folds these rows into the person's.
+CREATE TABLE um_folder_chat (
+	folder_id BIGINT  NOT NULL REFERENCES um_folder (id) ON DELETE CASCADE,
+	network   TEXT    NOT NULL,
+	chat_id   TEXT    NOT NULL,
+	excluded  BOOLEAN NOT NULL DEFAULT false,
+	PRIMARY KEY (folder_id, network, chat_id)
+);
