@@ -79,7 +79,8 @@ class ThreadActivity : Screen<ThreadState>() {
         private set
     private var syncPosted = false
 
-    private var shown = emptyList<Message>()
+    /** Replaced whole on the main thread, and read by the loads in the background. */
+    @Volatile private var shown = emptyList<Message>()
     private val replaced = mutableSetOf<String>()
     private var loadingOlder = false
     private var atStart = false
@@ -364,7 +365,7 @@ class ThreadActivity : Screen<ThreadState>() {
     private var stops = emptyMap<String, String>()
 
     /** Whether the network of this chat takes scheduled messages, as of the last load. */
-    private var scheduling = false
+    @Volatile private var scheduling = false
 
     override fun load(api: EngineApi, halted: String): ThreadState {
         if (person != 0L) return loadPerson(api)

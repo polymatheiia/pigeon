@@ -23,8 +23,16 @@ internal object Pictures {
     /** Every call that asked a network for a picture, for tests. */
     val requests = mutableListOf<ChatKey>()
 
-    /** Called when a picture arrives, so that the list that wanted it draws again. */
-    var onLoaded: () -> Unit = {}
+    /** Called when a picture arrives, so that the lists that wanted it draw again: one per owner, until it stops listening. */
+    private val listeners = LinkedHashMap<Any, () -> Unit>()
+
+    fun listen(owner: Any, onLoaded: () -> Unit) {
+        listeners[owner] = onLoaded
+    }
+
+    fun unlisten(owner: Any) {
+        listeners.remove(owner)
+    }
 
     fun reset() {
         bitmaps.evictAll()
@@ -45,7 +53,7 @@ internal object Pictures {
         }) { result ->
             val decoded = result.getOrNull() ?: return@call
             bitmaps.put(key, decoded)
-            onLoaded()
+            listeners.values.toList().forEach { it() }
         }
     }
 
