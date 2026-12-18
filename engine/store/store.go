@@ -61,11 +61,16 @@ type Message struct {
 	FromMe      bool   `json:"fromMe"`
 	Media       *Media `json:"media,omitempty"` // nil for text
 
+	// Edited and Unsent are read with the message. ReplyToID and ReplyGone are
+	// what is stored of a quote; Annotate turns them into ReplyTo.
+	Edited    bool   `json:"edited,omitempty"`
+	Unsent    bool   `json:"unsent,omitempty"`
+	ReplyToID string `json:"-"`
+	ReplyGone bool   `json:"-"`
+
 	// The facts below are filled in by Annotate.
 	Reactions []MessageReaction `json:"reactions,omitempty"`
 	ReplyTo   *Quote            `json:"replyTo,omitempty"`
-	Edited    bool              `json:"edited,omitempty"`
-	Unsent    bool              `json:"unsent,omitempty"`
 	Actions   *Allowed          `json:"actions,omitempty"`
 }
 
@@ -458,7 +463,8 @@ const messageQuery = `
 	SELECT id, chat_id, sender_id, sender_name, body, status, timestamp_ms, from_me,
 		message_id IS NOT NULL, COALESCE(kind, ''), COALESCE(name, ''), COALESCE(mime, ''),
 		COALESCE(size, 0), ref, COALESCE(path, ''),
-		COALESCE(width, 0), COALESCE(height, 0), COALESCE(duration_ms, 0)
+		COALESCE(width, 0), COALESCE(height, 0), COALESCE(duration_ms, 0),
+		edited, unsent, reply_to, reply_gone
 	FROM um_message LEFT JOIN um_media ON message_id = id
 `
 
@@ -467,7 +473,8 @@ func scanMessage(row dbutil.Scannable) (m Message, err error) {
 	var hasMedia bool
 	err = row.Scan(&m.ID, &m.ChatID, &m.SenderID, &m.SenderName, &m.Body, &m.Status, &m.TimestampMS, &m.FromMe,
 		&hasMedia, &media.Kind, &media.Name, &media.MIME, &media.Size, &media.Ref, &media.Path,
-		&media.Width, &media.Height, &media.DurationMS)
+		&media.Width, &media.Height, &media.DurationMS,
+		&m.Edited, &m.Unsent, &m.ReplyToID, &m.ReplyGone)
 	if hasMedia {
 		m.Media = &media
 	}
