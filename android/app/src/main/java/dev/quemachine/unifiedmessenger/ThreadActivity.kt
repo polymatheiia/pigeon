@@ -217,7 +217,7 @@ class ThreadActivity : Screen<ThreadState>() {
                 input.text.clear()
                 showError(null)
                 val to = target ?: key
-                Engine.call(this, { api -> sendSource(api, to).schedule(to.id, text, at) }) { result ->
+                Engine.call(this, { api -> sendSource(api, to).scheduler().schedule(to.id, text, at) }) { result ->
                     result.fold({
                         android.widget.Toast.makeText(this, "Scheduled", android.widget.Toast.LENGTH_SHORT).show()
                     }, {
@@ -349,7 +349,7 @@ class ThreadActivity : Screen<ThreadState>() {
         val newest = thread.newest(inbox).messages
         val labels = inbox.sources.associate { it.network to it.label }
         val voiceOf = targets.default?.let { runCatching { inbox.source(it.network).voice }.getOrNull() } ?: VoiceFormat.M4A
-        scheduling = targets.default?.let { runCatching { inbox.source(it.network).schedules }.getOrNull() } == true
+        scheduling = targets.default?.let { runCatching { inbox.source(it.network).schedules != null }.getOrNull() } == true
         val oldest = shown.firstOrNull()?.timestampMS
         var all = newest
         var complete = false
@@ -373,7 +373,7 @@ class ThreadActivity : Screen<ThreadState>() {
         if (person != 0L) return loadPerson(api)
         val source = source(api)
         val inbox = Engine.inbox(api)
-        scheduling = source.schedules
+        scheduling = source.schedules != null
         // A chat whose snooze ended sits at the top until it is opened: now it is.
         if (inbox.organise().snoozed[key]?.second == true) runCatching { inbox.unsnooze(key) }
         val chat = inbox.chatsOf(key.network).firstOrNull { it.key == key }

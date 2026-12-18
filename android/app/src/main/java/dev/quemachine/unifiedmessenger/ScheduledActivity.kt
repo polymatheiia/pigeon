@@ -61,7 +61,7 @@ class ScheduledActivity : Screen<List<ScheduledRow>>() {
         val inbox = Engine.inbox(api)
         val rows = mutableListOf<ScheduledRow>()
         for (source in inbox.sources) {
-            val messages = runCatching { source.scheduled() }.getOrDefault(emptyList())
+            val messages = runCatching { source.schedules?.scheduled().orEmpty() }.getOrDefault(emptyList())
             if (messages.isEmpty()) continue
             val names = runCatching { inbox.chatsOf(source.network).associate { it.key to it.name } }.getOrDefault(emptyMap())
             messages.mapTo(rows) { ScheduledRow(it, names[it.key].orEmpty(), source.label) }
@@ -100,9 +100,9 @@ class ScheduledActivity : Screen<List<ScheduledRow>>() {
     }
 
     /** One call to the network's source; the list is loaded again whether it worked or not. */
-    private fun act(row: ScheduledRow, call: (Source) -> Unit) {
+    private fun act(row: ScheduledRow, call: (Schedulable) -> Unit) {
         showError(null)
-        Engine.call(this, { api -> call(Engine.inbox(api).source(row.message.key.network)) }) { result ->
+        Engine.call(this, { api -> call(Engine.inbox(api).source(row.message.key.network).scheduler()) }) { result ->
             result.onFailure(::showError)
             refresh()
         }

@@ -6,7 +6,10 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /** A second network with scripted contents, for tests. Debug builds only. */
-class FakeSource(override val network: String = "fake", override val label: String = "Fake") : Source {
+class FakeSource(override val network: String = "fake", override val label: String = "Fake") : Source, Searchable, Schedulable {
+    override val searches get() = this
+    override val schedules get() = this
+
     var emit: (String) -> Unit = {}
 
     var chatsError: String? = null
@@ -448,7 +451,6 @@ class FakeSource(override val network: String = "fake", override val label: Stri
             .sortedWith(compareByDescending<SearchHit> { it.timestampMS }.thenBy { !it.isChat })
     }
 
-    override val schedules get() = true
     val scheduledList = mutableListOf<ScheduledMessage>()
     val scheduledSent = mutableListOf<Pair<String, String>>()
     var scheduleError: String? = null

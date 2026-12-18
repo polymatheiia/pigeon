@@ -116,7 +116,7 @@ class ScheduledTest {
     fun aNetworkThatCannotScheduleOffersNoSchedule() {
         val inner = FakeSource("plain", "Plain").also { it.addChat("p1", "Pat") }
         val plain = object : Source by inner {
-            override val schedules = false
+            override val schedules: Schedulable? = null
         }
         useFake(fake)
         Engine.extraSources = listOf { _ -> plain }

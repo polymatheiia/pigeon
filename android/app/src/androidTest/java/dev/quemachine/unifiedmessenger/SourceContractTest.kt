@@ -134,28 +134,27 @@ abstract class SourceContract {
         w.say(bob, "b2", "Caf\u00e9 au lait", 1_500)
         w.say(hello, "a1", "see you", 2_000, fromMe = true)
         w.say(request, "r1", "hello hello", 9_000)
-        val hits = w.source.searchMessages("HELLO")
+        val hits = w.source.searches!!.searchMessages("HELLO")
         assertEquals(listOf(false, true), hits.map { it.isChat })
         assertEquals(bob, hits[0].key.id)
         assertEquals("Hello there", hits[0].text)
         assertEquals(hello, hits[1].key.id)
         assertEquals("hello anna", hits[1].chatName)
         assertFalse(hits.any { it.key.id == request })
-        assertEquals(1, w.source.searchMessages("the").size)
-        assertEquals(0, w.source.searchMessages("ere").size)
-        assertEquals(1, w.source.searchMessages("hello there").size)
-        assertEquals(1, w.source.searchMessages("CAFE").size)
-        assertEquals(0, w.source.searchMessages("  ").size)
+        assertEquals(1, w.source.searches!!.searchMessages("the").size)
+        assertEquals(0, w.source.searches!!.searchMessages("ere").size)
+        assertEquals(1, w.source.searches!!.searchMessages("hello there").size)
+        assertEquals(1, w.source.searches!!.searchMessages("CAFE").size)
+        assertEquals(0, w.source.searches!!.searchMessages("  ").size)
     }
 
     @Test
     fun scheduledMessagesKeepTheEnginesRules() {
         val w = open()
-        val s = w.source
+        val s = w.source.schedules!!
         val chat = w.chat("anna")
         val request = w.chat("stranger", request = true)
         val at = w.now() + 3_600_000
-        assertTrue(s.schedules)
         assertThrows("empty", Exception::class.java) { s.schedule(chat, "  ", at) }
         assertThrows("past", Exception::class.java) { s.schedule(chat, "x", w.now() - 60_000) }
         assertThrows("unknown chat", Exception::class.java) { s.schedule("!nothing:local", "x", at) }
@@ -187,15 +186,16 @@ abstract class SourceContract {
     fun runDueSendsWhatIsDueAndOnlyThat() {
         val w = open()
         val chat = w.chat("anna")
-        w.source.schedule(chat, "due", w.now() + 300)
-        w.source.schedule(chat, "not yet", w.now() + 3_600_000)
-        w.source.runDue()
+        val s = w.source.schedules!!
+        s.schedule(chat, "due", w.now() + 300)
+        s.schedule(chat, "not yet", w.now() + 3_600_000)
+        s.runDue()
         assertEquals(emptyList<String>(), w.sent())
         w.advance(450)
-        w.source.runDue()
-        w.source.runDue()
+        s.runDue()
+        s.runDue()
         assertEquals(listOf("due"), w.sent())
-        assertEquals(listOf("not yet"), w.source.scheduled().map { it.body })
+        assertEquals(listOf("not yet"), s.scheduled().map { it.body })
         assertEquals("due", w.page(chat).last().body)
     }
 }
@@ -261,5 +261,31 @@ class EngineConfigTest {
         val instagram = instagramSource(api)
         assertEquals(listOf("instagram", "Instagram", "not end-to-end encrypted", 25_000_000L, VoiceFormat.M4A),
             listOf(instagram.network, instagram.label, instagram.groupNotice, instagram.maxFileBytes, instagram.voice))
+    }
+}
+
+/** A source says what it can do by what it offers; nothing asks what kind of source it is. */
+class CapabilityTest {
+    private val bare = object : Source by FakeSource("plain", "Plain") {
+        override val searches: Searchable? = null
+        override val schedules: Schedulable? = null
+    }
+
+    @Test
+    fun aSourceWithNeitherIsSkippedByASearchAndRefusesToSchedule() {
+        val fake = FakeSource("other", "Other").also { it.addChat("o1", "Otto") }
+        val inbox = Inbox(listOf(bare, fake))
+        val (hits, failures) = inbox.search("otto")
+        assertEquals(listOf("o1"), hits.map { it.key.id })
+        assertEquals(emptyList<String>(), failures)
+        assertThrows(UnsupportedOperationException::class.java) { bare.scheduler() }
+    }
+
+    @Test
+    fun theEngineSourcesAndTelegramOfferBoth() {
+        val engine = EngineSource.messenger(FakeEngineApi())
+        assertTrue(engine.searches === engine && engine.schedules === engine)
+        val fake = FakeSource()
+        assertTrue(fake.searches != null && fake.schedules != null)
     }
 }
