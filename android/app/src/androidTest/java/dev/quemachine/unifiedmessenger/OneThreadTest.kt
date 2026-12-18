@@ -172,6 +172,26 @@ class OneThreadTest {
         }
     }
 
+    @Test
+    fun aLoadThatEndsAfterThePauseDoesNotMarkThePersonOnScreen() {
+        link()
+        val gate = java.util.concurrent.CountDownLatch(1)
+        other.messagesGate = gate
+        ActivityScenario.launch<ThreadActivity>(personIntent()).use {
+            it.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+            assertEquals(emptySet<ChatKey>(), Engine.onScreenPerson)
+            gate.countDown()
+            // The load ends in the background: wait until the title shows, then look.
+            eventually {
+                var title = ""
+                it.onActivity { activity -> title = activity.findViewById<TextView>(R.id.title).text.toString() }
+                assertEquals("Anna", title)
+            }
+            SystemClock.sleep(500)
+            assertEquals(emptySet<ChatKey>(), Engine.onScreenPerson)
+        }
+    }
+
     private fun personIntent(): Intent {
         val rows = parsePeopleRows(fake.people("[${other.chats().single().toMemberJSON()}]"))
         return ThreadActivity.personIntent(context, rows.first { it.members.size > 1 })

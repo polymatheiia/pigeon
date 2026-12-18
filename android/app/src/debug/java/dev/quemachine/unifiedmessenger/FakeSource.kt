@@ -222,8 +222,16 @@ class FakeSource(override val network: String = "fake", override val label: Stri
         return entries.values.toList()
     }
 
-    @Synchronized
+    /** While set, a read of messages waits for it: a load that ends when the test says so. */
+    @Volatile var messagesGate: java.util.concurrent.CountDownLatch? = null
+
     override fun messages(chatID: String, beforeMS: Long, beforeID: String): List<Message> {
+        messagesGate?.await(30, java.util.concurrent.TimeUnit.SECONDS)
+        return read(chatID, beforeMS, beforeID)
+    }
+
+    @Synchronized
+    private fun read(chatID: String, beforeMS: Long, beforeID: String): List<Message> {
         // Like Telegram: a cursor of another chat is an error, not an empty page.
         require(beforeID.isEmpty() || stored[chatID].orEmpty().any { it.id == beforeID }) { "Not a message of this chat" }
         return stored[chatID].orEmpty().filter {
