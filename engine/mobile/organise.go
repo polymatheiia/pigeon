@@ -11,7 +11,7 @@ import (
 // [{"kind":"chat"|"message","chatID","chatName","isGroup","messageID","text","timestampMS","fromMe"}].
 func (s *Session) SearchAll(query string) (string, error) {
 	hits, err := s.engine.SearchAll(context.Background(), query)
-	return toJSON(list(hits), err)
+	return listJSON(hits, err)
 }
 
 // Pin pins or unpins a chat of any network, and its person's other chats.
@@ -39,7 +39,7 @@ func (s *Session) OrganiseState() (string, error) {
 // chat of each person whose reminder was not marked shown.
 func (s *Session) DueReminders() (string, error) {
 	due, err := s.engine.DueReminders(context.Background())
-	return toJSON(list(due), err)
+	return listJSON(due, err)
 }
 
 // Reminded records that the reminder of a chat was shown.
@@ -66,7 +66,7 @@ func (s *Session) Schedule(chatID, text string, atMS int64) (string, error) {
 // ScheduledMessages returns every scheduled message of this network as JSON, soonest first.
 func (s *Session) ScheduledMessages() (string, error) {
 	messages, err := s.engine.ScheduledMessages(context.Background())
-	return toJSON(list(messages), err)
+	return listJSON(messages, err)
 }
 
 // EditScheduled changes the text of a message not yet sent.
@@ -98,7 +98,7 @@ func (s *Session) RunDue() error {
 // that the owner was not told about.
 func (s *Session) ScheduledNotices() (string, error) {
 	notices, err := s.engine.ScheduledNotices(context.Background())
-	return toJSON(list(notices), err)
+	return listJSON(notices, err)
 }
 
 // ScheduledNoticed records that the owner was told about a message.
