@@ -15,7 +15,7 @@ fun useInstagram(messenger: FakeEngineApi, instagram: FakeEngineApi? = null) {
             { emit ->
                 instagram.listener = emit
                 instagram.network = InstagramAccount.NETWORK
-                InstagramSource(instagram)
+                instagramSource(instagram)
             }
         }
     }

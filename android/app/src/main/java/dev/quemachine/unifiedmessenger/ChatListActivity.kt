@@ -199,7 +199,7 @@ class ChatListActivity : Screen<ChatListState>() {
             }
         }
         val ready = inbox.sources.filterIsInstance<TelegramSource>().any { it.session.auth.auth == TgAuth.READY }
-        val instagram = inbox.sources.filterIsInstance<InstagramSource>().firstOrNull()?.let { source ->
+        val instagram = inbox.sources.filterIsInstance<EngineSource>().firstOrNull { it.network == InstagramAccount.NETWORK }?.let { source ->
             val unfinished = Engine.pendingStepFor(source.network) != null
             when {
                 source.state().stopped != "" -> null
