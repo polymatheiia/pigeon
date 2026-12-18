@@ -192,3 +192,43 @@ func TestRowsComeWokenFirstThenPinnedThenNewest(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"D", "C", "A", "B"}, names(), "D was due at 100, after C's last message at 30")
 }
+
+func TestRowsOrderByThePersonsPinAndAGroupsChatKey(t *testing.T) {
+	r, st := registryOnly(t)
+	told(t, r, "telegram",
+		Member{ChatID: "t1", Name: "A", LastActivityMS: 10},
+		Member{ChatID: "t2", Name: "B", LastActivityMS: 20},
+		Member{ChatID: "-1", Name: "Team", IsGroup: true, LastActivityMS: 5})
+	told(t, r, "whatsapp1", Member{ChatID: "w1", Name: "A on WA", LastActivityMS: 1})
+	names := func() (out []string) {
+		rows, err := r.Rows(ctx)
+		require.NoError(t, err)
+		for _, row := range rows {
+			out = append(out, row.Name)
+		}
+		return
+	}
+	require.NoError(t, st.MergePersons(ctx, storedPerson(t, st, "telegram", "t1"), storedPerson(t, st, "whatsapp1", "w1")))
+	require.Equal(t, []string{"B", "A", "Team"}, names())
+
+	// Pinned through the chat that is not the row's newest: the person is pinned, not that chat.
+	require.NoError(t, st.Pin(ctx, store.ChatRef{Network: "whatsapp1", ChatID: "w1"}, true))
+	require.Equal(t, []string{"A", "B", "Team"}, names())
+	require.NoError(t, st.Pin(ctx, store.ChatRef{Network: "whatsapp1", ChatID: "w1"}, false))
+
+	// A group has no person: its chat key pins it.
+	require.NoError(t, st.Pin(ctx, store.ChatRef{Network: "telegram", ChatID: "-1"}, true))
+	require.Equal(t, []string{"Team", "B", "A"}, names())
+	require.NoError(t, st.Snooze(ctx, store.ChatRef{Network: "telegram", ChatID: "t1"}, 50))
+	_, err := st.WakeDue(ctx, 60)
+	require.NoError(t, err)
+	require.Equal(t, []string{"A", "Team", "B"}, names(), "the person's woken snooze comes first")
+}
+
+func storedPerson(t *testing.T, st *store.Store, network, chatID string) int64 {
+	t.Helper()
+	id, found, err := st.Person(ctx, network, chatID)
+	require.NoError(t, err)
+	require.True(t, found)
+	return id
+}

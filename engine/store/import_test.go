@@ -183,7 +183,8 @@ func TestImportAppAddsChatsAndOrganisingThatAreMissing(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, ImportResult{}, res)
 	require.Equal(t, 2, count(t, s, "um_scheduled"))
-	require.Equal(t, 2, count(t, s, "um_pin"))
+	require.Equal(t, 1, count(t, s, "um_pin"), "the group chat keeps its key")
+	require.Equal(t, 1, count(t, s, "um_pin_person"), "c1 has a person")
 }
 
 func group(name, picNet, picChat string, refs ...ChatRef) LinkGroup {
@@ -254,4 +255,38 @@ func TestImportAppIsAllOrNothing(t *testing.T) {
 		Groups: []LinkGroup{group("", "", "", ChatRef{Network: "telegram", ChatID: "t1"})}})
 	require.Error(t, err)
 	require.Empty(t, chats(t, s))
+}
+
+// A backup written before pins went by person holds a row for each chat.
+func TestImportAppFoldsOldChatKeyedPinsAndSnoozesIntoThePersonAfterTheLinks(t *testing.T) {
+	s := open(t)
+	a, b, c := ChatRef{Network: "messenger", ChatID: "c1"}, ChatRef{Network: "telegram", ChatID: "t1"}, ChatRef{Network: "whatsapp", ChatID: "w1"}
+	solo, loose := ChatRef{Network: "telegram", ChatID: "t5"}, ChatRef{Network: "telegram", ChatID: "t6"}
+	_, err := s.ImportApp(ctx, ImportApp{
+		Groups: []LinkGroup{group("Ania", "", "", a, b, c), group("", "", "", solo)},
+		Pins:   []ChatRef{a, b, c, solo, loose},
+		Snoozes: []SnoozeRow{
+			{Network: a.Network, ChatID: a.ChatID, UntilMS: 100, Woken: true, Reminded: true},
+			{Network: b.Network, ChatID: b.ChatID, UntilMS: 300},
+			{Network: loose.Network, ChatID: loose.ChatID, UntilMS: 50},
+		},
+	})
+	require.NoError(t, err)
+	p, _, _ := s.Person(ctx, a.Network, a.ChatID)
+	got, err := s.OrganiseByPerson(ctx)
+	require.NoError(t, err)
+	require.Len(t, got.PinnedPeople, 2)
+	require.Contains(t, got.PinnedPeople, p)
+	require.Equal(t, []ChatRef{loose}, got.Pinned, "a chat the backup gives no person stays by chat")
+	require.Equal(t, PersonSnooze{PersonID: p, UntilMS: 300}, got.SnoozedPeople[0], "the later of the person's chats")
+	require.Len(t, got.SnoozedPeople, 1)
+	require.Len(t, got.Snoozed, 1)
+	require.Equal(t, 1, count(t, s, "um_pin"))
+	require.Equal(t, 1, count(t, s, "um_snooze"))
+
+	_, err = s.ImportApp(ctx, ImportApp{Pins: []ChatRef{a}, Snoozes: []SnoozeRow{{Network: a.Network, ChatID: a.ChatID, UntilMS: 999}}})
+	require.NoError(t, err)
+	again, err := s.OrganiseByPerson(ctx)
+	require.NoError(t, err)
+	require.Equal(t, got, again, "a second import adds nothing and overwrites nothing")
 }
