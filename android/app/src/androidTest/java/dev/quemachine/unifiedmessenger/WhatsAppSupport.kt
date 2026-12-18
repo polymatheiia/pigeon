@@ -13,7 +13,7 @@ fun useWhatsApp(messenger: FakeEngineApi, vararg accounts: Pair<String, FakeEngi
         { emit ->
             api.listener = emit
             api.network = slot
-            WhatsAppSource(slot, api)
+            whatsAppSource(slot, api)
         }
     }
 }

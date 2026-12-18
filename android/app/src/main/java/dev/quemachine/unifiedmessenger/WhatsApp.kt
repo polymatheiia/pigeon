@@ -3,7 +3,6 @@ package dev.quemachine.unifiedmessenger
 import android.content.Context
 import dev.quemachine.unifiedmessenger.mobile.Listener
 import dev.quemachine.unifiedmessenger.mobile.Mobile
-import org.json.JSONArray
 import java.io.File
 
 /** The two slots. A slot is added once its marker file exists, and then its engine opens at start. */
@@ -28,54 +27,26 @@ object WhatsAppAccounts {
     fun name(slot: String) = "WhatsApp ${slots.indexOf(slot) + 1}"
 }
 
-/** One WhatsApp account, which has an engine of its own. Linking it stays on the engine, as Messenger's does. */
-class WhatsAppSource(
-    val slot: String,
-    /** The account's engine: linking it is done on the engine itself, as Messenger's is. */
-    override val api: EngineApi,
-    private val labelOf: (() -> String)? = null,
-) : Source, EngineBacked {
-    override val network = slot
+/** WhatsApp's groups are end-to-end encrypted, like its other chats; voice messages are Opus in Ogg. */
+val WHATSAPP = EngineConfig("", 100_000_000L, VoiceFormat.OGG_OPUS)
 
-    /** "WhatsApp 1", and the number once the account is linked. */
-    override val label: String
-        get() = labelOf?.invoke() ?: WhatsAppAccounts.name(slot).let { name ->
+/**
+ * One WhatsApp account, which has an engine of its own. Linking it stays on the engine, as Messenger's does. The label is
+ * "WhatsApp 1", and the number once the account is linked.
+ */
+fun whatsAppSource(slot: String, api: EngineApi, labelOf: (() -> String)? = null) = EngineSource(
+    api, slot,
+    {
+        labelOf?.invoke() ?: WhatsAppAccounts.name(slot).let { name ->
             val number = runCatching { api.accountName() }.getOrDefault("")
             if (number.isEmpty()) name else "$name $number"
         }
-    override val voice = VoiceFormat.OGG_OPUS
-    override fun chats() = parseChats(api.chats(), network)
-    override fun messages(chatID: String, beforeMS: Long, beforeID: String) = parseMessages(api.messages(chatID, beforeMS, beforeID))
-    override fun loadOlder(chatID: String) = api.loadOlder(chatID)
-    override fun send(chatID: String, text: String) = api.send(chatID, text)
-    override fun sendFile(
-        chatID: String,
-        path: String,
-        kind: MediaKind,
-        mime: String,
-        name: String,
-        width: Int,
-        height: Int,
-        durationMS: Long,
-    ) = api.sendFile(chatID, path, kind.name.lowercase(), mime, name, width.toLong(), height.toLong(), durationMS)
-    override fun retry(messageID: String) = api.retry(messageID)
-    override fun fetch(messageID: String) = api.fetch(messageID)
-    override fun cancel(messageID: String) = api.cancel(messageID)
-    override fun touch(messageIDs: List<String>) = api.touch(JSONArray(messageIDs).toString())
-    override fun search(query: String) = parsePeople(api.search(query))
-    override fun startChat(personID: String) = api.startChat(personID)
-    override fun createGroup(name: String, personIDs: List<String>) = api.createGroup(name, JSONArray(personIDs).toString())
+    },
+    WHATSAPP,
+)
 
-    // WhatsApp's groups are end-to-end encrypted, like its other chats.
-    override val groupNotice = ""
-    override val maxFileBytes = 100_000_000L
-    override fun markRead(chatID: String) = api.markRead(chatID)
-    override fun profilePicture(chatID: String) = api.profilePicture(chatID)
-    override fun acceptRequest(chatID: String) = api.acceptRequest(chatID)
-    override fun deleteRequest(chatID: String) = api.deleteRequest(chatID)
-    override fun state() = SourceState(api.halted(), api.reconnectable(), api.waitingUntil())
-    override fun reconnect() = api.reconnect()
-}
+/** The WhatsApp accounts of an inbox. */
+fun Inbox.whatsAppSources(): List<EngineSource> = sources.filterIsInstance<EngineSource>().filter { it.network in WhatsAppAccounts.slots }
 
 /** One engine per account, each with its own directory and database key. */
 fun openWhatsAppEngine(context: Context, slot: String, listener: (String) -> Unit): EngineApi {
