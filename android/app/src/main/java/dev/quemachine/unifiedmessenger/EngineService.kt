@@ -192,7 +192,7 @@ object Engine {
     }
 
     @Synchronized
-    fun inbox(api: EngineApi) = Inbox(listOf(MessengerSource(api)) + others)
+    fun inbox(api: EngineApi) = Inbox(listOf(MessengerSource(api)) + others, api)
 
     private fun <T> run(on: Executor, context: Context, work: (EngineApi) -> T, done: (Result<T>) -> Unit) {
         val application = context.applicationContext
@@ -262,6 +262,8 @@ class EngineService : Service() {
             startForeground(1, notification)
         }
         Engine.call(this, {}) {}
+        // Reminders and scheduled sends are due at a time: see them now, after a boot or a kill, and then now and then.
+        DueWork.startTicker(this)
         // Started again after a kill. The engine's connect limit holds back a loop.
         return START_STICKY
     }

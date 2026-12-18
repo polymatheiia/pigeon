@@ -90,6 +90,8 @@ class Notifier(context: Context) {
         /** The people with more than one chat, by the slot their notification is under. */
         val people: Map<ChatKey, PersonRow>,
         val reacted: Reacted? = null,
+        /** Chats put off: no notification, mentions and reactions included. */
+        val snoozed: Set<ChatKey> = emptySet(),
     ) {
         /** The notification a chat belongs to: its person's if it has more than one chat, its own otherwise. */
         fun slot(key: ChatKey): ChatKey =
@@ -299,7 +301,8 @@ class Notifier(context: Context) {
         val people = runCatching { inbox.rows(api).first }.getOrDefault(emptyList())
             .filter { it.personID != 0L && it.members.size > 1 && !it.request }
             .associateBy { ChatKey(PERSON_SLOT, it.personID.toString()) }
-        return Seen(inbox.sources.associate { it.network to it.label }, chats, arrived, changed, people, reacted)
+        val snoozed = inbox.organise().snoozed.filterValues { !it.second }.keys
+        return Seen(inbox.sources.associate { it.network to it.label }, chats, arrived, changed, people, reacted, snoozed)
     }
 
     private fun update(seen: Seen) {
@@ -307,7 +310,7 @@ class Notifier(context: Context) {
         seen.arrived?.let { (chat, message) ->
             // Muted is per network: another network of the same person still notifies.
             val shown = chat.key == Engine.onScreen || chat.key in Engine.onScreenPerson
-            if (chat.unread && !chat.muted && !chat.request && !chat.archived && !shown) post(chat, message, seen)
+            if (chat.unread && !chat.muted && !chat.request && !chat.archived && !shown && chat.key !in seen.snoozed) post(chat, message, seen)
         }
         seen.changed?.let {
             val chat = seen.chats[it.key.network]?.get(it.key)
@@ -348,7 +351,7 @@ class Notifier(context: Context) {
      */
     private fun react(reacted: Reacted, seen: Seen) {
         val chat = reacted.chat
-        if (chat.muted || chat.request || chat.key == Engine.onScreen || chat.key in Engine.onScreenPerson) return
+        if (chat.muted || chat.request || chat.key == Engine.onScreen || chat.key in Engine.onScreenPerson || chat.key in seen.snoozed) return
         val event = reacted.event
         val who = event.name.ifEmpty { chat.name.ifEmpty { "Someone" } }
         val text = reactionText(who, event.emoji, reacted.message)

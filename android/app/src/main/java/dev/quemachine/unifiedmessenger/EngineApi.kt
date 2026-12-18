@@ -114,6 +114,29 @@ interface EngineApi {
     fun backupRestore(folder: BackupFolder, passphrase: String, scope: String, confirm: Boolean): String =
         throw UnsupportedOperationException()
 
+    // Search, pin, snooze and scheduled messages. A network the engine does not run is kept here too:
+    // pins and snoozes are by (network, chat), and Messenger's engine is where they live.
+    fun searchAll(query: String): String = "[]"
+    fun pin(network: String, chatID: String, pinned: Boolean) {}
+    fun snooze(network: String, chatID: String, untilMS: Long) {}
+    fun unsnooze(network: String, chatID: String) {}
+    fun organiseState(): String = """{"pinned":[],"snoozed":[]}"""
+
+    /** The chats whose snooze ended and whose reminder was not shown, as JSON. */
+    fun dueReminders(): String = "[]"
+    fun reminded(network: String, chatID: String) {}
+
+    /** When the next snooze ends or scheduled message is due, in unix milliseconds, or 0. */
+    fun nextDueMS(): Long = 0
+    fun schedule(chatID: String, text: String, atMS: Long): String = throw UnsupportedOperationException("no scheduling")
+    fun scheduledMessages(): String = "[]"
+    fun editScheduled(id: String, text: String) {}
+    fun moveScheduled(id: String, atMS: Long) {}
+    fun cancelScheduled(id: String) {}
+    fun sendScheduledNow(id: String): String = throw UnsupportedOperationException("no scheduling")
+    fun runDue() {}
+    fun scheduledNotices(): String = "[]"
+    fun scheduledNoticed(id: String) {}
     fun close()
 }
 
@@ -181,6 +204,23 @@ class RealEngine(private val session: Session) : EngineApi {
         session.backupRun(folder, key, extra, scope)
     override fun backupRestore(folder: BackupFolder, passphrase: String, scope: String, confirm: Boolean): String =
         session.backupRestore(folder, passphrase, scope, confirm)
+    override fun searchAll(query: String): String = session.searchAll(query)
+    override fun pin(network: String, chatID: String, pinned: Boolean) = session.pin(network, chatID, pinned)
+    override fun snooze(network: String, chatID: String, untilMS: Long) = session.snooze(network, chatID, untilMS)
+    override fun unsnooze(network: String, chatID: String) = session.unsnooze(network, chatID)
+    override fun organiseState(): String = session.organiseState()
+    override fun dueReminders(): String = session.dueReminders()
+    override fun reminded(network: String, chatID: String) = session.reminded(network, chatID)
+    override fun nextDueMS(): Long = session.nextDueMS()
+    override fun schedule(chatID: String, text: String, atMS: Long): String = session.schedule(chatID, text, atMS)
+    override fun scheduledMessages(): String = session.scheduledMessages()
+    override fun editScheduled(id: String, text: String) = session.editScheduled(id, text)
+    override fun moveScheduled(id: String, atMS: Long) = session.moveScheduled(id, atMS)
+    override fun cancelScheduled(id: String) = session.cancelScheduled(id)
+    override fun sendScheduledNow(id: String): String = session.sendScheduledNow(id)
+    override fun runDue() = session.runDue()
+    override fun scheduledNotices(): String = session.scheduledNotices()
+    override fun scheduledNoticed(id: String) = session.scheduledNoticed(id)
     override fun close() = session.close()
 }
 

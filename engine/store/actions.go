@@ -121,7 +121,7 @@ func (s *Store) MarkEdited(ctx context.Context, messageID string) error {
 // if the message is not stored.
 func (s *Store) MarkUnsent(ctx context.Context, messageID string) (paths []string, found bool, err error) {
 	err = s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
-		rows, err := s.db.Query(ctx, "UPDATE um_message SET body = '', unsent = true, edited = false WHERE id = $1 RETURNING chat_id", messageID)
+		rows, err := s.db.Query(ctx, "UPDATE um_message SET body = '', folded = '', unsent = true, edited = false WHERE id = $1 RETURNING chat_id", messageID)
 		chatIDs, err := dbutil.NewRowIterWithError(rows, dbutil.ScanSingleColumn[string], err).AsList()
 		if err != nil || len(chatIDs) == 0 {
 			return err

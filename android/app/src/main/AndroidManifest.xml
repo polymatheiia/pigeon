@@ -10,6 +10,9 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- For the button that asks to run in the background. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- A reminder or a scheduled message is due at a time. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
 
     <application
         android:allowBackup="false"
@@ -54,6 +57,9 @@
             android:name=".BackupJobService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <activity android:name=".ScheduledActivity" />
+        <receiver android:name=".DueAlarmReceiver" android:exported="false" />
+        <receiver android:name=".ScheduledActionReceiver" android:exported="false" />
         <activity
             android:name=".NewChatActivity"
             android:windowSoftInputMode="adjustResize" />
