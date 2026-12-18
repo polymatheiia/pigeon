@@ -284,10 +284,15 @@ class OneThreadTest {
             onView(withText("Link to person")).perform(click())
             // The people other than this chat's own.
             shows("Bob")
-            onView(withText("Bob")).perform(click())
-            // The confirm dialog is the topmost window, but Android does not always give it window focus at once, and
-            // the default root matcher then keeps choosing the activity behind it. Asking for the dialog by kind is exact.
-            eventually { onView(withText("Link")).inRoot(isDialog()).perform(click()) }
+            // On the emulator an injected tap on this list sometimes never reaches the activity (no touch event arrives
+            // at it, measured, with the window on top and focused). The row's own click is what the test is about, so it
+            // is run directly, until the confirm dialog is there. The dialog is asked for by kind, because the activity
+            // behind it keeps window focus for a moment.
+            eventually {
+                onView(withId(R.id.list)).perform(clickRow("Bob"))
+                onView(withText("Link")).inRoot(isDialog()).check(matches(isDisplayed()))
+            }
+            onView(withText("Link")).inRoot(isDialog()).perform(click())
             eventually { assertEquals(listOf(listOf("messenger", "c1", "messenger", "c2")), fake.linkCalls) }
         }
     }
@@ -474,6 +479,17 @@ class OneThreadTest {
             eventually { assertEquals(listOf("f1"), other.markedRead) }
             eventually { assertTrue(fake.markedRead.contains("c1")) }
             eventually { assertEquals(0, posted().size) }
+        }
+    }
+
+    private fun clickRow(name: String) = object : androidx.test.espresso.ViewAction {
+        override fun getConstraints() = isAssignableFrom(ListView::class.java)
+        override fun getDescription() = "click the row of $name"
+        override fun perform(uiController: androidx.test.espresso.UiController, view: android.view.View) {
+            val list = view as ListView
+            val position = (0 until list.count).first { (list.getItemAtPosition(it) as PersonRow).name == name }
+            val child = list.getChildAt(position - list.firstVisiblePosition)
+            check(list.performItemClick(child, position, list.adapter.getItemId(position))) { "no click listener" }
         }
     }
 
