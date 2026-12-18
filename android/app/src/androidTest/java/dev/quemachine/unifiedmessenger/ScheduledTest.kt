@@ -318,6 +318,24 @@ class ScheduledTest {
     }
 
     @Test
+    fun aSendNowThatFailsLeavesTheNoticeAndSaysWhy() {
+        row("a", "c1", "send from notice", System.currentTimeMillis() - 7_200_000, state = "late")
+        useFake(fake)
+        runDue()
+        eventually { assertEquals(1, posted(6).size) }
+        fake.sendNowError = "no network"
+        context.sendBroadcast(
+            Intent(context, ScheduledActionReceiver::class.java)
+                .setData(Uri.parse("um://scheduled/messenger/a/send")).setPackage(context.packageName),
+        )
+        eventually {
+            val text = posted(6).single().notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+            assertTrue(text, text.contains("no network"))
+        }
+        assertTrue(fake.scheduledSent.isEmpty())
+    }
+
+    @Test
     fun theTimerSendsWhatIsDueOnEveryNetworkAndSetsTheNextAlarm() {
         row("a", "c1", "due now", fake.nowMS - 1000)
         row("b", "c1", "due later", fake.nowMS + 600_000)
