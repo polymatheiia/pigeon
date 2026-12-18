@@ -34,11 +34,17 @@ object Backup {
 
     var clock: () -> Long = System::currentTimeMillis
 
-    /** The app's own data that goes in the backup, by key. The settings that other parts add go here. */
-    var extras: (Context) -> Map<String, String> = { emptyMap() }
+    /** What the app itself adds to a backup: the look settings (not the background picture, which is a file). */
+    val defaultExtras: (Context) -> Map<String, String> = { AppSettings(it).export() }
 
-    /** Gives the app's own data back when a backup is restored. Nothing here has any yet. */
-    var restoreExtras: (Context, Map<String, String>) -> Unit = { _, _ -> }
+    /** What a restore does with them: takes in the look settings that are not yet chosen on this install. */
+    val defaultRestoreExtras: (Context, Map<String, String>) -> Unit = { context, extras -> AppSettings(context).import(extras) }
+
+    /** The app's own data that goes in the backup, by key. The settings that other parts add go here. */
+    var extras: (Context) -> Map<String, String> = defaultExtras
+
+    /** Gives the app's own data back when a backup is restored. */
+    var restoreExtras: (Context, Map<String, String>) -> Unit = defaultRestoreExtras
 
     /** Every engine with its own store (Messenger's is the api itself, and is listed once), with the name its pieces carry in the folder. */
     fun engines(api: EngineApi): List<Pair<String, EngineBackup>> =
