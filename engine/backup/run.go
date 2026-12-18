@@ -7,10 +7,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -473,7 +471,10 @@ func (r *runner) run(ctx context.Context, extra map[string]string) (res Result, 
 		res.Written++
 		newState[l] = digest
 	}
-	return r.finish(ctx, res, haveIndex && !indexDamaged, old, next, notes, chats, links, deletedChat, deletedLink, extra, state, newState, mediaPath)
+	return r.finish(ctx, res, finishing{
+		haveIndex: haveIndex && !indexDamaged, old: old, next: next, notes: notes, chats: chats, links: links,
+		deletedChat: deletedChat, deletedLink: deletedLink, extra: extra, state: state, newState: newState,
+	})
 }
 
 func mapKeys[K comparable, V any](m map[K]V) func(func(K) bool) {
@@ -634,11 +635,22 @@ func readLinks(ctx context.Context, st *store.Store) ([]plink, error) {
 	return out, rows.Err()
 }
 
-var _ = fmt.Sprint
-var _ = filepath.Join
+// finishing is what a run has worked out when it comes to the app piece, the index and the clean-up.
+type finishing struct {
+	haveIndex bool
+	old, next index
+	notes     []tomb
+	chats     []pchat
+	links     []plink
+	// deletedChat and deletedLink are the chats and links the owner deleted since the last run.
+	deletedChat, deletedLink map[string]bool
+	extra                    map[string]string
+	state, newState          map[string]string
+}
 
-func (r *runner) finish(ctx context.Context, res Result, haveIndex bool, old, next index, notes []tomb, chats []pchat, links []plink,
-	deletedChat, deletedLink map[string]bool, extra map[string]string, state, newState map[string]string, _ map[string]string) (Result, error) {
+func (r *runner) finish(ctx context.Context, res Result, f finishing) (Result, error) {
+	haveIndex, old, next, notes, chats, links := f.haveIndex, f.old, f.next, f.notes, f.chats, f.links
+	deletedChat, deletedLink, extra, state, newState := f.deletedChat, f.deletedLink, f.extra, f.state, f.newState
 	// The app piece: what the store has, over what the backup had for chats the store lacks.
 	var prior appPiece
 	priorFound, err := r.getPiece("app", &prior)
