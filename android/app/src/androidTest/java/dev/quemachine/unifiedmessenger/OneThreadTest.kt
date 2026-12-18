@@ -271,14 +271,12 @@ class OneThreadTest {
             chip().check(matches(withText("Fake")))
             onView(withId(R.id.text)).perform(replaceText("half a thought"))
             fake.deliver("c1", "m2", "answer me here", 9000)
-            SystemClock.sleep(2000)
             shows("answer me here")
             // Messenger is where they wrote last now, but the draft is for the network it was started on.
             chip().check(matches(withText("Fake")))
 
             onView(withId(R.id.text)).perform(replaceText(""))
             fake.deliver("c1", "m3", "and again", 9500)
-            SystemClock.sleep(2000)
             shows("and again")
             eventually { chip().check(matches(withText("Messenger"))) }
         }
