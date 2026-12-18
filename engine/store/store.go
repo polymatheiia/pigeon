@@ -294,15 +294,12 @@ func (s *Store) Chats(ctx context.Context) ([]Chat, error) {
 // whether it was not stored before. An empty status keeps the stored one.
 func (s *Store) UpsertMessage(ctx context.Context, m Message) (inserted bool, err error) {
 	err = s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
-		var existed bool
-		err := s.db.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM um_message WHERE id = $1)", m.ID).Scan(&existed)
-		if err != nil {
-			return err
-		}
-		inserted = !existed
 		// An unsent message stays empty: a late copy does not bring it back.
 		var unsent bool
-		if err = s.db.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM um_message WHERE id = $1 AND unsent)", m.ID).Scan(&unsent); err != nil {
+		err := s.db.QueryRow(ctx, "SELECT unsent FROM um_message WHERE id = $1", m.ID).Scan(&unsent)
+		if errors.Is(err, sql.ErrNoRows) {
+			inserted = true
+		} else if err != nil {
 			return err
 		}
 		_, err = s.db.Exec(ctx, `

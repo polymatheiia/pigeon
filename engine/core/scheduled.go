@@ -78,7 +78,7 @@ func (e *Engine) EditScheduled(ctx context.Context, id, text string) error {
 	if strings.TrimSpace(text) == "" {
 		return ErrEmpty
 	}
-	return e.changed(ctx, id, e.st.EditScheduled(ctx, id, text))
+	return e.scheduleChanged(e.st.EditScheduled(ctx, id, text))
 }
 
 // MoveScheduled sets another time for a message that has not been sent. A late
@@ -87,16 +87,16 @@ func (e *Engine) MoveScheduled(ctx context.Context, id string, atMS int64) error
 	if atMS <= e.now().UnixMilli() {
 		return ErrPast
 	}
-	return e.changed(ctx, id, e.st.MoveScheduled(ctx, id, atMS))
+	return e.scheduleChanged(e.st.MoveScheduled(ctx, id, atMS))
 }
 
 // CancelScheduled deletes a scheduled message. One that may already have been
 // sent is only forgotten here: nothing is unsent.
 func (e *Engine) CancelScheduled(ctx context.Context, id string) error {
-	return e.changed(ctx, id, e.st.CancelScheduled(ctx, id))
+	return e.scheduleChanged(e.st.CancelScheduled(ctx, id))
 }
 
-func (e *Engine) changed(ctx context.Context, id string, err error) error {
+func (e *Engine) scheduleChanged(err error) error {
 	if err != nil {
 		return err
 	}
