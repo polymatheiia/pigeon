@@ -77,8 +77,25 @@ func (r *runner) organising(app *appPiece, prior appPiece, rows store.AppRows, f
 		scheduled = append(scheduled, pscheduled{ID: m.ID, Network: m.Network, ChatID: m.ChatID, Body: m.Body, ReplyTo: m.ReplyTo,
 			SendAtMS: m.SendAtMS, State: m.State, Detail: m.Detail, Notified: m.Notified, CreatedMS: m.CreatedMS})
 	}
-	if fresh && len(pins)+len(snoozes)+len(scheduled) == 0 {
-		pins, snoozes, scheduled = prior.Pins, prior.Snoozes, prior.Scheduled
+	var folders []pfolder
+	for _, f := range rows.Folders {
+		folders = append(folders, wireFolder(f))
 	}
-	app.Pins, app.Snoozes, app.Scheduled = pins, snoozes, scheduled
+	if fresh && len(pins)+len(snoozes)+len(scheduled)+len(folders) == 0 {
+		pins, snoozes, scheduled, folders = prior.Pins, prior.Snoozes, prior.Scheduled, prior.Folders
+	}
+	app.Pins, app.Snoozes, app.Scheduled, app.Folders = pins, snoozes, scheduled, folders
+}
+
+func wireFolder(f store.FolderRow) pfolder {
+	out := pfolder{Name: f.Name, Icon: f.Icon, Rules: pfolderRules{Networks: f.Rules.Networks, GroupsOnly: f.Rules.GroupsOnly,
+		UnreadOnly: f.Rules.UnreadOnly, Requests: f.Rules.Requests, ExcludeMuted: f.Rules.ExcludeMuted}}
+	for _, p := range f.People {
+		person := pfolderPerson{Excluded: p.Excluded}
+		for _, c := range p.Chats {
+			person.Chats = append(person.Chats, pref{Network: c.Network, ChatID: c.ChatID})
+		}
+		out.People = append(out.People, person)
+	}
+	return out
 }
