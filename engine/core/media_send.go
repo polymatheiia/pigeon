@@ -42,11 +42,11 @@ func (e *Engine) SendFile(ctx context.Context, chatID, sourcePath, kind, mime, n
 	if err != nil {
 		return "", err
 	}
-	login, err := defaultLogin(ctx, portal.Bridge)
+	caps, err := chatCaps(ctx, portal)
 	if err != nil {
 		return "", err
 	}
-	kind, limit, err := fileKind(login.Client.GetCapabilities(ctx, portal), kind, mime)
+	kind, limit, err := fileKind(caps, kind, mime)
 	if err != nil {
 		return "", err
 	}

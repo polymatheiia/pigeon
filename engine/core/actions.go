@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -53,11 +54,10 @@ func (e *Engine) resolve(ctx context.Context, messageID string) (*target, error)
 	if err != nil {
 		return nil, err
 	}
-	login, err := defaultLogin(ctx, portal.Bridge)
+	caps, err := chatCaps(ctx, portal)
 	if err != nil {
 		return nil, err
 	}
-	caps := login.Client.GetCapabilities(ctx, portal)
 	t := &target{msg: msg, portal: portal, caps: caps}
 	t.allow, err = e.allowed(ctx, portal, caps, msg)
 	return t, err
@@ -101,19 +101,19 @@ func (e *Engine) annotate(ctx context.Context, messages []store.Message) ([]stor
 	if err != nil {
 		return nil, err
 	}
-	type chatCaps struct {
+	type portalCaps struct {
 		portal *bridgev2.Portal
 		caps   *event.RoomFeatures
 		ok     bool
 	}
-	chats := map[string]chatCaps{}
+	chats := map[string]portalCaps{}
 	for i, m := range messages {
 		c, seen := chats[m.ChatID]
 		if !seen {
 			if chat, found, err := e.st.Chat(ctx, m.ChatID); err == nil && found && !chat.Request {
 				if portal, err := e.portal(ctx, m.ChatID); err == nil {
-					if login, err := defaultLogin(ctx, portal.Bridge); err == nil {
-						c = chatCaps{portal, login.Client.GetCapabilities(ctx, portal), true}
+					if caps, err := chatCaps(ctx, portal); err == nil {
+						c = portalCaps{portal, caps, true}
 					}
 				}
 			}
@@ -166,7 +166,7 @@ func (e *Engine) React(ctx context.Context, messageID, emoji string) error {
 	if err != nil {
 		return err
 	}
-	if !t.allow.React || emoji == "" || (len(t.allow.Emoji) > 0 && !contains(t.allow.Emoji, emoji)) {
+	if !t.allow.React || emoji == "" || (len(t.allow.Emoji) > 0 && !slices.Contains(t.allow.Emoji, emoji)) {
 		return ErrNotAllowed
 	}
 	evt := e.actionEvent(t.msg.ChatID, event.EventReaction, event.Content{Parsed: &event.ReactionEventContent{
@@ -179,15 +179,6 @@ func (e *Engine) React(ctx context.Context, messageID, emoji string) error {
 		Emoji: emoji, FromMe: true, TimestampMS: evt.Timestamp})
 	e.sink(localmatrix.Event{Type: "reaction", ChatID: t.msg.ChatID, MessageID: messageID})
 	return err
-}
-
-func contains(list []string, item string) bool {
-	for _, s := range list {
-		if s == item {
-			return true
-		}
-	}
-	return false
 }
 
 // Unreact takes the owner's reaction with this emoji back.
