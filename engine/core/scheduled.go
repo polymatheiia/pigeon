@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"unifiedmessenger/engine/localmatrix"
@@ -18,6 +19,12 @@ const lateAfter = time.Hour
 // dueGap is how long RunDue waits between two messages it sends: a burst of
 // sends in the same second is what the network takes for a bot.
 const dueGap = 3 * time.Second
+
+// scheduler is what keeps scheduled messages going out one run at a time.
+type scheduler struct {
+	mu  sync.Mutex    // held while scheduled messages are sent
+	gap time.Duration // waited between two scheduled messages sent in one run
+}
 
 // ErrEmpty means there is no text to send.
 var ErrEmpty = errors.New("there is nothing to send")
@@ -124,8 +131,8 @@ func (e *Engine) ScheduledNoticed(ctx context.Context, id string) error {
 // hour is out. Each message is claimed before it is sent, so however many run
 // this at once, and however often, it leaves once.
 func (e *Engine) RunDue(ctx context.Context) error {
-	e.dueMu.Lock()
-	defer e.dueMu.Unlock()
+	e.due.mu.Lock()
+	defer e.due.mu.Unlock()
 	now := e.now()
 	due, err := e.st.DueScheduled(ctx, now.UnixMilli())
 	if err != nil {
@@ -147,7 +154,7 @@ func (e *Engine) RunDue(ctx context.Context) error {
 		default:
 			if sent {
 				select {
-				case <-time.After(e.dueGap):
+				case <-time.After(e.due.gap):
 				case <-ctx.Done():
 					return errors.Join(append(errs, ctx.Err())...)
 				}
@@ -191,8 +198,8 @@ func (e *Engine) hold(ctx context.Context, m store.Scheduled, reason string) err
 // the sent message's ID. A message that may already have been sent is refused.
 // If nothing could be sent because the network is stopped, it stays as it was.
 func (e *Engine) SendScheduledNow(ctx context.Context, id string) (string, error) {
-	e.dueMu.Lock()
-	defer e.dueMu.Unlock()
+	e.due.mu.Lock()
+	defer e.due.mu.Unlock()
 	return e.deliver(ctx, id)
 }
 

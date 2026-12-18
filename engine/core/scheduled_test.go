@@ -387,7 +387,7 @@ func TestNextDueKeepsATimeThatIsStillAhead(t *testing.T) {
 
 func TestDueMessagesAreSentApartNotBackToBack(t *testing.T) {
 	e, net, _, c, _ := loggedInClock(t)
-	e.dueGap = 150 * time.Millisecond
+	e.due.gap = 150 * time.Millisecond
 	chatID := scheduledChat(t, e, net, "c1")
 	for _, text := range []string{"one", "two", "three"} {
 		schedule(t, e, chatID, text, c.MS()+1000)
@@ -396,5 +396,5 @@ func TestDueMessagesAreSentApartNotBackToBack(t *testing.T) {
 	start := time.Now()
 	require.NoError(t, e.RunDue(ctx))
 	require.ElementsMatch(t, []string{"one", "two", "three"}, net.Sent())
-	require.GreaterOrEqual(t, time.Since(start), 2*e.dueGap, "a gap between each two sends")
+	require.GreaterOrEqual(t, time.Since(start), 2*e.due.gap, "a gap between each two sends")
 }
