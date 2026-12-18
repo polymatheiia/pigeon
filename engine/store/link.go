@@ -145,6 +145,9 @@ func (s *Store) MergePersons(ctx context.Context, keep, drop int64) error {
 		if err = s.mergeOrganising(ctx, keep, drop); err != nil {
 			return err
 		}
+		if err = s.mergeFolders(ctx, keep, drop); err != nil {
+			return err
+		}
 		_, err = s.db.Exec(ctx, "DELETE FROM um_person WHERE id = $1", drop)
 		return err
 	})
@@ -173,7 +176,10 @@ func (s *Store) SplitChat(ctx context.Context, network, chatID string) (personID
 			return err
 		}
 		// The chat stays pinned and snoozed if the person was.
-		return s.copyPersonOrganising(ctx, old, personID)
+		if err = s.copyPersonOrganising(ctx, old, personID); err != nil {
+			return err
+		}
+		return s.copyPersonFolders(ctx, old, personID)
 	})
 	if err != nil {
 		return 0, err
