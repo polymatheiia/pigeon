@@ -166,42 +166,54 @@ func (s *Store) Annotate(ctx context.Context, messages []Message) ([]Message, er
 	ids := make([]any, len(messages))
 	marks := make([]string, len(messages))
 	index := make(map[string]int, len(messages))
+	var targets []any
+	var targetMarks []string
 	for i, m := range messages {
 		ids[i], marks[i], index[m.ID] = m.ID, "?", i
+		if m.ReplyToID != "" {
+			targets, targetMarks = append(targets, m.ReplyToID), append(targetMarks, "?")
+		}
 	}
 	in := strings.Join(marks, ",")
 
-	rows, err := s.db.Query(ctx, `
-		SELECT m.id, m.edited, m.unsent, m.reply_to, m.reply_gone,
-			COALESCE(o.sender_name, ''), COALESCE(o.body, ''), o.id IS NOT NULL, COALESCE(o.unsent, false)
-		FROM um_message m LEFT JOIN um_message o ON o.id = m.reply_to AND m.reply_to <> ''
-		WHERE m.id IN (`+in+`)`, ids...)
-	if err != nil {
-		return nil, err
+	type original struct {
+		name, body string
+		unsent     bool
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var id, replyTo, name, body string
-		var edited, unsent, gone, found, targetUnsent bool
-		if err = rows.Scan(&id, &edited, &unsent, &replyTo, &gone, &name, &body, &found, &targetUnsent); err != nil {
+	originals := map[string]original{}
+	if len(targets) > 0 {
+		rows, err := s.db.Query(ctx, "SELECT id, sender_name, body, unsent FROM um_message WHERE id IN ("+
+			strings.Join(targetMarks, ",")+")", targets...)
+		if err != nil {
 			return nil, err
 		}
-		m := &messages[index[id]]
-		m.Edited, m.Unsent = edited, unsent
-		switch {
-		case replyTo == "":
-		case found && targetUnsent:
-			m.ReplyTo = &Quote{MessageID: replyTo, Unsent: true}
-		case found:
-			m.ReplyTo = &Quote{MessageID: replyTo, SenderName: name, Body: clip(body)}
-		case gone:
-			m.ReplyTo = &Quote{MessageID: replyTo, Unsent: true}
-		default:
-			m.ReplyTo = &Quote{MessageID: replyTo, Missing: true}
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			var o original
+			if err = rows.Scan(&id, &o.name, &o.body, &o.unsent); err != nil {
+				return nil, err
+			}
+			originals[id] = o
+		}
+		if err = rows.Err(); err != nil {
+			return nil, err
 		}
 	}
-	if err = rows.Err(); err != nil {
-		return nil, err
+	for i := range messages {
+		m := &messages[i]
+		o, found := originals[m.ReplyToID]
+		switch {
+		case m.ReplyToID == "":
+		case found && o.unsent:
+			m.ReplyTo = &Quote{MessageID: m.ReplyToID, Unsent: true}
+		case found:
+			m.ReplyTo = &Quote{MessageID: m.ReplyToID, SenderName: o.name, Body: clip(o.body)}
+		case m.ReplyGone:
+			m.ReplyTo = &Quote{MessageID: m.ReplyToID, Unsent: true}
+		default:
+			m.ReplyTo = &Quote{MessageID: m.ReplyToID, Missing: true}
+		}
 	}
 
 	rrows, err := s.db.Query(ctx, `
