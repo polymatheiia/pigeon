@@ -46,6 +46,8 @@ class ThreadState(
     val targets: ReplyTargets? = null,
     /** What each network is called. */
     val labels: Map<String, String> = emptyMap(),
+    /** Why each network of a person's chats has stopped, "" where it runs. */
+    val stops: Map<String, String> = emptyMap(),
 )
 
 class ThreadActivity : Screen<ThreadState>() {
@@ -355,8 +357,11 @@ class ThreadActivity : Screen<ThreadState>() {
                 complete = true
             }
         }
-        return ThreadState(row.primary, labels[row.primary.key.network].orEmpty(), all, complete, voiceOf, "", row, targets, labels)
+        val stops = chats.map { it.network }.distinct().associateWith { runCatching { inbox.source(it).state().stopped }.getOrDefault("") }
+        return ThreadState(row.primary, labels[row.primary.key.network].orEmpty(), all, complete, voiceOf, "", row, targets, labels, stops)
     }
+
+    private var stops = emptyMap<String, String>()
 
     /** Whether the network of this chat takes scheduled messages, as of the last load. */
     private var scheduling = false
@@ -425,7 +430,9 @@ class ThreadActivity : Screen<ThreadState>() {
             intent.removeExtra(FOCUS_MS)
         }
         val request = chat?.request == true
-        canSend = halted == "" && !request && (person == 0L || target != null)
+        // A person's thread obeys the stop of the network the reply goes to, not of the chat it was opened from.
+        val stopped = if (person != 0L) stops[target?.network].orEmpty() else halted
+        canSend = stopped == "" && !request && (person == 0L || target != null)
         // Nothing is recorded for a chat that cannot be sent to.
         if (!canSend) discardRecording()
         updateComposer()
@@ -447,11 +454,14 @@ class ThreadActivity : Screen<ThreadState>() {
         if (resumed) Engine.onScreenPerson = members.toSet()
         val targets = data.targets ?: return
         choices = targets.choices
+        stops = data.stops
         // A chip that was moved by hand, or has a draft behind it, stays where it is while its chat still takes replies.
         val kept = target?.takeIf { current ->
             choices.any { it.key == current } && (chosen || findViewById<EditText>(R.id.text).text.isNotEmpty())
         }
-        target = kept ?: targets.default
+        // Not a network that has stopped, while another one of the person's takes a reply.
+        fun runs(key: ChatKey?) = key != null && stops[key.network].orEmpty() == ""
+        target = kept ?: targets.default?.takeIf(::runs) ?: choices.firstOrNull { runs(it.key) }?.key ?: targets.default
         showTarget()
     }
 

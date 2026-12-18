@@ -227,6 +227,17 @@ class OneThreadTest {
     }
 
     @Test
+    fun aStoppedNetworkIsNotWhereTheChipStartsWhileAnotherOneOfThePersonRuns() {
+        link()
+        other.currentState = SourceState(stopped = "checkpoint")
+        ActivityScenario.launch<ThreadActivity>(personIntent()).use {
+            // They wrote on Fake last, but Fake is stopped.
+            eventually { chip().check(matches(withText("Messenger"))) }
+            eventually { onView(withId(R.id.send_box)).check(matches(withEffectiveVisibility(Visibility.VISIBLE))) }
+        }
+    }
+
+    @Test
     fun theChipSwitchesTheNetwork() {
         link()
         thread().use {
