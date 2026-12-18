@@ -27,13 +27,7 @@ func source(t *testing.T) *env {
 	_, err = e.st.LinkChat(ctx, "telegram", "tg9", false)
 	must(t, err)
 	// the owner put the telegram chat and Anna on one person
-	var anna, tg int64
-	must(t, e.st.DB().QueryRow(ctx, "SELECT person_id FROM um_person_chat WHERE chat_id = 'c1'").Scan(&anna))
-	must(t, e.st.DB().QueryRow(ctx, "SELECT person_id FROM um_person_chat WHERE chat_id = 'tg9'").Scan(&tg))
-	_, err = e.st.DB().Exec(ctx, "UPDATE um_person_chat SET person_id = $1 WHERE chat_id = 'tg9'", anna)
-	must(t, err)
-	_, err = e.st.DB().Exec(ctx, "DELETE FROM um_person WHERE id = $1", tg)
-	must(t, err)
+	must(t, e.st.MergePersons(ctx, mustPerson(t, e.st, store.NetworkMessenger, "c1"), mustPerson(t, e.st, "telegram", "tg9")))
 	e.run(map[string]string{"pins": `["c1"]`})
 	return e
 }
@@ -102,9 +96,7 @@ func TestSecondRestoreAddsNothing(t *testing.T) {
 	if res.Chats+res.Messages+res.Files != 0 {
 		t.Fatalf("%+v", res)
 	}
-	var persons int
-	must(t, g.st.DB().QueryRow(ctx, "SELECT COUNT(*) FROM um_person").Scan(&persons))
-	if persons != 1 {
+	if persons := storetest.Count(t, g.st, "um_person"); persons != 1 {
 		t.Fatalf("%d persons", persons)
 	}
 }
@@ -136,16 +128,12 @@ func TestRestoreNeedsConfirmAndKeepsLiveData(t *testing.T) {
 func TestRestoreLeavesLoginsAlone(t *testing.T) {
 	e := source(t)
 	g := newTarget(t)
-	_, err := g.st.DB().Exec(ctx, "CREATE TABLE login (secret TEXT)")
+	storetest.Exec(t, g.st, "CREATE TABLE login (secret TEXT)")
+	storetest.Exec(t, g.st, "INSERT INTO login VALUES ('LIVE-SESSION')")
+	_, err := g.restore(t, e, "correct horse", false)
 	must(t, err)
-	_, err = g.st.DB().Exec(ctx, "INSERT INTO login VALUES ('LIVE-SESSION')")
-	must(t, err)
-	_, err = g.restore(t, e, "correct horse", false)
-	must(t, err)
-	var s string
-	var n int
-	must(t, g.st.DB().QueryRow(ctx, "SELECT secret FROM login").Scan(&s))
-	must(t, g.st.DB().QueryRow(ctx, "SELECT COUNT(*) FROM login").Scan(&n))
+	s := storetest.String(t, g.st, "SELECT secret FROM login")
+	n := storetest.Count(t, g.st, "login")
 	if s != "LIVE-SESSION" || n != 1 {
 		t.Fatal("the login changed")
 	}
@@ -158,9 +146,7 @@ func TestWrongPassphraseRestoresNothing(t *testing.T) {
 	if !errors.Is(err, ErrWrongPassphrase) {
 		t.Fatalf("err %v", err)
 	}
-	var n int
-	must(t, g.st.DB().QueryRow(ctx, "SELECT COUNT(*) FROM um_chat").Scan(&n))
-	if n != 0 {
+	if n := storetest.Count(t, g.st, "um_chat"); n != 0 {
 		t.Fatal("a chat was restored")
 	}
 	if entries, _ := os.ReadDir(g.media); len(entries) != 0 {
@@ -241,9 +227,7 @@ func TestNothingRestoredIsPending(t *testing.T) {
 	g := newTarget(t)
 	_, err := g.restore(t, e, "correct horse", false)
 	must(t, err)
-	var n int
-	must(t, g.st.DB().QueryRow(ctx, "SELECT COUNT(*) FROM um_message WHERE status IN ('pending', 'failed', 'unknown')").Scan(&n))
-	if n != 0 {
+	if n := storetest.Count(t, g.st, "um_message WHERE status IN ('pending', 'failed', 'unknown')"); n != 0 {
 		t.Fatal("a restored message could be sent")
 	}
 }

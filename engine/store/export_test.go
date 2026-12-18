@@ -139,3 +139,36 @@ func TestExportAppOfAnEmptyStore(t *testing.T) {
 	require.Empty(t, app.Snoozes)
 	require.Empty(t, app.Scheduled)
 }
+
+// coveredTables says, for every table of the store, how a backup treats it. A table that is in neither
+// list fails the test: whoever adds one decides whether the owner loses it with the phone.
+var coveredTables = map[string]string{
+	"um_chat": "chats", "um_message": "messages, quotes, marks", "um_media": "files", "um_person": "chosen name and picture",
+	"um_person_chat": "links", "um_reaction": "reactions", "um_pin": "pins", "um_snooze": "snoozes and reminders",
+	"um_scheduled": "scheduled messages",
+}
+
+var leftOutTables = map[string]string{
+	"um_version":      "schema bookkeeping",
+	"um_dismissed":    "suggestions turned down: cheap to turn down again",
+	"um_picture":      "a cache of pictures the network gives again",
+	"um_backup_tomb":  "the backup's own notes",
+	"um_backup_state": "the backup's own notes",
+	"sqlite_sequence": "bookkeeping",
+}
+
+func TestEveryTableIsCoveredOrLeftOutOnPurpose(t *testing.T) {
+	st := open(t)
+	rows, err := st.DB().Query(ctx, "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'um_%' OR name = 'sqlite_sequence'")
+	require.NoError(t, err)
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		require.NoError(t, rows.Scan(&name))
+		_, covered := coveredTables[name]
+		_, left := leftOutTables[name]
+		if !covered && !left {
+			t.Errorf("table %s is neither backed up nor left out on purpose", name)
+		}
+	}
+}
