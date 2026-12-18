@@ -230,10 +230,11 @@ func Restore(ctx context.Context, st *store.Store, f Folder, passphrase, mediaDi
 		}
 		return restoreLinks(ctx, st, app.Links)
 	})
-	removeFiles(toRemove)
 	if err != nil {
+		// Rolled back: the messages are as they were, and so are their files.
 		return Restored{Extra: map[string]string{}}, err
 	}
+	removeFiles(toRemove)
 	for k, v := range app.Extra {
 		res.Extra[k] = v
 	}
