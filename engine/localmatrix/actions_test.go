@@ -154,10 +154,11 @@ func TestHistoryReactionsDoNotNotifyButCaughtUpOnesDo(t *testing.T) {
 func TestReplyRelationIsStored(t *testing.T) {
 	f := setup(t)
 	roomID := f.room(t)
-	first := send(t, f.c.GhostIntent("42"), roomID, textContent("see you at six?"), nil)
+	// Stamped apart: two messages of one millisecond come in the order of their random IDs.
+	first := send(t, f.c.GhostIntent("42"), roomID, textContent("see you at six?"), &bridgev2.MatrixSendExtra{Timestamp: time.UnixMilli(1000)})
 	reply := &event.MessageEventContent{MsgType: event.MsgText, Body: "yes"}
 	reply.RelatesTo = (&event.RelatesTo{}).SetReplyTo(first)
-	second := send(t, f.ownIntent(t), roomID, &event.Content{Parsed: reply}, nil)
+	second := send(t, f.ownIntent(t), roomID, &event.Content{Parsed: reply}, &bridgev2.MatrixSendExtra{Timestamp: time.UnixMilli(2000)})
 	got := f.annotated(t, roomID)
 	require.Equal(t, string(second), got[1].ID)
 	require.Equal(t, string(first), got[1].ReplyTo.MessageID)
