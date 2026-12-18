@@ -1,0 +1,451 @@
+package backup
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"unifiedmessenger/engine/store"
+)
+
+type env struct {
+	t      *testing.T
+	st     *store.Store
+	dir    string
+	folder Folder
+	tmp    string
+	master []byte
+	media  string
+	clock  time.Time
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	e := &env{t: t, st: newStore(t), dir: t.TempDir(), tmp: t.TempDir(), media: t.TempDir(),
+		clock: time.Date(2026, 12, 17, 3, 0, 0, 0, time.UTC)}
+	e.folder = DirFolder{Dir: e.dir}
+	master, err := setup(e.folder, "correct horse", e.tmp, fast)
+	must(t, err)
+	e.master = master
+	return e
+}
+
+func (e *env) run(extra map[string]string) Result {
+	e.t.Helper()
+	res, err := e.runErr(e.folder, extra)
+	must(e.t, err)
+	return res
+}
+
+func (e *env) runErr(f Folder, extra map[string]string) (Result, error) {
+	e.clock = e.clock.Add(time.Hour)
+	return run(ctx, e.st, f, e.master, extra, e.tmp, "", func() time.Time { return e.clock })
+}
+
+func (e *env) chat(id, name string) {
+	e.t.Helper()
+	must(e.t, e.st.UpsertChat(ctx, store.Chat{ID: id, Name: name, Network: "messenger", AccountID: "me"}))
+}
+
+func (e *env) msg(id, chat, body string, ts int64) {
+	e.t.Helper()
+	addMsg(e.t, e.st, id, chat, body, ts)
+}
+
+// file puts bytes in the media cache and records them as the message's file.
+func (e *env) file(msgID, chat string, content string, ts int64) string {
+	e.t.Helper()
+	path := filepath.Join(e.media, msgID)
+	must(e.t, os.WriteFile(path, []byte(content), 0o600))
+	_, err := e.st.UpsertMessage(ctx, store.Message{ID: msgID, ChatID: chat, Status: "sent", TimestampMS: ts,
+		Media: &store.Media{Kind: "photo", Name: "pic.jpg", MIME: "image/jpeg", Size: int64(len(content)), Path: path}})
+	must(e.t, err)
+	return path
+}
+
+func (e *env) files() map[string][]byte {
+	e.t.Helper()
+	out := map[string][]byte{}
+	entries, err := os.ReadDir(e.dir)
+	must(e.t, err)
+	for _, ent := range entries {
+		b, err := os.ReadFile(filepath.Join(e.dir, ent.Name()))
+		must(e.t, err)
+		out[ent.Name()] = b
+	}
+	return out
+}
+
+func (e *env) keys() *Keys {
+	k, err := KeysFromMaster(e.master)
+	must(e.t, err)
+	return k
+}
+
+func (e *env) readMonth(chat string, ts int64) (monthPiece, bool) {
+	e.t.Helper()
+	r := &runner{folder: e.folder, keys: e.keys(), tmp: e.tmp, names: map[string]bool{}}
+	for n := range e.files() {
+		r.names[n] = true
+	}
+	var p monthPiece
+	found, err := r.getPiece(logicalMonth(chat, monthOf(ts)), &p)
+	must(e.t, err)
+	return p, found
+}
+
+func (e *env) allBytes() []byte {
+	var all []byte
+	for _, b := range e.files() {
+		all = append(all, b...)
+	}
+	return all
+}
+
+const dec2026 = int64(1_765_000_000_000) // 2025-12-06
+const jan2026 = int64(1_768_000_000_000) // 2026-01-09
+
+func TestRunWritesNothingReadable(t *testing.T) {
+	e := newEnv(t)
+	e.chat("chat-id-777", "Anna Kowalska")
+	e.msg("m1", "chat-id-777", "the secret plan", dec2026)
+	e.file("m2", "chat-id-777", "PHOTO-BYTES-UNIQUE", dec2026+1)
+	// A login the bridge keeps in the same database must stay out.
+	_, err := e.st.DB().Exec(ctx, "CREATE TABLE login (secret TEXT)")
+	must(t, err)
+	_, err = e.st.DB().Exec(ctx, "INSERT INTO login VALUES ('SESSION-TOKEN-xyz')")
+	must(t, err)
+	e.run(map[string]string{"theme": "dark-setting"})
+	all := e.allBytes()
+	for _, word := range []string{"secret plan", "Anna", "Kowalska", "PHOTO-BYTES", "pic.jpg", "SESSION-TOKEN", "dark-setting",
+		"chat-id-777", "messenger", "chat/", "um_", "sqlite", string(testKey()), string(e.master)} {
+		if bytes.Contains(all, []byte(word)) {
+			t.Errorf("a file contains %q", word)
+		}
+	}
+	for name := range e.files() {
+		if name != HeaderName && !strings.HasSuffix(name, ".um") {
+			t.Errorf("odd file name %q", name)
+		}
+	}
+}
+
+func TestSecondRunWritesNothing(t *testing.T) {
+	e := newEnv(t)
+	e.chat("c1", "A")
+	e.msg("m1", "c1", "hi", dec2026)
+	e.file("m2", "c1", "photo", dec2026+1)
+	first := e.run(nil)
+	if first.Written == 0 {
+		t.Fatal("first run wrote nothing")
+	}
+	before := e.files()
+	second := e.run(nil)
+	if second.Written != 0 || second.Deleted != 0 {
+		t.Fatalf("second run %+v", second)
+	}
+	if fmt.Sprint(before) != fmt.Sprint(e.files()) {
+		t.Fatal("files changed")
+	}
+}
+
+func TestNewMessageRewritesOnePiece(t *testing.T) {
+	e := newEnv(t)
+	e.chat("c1", "A")
+	e.msg("m1", "c1", "old", dec2026)
+	e.msg("m2", "c1", "january", jan2026)
+	e.run(nil)
+	before := e.files()
+	e.msg("m3", "c1", "new in december", dec2026+5)
+	res := e.run(nil)
+	if res.Written != 1 {
+		t.Fatalf("written %d", res.Written)
+	}
+	changed := 0
+	for n, b := range e.files() {
+		if !bytes.Equal(before[n], b) {
+			changed++
+		}
+	}
+	if changed != 1 {
+		t.Fatalf("changed %d files", changed)
+	}
+	p, _ := e.readMonth("c1", dec2026)
+	if len(p.Messages) != 2 {
+		t.Fatalf("december has %d", len(p.Messages))
+	}
+}
+
+func TestMediaIsStoredOnce(t *testing.T) {
+	e := newEnv(t)
+	e.chat("c1", "A")
+	e.chat("c2", "B")
+	e.file("m1", "c1", "SAME-BYTES", dec2026)
+	e.file("m2", "c2", "SAME-BYTES", dec2026)
+	e.run(nil)
+	// header, index, app, two month pieces, one media file
+	if n := len(e.files()); n != 6 {
+		t.Fatalf("%d files", n)
+	}
+}
+
+func TestEditReplacesText(t *testing.T) {
+	e := newEnv(t)
+	e.chat("c1", "A")
+	e.msg("m1", "c1", "typo text", dec2026)
+	e.run(nil)
+	must(t, e.st.EditMessage(ctx, "m1", "fixed text"))
+	e.run(nil)
+	p, _ := e.readMonth("c1", dec2026)
+	if len(p.Messages) != 1 || p.Messages[0].Body != "fixed text" {
+		t.Fatalf("%+v", p.Messages)
+	}
+}
+
+func TestUnsentTextAndMediaLeave(t *testing.T) {
+	e := newEnv(t)
+	e.chat("c1", "A")
+	e.msg("m1", "c1", "keep me", dec2026)
+	e.msg("m2", "c1", "unsend me", dec2026+1)
+	e.file("m3", "c1", "UNSENT-PHOTO", dec2026+2)
+	e.run(nil)
+	files := len(e.files())
+	_, err := e.st.DeleteMessage(ctx, "m2")
+	must(t, err)
+	_, err = e.st.DeleteMessage(ctx, "m3")
+	must(t, err)
+	res := e.run(nil)
+	if res.Deleted != 1 || len(e.files()) != files-1 {
+		t.Fatalf("deleted %d, files %d -> %d", res.Deleted, files, len(e.files()))
+	}
+	p, _ := e.readMonth("c1", dec2026)
+	if len(p.Messages) != 1 || p.Messages[0].Body != "keep me" {
+		t.Fatalf("%+v", p.Messages)
+	}
+}
+
+func TestDeletedChatLeaves(t *testing.T) {
+	e := newEnv(t)
+	e.chat("c1", "A")
+	e.chat("c2", "B")
+	e.msg("m1", "c1", "one", dec2026)
+	e.msg("m2", "c2", "two", dec2026)
+	e.run(nil)
+	_, err := e.st.DeleteChat(ctx, "c1")
+	must(t, err)
+	e.run(nil)
+	if _, found := e.readMonth("c1", dec2026); found {
+		t.Fatal("deleted chat is still in the backup")
+	}
+	if _, found := e.readMonth("c2", dec2026); !found {
+		t.Fatal("the other chat is gone")
+	}
+}
+
+func TestContentTheStoreLacksStays(t *testing.T) {
+	e := newEnv(t)
+	e.chat("c1", "A")
+	e.msg("m1", "c1", "old message", dec2026)
+	path := e.file("m2", "c1", "cached photo", dec2026+1)
+	e.run(nil)
+	// The cache evicted the file, and a new install of the store lacks the old message.
+	must(t, os.Remove(path))
+	_, err := e.st.DB().Exec(ctx, "DELETE FROM um_backup_tomb")
+	must(t, err)
+	_, err = e.st.DB().Exec(ctx, "UPDATE um_media SET path = ''")
+	must(t, err)
+	e.msg("m3", "c1", "newer", dec2026+2)
+	e.run(nil)
+	p, _ := e.readMonth("c1", dec2026)
+	if len(p.Messages) != 3 {
+		t.Fatalf("%d messages", len(p.Messages))
+	}
+	var m2 pmsg
+	for _, m := range p.Messages {
+		if m.ID == "m2" {
+			m2 = m
+		}
+	}
+	if m2.Media == nil || m2.Media.Hash == "" {
+		t.Fatalf("the photo is not in the backup any more: %+v", m2)
+	}
+	// And a store that has none of them leaves everything alone.
+	other := newStore(t)
+	before := e.files()
+	_, err = run(ctx, other, e.folder, e.master, nil, e.tmp, "", time.Now)
+	must(t, err)
+	if fmt.Sprint(before) != fmt.Sprint(e.files()) {
+		t.Fatal("an empty install changed the folder")
+	}
+}
+
+func TestOnlySettledMessagesOfRealChats(t *testing.T) {
+	e := newEnv(t)
+	e.chat("c1", "A")
+	e.msg("m1", "c1", "sent text", dec2026)
+	for i, status := range []string{"pending", "failed", "unknown"} {
+		_, err := e.st.UpsertMessage(ctx, store.Message{ID: "x" + status, ChatID: "c1", Body: "unsent " + status, Status: status, TimestampMS: dec2026 + int64(i) + 1})
+		must(t, err)
+	}
+	must(t, e.st.UpsertChat(ctx, store.Chat{ID: "req", Name: "Stranger"}))
+	e.msg("r1", "req", "hello stranger", dec2026)
+	must(t, e.st.SetRequest(ctx, "req", true))
+	e.run(nil)
+	p, _ := e.readMonth("c1", dec2026)
+	if len(p.Messages) != 1 {
+		t.Fatalf("%+v", p.Messages)
+	}
+	if _, found := e.readMonth("req", dec2026); found {
+		t.Fatal("a request is in the backup")
+	}
+}
+
+// failing makes the nth Put fail.
+type failing struct {
+	Folder
+	at, puts int
+}
+
+func (f *failing) Put(name, src string) error {
+	f.puts++
+	if f.puts == f.at {
+		return errors.New("disk full")
+	}
+	return f.Folder.Put(name, src)
+}
+
+func TestInterruptedRunKeepsLastBackupUsable(t *testing.T) {
+	for at := 1; at <= 8; at++ {
+		t.Run(fmt.Sprint(at), func(t *testing.T) {
+			e := newEnv(t)
+			e.chat("c1", "A")
+			e.msg("m1", "c1", "first", dec2026)
+			e.file("m2", "c1", "photo-one", dec2026+1)
+			e.run(nil)
+			want := e.files()
+			e.msg("m3", "c1", "second", dec2026+3)
+			e.msg("m4", "c1", "january", jan2026)
+			e.file("m5", "c1", "photo-two", jan2026+1)
+			_, err := e.st.DeleteMessage(ctx, "m1")
+			must(t, err)
+			_, err = e.runErr(&failing{Folder: e.folder, at: at}, nil)
+			// The last backup is still all there: every file it had is whole, or was replaced by a whole one.
+			if err != nil {
+				e.assertReadable(want)
+			}
+			e.run(nil)
+			p, _ := e.readMonth("c1", dec2026)
+			var bodies []string
+			for _, m := range p.Messages {
+				bodies = append(bodies, m.Body)
+			}
+			if !slices.Equal(bodies, []string{"", "second"}) {
+				t.Fatalf("after the retry: %v", bodies)
+			}
+		})
+	}
+}
+
+// assertReadable opens every file that was in the last backup and still exists.
+func (e *env) assertReadable(was map[string][]byte) {
+	e.t.Helper()
+	keys := e.keys()
+	for name := range e.files() {
+		if name == HeaderName {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(e.dir, name))
+		must(e.t, err)
+		if _, err := keys.openBytes(b, name); err != nil {
+			e.t.Fatalf("file %s is damaged: %v", name, err)
+		}
+	}
+	for name := range was {
+		if _, err := os.Stat(filepath.Join(e.dir, name)); err != nil && !strings.HasSuffix(name, ".um") {
+			e.t.Fatalf("file %s was lost", name)
+		}
+	}
+}
+
+func TestWrongPassphraseWritesNothing(t *testing.T) {
+	e := newEnv(t)
+	e.chat("c1", "A")
+	e.msg("m1", "c1", "x", dec2026)
+	e.run(nil)
+	before := e.files()
+	if _, err := setup(e.folder, "wrong", e.tmp, fast); !errors.Is(err, ErrWrongPassphrase) {
+		t.Fatalf("setup: %v", err)
+	}
+	e.master = bytes.Repeat([]byte{4}, 32)
+	if _, err := e.runErr(e.folder, nil); !errors.Is(err, ErrWrongPassphrase) {
+		t.Fatalf("run: %v", err)
+	}
+	if fmt.Sprint(before) != fmt.Sprint(e.files()) {
+		t.Fatal("the folder changed")
+	}
+}
+
+func TestFolderWithOtherFilesIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	must(t, os.WriteFile(filepath.Join(dir, "photos.zip"), []byte("mine"), 0o600))
+	if _, err := setup(DirFolder{Dir: dir}, "pass", t.TempDir(), fast); !errors.Is(err, ErrNotBackupFolder) {
+		t.Fatalf("setup: %v", err)
+	}
+	st := newStore(t)
+	_, err := run(ctx, st, DirFolder{Dir: dir}, bytes.Repeat([]byte{1}, 32), nil, t.TempDir(), "", time.Now)
+	if !errors.Is(err, ErrNotBackupFolder) {
+		t.Fatalf("run: %v", err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Fatal("the folder changed")
+	}
+}
+
+func TestExtraKeptAcrossRuns(t *testing.T) {
+	e := newEnv(t)
+	e.chat("c1", "A")
+	e.run(map[string]string{"pins": `["c1"]`, "snooze": "x"})
+	e.run(map[string]string{"snooze": "y"})
+	r := &runner{folder: e.folder, keys: e.keys(), tmp: e.tmp, names: map[string]bool{}}
+	for n := range e.files() {
+		r.names[n] = true
+	}
+	var app appPiece
+	_, err := r.getPiece("app", &app)
+	must(t, err)
+	if app.Extra["pins"] != `["c1"]` || app.Extra["snooze"] != "y" {
+		t.Fatalf("%v", app.Extra)
+	}
+}
+
+func TestLinksAreBackedUpAndUnlinkRemoves(t *testing.T) {
+	e := newEnv(t)
+	e.chat("c1", "A")
+	_, err := e.st.LinkChat(ctx, "telegram", "tg9", false)
+	must(t, err)
+	e.run(nil)
+	read := func() appPiece {
+		r := &runner{folder: e.folder, keys: e.keys(), tmp: e.tmp, names: map[string]bool{}}
+		for n := range e.files() {
+			r.names[n] = true
+		}
+		var app appPiece
+		_, err := r.getPiece("app", &app)
+		must(t, err)
+		return app
+	}
+	if got := read(); len(got.Links) != 2 {
+		t.Fatalf("links %+v", got.Links)
+	}
+	must(t, e.st.UnlinkChat(ctx, "telegram", "tg9"))
+	e.run(nil)
+	if got := read(); len(got.Links) != 1 {
+		t.Fatalf("links after unlink %+v", got.Links)
+	}
+}

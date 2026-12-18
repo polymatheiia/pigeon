@@ -1,0 +1,320 @@
+package backup
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"unifiedmessenger/engine/store"
+)
+
+// source makes a backup of a small store and returns the env that made it.
+func source(t *testing.T) *env {
+	e := newEnv(t)
+	e.chat("c1", "Anna")
+	e.chat("g1", "Group")
+	must(t, e.st.UpsertChat(ctx, store.Chat{ID: "g1", Name: "Group", IsGroup: true, Network: "messenger", AccountID: "me"}))
+	e.msg("m1", "c1", "hello from December", dec2026)
+	e.msg("m2", "c1", "hello from January", jan2026)
+	e.file("m3", "c1", "PHOTO-CONTENT", dec2026+9)
+	e.msg("m4", "g1", "group text", dec2026)
+	_, err := e.st.UpsertMessage(ctx, store.Message{ID: "m5", ChatID: "c1", Body: "mine", FromMe: true, Status: "sent", TimestampMS: dec2026 + 20})
+	must(t, err)
+	_, err = e.st.LinkChat(ctx, "telegram", "tg9", false)
+	must(t, err)
+	// the owner put the telegram chat and Anna on one person
+	var anna, tg int64
+	must(t, e.st.DB().QueryRow(ctx, "SELECT person_id FROM um_person_chat WHERE chat_id = 'c1'").Scan(&anna))
+	must(t, e.st.DB().QueryRow(ctx, "SELECT person_id FROM um_person_chat WHERE chat_id = 'tg9'").Scan(&tg))
+	_, err = e.st.DB().Exec(ctx, "UPDATE um_person_chat SET person_id = $1 WHERE chat_id = 'tg9'", anna)
+	must(t, err)
+	_, err = e.st.DB().Exec(ctx, "DELETE FROM um_person WHERE id = $1", tg)
+	must(t, err)
+	e.run(map[string]string{"pins": `["c1"]`})
+	return e
+}
+
+type target struct {
+	st    *store.Store
+	media string
+	tmp   string
+}
+
+func newTarget(t *testing.T) target {
+	return target{st: newStore(t), media: t.TempDir(), tmp: t.TempDir()}
+}
+
+func (g target) restore(t *testing.T, e *env, pass string, confirm bool) (Restored, error) {
+	return Restore(ctx, g.st, e.folder, pass, g.media, g.tmp, "", confirm)
+}
+
+func TestRestoreOnWipedStore(t *testing.T) {
+	e := source(t)
+	g := newTarget(t)
+	res, err := g.restore(t, e, "correct horse", false)
+	must(t, err)
+	if res.Chats != 2 || res.Messages != 5 || res.Files != 1 || len(res.Missing)+len(res.Damaged) != 0 {
+		t.Fatalf("%+v", res)
+	}
+	if res.Extra["pins"] != `["c1"]` {
+		t.Fatalf("extra %v", res.Extra)
+	}
+	msgs, err := g.st.Messages(ctx, "c1", 1<<60, "", 50)
+	must(t, err)
+	if len(msgs) != 4 || msgs[0].Body != "hello from December" || msgs[2].Body != "mine" || msgs[2].Status != "sent" || msgs[3].Body != "hello from January" {
+		t.Fatalf("%+v", msgs)
+	}
+	var photo store.Message
+	for _, m := range msgs {
+		if m.ID == "m3" {
+			photo = m
+		}
+	}
+	got, err := os.ReadFile(photo.Media.Path)
+	if err != nil || string(got) != "PHOTO-CONTENT" || photo.Media.Name != "pic.jpg" || photo.Media.Size != 13 {
+		t.Fatalf("photo %+v %v", photo.Media, err)
+	}
+	chat, found, _ := g.st.Chat(ctx, "c1")
+	if !found || chat.Name != "Anna" || chat.Preview != "hello from January" || chat.LastActivityMS != jan2026 {
+		t.Fatalf("%+v", chat)
+	}
+	p1, f1, _ := g.st.Person(ctx, store.NetworkMessenger, "c1")
+	p2, f2, _ := g.st.Person(ctx, "telegram", "tg9")
+	if !f1 || !f2 || p1 != p2 {
+		t.Fatalf("links %v %v %v %v", p1, f1, p2, f2)
+	}
+	if _, found, _ := g.st.Person(ctx, store.NetworkMessenger, "g1"); found {
+		t.Fatal("a group has a person")
+	}
+}
+
+func TestSecondRestoreAddsNothing(t *testing.T) {
+	e := source(t)
+	g := newTarget(t)
+	_, err := g.restore(t, e, "correct horse", false)
+	must(t, err)
+	res, err := g.restore(t, e, "correct horse", true)
+	must(t, err)
+	if res.Chats+res.Messages+res.Files != 0 {
+		t.Fatalf("%+v", res)
+	}
+	var persons int
+	must(t, g.st.DB().QueryRow(ctx, "SELECT COUNT(*) FROM um_person").Scan(&persons))
+	if persons != 1 {
+		t.Fatalf("%d persons", persons)
+	}
+}
+
+func TestRestoreNeedsConfirmAndKeepsLiveData(t *testing.T) {
+	e := source(t)
+	g := newTarget(t)
+	must(t, g.st.UpsertChat(ctx, store.Chat{ID: "c1", Name: "Live Anna"}))
+	addMsg(t, g.st, "m1", "c1", "live edit", dec2026)
+	_, err := g.restore(t, e, "correct horse", false)
+	if !errors.Is(err, ErrNeedsConfirm) {
+		t.Fatalf("err %v", err)
+	}
+	if m, _, _ := g.st.Message(ctx, "m2"); m.ID != "" {
+		t.Fatal("the unconfirmed restore wrote")
+	}
+	_, err = g.restore(t, e, "correct horse", true)
+	must(t, err)
+	m, _, _ := g.st.Message(ctx, "m1")
+	chat, _, _ := g.st.Chat(ctx, "c1")
+	if m.Body != "live edit" || chat.Name != "Live Anna" {
+		t.Fatalf("live data overwritten: %q %q", m.Body, chat.Name)
+	}
+	if m2, _, _ := g.st.Message(ctx, "m2"); m2.Body != "hello from January" {
+		t.Fatal("the rest was not restored")
+	}
+}
+
+func TestRestoreLeavesLoginsAlone(t *testing.T) {
+	e := source(t)
+	g := newTarget(t)
+	_, err := g.st.DB().Exec(ctx, "CREATE TABLE login (secret TEXT)")
+	must(t, err)
+	_, err = g.st.DB().Exec(ctx, "INSERT INTO login VALUES ('LIVE-SESSION')")
+	must(t, err)
+	_, err = g.restore(t, e, "correct horse", false)
+	must(t, err)
+	var s string
+	var n int
+	must(t, g.st.DB().QueryRow(ctx, "SELECT secret FROM login").Scan(&s))
+	must(t, g.st.DB().QueryRow(ctx, "SELECT COUNT(*) FROM login").Scan(&n))
+	if s != "LIVE-SESSION" || n != 1 {
+		t.Fatal("the login changed")
+	}
+}
+
+func TestWrongPassphraseRestoresNothing(t *testing.T) {
+	e := source(t)
+	g := newTarget(t)
+	_, err := g.restore(t, e, "wrong", false)
+	if !errors.Is(err, ErrWrongPassphrase) {
+		t.Fatalf("err %v", err)
+	}
+	var n int
+	must(t, g.st.DB().QueryRow(ctx, "SELECT COUNT(*) FROM um_chat").Scan(&n))
+	if n != 0 {
+		t.Fatal("a chat was restored")
+	}
+	if entries, _ := os.ReadDir(g.media); len(entries) != 0 {
+		t.Fatal("a file was restored")
+	}
+}
+
+func TestDamagedAndMissingPiecesAreReportedRestRestored(t *testing.T) {
+	e := source(t)
+	keys := e.keys()
+	// damage January of c1, remove the photo
+	jan := filepath.Join(e.dir, keys.Name(logicalMonth("c1", monthOf(jan2026))))
+	b, _ := os.ReadFile(jan)
+	b[len(b)-1] ^= 1
+	must(t, os.WriteFile(jan, b, 0o600))
+	photo := e.keys().Name(logicalMedia(fileHashOf(t, e, "m3")))
+	must(t, os.Remove(filepath.Join(e.dir, photo)))
+	g := newTarget(t)
+	res, err := g.restore(t, e, "correct horse", false)
+	must(t, err)
+	if len(res.Damaged) != 1 || res.Damaged[0] != logicalMonth("c1", monthOf(jan2026)) || len(res.Missing) != 1 {
+		t.Fatalf("damaged %v missing %v", res.Damaged, res.Missing)
+	}
+	if res.Messages != 4 {
+		t.Fatalf("messages %d", res.Messages)
+	}
+	if m, _, _ := g.st.Message(ctx, "m1"); m.Body != "hello from December" {
+		t.Fatal("December was not restored")
+	}
+	if m, _, _ := g.st.Message(ctx, "m3"); m.Media == nil || m.Media.Path != "" {
+		t.Fatalf("photo %+v", m.Media)
+	}
+}
+
+func fileHashOf(t *testing.T, e *env, id string) string {
+	h, err := fileHash(filepath.Join(e.media, id))
+	must(t, err)
+	return h
+}
+
+func TestRestoreWithoutIndex(t *testing.T) {
+	e := source(t)
+	must(t, os.Remove(filepath.Join(e.dir, e.keys().Name("index"))))
+	g := newTarget(t)
+	res, err := g.restore(t, e, "correct horse", false)
+	must(t, err)
+	if res.Messages != 5 || res.Files != 1 || len(res.Extra) == 0 {
+		t.Fatalf("%+v", res)
+	}
+}
+
+func TestDeliveryAfterRestoreShowsEachMessageOnce(t *testing.T) {
+	e := source(t)
+	g := newTarget(t)
+	_, err := g.restore(t, e, "correct horse", false)
+	must(t, err)
+	inserted, err := g.st.UpsertMessage(ctx, store.Message{ID: "m1", ChatID: "c1", Body: "hello from December", TimestampMS: dec2026})
+	must(t, err)
+	if inserted {
+		t.Fatal("a restored message was inserted again")
+	}
+	msgs, _ := g.st.Messages(ctx, "c1", 1<<60, "", 50)
+	if len(msgs) != 4 {
+		t.Fatalf("%d messages", len(msgs))
+	}
+	// the network gives the photo's reference: the file stays
+	_, err = g.st.UpsertMessage(ctx, store.Message{ID: "m3", ChatID: "c1", TimestampMS: dec2026 + 9,
+		Media: &store.Media{Kind: "photo", Name: "pic.jpg", MIME: "image/jpeg", Size: 13, Ref: []byte("ref")}})
+	must(t, err)
+	m, _, _ := g.st.Message(ctx, "m3")
+	if m.Media.Path == "" {
+		t.Fatal("the restored file was dropped")
+	}
+}
+
+func TestNothingRestoredIsPending(t *testing.T) {
+	e := source(t)
+	g := newTarget(t)
+	_, err := g.restore(t, e, "correct horse", false)
+	must(t, err)
+	var n int
+	must(t, g.st.DB().QueryRow(ctx, "SELECT COUNT(*) FROM um_message WHERE status IN ('pending', 'failed', 'unknown')").Scan(&n))
+	if n != 0 {
+		t.Fatal("a restored message could be sent")
+	}
+}
+
+func TestRestoredFileIsTheOriginal(t *testing.T) {
+	e := source(t)
+	g := newTarget(t)
+	_, err := g.restore(t, e, "correct horse", false)
+	must(t, err)
+	entries, _ := os.ReadDir(g.media)
+	if len(entries) != 1 {
+		t.Fatalf("%d files", len(entries))
+	}
+	b, _ := os.ReadFile(filepath.Join(g.media, entries[0].Name()))
+	if !bytes.Equal(b, []byte("PHOTO-CONTENT")) {
+		t.Fatal("content differs")
+	}
+}
+
+func TestSwappedFileIsRejected(t *testing.T) {
+	e := source(t)
+	name := e.keys().Name(logicalMedia(fileHashOf(t, e, "m3")))
+	// a well-formed file of the right name that holds other bytes
+	sealed, err := e.keys().sealBytes([]byte("OTHER BYTES"), name)
+	must(t, err)
+	must(t, os.WriteFile(filepath.Join(e.dir, name), sealed, 0o600))
+	g := newTarget(t)
+	res, err := g.restore(t, e, "correct horse", false)
+	must(t, err)
+	if len(res.Damaged) != 1 || res.Files != 0 {
+		t.Fatalf("%+v", res)
+	}
+	if entries, _ := os.ReadDir(g.media); len(entries) != 0 {
+		t.Fatal("the wrong file was kept")
+	}
+}
+
+func TestTwoStoresShareOneFolder(t *testing.T) {
+	e := newEnv(t)
+	other := newStore(t)
+	must(t, other.UpsertChat(ctx, store.Chat{ID: "w1", Name: "Wanda"}))
+	addMsg(t, other, "w-m1", "w1", "from whatsapp", dec2026)
+	e.chat("c1", "Anna")
+	e.msg("m1", "c1", "from messenger", dec2026)
+	_, err := run(ctx, e.st, e.folder, e.master, nil, e.tmp, "messenger", e.now)
+	must(t, err)
+	_, err = run(ctx, other, e.folder, e.master, nil, e.tmp, "whatsapp-1", e.now)
+	must(t, err)
+	// the first store unsends: only its own files go
+	before := len(e.files())
+	_, err = e.st.DeleteMessage(ctx, "m1")
+	must(t, err)
+	_, err = run(ctx, e.st, e.folder, e.master, nil, e.tmp, "messenger", e.now)
+	must(t, err)
+	if after := len(e.files()); after != before-1 {
+		t.Fatalf("files %d -> %d", before, after)
+	}
+	for _, withoutIndex := range []bool{false, true} {
+		if withoutIndex {
+			scoped := &runner{keys: e.keys(), scope: "whatsapp-1"}
+			must(t, os.Remove(filepath.Join(e.dir, scoped.name("index"))))
+		}
+		g := newTarget(t)
+		res, err := Restore(ctx, g.st, e.folder, "correct horse", g.media, g.tmp, "whatsapp-1", false)
+		must(t, err)
+		if res.Chats != 1 || res.Messages != 1 {
+			t.Fatalf("withoutIndex %v: %+v", withoutIndex, res)
+		}
+		if _, found, _ := g.st.Chat(ctx, "c1"); found {
+			t.Fatal("another store's chat came along")
+		}
+	}
+}
+
+func (e *env) now() time.Time { return e.clock }

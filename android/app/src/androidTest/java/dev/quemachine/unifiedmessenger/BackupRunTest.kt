@@ -1,0 +1,132 @@
+package dev.quemachine.unifiedmessenger
+
+import android.app.NotificationManager
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+class BackupRunTest {
+    @get:Rule val permission = notifications()
+
+    private val fake = FakeEngineApi()
+    private val settings get() = BackupSettings(context)
+    private var now = 1_000_000L
+
+    @Before
+    fun setUp() {
+        useFake(fake)
+        settings.clear()
+        Backup.keyStore(context).delete()
+        Backup.clock = { now }
+        Backup.folderFactory = { _, _ -> SafFolder(MemoryDocuments()) }
+        Backup.extras = { emptyMap() }
+    }
+
+    @After
+    fun tearDown() {
+        settings.clear()
+        Backup.keyStore(context).delete()
+        Backup.clock = System::currentTimeMillis
+        Backup.extras = { emptyMap() }
+        Backup.unschedule(context)
+        context.getSystemService(NotificationManager::class.java).cancelAll()
+        Engine.reset()
+    }
+
+    private fun configure() {
+        settings.configure("content://tree/backup", now)
+        Backup.keyStore(context).save(ByteArray(32) { 5 })
+    }
+
+    /** Runs off the main thread, as a job does. */
+    private fun run(): String? {
+        var out: String? = "unset"
+        val done = CountDownLatch(1)
+        Thread {
+            out = Backup.runNow(context)
+            done.countDown()
+        }.start()
+        assertTrue(done.await(20, TimeUnit.SECONDS))
+        return out
+    }
+
+    @Test
+    fun aRunBacksUpTheEngineAndRecordsWhen() {
+        configure()
+        now += 10
+        assertNull(run())
+        assertEquals(listOf("run:messenger"), fake.backupCalls)
+        assertEquals(now, settings.lastOkMS)
+    }
+
+    @Test
+    fun aFailureIsNotedWithoutItsText() {
+        configure()
+        fake.backupFailure = "disk full for secret-chat-name"
+        now += 10
+        assertEquals("IllegalStateException", run())
+        assertEquals(0, settings.lastOkMS)
+        assertEquals("IllegalStateException", settings.lastFailure)
+    }
+
+    @Test
+    fun withoutAKeyNothingRuns() {
+        settings.configure("content://tree/backup", now)
+        assertEquals("key missing", run())
+        assertEquals(emptyList<String>(), fake.backupCalls)
+    }
+
+    @Test
+    fun theAppsOwnDataIsPassedOn() {
+        configure()
+        var passed = ""
+        Backup.extras = { mapOf("note" to "value") }
+        Engine.reset()
+        Engine.open = { _, _ -> FakeEngineApiSpy { passed = it } }
+        assertNull(run())
+        assertEquals("""{"note":"value"}""", passed)
+    }
+
+    @Test
+    fun threeDaysWithoutABackupPostsAnAnnouncementAndABackupTakesItBack() {
+        configure()
+        val manager = context.getSystemService(NotificationManager::class.java)
+        Backup.checkStale(context)
+        assertEquals(0, manager.activeNotifications.count { it.id == 7001 })
+        now += STALE_AFTER_MS + 1
+        Backup.checkStale(context)
+        eventually { assertEquals(1, manager.activeNotifications.count { it.id == 7001 }) }
+        assertNull(run())
+        Backup.checkStale(context)
+        eventually { assertEquals(0, manager.activeNotifications.count { it.id == 7001 }) }
+    }
+
+    @Test
+    fun theJobsAreScheduledOnceWhenSetUp() {
+        val scheduler = context.getSystemService(android.app.job.JobScheduler::class.java)
+        Backup.schedule(context)
+        assertTrue(scheduler.allPendingJobs.none { it.service.className.endsWith("BackupJobService") })
+        configure()
+        Backup.schedule(context)
+        Backup.schedule(context)
+        val ours = scheduler.allPendingJobs.filter { it.service.className.endsWith("BackupJobService") }
+        assertEquals(2, ours.size)
+        assertTrue(ours.any { it.isRequireCharging && it.isPeriodic })
+        Backup.unschedule(context)
+        assertTrue(scheduler.allPendingJobs.none { it.service.className.endsWith("BackupJobService") })
+    }
+}
+
+/** A fake that tells what extra data a run was given. */
+class FakeEngineApiSpy(private val seen: (String) -> Unit) : EngineApi by FakeEngineApi() {
+    override fun backupRun(folder: dev.quemachine.unifiedmessenger.mobile.BackupFolder, key: ByteArray, extra: String, scope: String): String {
+        seen(extra)
+        return "{}"
+    }
+}

@@ -1,0 +1,65 @@
+package mobile
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"unifiedmessenger/engine/backup"
+)
+
+// BackupFolder is the folder the owner chose, as the app serves it. Files cross
+// as local paths. Put is complete or leaves no file under the name.
+type BackupFolder interface {
+	// List returns the file names, one per line.
+	List() (string, error)
+	Get(name, dst string) error
+	Put(name, src string) error
+	Delete(name string) error
+}
+
+// The starts of the messages of the errors the app tells apart.
+const (
+	BackupWrongPassphrase = "wrong passphrase"
+	BackupNeedsConfirm    = "the store has chats: confirm to merge the backup into them"
+	BackupNotFolder       = "folder is not a backup folder"
+	BackupNoBackup        = "folder has no backup"
+)
+
+// BackupSetup makes the folder a backup folder, or checks the passphrase
+// against one that is, and returns the key to keep protected. It never logs or
+// stores the passphrase or the key.
+func (s *Session) BackupSetup(folder BackupFolder, passphrase string) ([]byte, error) {
+	if err := backup.Install(context.Background(), s.engine.BackupStore()); err != nil {
+		return nil, err
+	}
+	return backup.Setup(folder, passphrase, s.engine.BackupTempDir())
+}
+
+// BackupRun brings the backup up to date. extra is a JSON object of the app's
+// own data by key, as strings. scope names this engine among those that share
+// the folder. It returns the result as JSON.
+func (s *Session) BackupRun(folder BackupFolder, key []byte, extra, scope string) (string, error) {
+	var data map[string]string
+	if extra != "" {
+		if err := json.Unmarshal([]byte(extra), &data); err != nil {
+			return "", errors.New("extra is not a JSON object of strings")
+		}
+	}
+	ctx := context.Background()
+	if err := backup.Install(ctx, s.engine.BackupStore()); err != nil {
+		return "", err
+	}
+	return toJSON(backup.Run(ctx, s.engine.BackupStore(), folder, key, data, s.engine.BackupTempDir(), scope))
+}
+
+// BackupRestore adds the backup's chats, messages, files and links to what the
+// phone has. With chats already there it needs confirm. It touches no login and
+// sends nothing. The result is JSON with counts and the app's own data.
+func (s *Session) BackupRestore(folder BackupFolder, passphrase, scope string, confirm bool) (string, error) {
+	ctx := context.Background()
+	if err := backup.Install(ctx, s.engine.BackupStore()); err != nil {
+		return "", err
+	}
+	return toJSON(backup.Restore(ctx, s.engine.BackupStore(), folder, passphrase, s.engine.BackupMediaDir(), s.engine.BackupTempDir(), scope, confirm))
+}

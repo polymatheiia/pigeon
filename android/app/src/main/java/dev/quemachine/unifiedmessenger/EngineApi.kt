@@ -1,5 +1,7 @@
 package dev.quemachine.unifiedmessenger
 
+import dev.quemachine.unifiedmessenger.mobile.BackupFolder
+import dev.quemachine.unifiedmessenger.mobile.Mobile
 import dev.quemachine.unifiedmessenger.mobile.Session
 
 /**
@@ -97,6 +99,21 @@ interface EngineApi {
 
     /** The path of the picture of the person in a one-to-one chat, "" when there is none. Asks the network once. */
     fun profilePicture(chatID: String): String
+
+    /**
+     * Makes the folder a backup folder, or checks the passphrase against one that is, and returns the key to keep.
+     * The calls of a network that has no backup fail.
+     */
+    fun backupSetup(folder: BackupFolder, passphrase: String): ByteArray = throw UnsupportedOperationException()
+
+    /** One backup run. extra is a JSON object of strings; scope names this engine in the folder. Returns JSON. */
+    fun backupRun(folder: BackupFolder, key: ByteArray, extra: String, scope: String): String =
+        throw UnsupportedOperationException()
+
+    /** Adds the backup to what is here; with chats here it fails with [BackupNeedsConfirm] unless confirmed. Returns JSON. */
+    fun backupRestore(folder: BackupFolder, passphrase: String, scope: String, confirm: Boolean): String =
+        throw UnsupportedOperationException()
+
     fun close()
 }
 
@@ -159,5 +176,16 @@ class RealEngine(private val session: Session) : EngineApi {
     override fun setPersonPicture(personID: Long, network: String, chatID: String) =
         session.setPersonPicture(personID, network, chatID)
     override fun profilePicture(chatID: String): String = session.profilePicture(chatID)
+    override fun backupSetup(folder: BackupFolder, passphrase: String): ByteArray = session.backupSetup(folder, passphrase)
+    override fun backupRun(folder: BackupFolder, key: ByteArray, extra: String, scope: String): String =
+        session.backupRun(folder, key, extra, scope)
+    override fun backupRestore(folder: BackupFolder, passphrase: String, scope: String, confirm: Boolean): String =
+        session.backupRestore(folder, passphrase, scope, confirm)
     override fun close() = session.close()
 }
+
+/** The start of the engine's error when a restore would merge into chats that are there. */
+val BackupNeedsConfirm: String get() = Mobile.BackupNeedsConfirm
+
+/** The start of the engine's error for a passphrase that does not open the folder. */
+val BackupWrongPassphrase: String get() = Mobile.BackupWrongPassphrase
