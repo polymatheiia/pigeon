@@ -240,9 +240,9 @@ class Inbox(val sources: List<Source>, internal val registry: EngineApi? = null)
             runCatching { source.chats() }.fold({ chats += it.filter { chat -> !chat.archived } }, { failures += it.message ?: it.toString() })
         }
         val state = organise()
-        val ordered = chats.map(state::apply).sortedWith(
-            compareByDescending<Chat> { it.woken }.thenByDescending { it.pinned }
-                .thenByDescending { if (it.woken) maxOf(it.lastActivityMS, it.snoozedUntilMS) else it.lastActivityMS },
+        val ordered = newestFirst(
+            chats.map(state::apply), { it.woken }, { it.pinned },
+            { if (it.woken) maxOf(it.lastActivityMS, it.snoozedUntilMS) else it.lastActivityMS },
         )
         return ordered to failures
     }
@@ -291,10 +291,13 @@ class Inbox(val sources: List<Source>, internal val registry: EngineApi? = null)
     private fun decorated(row: PersonRow, state: OrganiseState) = row.copy(members = row.members.map(state::apply))
 
     /** Woken rows first (they came back to the top), then pinned ones, then the rest, each newest first. */
-    private fun ordered(rows: List<PersonRow>) = rows.sortedWith(
-        compareByDescending<PersonRow> { it.woken }.thenByDescending { it.pinned }
-            .thenByDescending { if (it.woken) maxOf(it.lastActivityMS, it.members.maxOf { m -> m.snoozedUntilMS }) else it.lastActivityMS },
+    private fun ordered(rows: List<PersonRow>) = newestFirst(
+        rows, { it.woken }, { it.pinned },
+        { if (it.woken) maxOf(it.lastActivityMS, it.members.maxOf { m -> m.snoozedUntilMS }) else it.lastActivityMS },
     )
+
+    private fun <T> newestFirst(items: List<T>, woken: (T) -> Boolean, pinned: (T) -> Boolean, activity: (T) -> Long): List<T> =
+        items.sortedWith(compareByDescending(woken).thenByDescending(pinned).thenByDescending(activity))
 
     fun suggestions(api: EngineApi): List<Suggestion> {
         val (outside, _) = external(api)

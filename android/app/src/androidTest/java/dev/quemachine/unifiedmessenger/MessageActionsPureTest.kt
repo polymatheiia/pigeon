@@ -44,7 +44,7 @@ class MessageActionsPureTest {
     @Test
     fun replyMovesTheChipAndSwitchingItDropsTheReply() {
         val target = ChatKey("whatsapp", "c1")
-        assertEquals("whatsapp", MessageActions.chipAfterReply("messenger", target))
+        assertEquals("whatsapp", MessageActions.chipAfterReply(target))
         assertEquals(target, MessageActions.replyAfterChip(target, "whatsapp"))
         assertNull(MessageActions.replyAfterChip(target, "messenger"))
         assertNull(MessageActions.replyAfterChip(null, "messenger"))
@@ -61,7 +61,7 @@ class MessageActionsPureTest {
         assertNull(MessageActions.chipForReply(listOf(ms), wa))
         // The chip then names the reply's network, and the reply survives only on that network.
         val chip = MessageActions.chipForReply(listOf(ms, wa), wa)!!
-        assertEquals(chip.network, MessageActions.chipAfterReply(ms.network, wa))
+        assertEquals(chip.network, MessageActions.chipAfterReply(wa))
         assertEquals(wa, MessageActions.replyAfterChip(wa, chip.network))
         assertNull(MessageActions.replyAfterChip(wa, ms.network))
     }
