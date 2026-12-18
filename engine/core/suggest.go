@@ -56,24 +56,12 @@ func foldName(name string) string {
 	return strings.Join(strings.Fields(b.String()), " ")
 }
 
-// Suggestions lists the pairs of people whose chats share a phone number (WhatsApp
-// and Telegram) or a name. external are the chats of every network but Messenger,
-// as for People. Groups, requests, chats with no person and pairs the owner
-// dismissed are left out; so are two chats of one network.
+// Suggestions lists the pairs of people whose chats share a phone number or a
+// name, see Registry.Suggestions. external are the chats of every network but
+// Messenger: the old way in, see People.
 func (e *Engine) Suggestions(ctx context.Context, external []Member) ([]Suggestion, error) {
-	members, err := e.members(ctx, external)
-	if err != nil {
-		return nil, err
-	}
-	links, err := e.st.PersonOfAll(ctx)
-	if err != nil {
-		return nil, err
-	}
-	dismissed, err := e.st.DismissedLinks(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return suggest(members, links, dismissed), nil
+	e.reg.setExternal(external)
+	return e.reg.Suggestions(ctx)
 }
 
 func suggest(members []Member, links map[store.ChatRef]int64, dismissed map[[2]store.ChatRef]bool) []Suggestion {

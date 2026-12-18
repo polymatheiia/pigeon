@@ -61,45 +61,32 @@ func (r PersonRow) Notifies(network, chatID string) bool {
 	return false
 }
 
-// members returns every chat the inbox shows: Messenger's from the store and
-// the chats of the other networks that the app passed in external.
-func (e *Engine) members(ctx context.Context, external []Member) ([]Member, error) {
+// People returns the inbox, one row per person, newest first. external are the
+// chats of every network but Messenger. It is the old way in: the registry is
+// told of the networks' chats with NetworkChanged instead.
+func (e *Engine) People(ctx context.Context, external []Member) ([]PersonRow, error) {
+	e.reg.setExternal(external)
+	return e.reg.Rows(ctx)
+}
+
+// localMembers is Messenger's chats, from the store, as the registry takes them.
+func (e *Engine) localMembers(ctx context.Context) ([]Member, error) {
 	chats, err := e.Chats(ctx)
 	if err != nil {
 		return nil, err
 	}
-	members := make([]Member, 0, len(chats)+len(external))
+	members := make([]Member, 0, len(chats))
 	for _, c := range chats {
 		members = append(members, Member{
 			Network: store.NetworkMessenger, ChatID: c.ID, Name: c.Name, Preview: c.Preview,
 			LastActivityMS: c.LastActivityMS, Unread: c.Unread, Muted: c.Muted, Request: c.Request, IsGroup: c.IsGroup,
 		})
 	}
-	for _, m := range external {
-		if !store.Local(m.Network) {
-			members = append(members, m)
-		}
-	}
 	return members, nil
 }
 
-// People returns the inbox, one row per person, newest first. external are the
-// chats of every network but Messenger.
-func (e *Engine) People(ctx context.Context, external []Member) ([]PersonRow, error) {
-	members, err := e.members(ctx, external)
-	if err != nil {
-		return nil, err
-	}
-	links, err := e.st.PersonOfAll(ctx)
-	if err != nil {
-		return nil, err
-	}
-	profiles, err := e.st.PersonProfiles(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return buildRows(members, links, profiles), nil
-}
+// Registry is who is who: the rows, suggestions and reply targets.
+func (e *Engine) Registry() *Registry { return e.reg }
 
 func buildRows(members []Member, links map[store.ChatRef]int64, profiles map[int64]store.PersonProfile) []PersonRow {
 	byPerson := map[int64][]Member{}
