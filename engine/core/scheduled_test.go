@@ -28,7 +28,7 @@ func scheduledChat(t *testing.T, e *Engine, net *fakenet.Network, chatID string)
 
 func schedule(t *testing.T, e *Engine, chatID, text string, at int64) store.Scheduled {
 	t.Helper()
-	m, err := e.Schedule(ctx, chatID, text, at, "")
+	m, err := e.Schedule(ctx, chatID, text, at)
 	require.NoError(t, err)
 	return m
 }
@@ -309,16 +309,14 @@ func TestEditMoveAndCancelBeforeTheTime(t *testing.T) {
 func TestScheduleChecksWhatItIsGiven(t *testing.T) {
 	e, net, _, c, _ := loggedInClock(t)
 	chatID := scheduledChat(t, e, net, "c1")
-	_, err := e.Schedule(ctx, chatID, "x", c.MS(), "")
+	_, err := e.Schedule(ctx, chatID, "x", c.MS())
 	require.ErrorIs(t, err, ErrPast)
-	_, err = e.Schedule(ctx, chatID, "   ", c.MS()+1000, "")
+	_, err = e.Schedule(ctx, chatID, "   ", c.MS()+1000)
 	require.ErrorIs(t, err, ErrEmpty)
-	_, err = e.Schedule(ctx, "!nope:local", "x", c.MS()+1000, "")
+	_, err = e.Schedule(ctx, "!nope:local", "x", c.MS()+1000)
 	require.ErrorIs(t, err, ErrUnknownChat)
-	_, err = e.Schedule(ctx, chatID, "x", c.MS()+1000, "$quoted")
-	require.ErrorIs(t, err, ErrNoReplies)
 	require.NoError(t, e.st.SetRequest(ctx, chatID, true))
-	_, err = e.Schedule(ctx, chatID, "x", c.MS()+1000, "")
+	_, err = e.Schedule(ctx, chatID, "x", c.MS()+1000)
 	require.ErrorIs(t, err, ErrRequest)
 	list, _ := e.ScheduledMessages(ctx)
 	require.Empty(t, list)

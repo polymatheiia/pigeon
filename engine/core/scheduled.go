@@ -29,9 +29,6 @@ type scheduler struct {
 // ErrEmpty means there is no text to send.
 var ErrEmpty = errors.New("there is nothing to send")
 
-// ErrNoReplies means a scheduled message cannot quote another yet.
-var ErrNoReplies = errors.New("a scheduled message cannot be a reply")
-
 func (e *Engine) network() string {
 	if e.cfg.Profile != nil && e.cfg.Profile.Source != "" {
 		return e.cfg.Profile.Source
@@ -45,14 +42,12 @@ func (e *Engine) scheduledChanged(chatID string) {
 
 // Schedule writes a message now to be sent to the chat at atMS. The chat is the
 // one the owner chose, and the message goes nowhere else.
-func (e *Engine) Schedule(ctx context.Context, chatID, text string, atMS int64, replyTo string) (store.Scheduled, error) {
+func (e *Engine) Schedule(ctx context.Context, chatID, text string, atMS int64) (store.Scheduled, error) {
 	switch {
 	case strings.TrimSpace(text) == "":
 		return store.Scheduled{}, ErrEmpty
 	case atMS <= e.now().UnixMilli():
 		return store.Scheduled{}, ErrPast
-	case replyTo != "":
-		return store.Scheduled{}, ErrNoReplies
 	}
 	chat, found, err := e.st.Chat(ctx, chatID)
 	if err != nil {
