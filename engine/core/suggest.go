@@ -97,30 +97,64 @@ func suggest(members []Member, links map[store.ChatRef]int64, dismissed map[[2]s
 			all = append(all, candidate{m, person})
 		}
 	}
-	best := map[[2]int64]Suggestion{}
+	// Only chats that share a number or a folded name can be a pair: group
+	// them once, then look at the pairs inside each group, in the order the
+	// two-loop version would have met them.
+	type cand struct {
+		phone, name string
+	}
+	keys := make([]cand, len(all))
+	byPhone, byName := map[string][]int{}, map[string][]int{}
 	for i, x := range all {
-		for _, y := range all[i+1:] {
-			if x.person == y.person || x.m.Network == y.m.Network || store.IsDismissed(dismissed, x.m.ref(), y.m.ref()) {
-				continue
+		if givesNumbers(x.m.Network) {
+			keys[i].phone = digits(x.m.Phone)
+		}
+		keys[i].name = foldName(x.m.Name)
+		if keys[i].phone != "" {
+			byPhone[keys[i].phone] = append(byPhone[keys[i].phone], i)
+		}
+		if keys[i].name != "" {
+			byName[keys[i].name] = append(byName[keys[i].name], i)
+		}
+	}
+	seen := map[[2]int]bool{}
+	var pairs [][2]int
+	for _, groups := range []map[string][]int{byPhone, byName} {
+		for _, g := range groups {
+			for n, i := range g {
+				for _, j := range g[n+1:] {
+					if !seen[[2]int{i, j}] {
+						seen[[2]int{i, j}] = true
+						pairs = append(pairs, [2]int{i, j})
+					}
+				}
 			}
-			var reason string
-			switch px, py := digits(x.m.Phone), digits(y.m.Phone); {
-			case px != "" && px == py && givesNumbers(x.m.Network) && givesNumbers(y.m.Network):
-				reason = "phone"
-			case foldName(x.m.Name) != "" && foldName(x.m.Name) == foldName(y.m.Name):
-				reason = "name"
-			default:
-				continue
-			}
-			a, b := x, y
-			if a.person > b.person {
-				a, b = b, a
-			}
-			s := Suggestion{Reason: reason, A: a.m, B: b.m, PersonA: a.person, PersonB: b.person}
-			key := [2]int64{a.person, b.person}
-			if old, ok := best[key]; !ok || betterSuggestion(s, old) {
-				best[key] = s
-			}
+		}
+	}
+	slices.SortFunc(pairs, func(p, q [2]int) int { return cmp.Or(cmp.Compare(p[0], q[0]), cmp.Compare(p[1], q[1])) })
+	best := map[[2]int64]Suggestion{}
+	for _, p := range pairs {
+		x, y := all[p[0]], all[p[1]]
+		if x.person == y.person || x.m.Network == y.m.Network || store.IsDismissed(dismissed, x.m.ref(), y.m.ref()) {
+			continue
+		}
+		var reason string
+		switch px, py := keys[p[0]].phone, keys[p[1]].phone; {
+		case px != "" && px == py:
+			reason = "phone"
+		case keys[p[0]].name != "" && keys[p[0]].name == keys[p[1]].name:
+			reason = "name"
+		default:
+			continue
+		}
+		a, b := x, y
+		if a.person > b.person {
+			a, b = b, a
+		}
+		s := Suggestion{Reason: reason, A: a.m, B: b.m, PersonA: a.person, PersonB: b.person}
+		key := [2]int64{a.person, b.person}
+		if old, ok := best[key]; !ok || betterSuggestion(s, old) {
+			best[key] = s
 		}
 	}
 	out := make([]Suggestion, 0, len(best))
