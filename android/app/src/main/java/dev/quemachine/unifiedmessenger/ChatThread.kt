@@ -1,0 +1,85 @@
+package dev.quemachine.unifiedmessenger
+
+/**
+ * A thread: the messages of one chat, or of all the chats of a person, in one order, each chat still stored on its own
+ * network. Message IDs mean something only inside their chat, so every chat is paged from its own cursor.
+ *
+ * Every call blocks and is made off the main thread. It is named for the chats and not for the Kotlin `Thread`, which
+ * it would hide in this package.
+ *
+ * [stamped] says whether each message is marked with the chat it came from, which a thread of several chats needs
+ * and the thread of one chat does not show.
+ */
+class ChatThread(chats: List<ChatKey>, private val stamped: Boolean = true) {
+    /** [behind] are the chats that have to load older messages before the thread can go further back. */
+    class Page(val messages: List<Message>, val behind: List<ChatKey>)
+
+    /** The chats of the thread; they change when a person gains or loses one. */
+    @Volatile var chats: List<ChatKey> = chats
+
+    /** The chats whose networks have no older messages; filled as they say so. */
+    internal val atStart = java.util.concurrent.ConcurrentHashMap.newKeySet<ChatKey>()
+
+    private val order = compareBy<Message>({ it.timestampMS }, { it.id })
+
+    /** The newest page. */
+    fun newest(inbox: Inbox): Page = before(inbox, emptyList())
+
+    /**
+     * A page of the thread before what is [shown] (nothing: the newest), oldest first. Each chat pages from its own
+     * oldest shown message. It reaches back only as far as the chats that have more stored reach back, so that a page
+     * is never cut inside a chat: what is older in that chat is the next page's. A chat with nothing older
+     * stored that its network may still have more of holds the thread there instead, and is named in
+     * [Page.behind]: nothing passes it before its network has been asked, because what it loads then would
+     * belong inside what is already shown. [atStart] says which chats the network has no more of.
+     */
+    fun before(inbox: Inbox, shown: List<Message>): Page {
+        val chats = chats
+        val beforeMS = shown.minOfOrNull { it.timestampMS } ?: 0
+        val only = chats.singleOrNull()
+        val pages = chats.associateWith { chat ->
+            val cursor = shown.filter { (it.chat ?: only) == chat }.minWithOrNull(order)
+            val page = if (cursor != null) {
+                inbox.source(chat.network).messages(chat.id, cursor.timestampMS, cursor.id)
+            } else if (beforeMS > 0) {
+                // A chat with nothing shown yet has no ID to page from, and an ID of another chat is not one of its own:
+                // it is read up to and including the millisecond the thread starts at, and what is not before the oldest
+                // shown message in the thread's order is dropped, so that none stamped alike with it is skipped.
+                val first = shown.minWith(order)
+                inbox.source(chat.network).messages(chat.id, beforeMS + 1, "").filter { order.compare(it, first) < 0 }
+            } else {
+                inbox.source(chat.network).messages(chat.id, 0, "")
+            }
+            if (stamped) page.map { it.copy(chat = chat) } else page
+        }
+        val behind = if (beforeMS > 0) chats.filter { pages.getValue(it).isEmpty() && it !in atStart } else emptyList()
+        if (behind.isNotEmpty()) return Page(emptyList(), behind)
+        // One chat has nothing to be cut inside of.
+        val floor = if (chats.size < 2) null else pages.mapNotNull { (chat, page) ->
+            val oldest = page.minWithOrNull(order) ?: return@mapNotNull null
+            // Only a chat that has more stored than this page ends it there.
+            oldest.takeIf { inbox.source(chat.network).messages(chat.id, oldest.timestampMS, oldest.id).isNotEmpty() }
+        }.maxWithOrNull(order)
+        val merged = pages.values.flatten().sortedWith(order).filter { floor == null || order.compare(it, floor) >= 0 }
+        return Page(merged, emptyList())
+    }
+
+    /**
+     * Pages back from [newest] until the thread reaches [timeMS]: for a message a search found, and for a screen that
+     * shows more than the newest page. The loop is capped, because a time that is never reached must not page forever.
+     */
+    fun through(inbox: Inbox, newest: List<Message>, timeMS: Long): List<Message> {
+        var all = newest
+        var pages = 0
+        while (all.isNotEmpty() && all.first().timestampMS > timeMS && pages++ < MAX_PAGES) {
+            val page = before(inbox, all).messages
+            if (page.isEmpty()) break
+            all = page + all
+        }
+        return all
+    }
+
+    private companion object {
+        const val MAX_PAGES = 400
+    }
+}
