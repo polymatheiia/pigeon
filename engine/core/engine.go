@@ -64,6 +64,7 @@ type Engine struct {
 	log  zerolog.Logger
 	db   *dbutil.Database
 	st   *store.Store
+	reg  *Registry
 	sink func(localmatrix.Event)
 
 	mu       sync.Mutex // guards br, haltCode, haltInMemory, stopBridge and started
@@ -215,6 +216,7 @@ func Open(ctx context.Context, cfg Config) (_ *Engine, err error) {
 	if e.st, err = store.Open(ctx, e.db); err != nil {
 		return nil, err
 	}
+	e.reg = NewRegistry(e.st, e.localMembers)
 	// Before anything can write there. Failing leaves files, which harms less than
 	// not opening.
 	if err := sweepMedia(ctx, e.st, cfg.DataDir); err != nil {

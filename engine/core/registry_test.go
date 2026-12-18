@@ -1,6 +1,7 @@
 package core
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -63,4 +64,103 @@ func TestThreeNetworksReplyToTheNetworkTheyWroteOnLast(t *testing.T) {
 	require.Len(t, got.Choices, 3)
 	require.NoError(t, e.CheckReplyTarget(ctx, anna, chats[0].ref()))
 	require.ErrorIs(t, e.CheckReplyTarget(ctx, anna, chats[2].ref()), ErrNotTheirChat)
+}
+
+// registryOnly is a registry with no Messenger engine behind it: only a store, and
+// the networks that tell it what changed.
+func registryOnly(t *testing.T) (*Registry, *store.Store) {
+	t.Helper()
+	db, err := store.OpenDB(filepath.Join(t.TempDir(), "um.db"), make([]byte, 32))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	st, err := store.Open(ctx, db)
+	require.NoError(t, err)
+	return NewRegistry(st, nil), st
+}
+
+func told(t *testing.T, r *Registry, network string, chats ...Member) {
+	t.Helper()
+	for i := range chats {
+		chats[i].Network = network
+	}
+	require.NoError(t, r.NetworkChanged(ctx, network, chats))
+}
+
+func TestRegistryAloneGivesRowsOrderLinksAndSuggestions(t *testing.T) {
+	r, _ := registryOnly(t)
+	told(t, r, "telegram",
+		Member{ChatID: "t1", Name: "Anna", Phone: "+48 1", LastActivityMS: 30},
+		Member{ChatID: "-1", Name: "Team", IsGroup: true, LastActivityMS: 40})
+	told(t, r, "whatsapp1", Member{ChatID: "w1", Name: "Ania", Phone: "48 1", LastActivityMS: 20})
+	told(t, r, "instagram", Member{ChatID: "i1", Name: "Zed", LastActivityMS: 10})
+
+	rows, err := r.Rows(ctx)
+	require.NoError(t, err)
+	var names []string
+	for _, row := range rows {
+		names = append(names, row.Name)
+	}
+	require.Equal(t, []string{"Team", "Anna", "Ania", "Zed"}, names, "newest first, from what the networks told")
+	require.Zero(t, rows[0].PersonID)
+	require.NotZero(t, rows[1].PersonID, "a chat is linked when the registry learns of it")
+
+	got, err := r.Suggestions(ctx)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	require.Equal(t, "phone", got[0].Reason)
+
+	require.NoError(t, r.st.MergePersons(ctx, rows[1].PersonID, rows[2].PersonID))
+	targets, err := r.ReplyTargets(ctx, rows[1].PersonID)
+	require.NoError(t, err)
+	require.Len(t, targets.Choices, 2)
+	require.NoError(t, r.CheckReplyTarget(ctx, rows[1].PersonID, store.ChatRef{Network: "whatsapp1", ChatID: "w1"}))
+	require.ErrorIs(t, r.CheckReplyTarget(ctx, rows[1].PersonID, store.ChatRef{Network: "instagram", ChatID: "i1"}), ErrNotTheirChat)
+}
+
+func TestANetworkChangingLeavesTheOthersAsTheyWere(t *testing.T) {
+	r, _ := registryOnly(t)
+	told(t, r, "telegram", Member{ChatID: "t1", Name: "Anna", Preview: "old"})
+	told(t, r, "whatsapp1", Member{ChatID: "w1", Name: "Bob"})
+	told(t, r, "telegram", Member{ChatID: "t1", Name: "Anna", Preview: "new"})
+
+	rows, err := r.Rows(ctx)
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	previews := map[string]string{}
+	for _, row := range rows {
+		previews[row.Name] = row.Preview
+	}
+	require.Equal(t, "new", previews["Anna"])
+	require.Contains(t, previews, "Bob")
+
+	told(t, r, "telegram")
+	rows, err = r.Rows(ctx)
+	require.NoError(t, err)
+	require.Len(t, rows, 1, "a network that tells of no chats has none")
+}
+
+func TestAChatIsLinkedOnceAndAGroupNever(t *testing.T) {
+	r, st := registryOnly(t)
+	told(t, r, "telegram", Member{ChatID: "t1", Name: "Anna"}, Member{ChatID: "-1", Name: "Team", IsGroup: true})
+	_, found, err := st.Person(ctx, "telegram", "t1")
+	require.NoError(t, err)
+	require.True(t, found)
+	_, found, err = st.Person(ctx, "telegram", "-1")
+	require.NoError(t, err)
+	require.False(t, found)
+
+	// The owner unlinks it; telling of it again does not link it back: that is done once.
+	require.NoError(t, st.UnlinkChat(ctx, "telegram", "t1"))
+	told(t, r, "telegram", Member{ChatID: "t1", Name: "Anna", Preview: "again"})
+	_, found, err = st.Person(ctx, "telegram", "t1")
+	require.NoError(t, err)
+	require.False(t, found)
+}
+
+func TestMessengersOwnChatsAreNotToldByANetwork(t *testing.T) {
+	r, _ := registryOnly(t)
+	told(t, r, store.NetworkMessenger, Member{ChatID: "m1", Name: "Fake"})
+	rows, err := r.Rows(ctx)
+	require.NoError(t, err)
+	require.Empty(t, rows, "Messenger's chats come from its own store")
 }

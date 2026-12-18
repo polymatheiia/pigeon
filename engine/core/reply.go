@@ -24,15 +24,11 @@ type ReplyTargets struct {
 	Choices []Member `json:"choices"`
 }
 
-// ReplyTargets lists where a reply to the person may go. external are the
-// chats of every network but Messenger, as for People. A message request takes
-// no reply, and an archived chat is a choice but never the default.
+// ReplyTargets lists where a reply to the person may go. external are the chats
+// of every network but Messenger: the old way in, see People.
 func (e *Engine) ReplyTargets(ctx context.Context, personID int64, external []Member) (ReplyTargets, error) {
-	members, err := e.personMembers(ctx, personID, external)
-	if err != nil {
-		return ReplyTargets{}, err
-	}
-	return replyTargets(members), nil
+	e.reg.setExternal(external)
+	return e.reg.ReplyTargets(ctx, personID)
 }
 
 func replyTargets(members []Member) ReplyTargets {
@@ -68,45 +64,10 @@ func boolInt(b bool) int {
 	return 0
 }
 
-// personMembers returns the person's chats: Messenger's from the store, the
-// others from what the app passed that the person owns.
-func (e *Engine) personMembers(ctx context.Context, personID int64, external []Member) ([]Member, error) {
-	own, err := e.st.PersonChats(ctx, personID)
-	if err != nil {
-		return nil, err
-	}
-	all, err := e.members(ctx, external)
-	if err != nil {
-		return nil, err
-	}
-	var members []Member
-	for _, c := range own {
-		for _, m := range all {
-			if m.Network != c.Network || m.ChatID != c.ChatID {
-				continue
-			}
-			if store.Local(m.Network) {
-				if m.LastIncomingMS, err = e.st.LastIncomingMS(ctx, m.ChatID); err != nil {
-					return nil, err
-				}
-			}
-			members = append(members, m)
-		}
-	}
-	return members, nil
-}
-
 // CheckReplyTarget returns ErrNotTheirChat unless the chat is one of the
 // person's. The app calls it before it sends on a network of its own.
 func (e *Engine) CheckReplyTarget(ctx context.Context, personID int64, target store.ChatRef) error {
-	own, err := e.st.PersonChats(ctx, personID)
-	if err != nil {
-		return err
-	}
-	if !slices.Contains(own, target) {
-		return ErrNotTheirChat
-	}
-	return nil
+	return e.reg.CheckReplyTarget(ctx, personID, target)
 }
 
 // SendToPerson sends a text to one of the person's Messenger chats, and
