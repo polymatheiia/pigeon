@@ -3,6 +3,7 @@ package backup
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -147,11 +148,12 @@ func Restore(ctx context.Context, st *store.Store, f Folder, passphrase, mediaDi
 		}
 	}
 
+	var toRemove []string
 	err = st.DB().DoTxn(ctx, nil, func(ctx context.Context) error {
 		db := st.DB()
 		for _, c := range app.Chats {
-			out, err := db.Exec(ctx, `INSERT INTO um_chat (id, name, preview, network, account_id, is_group, last_activity_ms)
-				VALUES ($1, $2, '', $3, $4, $5, 0) ON CONFLICT (id) DO NOTHING`, c.ID, c.Name, c.Network, c.AccountID, c.IsGroup)
+			out, err := db.Exec(ctx, `INSERT INTO um_chat (id, name, preview, network, account_id, is_group, last_activity_ms, folded_name)
+				VALUES ($1, $2, '', $3, $4, $5, 0, $6) ON CONFLICT (id) DO NOTHING`, c.ID, c.Name, c.Network, c.AccountID, c.IsGroup, store.Fold(c.Name))
 			if err != nil {
 				return err
 			}
@@ -166,9 +168,23 @@ func Restore(ctx context.Context, st *store.Store, f Folder, passphrase, mediaDi
 				if m.FromMe {
 					status = "sent"
 				}
-				out, err := db.Exec(ctx, `INSERT INTO um_message (id, chat_id, sender_id, sender_name, body, status, timestamp_ms, from_me)
-					VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (id) DO NOTHING`,
-					m.ID, p.Chat, m.SenderID, m.SenderName, m.Body, status, m.TS, m.FromMe)
+				var existedUnsent bool
+				existed := true
+				if err := db.QueryRow(ctx, "SELECT unsent FROM um_message WHERE id = $1", m.ID).Scan(&existedUnsent); err != nil {
+					if !errors.Is(err, sql.ErrNoRows) {
+						return err
+					}
+					existed = false
+				}
+				body := m.Body
+				if m.Unsent {
+					body = ""
+				}
+				out, err := db.Exec(ctx, `INSERT INTO um_message (id, chat_id, sender_id, sender_name, body, status, timestamp_ms, from_me,
+						folded, reply_to, reply_gone, edited, unsent)
+					VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) ON CONFLICT (id) DO NOTHING`,
+					m.ID, p.Chat, m.SenderID, m.SenderName, body, status, m.TS, m.FromMe,
+					store.Fold(body), m.ReplyTo, m.ReplyGone, m.Edited && !m.Unsent, m.Unsent)
 				if err != nil {
 					return err
 				}
@@ -176,7 +192,12 @@ func Restore(ctx context.Context, st *store.Store, f Folder, passphrase, mediaDi
 					res.Messages++
 					touched[p.Chat] = true
 				}
-				if m.Media != nil {
+				gone, err := restoreMessageExtras(ctx, st, p.Chat, m, existed, existedUnsent)
+				if err != nil {
+					return err
+				}
+				toRemove = append(toRemove, gone...)
+				if m.Media != nil && !m.Unsent {
 					path := paths[m.Media.Hash]
 					out, err = db.Exec(ctx, `INSERT INTO um_media (message_id, kind, name, mime, size, ref, path, used_ms, width, height, duration_ms)
 						VALUES ($1, $2, $3, $4, $5, NULL, $6, $7, $8, $9, $10) ON CONFLICT (message_id) DO NOTHING`,
@@ -204,8 +225,12 @@ func Restore(ctx context.Context, st *store.Store, f Folder, passphrase, mediaDi
 				return err
 			}
 		}
+		if err := restoreOrganising(ctx, st, app); err != nil {
+			return err
+		}
 		return restoreLinks(ctx, st, app.Links)
 	})
+	removeFiles(toRemove)
 	if err != nil {
 		return Restored{Extra: map[string]string{}}, err
 	}
@@ -234,6 +259,14 @@ func restoreLinks(ctx context.Context, st *store.Store, links []plink) error {
 			}
 		}
 		if len(free) == 0 {
+			// Everyone is placed already: what the owner chose carries over where the person has no choice yet.
+			if person, found, err := st.Person(ctx, groups[label][0].Network, groups[label][0].ChatID); err != nil {
+				return err
+			} else if found {
+				if err = restorePersonProfile(ctx, st, person, groups[label][0]); err != nil {
+					return err
+				}
+			}
 			continue
 		}
 		var person int64
@@ -245,6 +278,9 @@ func restoreLinks(ctx context.Context, st *store.Store, links []plink) error {
 				l.Network, l.ChatID, person); err != nil {
 				return err
 			}
+		}
+		if err := restorePersonProfile(ctx, st, person, groups[label][0]); err != nil {
+			return err
 		}
 	}
 	return nil

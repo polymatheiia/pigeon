@@ -48,6 +48,22 @@ type pmsg struct {
 	TS         int64   `json:"ts"`
 	FromMe     bool    `json:"fromMe"`
 	Media      *pmedia `json:"media,omitempty"`
+
+	// What the owner sees besides the text. An unsent message has no text and no file here, never the old ones.
+	ReplyTo   string      `json:"replyTo,omitempty"`
+	ReplyGone bool        `json:"replyGone,omitempty"`
+	Edited    bool        `json:"edited,omitempty"`
+	Unsent    bool        `json:"unsent,omitempty"`
+	Reactions []preaction `json:"reactions,omitempty"`
+}
+
+type preaction struct {
+	EventID    string `json:"eventID"`
+	SenderID   string `json:"senderID"`
+	SenderName string `json:"senderName"`
+	Emoji      string `json:"emoji"`
+	FromMe     bool   `json:"fromMe"`
+	TS         int64  `json:"ts"`
 }
 
 type monthPiece struct {
@@ -69,6 +85,10 @@ type plink struct {
 	Network string `json:"network"`
 	ChatID  string `json:"chatID"`
 	Group   string `json:"group"`
+	// What the owner chose for the person; the same on every link of the group.
+	Name       string `json:"name,omitempty"`
+	PicNetwork string `json:"picNetwork,omitempty"`
+	PicChat    string `json:"picChat,omitempty"`
 }
 
 type appPiece struct {
@@ -76,6 +96,10 @@ type appPiece struct {
 	Chats []pchat           `json:"chats"`
 	Links []plink           `json:"links"`
 	Extra map[string]string `json:"extra"`
+
+	Pins      []ppin       `json:"pins,omitempty"`
+	Snoozes   []psnooze    `json:"snoozes,omitempty"`
+	Scheduled []pscheduled `json:"scheduled,omitempty"`
 }
 
 type index struct {
@@ -306,6 +330,9 @@ func (r *runner) run(ctx context.Context, extra map[string]string) (res Result, 
 	}
 	msgs, err := readMessages(ctx, st)
 	if err != nil {
+		return res, err
+	}
+	if err = attachReactions(ctx, st, msgs); err != nil {
 		return res, err
 	}
 	links, err := readLinks(ctx, st)
@@ -545,6 +572,7 @@ func readChats(ctx context.Context, st *store.Store) ([]pchat, error) {
 func readMessages(ctx context.Context, st *store.Store) ([]dbMsg, error) {
 	rows, err := st.DB().Query(ctx, `
 		SELECT m.chat_id, m.id, m.sender_id, m.sender_name, m.body, m.timestamp_ms, m.from_me,
+			m.reply_to, m.reply_gone, m.edited, m.unsent,
 			x.message_id IS NOT NULL, COALESCE(x.kind, ''), COALESCE(x.name, ''), COALESCE(x.mime, ''),
 			COALESCE(x.size, 0), COALESCE(x.width, 0), COALESCE(x.height, 0), COALESCE(x.duration_ms, 0), COALESCE(x.path, '')
 		FROM um_message m
@@ -556,6 +584,7 @@ func readMessages(ctx context.Context, st *store.Store) ([]dbMsg, error) {
 		var media pmedia
 		var has bool
 		err = s.Scan(&m.chat, &m.ID, &m.SenderID, &m.SenderName, &m.Body, &m.TS, &m.FromMe,
+			&m.ReplyTo, &m.ReplyGone, &m.Edited, &m.Unsent,
 			&has, &media.Kind, &media.Name, &media.MIME, &media.Size, &media.Width, &media.Height, &media.DurationMS, &m.path)
 		if has {
 			m.Media = &media
@@ -566,9 +595,10 @@ func readMessages(ctx context.Context, st *store.Store) ([]dbMsg, error) {
 
 func readLinks(ctx context.Context, st *store.Store) ([]plink, error) {
 	rows, err := st.DB().Query(ctx, `
-		SELECT network, chat_id, person_id FROM um_person_chat
-		WHERE NOT EXISTS (SELECT 1 FROM um_chat WHERE id = chat_id AND request)
-		ORDER BY person_id, network, chat_id`)
+		SELECT l.network, l.chat_id, l.person_id, p.name, p.picture_network, p.picture_chat
+		FROM um_person_chat l JOIN um_person p ON p.id = l.person_id
+		WHERE NOT EXISTS (SELECT 1 FROM um_chat WHERE id = l.chat_id AND request)
+		ORDER BY l.person_id, l.network, l.chat_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -577,7 +607,7 @@ func readLinks(ctx context.Context, st *store.Store) ([]plink, error) {
 	for rows.Next() {
 		var l plink
 		var person int64
-		if err = rows.Scan(&l.Network, &l.ChatID, &person); err != nil {
+		if err = rows.Scan(&l.Network, &l.ChatID, &person, &l.Name, &l.PicNetwork, &l.PicChat); err != nil {
 			return nil, err
 		}
 		groups[person] = append(groups[person], l)
@@ -642,6 +672,9 @@ func (r *runner) finish(ctx context.Context, res Result, haveIndex bool, old, ne
 	slices.SortFunc(app.Links, func(a, b plink) int {
 		return strings.Compare(linkKey(a.Network, a.ChatID), linkKey(b.Network, b.ChatID))
 	})
+	if err = r.organising(ctx, &app, prior, len(chats) == 0); err != nil {
+		return res, err
+	}
 	for k, v := range prior.Extra {
 		app.Extra[k] = v
 	}
