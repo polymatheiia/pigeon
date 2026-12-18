@@ -59,7 +59,7 @@ func (s *Session) NextDueMS() (int64, error) {
 
 // Schedule stores a text to send to the chat at atMS and returns it as JSON.
 func (s *Session) Schedule(chatID, text string, atMS int64) (string, error) {
-	m, err := s.engine.Schedule(context.Background(), chatID, text, atMS, "")
+	m, err := s.engine.Schedule(context.Background(), chatID, text, atMS)
 	return toJSON(m, err)
 }
 
