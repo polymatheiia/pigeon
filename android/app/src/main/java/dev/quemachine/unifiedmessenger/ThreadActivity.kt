@@ -407,7 +407,7 @@ class ThreadActivity : Screen<ThreadState>() {
         labels = data.labels
         messages.labels = data.labels
         findViewById<TextView>(R.id.title).text = row.name.ifEmpty { UNNAMED }
-        Engine.onScreenPerson = members.toSet()
+        if (resumed) Engine.onScreenPerson = members.toSet()
         val targets = data.targets ?: return
         choices = targets.choices
         // A chip that was moved by hand, or has a draft behind it, stays where it is while its chat still takes replies.
