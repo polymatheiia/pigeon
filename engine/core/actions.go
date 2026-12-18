@@ -77,7 +77,7 @@ func (e *Engine) allowed(ctx context.Context, portal *bridgev2.Portal, caps *eve
 	if !m.FromMe {
 		return a, nil
 	}
-	age := time.Since(time.UnixMilli(m.TimestampMS))
+	age := e.now().Sub(time.UnixMilli(m.TimestampMS))
 	if caps.Delete.Partial() && (caps.DeleteMaxAge == nil || caps.DeleteMaxAge.Duration <= 0 || age <= caps.DeleteMaxAge.Duration) {
 		a.Unsend = true
 	}
