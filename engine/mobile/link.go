@@ -118,3 +118,95 @@ func (s *Session) ReplyTargets(personID int64) (string, error) {
 	targets.Choices = list(targets.Choices)
 	return toJSON(targets, err)
 }
+
+// Folders returns the folders in order as JSON, each with its counts:
+// [{"id","name","icon","position","rules":{"networks":[],"groupsOnly","unreadOnly","requests","excludeMuted"},
+// "people","unread","mutedUnread"}]. unread leaves out snoozed people, requests and muted people, which
+// mutedUnread counts.
+func (s *Session) Folders() (string, error) {
+	all, err := s.engine.Folders(context.Background())
+	for i := range all {
+		all[i].Rules.Networks = list(all[i].Rules.Networks)
+	}
+	return listJSON(all, err)
+}
+
+// FolderPeople returns the rows of a folder as People() does, in the same order.
+func (s *Session) FolderPeople(folderID int64) (string, error) {
+	rows, err := s.engine.FolderPeople(context.Background(), folderID)
+	for i := range rows {
+		rows[i].Members = list(rows[i].Members)
+	}
+	return listJSON(rows, err)
+}
+
+// CreateFolder adds a folder after the others and returns its ID. rules is a JSON object of the
+// folder's rules ({"networks":["telegram"],"groupsOnly":false,"unreadOnly":false,"requests":false,
+// "excludeMuted":false}), "" for none.
+func (s *Session) CreateFolder(name, icon, rules string) (int64, error) {
+	parsed, err := parseRules(rules)
+	if err != nil {
+		return 0, err
+	}
+	return s.engine.CreateFolder(context.Background(), name, icon, parsed)
+}
+
+// RenameFolder sets the name and the icon of a folder.
+func (s *Session) RenameFolder(folderID int64, name, icon string) error {
+	return s.engine.RenameFolder(context.Background(), folderID, name, icon)
+}
+
+// SetFolderRules replaces the rules of a folder; people added by hand stay.
+func (s *Session) SetFolderRules(folderID int64, rules string) error {
+	parsed, err := parseRules(rules)
+	if err != nil {
+		return err
+	}
+	return s.engine.SetFolderRules(context.Background(), folderID, parsed)
+}
+
+// MoveFolder moves a folder one place up or down; at an end nothing changes.
+func (s *Session) MoveFolder(folderID int64, up bool) error {
+	delta := 1
+	if up {
+		delta = -1
+	}
+	return s.engine.MoveFolder(context.Background(), folderID, delta)
+}
+
+// DeleteFolder removes a folder; the people stay.
+func (s *Session) DeleteFolder(folderID int64) error {
+	return s.engine.DeleteFolder(context.Background(), folderID)
+}
+
+// AddToFolder puts a person in a folder by hand. A group has no person: its row has ID 0 and is refused.
+func (s *Session) AddToFolder(folderID, personID int64) error {
+	return s.engine.AddToFolder(context.Background(), folderID, personID)
+}
+
+// RemoveFromFolder takes a person out of a folder, also one whose rules would take them in.
+func (s *Session) RemoveFromFolder(folderID, personID int64) error {
+	return s.engine.RemoveFromFolder(context.Background(), folderID, personID)
+}
+
+func parseRules(rules string) (store.FolderRules, error) {
+	var parsed store.FolderRules
+	if rules == "" {
+		return parsed, nil
+	}
+	if err := json.Unmarshal([]byte(rules), &parsed); err != nil {
+		return store.FolderRules{}, errors.New("expected a JSON object of folder rules")
+	}
+	return parsed, nil
+}
+
+// AddChatToFolder puts a chat in a folder by hand: its person if it has one, else the chat itself,
+// which is how a group is added.
+func (s *Session) AddChatToFolder(folderID int64, network, chatID string) error {
+	return s.engine.AddChatToFolder(context.Background(), folderID, store.ChatRef{Network: network, ChatID: chatID})
+}
+
+// RemoveChatFromFolder takes a chat, or its person, out of a folder, also one whose rules would take it in.
+func (s *Session) RemoveChatFromFolder(folderID int64, network, chatID string) error {
+	return s.engine.RemoveChatFromFolder(context.Background(), folderID, store.ChatRef{Network: network, ChatID: chatID})
+}

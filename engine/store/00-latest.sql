@@ -1,4 +1,4 @@
--- v0 -> v14: Latest schema
+-- v0 -> v15: Latest schema
 
 CREATE TABLE um_chat (
 	id               TEXT    PRIMARY KEY,
@@ -139,4 +139,30 @@ CREATE TABLE um_snooze_person (
 	until_ms  BIGINT  NOT NULL,
 	woken     BOOLEAN NOT NULL DEFAULT false,
 	reminded  BOOLEAN NOT NULL DEFAULT false
+);
+
+
+CREATE TABLE um_folder (
+	id       INTEGER PRIMARY KEY AUTOINCREMENT,
+	name     TEXT    NOT NULL,
+	icon     TEXT    NOT NULL DEFAULT '',
+	position INTEGER NOT NULL,
+	rules    TEXT    NOT NULL DEFAULT '{}'
+);
+
+CREATE TABLE um_folder_person (
+	folder_id BIGINT  NOT NULL REFERENCES um_folder (id) ON DELETE CASCADE,
+	person_id BIGINT  NOT NULL REFERENCES um_person (id) ON DELETE CASCADE,
+	excluded  BOOLEAN NOT NULL DEFAULT false,
+	PRIMARY KEY (folder_id, person_id)
+);
+
+-- A chat with no person (a group, or a chat nobody linked) is in a folder by its own key, as with um_pin.
+-- Linking it to a person folds these rows into the person's.
+CREATE TABLE um_folder_chat (
+	folder_id BIGINT  NOT NULL REFERENCES um_folder (id) ON DELETE CASCADE,
+	network   TEXT    NOT NULL,
+	chat_id   TEXT    NOT NULL,
+	excluded  BOOLEAN NOT NULL DEFAULT false,
+	PRIMARY KEY (folder_id, network, chat_id)
 );
