@@ -3,13 +3,13 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:padding="12dp">
+    android:padding="@dimen/space_m">
 
     <TextView
         android:id="@+id/reason"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:textSize="12sp" />
+        android:textAppearance="@style/TextAppearance.App.Caption" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -19,9 +19,9 @@
 
         <ImageView
             android:id="@+id/picture_a"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:layout_marginEnd="8dp"
+            android:layout_width="@dimen/avatar_size"
+            android:layout_height="@dimen/avatar_size"
+            android:layout_marginEnd="@dimen/space_s"
             android:contentDescription="Profile picture"
             android:scaleType="centerCrop"
             android:visibility="gone" />
@@ -41,9 +41,9 @@
 
         <ImageView
             android:id="@+id/picture_b"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:layout_marginEnd="8dp"
+            android:layout_width="@dimen/avatar_size"
+            android:layout_height="@dimen/avatar_size"
+            android:layout_marginEnd="@dimen/space_s"
             android:contentDescription="Profile picture"
             android:scaleType="centerCrop"
             android:visibility="gone" />

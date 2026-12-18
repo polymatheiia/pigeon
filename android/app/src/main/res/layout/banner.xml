@@ -3,17 +3,17 @@
 
     <TextView
         android:id="@+id/halt"
+        style="@style/App.Banner.Danger"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:padding="12dp"
         android:textStyle="bold"
         android:visibility="gone" />
 
     <TextView
         android:id="@+id/connection"
+        style="@style/App.Banner"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:padding="12dp"
         android:visibility="gone" />
 
     <Button
@@ -25,9 +25,9 @@
 
     <TextView
         android:id="@+id/error"
+        style="@style/App.Banner.Danger"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:padding="12dp"
         android:textIsSelectable="true"
         android:visibility="gone" />
 </merge>

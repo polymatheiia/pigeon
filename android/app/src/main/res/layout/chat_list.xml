@@ -10,7 +10,7 @@
         android:id="@+id/notice"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:padding="12dp"
+        android:padding="@dimen/space_m"
         android:text="Encrypted history is not set up."
         android:visibility="gone" />
 
@@ -166,7 +166,7 @@
         android:id="@+id/search_note"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:padding="8dp"
+        android:padding="@dimen/space_s"
         android:visibility="gone" />
 
     <ListView

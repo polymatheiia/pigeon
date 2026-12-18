@@ -15,9 +15,8 @@
             android:id="@+id/log_text"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:padding="8dp"
-            android:textIsSelectable="true"
-            android:textSize="11sp"
-            android:typeface="monospace" />
+            android:padding="@dimen/space_s"
+            android:textAppearance="@style/TextAppearance.App.Mono"
+            android:textIsSelectable="true" />
     </ScrollView>
 </LinearLayout>
