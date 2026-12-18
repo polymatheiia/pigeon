@@ -563,6 +563,35 @@ class FakeEngineApi : EngineApi {
     }
 
     override fun halted() = haltedCode
+
+    /** What the backup calls were given: "setup:<passphrase length>", "run:<scope>", "restore:<scope>:<confirm>". */
+    val backupCalls = mutableListOf<String>()
+    var backupKeyBytes = ByteArray(32) { (it + 1).toByte() }
+    var backupFailure: String? = null
+
+    /** Makes a restore without confirm fail as an engine with chats does. */
+    var chatsPresent = false
+    var restoreResult = """{"chats":1,"messages":2,"files":0,"missing":[],"damaged":[],"extra":{}}"""
+
+    override fun backupSetup(folder: dev.quemachine.unifiedmessenger.mobile.BackupFolder, passphrase: String): ByteArray {
+        backupCalls += "setup:${passphrase.length}"
+        backupFailure?.let { throw IllegalStateException(it) }
+        return backupKeyBytes.clone()
+    }
+
+    override fun backupRun(folder: dev.quemachine.unifiedmessenger.mobile.BackupFolder, key: ByteArray, extra: String, scope: String): String {
+        backupCalls += "run:$scope"
+        backupFailure?.let { throw IllegalStateException(it) }
+        return """{"written":1,"deleted":0,"doneMS":1}"""
+    }
+
+    override fun backupRestore(folder: dev.quemachine.unifiedmessenger.mobile.BackupFolder, passphrase: String, scope: String, confirm: Boolean): String {
+        backupCalls += "restore:$scope:$confirm"
+        backupFailure?.let { throw IllegalStateException(it) }
+        if (chatsPresent && !confirm) throw IllegalStateException(BackupNeedsConfirm)
+        return restoreResult
+    }
+
     override fun close() {}
 
     // People. The engine's rules, as simply as the screens need them.

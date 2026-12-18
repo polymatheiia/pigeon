@@ -6,4 +6,14 @@
     <item name="wa_get_code" type="id" />
     <item name="wa_code" type="id" />
     <item name="wa_try_again" type="id" />
+    <item name="backup_choose" type="id" />
+    <item name="backup_folder" type="id" />
+    <item name="backup_pass" type="id" />
+    <item name="backup_pass2" type="id" />
+    <item name="backup_setup" type="id" />
+    <item name="backup_restore" type="id" />
+    <item name="backup_status" type="id" />
+    <item name="backup_now" type="id" />
+    <item name="backup_stop" type="id" />
+    <item name="backup_open" type="id" />
 </resources>
