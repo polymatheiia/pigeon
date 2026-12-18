@@ -6,4 +6,21 @@
     <item name="wa_get_code" type="id" />
     <item name="wa_code" type="id" />
     <item name="wa_try_again" type="id" />
+    <item name="backup_choose" type="id" />
+    <item name="backup_folder" type="id" />
+    <item name="backup_pass" type="id" />
+    <item name="backup_pass2" type="id" />
+    <item name="backup_setup" type="id" />
+    <item name="backup_restore" type="id" />
+    <item name="backup_status" type="id" />
+    <item name="backup_now" type="id" />
+    <item name="backup_stop" type="id" />
+    <item name="backup_open" type="id" />
+    <item name="scheduled" type="id" />
+    <item name="scheduled_empty" type="id" />
+    <item name="search" type="id" />
+    <item name="search_results" type="id" />
+    <item name="filter_snoozed" type="id" />
+    <item name="filter_scheduled" type="id" />
+    <item name="schedule" type="id" />
 </resources>

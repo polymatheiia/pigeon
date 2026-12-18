@@ -60,6 +60,12 @@ type Network struct {
 	onCaps       func()
 	chats        chats
 	variant      Variant
+
+	avatars       map[string][]byte
+	silent        map[string]bool
+	avatarErr     error
+	avatarFetches int
+	acts          actions
 }
 
 // SentFile is a file as it reached the network.
@@ -236,6 +242,8 @@ func (n *Network) DeliverEmptyChat(chatID string, threadType table.ThreadType) {
 type ChatSpec struct {
 	Direct, Request bool
 	MutedUntil      time.Time // zero says nothing
+	// Peer is the other person of a direct chat, who has a picture if SetAvatar gave one.
+	Peer string
 }
 
 // AddChat announces a chat. Calling it again updates the chat.
@@ -251,6 +259,9 @@ func (n *Network) AddChat(chatID string, spec ChatSpec) {
 	}
 	if spec.Direct {
 		info.Type = ptr.Ptr(database.RoomTypeDM)
+		if spec.Peer != "" {
+			info.Members.OtherUserID = networkid.UserID(spec.Peer)
+		}
 	}
 	if !spec.MutedUntil.IsZero() {
 		info.UserLocal = &bridgev2.UserLocalPortalInfo{MutedUntil: &spec.MutedUntil}
@@ -560,6 +571,17 @@ func (c *client) GetChatInfo(_ context.Context, portal *bridgev2.Portal) (*bridg
 
 // GetUserInfo asks only about people without a name, as mautrix-meta does.
 func (c *client) GetUserInfo(_ context.Context, ghost *bridgev2.Ghost) (*bridgev2.UserInfo, error) {
+	if c.n.silentAbout(string(ghost.ID)) {
+		return nil, nil
+	}
+	if avatar, ok := c.n.avatar(string(ghost.ID)); ok {
+		info := &bridgev2.UserInfo{Avatar: avatar}
+		if ghost.Name == "" {
+			name := string(ghost.ID)
+			info.Name = &name
+		}
+		return info, nil
+	}
 	if ghost.Name != "" {
 		return nil, nil
 	}
@@ -608,11 +630,16 @@ func (c *client) HandleMatrixMessage(ctx context.Context, msg *bridgev2.MatrixMe
 		return nil, bridgev2.WrapErrorInStatus(context.DeadlineExceeded).WithIsCertain(false)
 	}
 	c.n.sent = append(c.n.sent, msg.Content.Body)
+	networkID := networkid.MessageID(rand.Text())
+	c.n.acts.sentIDs = append(c.n.acts.sentIDs, string(networkID))
+	if msg.ReplyTo != nil {
+		c.n.acts.log = append(c.n.acts.log, Action{Kind: "reply", Chat: string(msg.Portal.ID), Target: string(msg.ReplyTo.ID), Text: msg.Content.Body})
+	}
 	if file != nil {
 		c.n.files = append(c.n.files, *file)
 	}
 	return &bridgev2.MatrixMessageResponse{
-		DB: &database.Message{ID: networkid.MessageID(rand.Text()), SenderID: selfID},
+		DB: &database.Message{ID: networkID, SenderID: selfID},
 	}, nil
 }
 
@@ -736,4 +763,65 @@ func (n *Network) DeleteElsewhere(chatID string) {
 			PortalKey: networkid.PortalKey{ID: networkid.PortalID(chatID), Receiver: loginID},
 		},
 	})
+}
+
+// SetAvatar gives a person a profile picture. The network only sends it when
+// the picture is asked for: AvatarFetches counts those.
+func (n *Network) SetAvatar(userID string, data []byte) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.avatars == nil {
+		n.avatars = map[string][]byte{}
+	}
+	n.avatars[userID] = data
+}
+
+// SilenceUserInfo makes the network answer nothing at all about a person, as
+// mautrix-meta does for one that already has a name: the picture is not given
+// here even if there is one. False undoes it.
+func (n *Network) SilenceUserInfo(userID string, silent bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.silent == nil {
+		n.silent = map[string]bool{}
+	}
+	n.silent[userID] = silent
+}
+
+func (n *Network) silentAbout(userID string) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.silent[userID]
+}
+
+// FailAvatars makes asking for a picture fail with err, until it is called with nil.
+func (n *Network) FailAvatars(err error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.avatarErr = err
+}
+
+// AvatarFetches is how many times a picture was downloaded.
+func (n *Network) AvatarFetches() int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.avatarFetches
+}
+
+func (n *Network) avatar(userID string) (*bridgev2.Avatar, bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	data, ok := n.avatars[userID]
+	if !ok {
+		return nil, false
+	}
+	return &bridgev2.Avatar{
+		ID: networkid.AvatarID(userID),
+		Get: func(context.Context) ([]byte, error) {
+			n.mu.Lock()
+			defer n.mu.Unlock()
+			n.avatarFetches++
+			return data, n.avatarErr
+		},
+	}, true
 }

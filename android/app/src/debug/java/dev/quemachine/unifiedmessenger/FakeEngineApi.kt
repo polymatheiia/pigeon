@@ -83,7 +83,13 @@ class FakeEngineApi : EngineApi {
 
     private var files = 0
 
-    private class Entry(val name: String, var unread: Boolean, val muted: Boolean, var request: Boolean, val isGroup: Boolean)
+    private class Entry(
+        val name: String,
+        var unread: Boolean,
+        val muted: Boolean,
+        var request: Boolean,
+        val isGroup: Boolean,
+    )
 
     private val chats = linkedMapOf<String, Entry>()
     private val stored = linkedMapOf<String, MutableList<JSONObject>>()
@@ -146,6 +152,133 @@ class FakeEngineApi : EngineApi {
         emit("message", chatID, id)
     }
 
+    // Message actions.
+
+    val reacted = mutableListOf<Pair<String, String>>()
+    val unreacted = mutableListOf<Pair<String, String>>()
+    val replied = mutableListOf<Pair<String, String>>()
+    val edited = mutableListOf<Pair<String, String>>()
+    val unsentIDs = mutableListOf<String>()
+
+    /** Makes the next actions fail with this message. */
+    var actionFailure: String? = null
+
+    /** While set, an action waits for it to open: the screen shows it pending meanwhile. */
+    var actionGate: CountDownLatch? = null
+
+    /** What a message allows, where a test says so; otherwise what Messenger would: see [allowedFor]. */
+    private val allowances = mutableMapOf<String, JSONObject>()
+
+    @Synchronized
+    fun allow(id: String, react: Boolean = true, reply: Boolean = true, edit: Boolean = false, unsend: Boolean = false, emoji: List<String> = emptyList()) {
+        allowances[id] = JSONObject().put("react", react).put("reply", reply).put("edit", edit).put("unsend", unsend)
+            .put("emoji", JSONArray(emoji))
+    }
+
+    private fun allowedFor(message: JSONObject): JSONObject = allowances[message.getString("id")] ?: run {
+        val own = message.getBoolean("fromMe")
+        val gone = message.optBoolean("unsent") || (own && message.getString("status") != "sent")
+        JSONObject().put("react", !gone).put("reply", !gone).put("edit", own && !gone && !message.has("media"))
+            .put("unsend", own && !gone)
+    }
+
+    private fun act(what: String) {
+        checkNotHalted()
+        actionGate?.let { check(it.await(10, TimeUnit.SECONDS)) { "the action was never released" } }
+        actionFailure?.let { error(it) }
+    }
+
+    private fun find(messageID: String): Pair<String, JSONObject> = synchronized(this) {
+        val (chatID, list) = stored.entries.first { (_, list) -> list.any { it.getString("id") == messageID } }
+        chatID to list.first { it.getString("id") == messageID }
+    }
+
+    private fun setReaction(message: JSONObject, emoji: String, name: String, mine: Boolean, add: Boolean) {
+        val all = message.optJSONArray("reactions") ?: JSONArray()
+        val kept = (0 until all.length()).map { all.getJSONObject(it) }.toMutableList()
+        if (mine) kept.removeAll { it.getBoolean("mine") }
+        val existing = kept.firstOrNull { it.getString("emoji") == emoji }
+        if (add) {
+            if (existing != null) {
+                existing.put("count", existing.getInt("count") + 1).put("mine", existing.getBoolean("mine") || mine)
+            } else {
+                kept.add(JSONObject().put("emoji", emoji).put("count", 1).put("mine", mine).put("names", JSONArray(listOfNotNull(name.ifEmpty { null }))))
+            }
+        } else {
+            kept.removeAll { it.getString("emoji") == emoji }
+        }
+        message.put("reactions", JSONArray(kept))
+    }
+
+    override fun react(messageID: String, emoji: String) {
+        act("react")
+        val (chatID, message) = find(messageID)
+        synchronized(this) {
+            reacted.add(messageID to emoji)
+            setReaction(message, emoji, "", mine = true, add = true)
+        }
+        emit("reaction", chatID, messageID)
+    }
+
+    override fun unreact(messageID: String, emoji: String) {
+        act("unreact")
+        val (chatID, message) = find(messageID)
+        synchronized(this) {
+            unreacted.add(messageID to emoji)
+            setReaction(message, emoji, "", mine = true, add = false)
+        }
+        emit("reaction", chatID, messageID)
+    }
+
+    /** Someone else reacting, as the engine reports it. */
+    fun deliverReaction(chatID: String, messageID: String, emoji: String, name: String = "Bob", notify: Boolean = true) {
+        synchronized(this) { setReaction(find(messageID).second, emoji, name, mine = false, add = true) }
+        emit("reaction", chatID, messageID, notify, emoji = emoji, name = name)
+    }
+
+    /** Someone taking their reaction back. */
+    fun removeReaction(chatID: String, messageID: String, emoji: String) {
+        synchronized(this) { setReaction(find(messageID).second, emoji, "", mine = false, add = false) }
+        emit("reaction", chatID, messageID)
+    }
+
+    override fun reply(messageID: String, text: String): String {
+        act("reply")
+        val (chatID, original) = find(messageID)
+        val id = synchronized(this) {
+            replied.add(messageID to text)
+            val id = "reply-${replied.size}"
+            add(chatID, id, text, System.currentTimeMillis(), fromMe = true, status = "sent")
+            stored.getValue(chatID).first { it.getString("id") == id }.put(
+                "replyTo",
+                JSONObject().put("messageID", messageID).put("senderName", original.getString("senderName")).put("body", original.getString("body")),
+            )
+            id
+        }
+        emit("message", chatID, id)
+        return id
+    }
+
+    override fun edit(messageID: String, text: String) {
+        act("edit")
+        val (chatID, message) = find(messageID)
+        synchronized(this) {
+            edited.add(messageID to text)
+            message.put("body", text).put("edited", true)
+        }
+        emit("message", chatID, messageID)
+    }
+
+    override fun unsend(messageID: String) {
+        act("unsend")
+        val (chatID, message) = find(messageID)
+        synchronized(this) {
+            unsentIDs.add(messageID)
+            message.put("body", "").put("unsent", true).remove("reactions")
+        }
+        emit("message", chatID, messageID)
+    }
+
     /** The network's answer to a send. */
     fun sendStatus(chatID: String, messageID: String) = emit("send_status", chatID, messageID)
 
@@ -177,9 +310,12 @@ class FakeEngineApi : EngineApi {
         messageID: String = "",
         notify: Boolean = false,
         status: String = "",
+        emoji: String = "",
+        name: String = "",
     ) = listener(
         JSONObject().put("type", type).put("chatID", chatID)
             .put("messageID", messageID).put("notify", notify).put("status", status)
+            .put("emoji", emoji).put("name", name)
             .apply { if (network.isNotEmpty()) put("network", network) }.toString(),
     )
 
@@ -260,7 +396,8 @@ class FakeEngineApi : EngineApi {
                 beforeMS <= 0 || it.getLong("timestampMS") < beforeMS ||
                     (it.getLong("timestampMS") == beforeMS && beforeID.isNotEmpty() && it.getString("id") < beforeID)
             }
-            .takeLast(2),
+            .takeLast(2)
+            .map { JSONObject(it.toString()).put("actions", allowedFor(it)) },
     ).toString()
 
     override fun send(chatID: String, text: String): String {
@@ -400,6 +537,8 @@ class FakeEngineApi : EngineApi {
         checkNotHalted()
         accepted.add(chatID)
         chats[chatID]?.request = false
+        // The engine says so, as it does when a request is accepted.
+        emit("chat", chatID)
     }
 
     @Synchronized
@@ -408,6 +547,7 @@ class FakeEngineApi : EngineApi {
         deleted.add(chatID)
         chats.remove(chatID)
         stored.remove(chatID)
+        emit("chat", chatID)
     }
 
     override fun reconnectable() = reconnectable
@@ -426,5 +566,395 @@ class FakeEngineApi : EngineApi {
     }
 
     override fun halted() = haltedCode
+
+    /** What the backup calls were given: "setup:<passphrase length>", "run:<scope>", "restore:<scope>:<confirm>". */
+    val backupCalls = mutableListOf<String>()
+    var backupKeyBytes = ByteArray(32) { (it + 1).toByte() }
+    var backupFailure: String? = null
+
+    /** Makes a restore without confirm fail as an engine with chats does. */
+    var chatsPresent = false
+    var restoreResult = """{"chats":1,"messages":2,"files":0,"missing":[],"damaged":[],"extra":{}}"""
+
+    override fun backupSetup(folder: dev.quemachine.unifiedmessenger.mobile.BackupFolder, passphrase: String): ByteArray {
+        backupCalls += "setup:${passphrase.length}"
+        backupFailure?.let { throw IllegalStateException(it) }
+        return backupKeyBytes.clone()
+    }
+
+    override fun backupRun(folder: dev.quemachine.unifiedmessenger.mobile.BackupFolder, key: ByteArray, extra: String, scope: String): String {
+        backupCalls += "run:$scope"
+        backupFailure?.let { throw IllegalStateException(it) }
+        return """{"written":1,"deleted":0,"doneMS":1}"""
+    }
+
+    override fun backupRestore(folder: dev.quemachine.unifiedmessenger.mobile.BackupFolder, passphrase: String, scope: String, confirm: Boolean): String {
+        backupCalls += "restore:$scope:$confirm"
+        backupFailure?.let { throw IllegalStateException(it) }
+        if (chatsPresent && !confirm) throw IllegalStateException(BackupNeedsConfirm)
+        return restoreResult
+    }
+
+    // Search, pin, snooze and scheduled messages
+
+    /** What the engine's clock says, for snoozes and scheduled sends. */
+    @Volatile var nowMS = System.currentTimeMillis()
+
+    /** What a search finds, as the engine would: chats by name, messages by text. */
+    var searchHits = listOf<SearchHit>()
+    var searchAllFailure: String? = null
+    val searchedAll = mutableListOf<String>()
+    val pinned = linkedSetOf<Pair<String, String>>()
+
+    class Snoozed(var untilMS: Long, var woken: Boolean = false, var reminded: Boolean = false)
+
+    val snoozes = linkedMapOf<Pair<String, String>, Snoozed>()
+    var organiseFailure: String? = null
+
+    @Synchronized
+    override fun searchAll(query: String): String {
+        searchedAll.add(query)
+        searchAllFailure?.let { error(it) }
+        val q = query.trim().lowercase()
+        return JSONArray(
+            searchHits.filter { q.isNotEmpty() && (it.chatName.lowercase().contains(q) || it.text.lowercase().contains(q)) }
+                .sortedByDescending { it.timestampMS }.map {
+                    JSONObject().put("kind", if (it.isChat) "chat" else "message").put("chatID", it.key.id)
+                        .put("chatName", it.chatName).put("isGroup", it.isGroup).put("messageID", it.messageID)
+                        .put("text", it.text).put("timestampMS", it.timestampMS).put("fromMe", it.fromMe)
+                },
+        ).toString()
+    }
+
+    @Synchronized
+    override fun pin(network: String, chatID: String, pinned: Boolean) {
+        organiseFailure?.let { error(it) }
+        if (pinned) this.pinned.add(network to chatID) else this.pinned.remove(network to chatID)
+    }
+
+    @Synchronized
+    override fun snooze(network: String, chatID: String, untilMS: Long) {
+        organiseFailure?.let { error(it) }
+        check(untilMS > nowMS) { "that time has already passed" }
+        snoozes[network to chatID] = Snoozed(untilMS)
+    }
+
+    @Synchronized
+    override fun unsnooze(network: String, chatID: String) {
+        organiseFailure?.let { error(it) }
+        snoozes.remove(network to chatID)
+    }
+
+    @Synchronized
+    override fun organiseState(): String {
+        organiseFailure?.let { error(it) }
+        return JSONObject()
+            .put("pinned", JSONArray(pinned.map { JSONObject().put("network", it.first).put("chatID", it.second) }))
+            .put(
+                "snoozed",
+                JSONArray(
+                    snoozes.map { (key, s) ->
+                        JSONObject().put("network", key.first).put("chatID", key.second).put("untilMS", s.untilMS).put("woken", s.woken)
+                    },
+                ),
+            ).toString()
+    }
+
+    @Synchronized
+    override fun dueReminders(): String {
+        snoozes.values.filter { !it.woken && it.untilMS <= nowMS }.forEach { it.woken = true }
+        return JSONArray(
+            snoozes.filterValues { it.woken && !it.reminded }.keys
+                .map { JSONObject().put("network", it.first).put("chatID", it.second) },
+        ).toString()
+    }
+
+    @Synchronized
+    override fun reminded(network: String, chatID: String) {
+        snoozes[network to chatID]?.reminded = true
+    }
+
+    @Synchronized
+    override fun nextDueMS(): Long = (snoozes.values.filter { !it.woken }.map { it.untilMS } +
+        scheduledRows.filter { it.getString("state") == "scheduled" }.map { it.getLong("sendAtMS") }).minOrNull() ?: 0
+
+    /** The engine's scheduled messages. A test may script the state of one. */
+    val scheduledRows = mutableListOf<JSONObject>()
+    var scheduleFailure: String? = null
+    val scheduledSent = mutableListOf<String>()
+    var runDueCalls = 0
+        private set
+    private var scheduledIDs = 0
+
+    @Synchronized
+    override fun schedule(chatID: String, text: String, atMS: Long): String {
+        scheduleFailure?.let { error(it) }
+        val row = JSONObject().put("id", "s${++scheduledIDs}").put("network", network.ifEmpty { "messenger" })
+            .put("chatID", chatID).put("body", text).put("sendAtMS", atMS).put("state", "scheduled").put("detail", "")
+            .put("notified", false)
+        scheduledRows.add(row)
+        return row.toString()
+    }
+
+    @Synchronized
+    override fun scheduledMessages(): String = JSONArray(scheduledRows.sortedBy { it.getLong("sendAtMS") }).toString()
+
+    @Synchronized
+    private fun row(id: String) = scheduledRows.first { it.getString("id") == id }
+
+    @Synchronized
+    override fun editScheduled(id: String, text: String) {
+        row(id).put("body", text)
+    }
+
+    @Synchronized
+    override fun moveScheduled(id: String, atMS: Long) {
+        row(id).put("sendAtMS", atMS).put("state", "scheduled").put("detail", "").put("notified", false)
+    }
+
+    @Synchronized
+    override fun cancelScheduled(id: String) {
+        scheduledRows.remove(row(id))
+    }
+
+    /** When set, sending a scheduled message now fails with this. */
+    @Volatile var sendNowError: String? = null
+
+    @Synchronized
+    override fun sendScheduledNow(id: String): String {
+        sendNowError?.let { error(it) }
+        val row = row(id)
+        scheduledRows.remove(row)
+        scheduledSent.add(row.getString("body"))
+        return "sent-$id"
+    }
+
+    /** Sends the ones due, and only those still waiting for their time. */
+    @Synchronized
+    override fun runDue() {
+        runDueCalls++
+        for (row in scheduledRows.filter { it.getString("state") == "scheduled" && it.getLong("sendAtMS") <= nowMS }) {
+            scheduledRows.remove(row)
+            scheduledSent.add(row.getString("body"))
+        }
+    }
+
+    @Synchronized
+    override fun scheduledNotices(): String = JSONArray(
+        scheduledRows.filter { it.getString("state") in listOf("late", "failed", "unknown") && !it.getBoolean("notified") },
+    ).toString()
+
+    @Synchronized
+    override fun scheduledNoticed(id: String) {
+        row(id).put("notified", true)
+    }
+
     override fun close() {}
+
+    // People. The engine's rules, as simply as the screens need them.
+
+    private val persons = linkedMapOf<ChatKey, Long>()
+    private var lastPerson = 0L
+    private val personNames = mutableMapOf<Long, String>()
+    private val personPictures = mutableMapOf<Long, ChatKey>()
+    private val dismissed = mutableSetOf<Set<ChatKey>>()
+
+    /** The pictures the network has, by chat: a path. */
+    val pictures = mutableMapOf<String, String>()
+
+    /** The chats whose picture was asked for. */
+    val pictureAsks = mutableListOf<String>()
+
+    /** Every checkReplyTarget call and sendToPerson that was refused. */
+    val refusedTargets = mutableListOf<Pair<Long, ChatKey>>()
+    val linkCalls = mutableListOf<List<String>>()
+    val splitCalls = mutableListOf<String>()
+
+    private fun messenger(id: String) = ChatKey("messenger", id)
+
+    @Synchronized
+    override fun linkChat(network: String, chatID: String, isGroup: Boolean) {
+        val key = ChatKey(network, chatID)
+        if (isGroup) persons.remove(key) else persons.getOrPut(key) { ++lastPerson }
+    }
+
+    @Synchronized
+    override fun unlinkChat(network: String, chatID: String) {
+        persons.remove(ChatKey(network, chatID))
+    }
+
+    @Synchronized
+    override fun personOf(network: String, chatID: String): Long {
+        val key = ChatKey(network, chatID)
+        if (network == "messenger" && key !in persons && chats[chatID]?.isGroup == false) persons[key] = ++lastPerson
+        return persons[key] ?: 0
+    }
+
+    private fun chatEntries(): List<Chat> = chats.map { (id, chat) ->
+        val last = stored.getValue(id).lastOrNull()
+        val incoming = stored.getValue(id).filter { !it.getBoolean("fromMe") }.maxOfOrNull { it.getLong("timestampMS") } ?: 0
+        personOf("messenger", id)
+        Chat(
+            messenger(id), chat.name, last?.getString("body") ?: "", last?.getLong("timestampMS") ?: 0,
+            chat.isGroup, chat.unread, chat.muted, chat.request, lastIncomingMS = incoming,
+        )
+    }
+
+    /** What each network last told, in order. Each entry is the network and the keys of the chats it told. */
+    val told = mutableListOf<Pair<String, List<ChatKey>>>()
+    private val outside = mutableMapOf<String, List<Chat>>()
+
+    @Synchronized
+    override fun networkChanged(network: String, chats: String) {
+        if (network == "messenger") return
+        val parsed = parseExternal(chats)
+        told += network to parsed.map { it.key }
+        outside[network] = parsed
+        // The engine links each one-to-one chat it learns of, once.
+        for (chat in parsed) if (!chat.isGroup) persons.getOrPut(chat.key) { ++lastPerson }
+    }
+
+    private fun told(): List<Chat> = outside.values.flatten()
+
+    private fun parseExternal(external: String): List<Chat> =
+        JSONArray(external).let { array -> (0 until array.length()).map { i -> parsePeopleRowsChat(array.getJSONObject(i)) } }
+
+    private fun parsePeopleRowsChat(json: JSONObject) = parsePeopleRows(
+        JSONArray().put(
+            JSONObject().put("personID", 0).put("name", "").put("preview", "").put("lastActivityMS", 0).put("unread", false)
+                .put("muted", false).put("request", false).put("picture", JSONObject().put("network", "").put("chatID", ""))
+                .put("members", JSONArray().put(json)),
+        ).toString(),
+    ).single().members.single()
+
+    private fun members(personID: Long): List<Chat> {
+        val all = chatEntries() + told()
+        return all.filter { persons[it.key] == personID && !it.isGroup }
+    }
+
+    /** When set, the engine cannot say who the people are. */
+    @Volatile var peopleError: String? = null
+
+    @Synchronized
+    override fun people(): String {
+        peopleError?.let { error(it) }
+        val all = chatEntries() + told()
+        val rows = mutableListOf<JSONObject>()
+        val grouped = all.groupBy { if (it.isGroup) null else persons[it.key] }
+        fun row(person: Long, own: List<Chat>): JSONObject? {
+            val sorted = own.sortedWith(compareByDescending<Chat> { it.lastActivityMS }.thenBy { it.key.network }.thenBy { it.key.id })
+            val shown = sorted.filter { !it.archived }
+            if (shown.isEmpty()) return null
+            val name = personNames[person]?.takeIf { it.isNotEmpty() } ?: shown[0].name
+            val picture = personPictures[person]?.takeIf { p -> sorted.any { it.key == p } } ?: shown[0].key
+            return JSONObject().put("personID", person).put("name", name).put("preview", shown[0].preview)
+                .put("lastActivityMS", shown[0].lastActivityMS).put("unread", shown.any { it.unread })
+                .put("muted", shown.all { it.muted }).put("request", shown.all { it.request })
+                .put("picture", JSONObject().put("network", picture.network).put("chatID", picture.id))
+                .put("members", JSONArray(sorted.map { it.toMemberJSON() }))
+        }
+        for ((person, own) in grouped) {
+            if (person != null) row(person, own)?.let(rows::add) else own.forEach { row(0, listOf(it))?.let(rows::add) }
+        }
+        // Chats nobody linked have no person: each is a row.
+        // The engine's order: woken first, then pinned, then newest.
+        fun keys(row: JSONObject) = (0 until row.getJSONArray("members").length()).map {
+            row.getJSONArray("members").getJSONObject(it).let { m -> m.getString("network") to m.getString("chatID") }
+        }
+        fun woken(row: JSONObject) = keys(row).any { snoozes[it]?.woken == true }
+        fun pinned(row: JSONObject) = keys(row).any { it in this.pinned }
+        fun activity(row: JSONObject) =
+            if (woken(row)) maxOf(row.getLong("lastActivityMS"), keys(row).maxOf { snoozes[it]?.untilMS ?: 0 }) else row.getLong("lastActivityMS")
+        rows.sortWith(compareByDescending<JSONObject> { woken(it) }.thenByDescending { pinned(it) }.thenByDescending { activity(it) }.thenBy { it.getLong("personID") })
+        return JSONArray(rows).toString()
+    }
+
+    @Synchronized
+    override fun suggestions(): String {
+        val all = (chatEntries() + told())
+            .filter { !it.isGroup && !it.request && persons[it.key] != null }
+        val out = mutableListOf<JSONObject>()
+        val seen = mutableSetOf<Pair<Long, Long>>()
+        for ((i, x) in all.withIndex()) for (y in all.drop(i + 1)) {
+            val px = persons.getValue(x.key)
+            val py = persons.getValue(y.key)
+            if (px == py || x.key.network == y.key.network || setOf(x.key, y.key) in dismissed) continue
+            val phone = x.phone.isNotEmpty() && x.phone == y.phone
+            val name = x.name.isNotBlank() && x.name.trim().equals(y.name.trim(), ignoreCase = true)
+            if (!phone && !name || !seen.add(minOf(px, py) to maxOf(px, py))) continue
+            val (a, b) = if (px < py) x to y else y to x
+            out += JSONObject().put("reason", if (phone) "phone" else "name")
+                .put("a", a.toMemberJSON()).put("b", b.toMemberJSON())
+                .put("personA", persons.getValue(a.key)).put("personB", persons.getValue(b.key))
+        }
+        return JSONArray(out).toString()
+    }
+
+    @Synchronized
+    override fun dismissSuggestion(networkA: String, chatA: String, networkB: String, chatB: String) {
+        dismissed += setOf(ChatKey(networkA, chatA), ChatKey(networkB, chatB))
+    }
+
+    @Synchronized
+    override fun replyTargets(personID: Long): String {
+        val own = members(personID).filter { !it.request }
+            .sortedWith(
+                compareBy<Chat> { it.archived }.thenByDescending { it.lastIncomingMS }.thenByDescending { it.lastActivityMS }
+                    .thenBy { it.key.network }.thenBy { it.key.id },
+            )
+        val default = own.firstOrNull()?.takeIf { !it.archived }?.key
+        return JSONObject()
+            .put("default", JSONObject().put("network", default?.network ?: "").put("chatID", default?.id ?: ""))
+            .put("choices", JSONArray(own.map { it.toMemberJSON() })).toString()
+    }
+
+    @Synchronized
+    override fun checkReplyTarget(personID: Long, network: String, chatID: String) {
+        val key = ChatKey(network, chatID)
+        if (persons[key] != personID || personID == 0L) {
+            refusedTargets += personID to key
+            error("that chat is not one of this person's")
+        }
+    }
+
+    @Synchronized
+    override fun linkChats(networkA: String, chatA: String, networkB: String, chatB: String) {
+        linkCalls += listOf(networkA, chatA, networkB, chatB)
+        val a = personOf(networkA, chatA)
+        val b = personOf(networkB, chatB)
+        check(a != 0L && b != 0L) { "only a one-to-one chat with a person can be linked" }
+        // A message request among the Messenger chats is accepted first.
+        for ((key, person) in persons.toMap()) if (person == b || person == a) {
+            if (key.network == "messenger" && chats[key.id]?.request == true) {
+                chats[key.id]?.request = false
+                emit("chat", key.id)
+            }
+        }
+        for ((key, person) in persons.toMap()) if (person == b) persons[key] = a
+        personNames[b]?.let { personNames.putIfAbsent(a, it) }
+    }
+
+    @Synchronized
+    override fun splitChat(network: String, chatID: String) {
+        splitCalls += chatID
+        val key = ChatKey(network, chatID)
+        val person = persons[key] ?: return
+        if (persons.values.count { it == person } > 1) persons[key] = ++lastPerson
+    }
+
+    @Synchronized
+    override fun setPersonName(personID: Long, name: String) {
+        if (name.isBlank()) personNames.remove(personID) else personNames[personID] = name.trim()
+    }
+
+    @Synchronized
+    override fun setPersonPicture(personID: Long, network: String, chatID: String) {
+        if (chatID.isEmpty()) personPictures.remove(personID) else personPictures[personID] = ChatKey(network, chatID)
+    }
+
+    @Synchronized
+    override fun profilePicture(chatID: String): String {
+        pictureAsks += chatID
+        return pictures[chatID].orEmpty()
+    }
 }

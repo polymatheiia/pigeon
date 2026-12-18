@@ -200,11 +200,24 @@ func TestARequestStoredBeforeTheUpgradeStaysARequest(t *testing.T) {
 	require.True(t, onlyChat(t, e).Request)
 	// Back to what version 1 left behind.
 	for _, query := range []string{
+		"ALTER TABLE um_chat DROP COLUMN folded_name",
+		"ALTER TABLE um_message DROP COLUMN folded",
+		"DROP TABLE um_pin",
+		"DROP TABLE um_snooze",
+		"DROP TABLE um_scheduled",
 		"ALTER TABLE um_chat DROP COLUMN unread",
 		"ALTER TABLE um_chat DROP COLUMN request",
+		"DROP TABLE um_dismissed",
+		"DROP TABLE um_picture",
 		"DROP TABLE um_person_chat",
 		"DROP TABLE um_person",
 		"DROP TABLE um_media",
+		"DROP TABLE um_reaction",
+		"DROP INDEX um_message_reply_idx",
+		"ALTER TABLE um_message DROP COLUMN reply_to",
+		"ALTER TABLE um_message DROP COLUMN reply_gone",
+		"ALTER TABLE um_message DROP COLUMN edited",
+		"ALTER TABLE um_message DROP COLUMN unsent",
 		"UPDATE um_version SET version = 1",
 	} {
 		_, err := e.db.Exec(ctx, query)

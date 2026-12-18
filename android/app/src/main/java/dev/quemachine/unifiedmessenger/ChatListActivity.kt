@@ -21,7 +21,7 @@ import java.util.Date
 import java.util.Locale
 
 class ChatListState(
-    val chats: List<Chat>,
+    val rows: List<PersonRow>,
     /** Each network's name. */
     val labels: Map<String, String>,
     val failures: List<String>,
@@ -47,19 +47,26 @@ class OtherState(val network: String, val label: String, val state: SourceState)
 /** An added WhatsApp account, and whether it is linked yet. */
 class WhatsAppView(val slot: String, val label: String, val linked: Boolean)
 
-private enum class Filter(val button: Int, val title: String, val shows: (Chat) -> Boolean) {
-    ALL(R.id.filter_all, "All", { !it.request }),
-    UNREAD(R.id.filter_unread, "Unread", { it.unread && !it.request }),
+private enum class Filter(val button: Int, val title: String, val shows: (PersonRow) -> Boolean) {
+    ALL(R.id.filter_all, "All", { !it.request && !it.snoozed }),
+    UNREAD(R.id.filter_unread, "Unread", { it.unread && !it.request && !it.snoozed }),
+    SNOOZED(R.id.filter_snoozed, "Snoozed", { it.snoozed && !it.request }),
     REQUESTS(R.id.filter_requests, "Requests", { it.request }),
 }
 
 private const val FILTER = "filter"
+private const val SEARCH_PAUSE_MS = 250L
 
 class ChatListActivity : Screen<ChatListState>() {
-    private lateinit var chats: ChatAdapter
+    private lateinit var chats: PersonRowAdapter
     private var filter = Filter.ALL
-    private var all = emptyList<Chat>()
+    private var all = emptyList<PersonRow>()
     private var freeSlot: String? = null
+
+    override fun onDestroy() {
+        Pictures.unlisten(this)
+        super.onDestroy()
+    }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -67,13 +74,29 @@ class ChatListActivity : Screen<ChatListState>() {
         // A login that was killed midway must not leave its cookies behind.
         if (Engine.pendingStep == null && Engine.pendingStepFor("instagram") == null) LoginWeb.wipe(null)
 
-        chats = ChatAdapter(this)
+        chats = PersonRowAdapter(this)
+        Pictures.listen(this) { chats.notifyDataSetChanged() }
         findViewById<ListView>(R.id.chats).apply {
             adapter = chats
             setOnItemClickListener { _, _, position, _ ->
-                val chat = chats.getItem(position)!!
-                startActivity(ThreadActivity.intent(context, chat.key, chat.name))
+                val row = chats.getItem(position)!!
+                // One thread for a person with more than one chat; a single chat opens as it always did.
+                startActivity(
+                    if (row.members.size > 1 && !row.request) {
+                        ThreadActivity.personIntent(context, row)
+                    } else {
+                        ThreadActivity.intent(context, row.primary.key, row.primary.name)
+                    },
+                )
             }
+            setOnItemLongClickListener { _, _, position, _ ->
+                organise(chats.getItem(position)!!)
+                true
+            }
+        }
+        setUpSearch()
+        findViewById<Button>(R.id.filter_scheduled).setOnClickListener {
+            startActivity(Intent(this, ScheduledActivity::class.java))
         }
         filter = state?.getString(FILTER)?.let(Filter::valueOf) ?: Filter.ALL
         for (choice in Filter.entries) {
@@ -128,6 +151,13 @@ class ChatListActivity : Screen<ChatListState>() {
         findViewById<Button>(R.id.new_chat_telegram).setOnClickListener {
             startActivity(NewChatActivity.intent(this, "telegram"))
         }
+        findViewById<Button>(R.id.suggestions).setOnClickListener {
+            startActivity(Intent(this, SuggestionsActivity::class.java))
+        }
+        findViewById<Button>(R.id.backup_open).setOnClickListener {
+            startActivity(Intent(this, BackupActivity::class.java))
+        }
+        Backup.schedule(this)
         findViewById<Button>(R.id.show_log).setOnClickListener {
             startActivity(Intent(this, LogActivity::class.java))
         }
@@ -150,7 +180,7 @@ class ChatListActivity : Screen<ChatListState>() {
         // While a login step runs this is refused; the next refresh will ask again.
         val noHistory = halted == "" && loggedIn && !runCatching { api.historySetUp() }.getOrDefault(true)
         val inbox = Engine.inbox(api)
-        val (chats, failures) = inbox.chats()
+        val (rows, failures) = inbox.rows(api)
         val labels = inbox.sources.associate { it.network to it.label }
         val accounts = inbox.sources.filterIsInstance<WhatsAppSource>().map { source ->
             WhatsAppView(source.slot, source.label, runCatching { source.api.loggedIn() }.getOrDefault(true))
@@ -179,7 +209,7 @@ class ChatListActivity : Screen<ChatListState>() {
             }
         }
         return ChatListState(
-            chats, labels, failures, inbox.source(network).state(), loggedIn, noHistory, accounts, free, others,
+            rows, labels, failures, inbox.source(network).state(), loggedIn, noHistory, accounts, free, others,
             telegramLogin = telegram, telegramReady = ready,
             instagramAdded = InstagramAccount.added(applicationContext), instagramLogin = instagram,
         )
@@ -187,8 +217,9 @@ class ChatListActivity : Screen<ChatListState>() {
 
     override fun show(data: ChatListState) {
         showError(data.failures.takeIf { it.isNotEmpty() }?.let { Exception(it.joinToString("\n")) })
-        all = data.chats
+        all = data.rows
         chats.labels = data.labels
+        labels = data.labels
         showFiltered()
         findViewById<TextView>(R.id.connection).apply {
             val until = data.messenger.waitingUntilMS
@@ -264,6 +295,99 @@ class ChatListActivity : Screen<ChatListState>() {
         }
     }
 
+    // Pin and snooze
+
+    /** What a long press on a row offers. Pin and snooze are the owner's, kept in this app only. */
+    private fun organise(row: PersonRow) {
+        val chat = row.primary
+        val snoozed = row.members.any { it.snoozedUntilMS > 0 }
+        val items = buildList {
+            add(if (row.pinned) "Unpin" else "Pin")
+            add(if (snoozed) "Change snooze" else "Snooze")
+            if (snoozed) add("End snooze")
+        }
+        android.app.AlertDialog.Builder(this).setTitle(row.name.ifEmpty { chat.name }.ifEmpty { UNNAMED })
+            .setItems(items.toTypedArray()) { _, which ->
+                // A person's chats are put off together.
+                when (items[which]) {
+                    "Pin", "Unpin" -> change { inbox -> row.members.forEach { inbox.pin(it.key, !row.pinned) } }
+                    "End snooze" -> change { inbox -> row.members.forEach { inbox.unsnooze(it.key) } }
+                    else -> TimePick.pick(this, "Snooze until") { at -> change { inbox -> row.members.forEach { inbox.snooze(it.key, at) } } }
+                }
+            }.show()
+    }
+
+    private fun change(call: (Inbox) -> Unit) {
+        showError(null)
+        Engine.call(this, { api -> call(Engine.inbox(api)) }) { result ->
+            result.onFailure(::showError)
+            refresh()
+            DueWork.run(this)
+        }
+    }
+
+    // Search
+
+    private var searchSeq = 0
+    private val searchHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private lateinit var results: HitAdapter
+
+    private fun setUpSearch() {
+        results = HitAdapter(this)
+        findViewById<ListView>(R.id.search_results).apply {
+            adapter = results
+            setOnItemClickListener { _, _, position, _ ->
+                val hit = results.getItem(position)!!
+                startActivity(ThreadActivity.intent(context, hit.key, hit.chatName, hit.messageID, hit.timestampMS))
+            }
+        }
+        findViewById<android.widget.EditText>(R.id.search).addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(s: android.text.Editable) = search(s.toString())
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+        })
+    }
+
+    /** A pause after the last key; an answer that comes after a newer question is dropped. */
+    private fun search(query: String) {
+        val seq = ++searchSeq
+        searchHandler.removeCallbacksAndMessages(null)
+        val typed = query.trim()
+        showSearch(typed.isNotEmpty())
+        if (typed.isEmpty()) return
+        searchHandler.postDelayed({
+            Engine.read(this, { api -> Engine.inbox(api).search(typed) }) { result ->
+                if (seq != searchSeq || isDestroyed) return@read
+                result.fold({ (hits, failures) ->
+                    results.labels = labels
+                    results.setNotifyOnChange(false)
+                    results.clear()
+                    results.addAll(hits)
+                    results.notifyDataSetChanged()
+                    findViewById<TextView>(R.id.search_note).apply {
+                        text = when {
+                            failures.isNotEmpty() -> "Not searched: ${failures.joinToString("; ")}"
+                            hits.isEmpty() -> "Nothing found"
+                            else -> ""
+                        }
+                        visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+                    }
+                }, ::showError)
+            }
+        }, SEARCH_PAUSE_MS)
+    }
+
+    private var labels = emptyMap<String, String>()
+
+    private fun showSearch(on: Boolean) {
+        findViewById<View>(R.id.search_results).visibility = if (on) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.chats).visibility = if (on) View.GONE else View.VISIBLE
+        if (!on) findViewById<TextView>(R.id.search_note).apply {
+            text = ""
+            visibility = View.GONE
+        }
+    }
+
     private fun showFiltered() {
         for (choice in Filter.entries) {
             findViewById<Button>(choice.button).apply {
@@ -275,6 +399,35 @@ class ChatListActivity : Screen<ChatListState>() {
         }
         chats.clear()
         chats.addAll(all.filter(filter.shows))
+    }
+}
+
+internal class PersonRowAdapter(context: Context) : ArrayAdapter<PersonRow>(context, R.layout.chat_row) {
+    var labels = emptyMap<String, String>()
+
+    override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+        val view = convertView ?: View.inflate(context, R.layout.chat_row, null)
+        val row = getItem(position)!!
+        val weight = Typeface.defaultFromStyle(if (row.unread) Typeface.BOLD else Typeface.NORMAL)
+        view.findViewById<TextView>(R.id.name).apply {
+            text = row.name.ifEmpty { UNNAMED }
+            typeface = weight
+        }
+        view.findViewById<TextView>(R.id.preview).apply {
+            text = row.preview
+            typeface = weight
+        }
+        // The networks the person is on, each once, in the order of their chats.
+        val until = row.members.filter { it.snoozed }.maxOfOrNull { it.snoozedUntilMS } ?: 0L
+        view.findViewById<TextView>(R.id.network).text =
+            row.shown.map { labels[it.key.network] ?: networkLabel(it.key.network) }.distinct().joinToString(", ") + when {
+                row.snoozed -> ", snoozed until " + SimpleDateFormat("EEE HH:mm", Locale.getDefault()).format(Date(until))
+                row.woken -> ", reminder"
+                row.pinned -> ", pinned"
+                else -> ""
+            }
+        Pictures.show(context, view.findViewById(R.id.picture), row.picture)
+        return view
     }
 }
 
@@ -293,7 +446,27 @@ internal class ChatAdapter(context: Context) : ArrayAdapter<Chat>(context, R.lay
             text = chat.preview
             typeface = weight
         }
-        view.findViewById<TextView>(R.id.network).text = labels[chat.key.network]
+        view.findViewById<TextView>(R.id.network).text = labels[chat.key.network].orEmpty() + when {
+            chat.snoozed -> ", snoozed until " + SimpleDateFormat("EEE HH:mm", Locale.getDefault()).format(Date(chat.snoozedUntilMS))
+            chat.woken -> ", reminder"
+            chat.pinned -> ", pinned"
+            else -> ""
+        }
+        return view
+    }
+}
+
+/** What a search found: the chat or the message, with the network it is on. */
+internal class HitAdapter(context: Context) : ArrayAdapter<SearchHit>(context, R.layout.chat_row) {
+    var labels = emptyMap<String, String>()
+
+    override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+        val view = convertView ?: View.inflate(context, R.layout.chat_row, null)
+        val hit = getItem(position)!!
+        view.findViewById<TextView>(R.id.name).text = hit.chatName.ifEmpty { UNNAMED }
+        view.findViewById<TextView>(R.id.preview).text = hit.text
+        view.findViewById<TextView>(R.id.network).text = labels[hit.key.network].orEmpty() + ", " +
+            SimpleDateFormat("d MMM HH:mm", Locale.getDefault()).format(Date(hit.timestampMS))
         return view
     }
 }

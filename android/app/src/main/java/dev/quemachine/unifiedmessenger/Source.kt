@@ -15,7 +15,16 @@ fun Throwable.groupMaybeCreated() = message?.startsWith(GROUP_MAYBE_CREATED) == 
 data class SourceState(val stopped: String = "", val reconnectable: Boolean = false, val waitingUntilMS: Long = 0)
 
 /** Something changed. It never carries message text. */
-data class SourceEvent(val type: String, val key: ChatKey, val messageID: String, val notify: Boolean, val status: String)
+data class SourceEvent(
+    val type: String,
+    val key: ChatKey,
+    val messageID: String,
+    val notify: Boolean,
+    val status: String,
+    /** In a "reaction" event: the emoji and who reacted. */
+    val emoji: String = "",
+    val name: String = "",
+)
 
 /** The Go engine names no network: its events are Messenger's. */
 fun parseEvent(json: String): SourceEvent = JSONObject(json).let {
@@ -25,6 +34,8 @@ fun parseEvent(json: String): SourceEvent = JSONObject(json).let {
         it.optString("messageID"),
         it.optBoolean("notify"),
         it.optString("status"),
+        it.optString("emoji"),
+        it.optString("name"),
     )
 }
 
@@ -54,6 +65,17 @@ interface Source {
 
     /** Returns the sent message's ID. */
     fun send(chatID: String, text: String): String
+
+    /**
+     * Message actions. Each returns once the network answered, and throws with the reason if it did not: nothing has
+     * changed then. [reply] returns the new message's ID, as [send] does. What the network allows on a message is in
+     * [Message.actions]; a network that cannot do one of these refuses it.
+     */
+    fun react(messageID: String, emoji: String): Unit = throw UnsupportedOperationException("Reactions are not supported here")
+    fun unreact(messageID: String, emoji: String): Unit = throw UnsupportedOperationException("Reactions are not supported here")
+    fun reply(messageID: String, text: String): String = throw UnsupportedOperationException("Replies are not supported here")
+    fun edit(messageID: String, text: String): Unit = throw UnsupportedOperationException("Editing is not supported here")
+    fun unsend(messageID: String): Unit = throw UnsupportedOperationException("Unsending is not supported here")
 
     /**
      * Sends the file at path once and returns the sent message's ID. It returns once the
@@ -101,6 +123,9 @@ interface Source {
     /** The largest file a chat here takes, as far as this network goes. The engine may allow less in some chats. */
     val maxFileBytes: Long
     fun markRead(chatID: String)
+
+    /** The path of the picture of the person in a one-to-one chat, "" when there is none. Local unless asked for the first time. */
+    fun profilePicture(chatID: String): String = ""
     fun acceptRequest(chatID: String)
     fun deleteRequest(chatID: String)
     fun state(): SourceState
@@ -111,16 +136,61 @@ interface Source {
 
     /** True while a screen of the app is shown, false once none is: for a network that shows the owner as online. */
     fun foreground(on: Boolean) {}
+
+    // Search and scheduled messages. A source with an engine gets them from it; Telegram brings its own.
+
+    /** Chats by name and messages by text, caption or file name, newest first. Requests are not searched. */
+    fun searchMessages(query: String): List<SearchHit> =
+        (this as? EngineBacked)?.api?.let { parseHits(it.searchAll(query), network) } ?: emptyList()
+
+    /** Writes a message now to be sent to the chat at atMS. */
+    fun schedule(chatID: String, text: String, atMS: Long): ScheduledMessage =
+        parseScheduled("[" + engine().schedule(chatID, text, atMS) + "]", network).single()
+
+    /** The scheduled messages of this network, soonest first. */
+    fun scheduled(): List<ScheduledMessage> =
+        (this as? EngineBacked)?.api?.let { parseScheduled(it.scheduledMessages(), network) } ?: emptyList()
+    fun editScheduled(id: String, text: String) = engine().editScheduled(id, text)
+    fun moveScheduled(id: String, atMS: Long) = engine().moveScheduled(id, atMS)
+    fun cancelScheduled(id: String) = engine().cancelScheduled(id)
+
+    /** Sends it now and returns the sent message's ID. */
+    fun sendScheduledNow(id: String): String = engine().sendScheduledNow(id)
+
+    /** Sends what is due. Called by the app's timer; a network that holds its own scheduled messages does nothing. */
+    fun runDue() {
+        (this as? EngineBacked)?.api?.runDue()
+    }
+
+    /** Messages that wait for the owner and that the owner was not told about. */
+    fun scheduledNotices(): List<ScheduledMessage> =
+        (this as? EngineBacked)?.api?.let { parseScheduled(it.scheduledNotices(), network) } ?: emptyList()
+    fun scheduledNoticed(id: String) {
+        (this as? EngineBacked)?.api?.scheduledNoticed(id)
+    }
+
+    /** When this network's next snooze or scheduled message is due, in unix milliseconds, or 0. */
+    fun nextDueMS(): Long = (this as? EngineBacked)?.api?.nextDueMS() ?: 0
+
+    /** Whether this source takes scheduled messages. */
+    val schedules: Boolean get() = this is EngineBacked
+
+    private fun engine(): EngineApi = (this as? EngineBacked)?.api ?: throw UnsupportedOperationException("$label cannot schedule")
 }
 
 /** Logging in stays on the engine. */
-class MessengerSource(private val api: EngineApi) : Source {
+class MessengerSource(override val api: EngineApi) : Source, EngineBacked {
     override val network = MESSENGER
     override val label = "Messenger"
     override fun chats() = parseChats(api.chats(), network)
     override fun messages(chatID: String, beforeMS: Long, beforeID: String) = parseMessages(api.messages(chatID, beforeMS, beforeID))
     override fun loadOlder(chatID: String) = api.loadOlder(chatID)
     override fun send(chatID: String, text: String) = api.send(chatID, text)
+    override fun react(messageID: String, emoji: String) = api.react(messageID, emoji)
+    override fun unreact(messageID: String, emoji: String) = api.unreact(messageID, emoji)
+    override fun reply(messageID: String, text: String) = api.reply(messageID, text)
+    override fun edit(messageID: String, text: String) = api.edit(messageID, text)
+    override fun unsend(messageID: String) = api.unsend(messageID)
     override fun sendFile(
         chatID: String,
         path: String,
@@ -141,23 +211,115 @@ class MessengerSource(private val api: EngineApi) : Source {
     override val groupNotice = "not end-to-end encrypted"
     override val maxFileBytes = 100_000_000L
     override fun markRead(chatID: String) = api.markRead(chatID)
+    override fun profilePicture(chatID: String) = api.profilePicture(chatID)
     override fun acceptRequest(chatID: String) = api.acceptRequest(chatID)
     override fun deleteRequest(chatID: String) = api.deleteRequest(chatID)
     override fun state() = SourceState(api.halted(), api.reconnectable(), api.waitingUntil())
     override fun reconnect() = api.reconnect()
 }
 
-/** All networks as one list. */
-class Inbox(val sources: List<Source>) {
+/**
+ * All networks as one list. [registry] is the engine that keeps what the owner pinned and snoozed, for every
+ * network: Messenger's. Without it nothing is pinned or snoozed.
+ */
+class Inbox(val sources: List<Source>, internal val registry: EngineApi? = null, private val snapshot: Snapshot = Snapshot.NONE) {
     fun source(network: String): Source = sources.first { it.network == network }
 
-    /** Newest first, and what went wrong with the networks that are missing from it. */
+    /** A network's chats, from the snapshot. Throws what the network throws. */
+    fun chatsOf(network: String): List<Chat> = read(source(network), null)
+
+    /** What is pinned and snoozed. A registry that fails leaves the list as it is, undecorated. */
+    fun organise(): OrganiseState =
+        registry?.let { api -> runCatching { parseOrganise(api.organiseState()) }.getOrNull() } ?: OrganiseState()
+
+    /**
+     * Woken rows first (they came back to the top), then pinned ones, then the rest, each newest first.
+     * What is snoozed is still listed: the screen's filter keeps it out of All and Unread.
+     */
     fun chats(): Pair<List<Chat>, List<String>> {
         val chats = mutableListOf<Chat>()
         val failures = mutableListOf<String>()
         for (source in sources) {
-            runCatching { source.chats() }.fold({ chats += it }, { failures += it.message ?: it.toString() })
+            runCatching { read(source, null) }.fold({ chats += it.filter { chat -> !chat.archived } }, { failures += it.message ?: it.toString() })
         }
-        return chats.sortedByDescending { it.lastActivityMS } to failures
+        val state = organise()
+        val ordered = newestFirst(
+            chats.map(state::apply), { it.woken }, { it.pinned },
+            { if (it.woken) maxOf(it.lastActivityMS, it.snoozedUntilMS) else it.lastActivityMS },
+        )
+        return ordered to failures
     }
+
+    /**
+     * A network's chats from the snapshot. A network that is not Messenger is told to the engine when it is read, once
+     * for each read, and told to have none when it fails: the engine links its chats and answers from what it was told.
+     */
+    private fun read(source: Source, api: EngineApi?): List<Chat> {
+        val engine = api ?: registry
+        if (engine == null || source.network == MESSENGER) return snapshot.chats(source)
+        return snapshot.chats(source, engine) { chats ->
+            engine.networkChanged(source.network, JSONArray(chats.map { it.toMemberJSON() }).toString())
+        }
+    }
+
+    /** The chats of every network but Messenger, read (so that the engine is told of them), and what went wrong with the others. */
+    private fun outside(api: EngineApi): Pair<List<Chat>, List<String>> {
+        val failures = mutableListOf<String>()
+        val chats = mutableListOf<Chat>()
+        for (source in sources.filter { it.network != MESSENGER }) {
+            runCatching { read(source, api) }.fold({ chats += it }, { failures += it.message ?: it.toString() })
+        }
+        return chats to failures
+    }
+
+    /**
+     * One row per person, in the order the engine gives (woken, pinned, then newest). api is Messenger's engine, which keeps who is who for every network.
+     * The second list says what went wrong with the networks that are missing.
+     */
+    fun rows(api: EngineApi): Pair<List<PersonRow>, List<String>> = rowsKnown(api).let { it.first to it.second }
+
+    /** [rows], and whether the engine said who the people are: false when its answer failed and no chat is grouped. */
+    fun rowsKnown(api: EngineApi): Triple<List<PersonRow>, List<String>, Boolean> {
+        val (outside, failures) = outside(api)
+        val state = organise()
+        // Only the engine failing leaves the others in view: a payload the app cannot read is a bug, not "down".
+        val rows = runCatching { api.people() }.fold({ parsePeopleRows(it) }, {
+            return outside.map { chat ->
+                PersonRow(0, chat.name, chat.preview, chat.lastActivityMS, chat.unread, chat.muted, chat.request, chat.key, listOf(chat))
+            }.filter { !it.members[0].archived }.map { decorated(it, state) }.sortedByDescending { it.lastActivityMS }.let { rows ->
+                Triple(rows, failures + (it.message ?: it.toString()), false)
+            }
+        })
+        // The engine orders the rows: woken first, then pinned, then newest.
+        return Triple(rows.map { decorated(it, state) }, failures, true)
+    }
+
+    private fun decorated(row: PersonRow, state: OrganiseState) = row.copy(members = row.members.map(state::apply))
+
+    private fun <T> newestFirst(items: List<T>, woken: (T) -> Boolean, pinned: (T) -> Boolean, activity: (T) -> Long): List<T> =
+        items.sortedWith(compareByDescending(woken).thenByDescending(pinned).thenByDescending(activity))
+
+    fun suggestions(api: EngineApi): List<Suggestion> {
+        outside(api)
+        return parseSuggestions(api.suggestions())
+    }
+
+    fun replyTargets(api: EngineApi, personID: Long): ReplyTargets {
+        outside(api)
+        return parseReplyTargets(api.replyTargets(personID))
+    }
+
+    /** One search over every network, newest first, and what went wrong with the networks that are missing from it. */
+    fun search(query: String): Pair<List<SearchHit>, List<String>> {
+        val hits = mutableListOf<SearchHit>()
+        val failures = mutableListOf<String>()
+        for (source in sources) {
+            runCatching { source.searchMessages(query) }.fold({ hits += it }, { failures += it.message ?: it.toString() })
+        }
+        return hits.sortedWith(compareByDescending<SearchHit> { it.timestampMS }.thenBy { !it.isChat }) to failures
+    }
+
+    fun pin(key: ChatKey, pinned: Boolean) = registry!!.pin(key.network, key.id, pinned)
+    fun snooze(key: ChatKey, untilMS: Long) = registry!!.snooze(key.network, key.id, untilMS)
+    fun unsnooze(key: ChatKey) = registry!!.unsnooze(key.network, key.id)
 }

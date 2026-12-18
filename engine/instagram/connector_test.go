@@ -83,3 +83,7 @@ func TestCookieStepAsksForTheThreeRequiredCookies(t *testing.T) {
 	assert.NotEmpty(t, optional)
 	assert.NotEmpty(t, step.URL)
 }
+
+func TestInstagramRemovesAnUnsentMessageWithNoLine(t *testing.T) {
+	require.True(t, instagram.Profile().RemoveUnsent)
+}

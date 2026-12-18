@@ -17,7 +17,60 @@ data class Chat(
     val unread: Boolean = false,
     val muted: Boolean = false,
     val request: Boolean = false,
-)
+    /** Kept out of the network's main list: out of the inbox row, but in the person's thread. */
+    val archived: Boolean = false,
+    /** The contact's number as "+" and digits, "" where the network gives none. */
+    val phone: String = "",
+    /** When they last wrote in the chat, 0 if never or unknown. */
+    val lastIncomingMS: Long = 0,
+    /** Pinned rows stay at the top. Filled in by [Organise], never by a source. */
+    val pinned: Boolean = false,
+    /** When the snooze ends, 0 if the chat is not snoozed. */
+    val snoozedUntilMS: Long = 0,
+    /** The snooze ended: the row sits at the top until the thread is opened. */
+    val woken: Boolean = false,
+) {
+    /** Put off: out of All and Unread, and silent. */
+    val snoozed get() = snoozedUntilMS > 0 && !woken
+}
+
+/** One line of the inbox: a person with all their chats, or a group or a chat nobody linked (personID 0). */
+data class PersonRow(
+    val personID: Long,
+    val name: String,
+    val preview: String,
+    val lastActivityMS: Long,
+    val unread: Boolean,
+    /** Every network of the row is muted. One that is not still notifies. */
+    val muted: Boolean,
+    val request: Boolean,
+    /** The chat whose picture the row shows. */
+    val picture: ChatKey,
+    /** All the person's chats, newest first, archived ones too. */
+    val members: List<Chat>,
+) {
+    /** Pinned in any chat of the person. */
+    val pinned get() = members.any { it.pinned }
+
+    /** Every chat the row stands for is put off: out of All and Unread, and silent. */
+    val snoozed get() = shown.isNotEmpty() && shown.all { it.snoozed }
+
+    /** A snooze of one of the chats ended: the row sits at the top until the thread is opened. */
+    val woken get() = members.any { it.woken }
+
+    /** The chats the row stands for in the inbox. */
+    val shown get() = members.filter { !it.archived }
+
+    /** The chat a tap opens when the row is not a person's thread. */
+    val primary get() = shown.firstOrNull() ?: members.first()
+    val isGroup get() = members.size == 1 && members[0].isGroup
+}
+
+/** Two chats of different people that may be one person. */
+data class Suggestion(val reason: String, val a: Chat, val b: Chat, val personA: Long, val personB: Long)
+
+/** Where a reply to a person may go. default is null when no chat takes one. */
+data class ReplyTargets(val default: ChatKey?, val choices: List<Chat>)
 
 enum class MediaKind { PHOTO, VIDEO, VOICE, AUDIO, FILE }
 
@@ -36,6 +89,29 @@ data class Media(
 /** Someone a search found. */
 data class Person(val id: String, val name: String)
 
+/** The people who reacted to a message with one emoji. [names] may be shorter than [count]. */
+data class Reaction(val emoji: String, val count: Int, val mine: Boolean, val names: List<String> = emptyList())
+
+/** What a reply points at. The text is the original's text now, never a copy. */
+data class Quote(
+    val messageID: String,
+    val senderName: String = "",
+    val body: String = "",
+    /** The original was taken back. */
+    val unsent: Boolean = false,
+    /** The original is not on this phone. */
+    val missing: Boolean = false,
+)
+
+/** What the network allows on a message now. [emoji] are the only reactions the chat takes; empty means any. */
+data class Allowed(
+    val react: Boolean = false,
+    val reply: Boolean = false,
+    val edit: Boolean = false,
+    val unsend: Boolean = false,
+    val emoji: List<String> = emptyList(),
+)
+
 data class Message(
     val id: String,
     val senderName: String,
@@ -44,6 +120,14 @@ data class Message(
     val timestampMS: Long,
     val fromMe: Boolean,
     val media: Media? = null,
+    val reactions: List<Reaction> = emptyList(),
+    val replyTo: Quote? = null,
+    val edited: Boolean = false,
+    /** The text is gone and only a line says so. */
+    val unsent: Boolean = false,
+    val actions: Allowed = Allowed(),
+    /** The chat it is in, set in a person's merged thread. */
+    val chat: ChatKey? = null,
 )
 
 data class Cookie(val id: String, val name: String, val domain: String, val required: Boolean)
@@ -80,6 +164,62 @@ fun parseChats(json: String, network: String): List<Chat> = JSONArray(json).obje
     )
 }
 
+private fun JSONObject.member(network: String, id: String) = Chat(
+    ChatKey(network, id),
+    getString("name"),
+    optString("preview"),
+    optLong("lastActivityMS"),
+    optBoolean("isGroup"),
+    optBoolean("unread"),
+    optBoolean("muted"),
+    optBoolean("request"),
+    optBoolean("archived"),
+    optString("phone"),
+    optLong("lastIncomingMS"),
+)
+
+private fun parseMember(it: JSONObject) = it.member(it.getString("network"), it.getString("chatID"))
+
+fun parsePeopleRows(json: String): List<PersonRow> = JSONArray(json).objects {
+    val members = it.getJSONArray("members").objects(::parseMember)
+    val picture = it.getJSONObject("picture")
+    PersonRow(
+        it.getLong("personID"),
+        it.getString("name"),
+        it.getString("preview"),
+        it.getLong("lastActivityMS"),
+        it.getBoolean("unread"),
+        it.getBoolean("muted"),
+        it.getBoolean("request"),
+        ChatKey(picture.getString("network"), picture.getString("chatID")),
+        members,
+    )
+}
+
+fun parseSuggestions(json: String): List<Suggestion> = JSONArray(json).objects {
+    Suggestion(
+        it.getString("reason"),
+        parseMember(it.getJSONObject("a")),
+        parseMember(it.getJSONObject("b")),
+        it.getLong("personA"),
+        it.getLong("personB"),
+    )
+}
+
+fun parseReplyTargets(json: String): ReplyTargets = JSONObject(json).let {
+    val default = it.getJSONObject("default")
+    ReplyTargets(
+        default.optString("network").takeIf { network -> network.isNotEmpty() }?.let { network -> ChatKey(network, default.getString("chatID")) },
+        it.getJSONArray("choices").objects(::parseMember),
+    )
+}
+
+/** What the engine is told of a chat that is not Messenger's. */
+fun Chat.toMemberJSON(): JSONObject = JSONObject()
+    .put("network", key.network).put("chatID", key.id).put("name", name).put("preview", preview)
+    .put("lastActivityMS", lastActivityMS).put("unread", unread).put("muted", muted).put("request", request)
+    .put("isGroup", isGroup).put("archived", archived).put("phone", phone).put("lastIncomingMS", lastIncomingMS)
+
 fun parseMessages(json: String): List<Message> = JSONArray(json).objects {
     Message(
         it.getString("id"),
@@ -89,8 +229,36 @@ fun parseMessages(json: String): List<Message> = JSONArray(json).objects {
         it.getLong("timestampMS"),
         it.getBoolean("fromMe"),
         it.optJSONObject("media")?.let(::parseMedia),
+        it.optJSONArray("reactions")?.objects(::parseReaction).orEmpty(),
+        it.optJSONObject("replyTo")?.let(::parseQuote),
+        it.optBoolean("edited"),
+        it.optBoolean("unsent"),
+        it.optJSONObject("actions")?.let(::parseAllowed) ?: Allowed(),
     )
 }
+
+private fun parseReaction(reaction: JSONObject) = Reaction(
+    reaction.getString("emoji"),
+    reaction.getInt("count"),
+    reaction.optBoolean("mine"),
+    reaction.optJSONArray("names")?.let { names -> names.map { names.getString(it) } }.orEmpty(),
+)
+
+private fun parseQuote(quote: JSONObject) = Quote(
+    quote.getString("messageID"),
+    quote.optString("senderName"),
+    quote.optString("body"),
+    quote.optBoolean("unsent"),
+    quote.optBoolean("missing"),
+)
+
+private fun parseAllowed(actions: JSONObject) = Allowed(
+    actions.optBoolean("react"),
+    actions.optBoolean("reply"),
+    actions.optBoolean("edit"),
+    actions.optBoolean("unsend"),
+    actions.optJSONArray("emoji")?.let { emoji -> emoji.map { emoji.getString(it) } }.orEmpty(),
+)
 
 /** A kind this app does not know is a file: it can still be opened. */
 private fun parseMedia(media: JSONObject) = Media(
@@ -124,3 +292,80 @@ fun parseStep(json: String): Step = JSONObject(json).let { step ->
         step.optString("displayData"),
     )
 }
+
+/** A chat or a message that a search found. A chat hit has no messageID. */
+data class SearchHit(
+    val key: ChatKey,
+    val chatName: String,
+    val isGroup: Boolean,
+    val messageID: String,
+    val text: String,
+    val timestampMS: Long,
+    val fromMe: Boolean,
+) {
+    val isChat get() = messageID.isEmpty()
+}
+
+fun parseHits(json: String, network: String): List<SearchHit> = JSONArray(json).objects {
+    SearchHit(
+        ChatKey(network, it.getString("chatID")),
+        it.getString("chatName"),
+        it.getBoolean("isGroup"),
+        if (it.getString("kind") == "chat") "" else it.getString("messageID"),
+        it.getString("text"),
+        it.getLong("timestampMS"),
+        it.getBoolean("fromMe"),
+    )
+}
+
+/** What a scheduled message is doing. Anything but [Scheduled] waits for the owner. */
+enum class ScheduleState { SCHEDULED, SENDING, LATE, FAILED, UNKNOWN }
+
+/** A message written now to be sent later, to one chat of one network. */
+data class ScheduledMessage(
+    val key: ChatKey,
+    val id: String,
+    val body: String,
+    val sendAtMS: Long,
+    val state: ScheduleState,
+    /** Why it waits, in the engine's words. */
+    val detail: String = "",
+)
+
+fun parseScheduled(json: String, network: String): List<ScheduledMessage> = JSONArray(json).objects {
+    ScheduledMessage(
+        ChatKey(network, it.getString("chatID")),
+        it.getString("id"),
+        it.getString("body"),
+        it.getLong("sendAtMS"),
+        ScheduleState.entries.firstOrNull { s -> s.name.equals(it.getString("state"), ignoreCase = true) } ?: ScheduleState.FAILED,
+        it.optString("detail"),
+    )
+}
+
+/** What the owner pinned and snoozed, by chat. */
+data class OrganiseState(val pinned: Set<ChatKey> = emptySet(), val snoozed: Map<ChatKey, Pair<Long, Boolean>> = emptyMap()) {
+    /** The chat as the list shows it. */
+    fun apply(chat: Chat): Chat {
+        val snooze = snoozed[chat.key]
+        return chat.copy(
+            pinned = chat.key in pinned,
+            snoozedUntilMS = snooze?.first ?: 0,
+            woken = snooze?.second ?: false,
+        )
+    }
+}
+
+fun parseOrganise(json: String): OrganiseState = JSONObject(json).let { state ->
+    val pinned = state.getJSONArray("pinned")
+    val snoozed = state.getJSONArray("snoozed")
+    OrganiseState(
+        pinned = pinned.objects { ChatKey(it.getString("network"), it.getString("chatID")) }.toSet(),
+        snoozed = snoozed.objects {
+            ChatKey(it.getString("network"), it.getString("chatID")) to (it.getLong("untilMS") to it.getBoolean("woken"))
+        }.toMap(),
+    )
+}
+
+fun parseChatKeys(json: String): List<ChatKey> =
+    JSONArray(json).objects { ChatKey(it.getString("network"), it.getString("chatID")) }

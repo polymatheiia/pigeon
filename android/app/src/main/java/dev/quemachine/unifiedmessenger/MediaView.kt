@@ -112,7 +112,7 @@ internal object Fetches {
  */
 internal class MediaRows(
     private val activity: Activity,
-    private val network: String,
+    private val network: (String) -> String,
     private val showError: (Throwable?) -> Unit,
     private val refresh: () -> Unit,
     /** The failed message is another one now: it is not the one on screen any more. */
@@ -195,7 +195,7 @@ internal class MediaRows(
         if (closed || id in Fetches.jobs) return
         Fetches.failed.remove(id)
         Fetches.stopped.remove(id)
-        Fetches.jobs[id] = Job(id, network, auto, this)
+        Fetches.jobs[id] = Job(id, network(id), auto, this)
         redraw(id)
         pump()
     }
@@ -265,7 +265,8 @@ internal class MediaRows(
         if (closed || !retrying.add(id)) return
         showError(null)
         redraw(id)
-        Engine.call(activity, { Engine.inbox(it).source(network).retry(id) }) { result ->
+        val owner = network(id)
+        Engine.call(activity, { Engine.inbox(it).source(owner).retry(id) }) { result ->
             retrying -= id
             if (closed) return@call
             result.onFailure(showError)

@@ -88,7 +88,7 @@ class TelegramSourceTest {
 
     private fun World.chat(id: Long): Chat = eventually { chats().getValue(id.toString()) }
 
-    private fun World.listed(count: Int) = eventually { assertEquals(count, source.chats().size) }
+    private fun World.listed(count: Int) = eventually { assertEquals(count, source.chats().count { !it.archived }) }
 
     private fun chatEvents(id: String) = events.map(::parseEvent).filter { it.type == "chat" && it.key.id == id }
 
@@ -143,7 +143,9 @@ class TelegramSourceTest {
         eventually { assertEquals(2, w.td.requests("loadChats").size) }
         w.listed(1)
         Thread.sleep(300)
-        assertEquals(listOf("1"), w.source.chats().map { it.key.id })
+        // An archived chat is kept, marked, so that a person's thread still has its messages; lists skip it.
+        assertEquals(listOf("1"), w.source.chats().filter { !it.archived }.map { it.key.id })
+        assertEquals(listOf(basicGroupChatID(6).toString()), w.source.chats().filter { it.archived }.map { it.key.id })
     }
 
     @Test

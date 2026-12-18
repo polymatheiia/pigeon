@@ -47,9 +47,15 @@ data class TgChat(
     val arrived: Int = 0,
     /** The newest incoming message the owner has read; what is not newer than it is not news. */
     val lastRead: Long = 0,
+    /** The position in the archive; with no position in the main list it means the owner archived the chat. */
+    val archiveOrder: Long = 0,
+    /** When someone else last wrote in the chat, as far as it is known; 0 if never. */
+    val lastIncomingMS: Long = 0,
+    /** The reactions the chat takes: null means all, empty means none. */
+    val reactions: List<String>? = null,
 )
 
-data class TgUser(val id: Long, val bot: Boolean, val contact: Boolean, val name: String = "")
+data class TgUser(val id: Long, val bot: Boolean, val contact: Boolean, val name: String = "", val phone: String = "")
 
 /** What Telegram says for all chats of one kind (private, group). */
 data class TgScope(val muteFor: Int = 0, val noMentions: Boolean = false)
@@ -59,16 +65,22 @@ fun tgUser(json: JSONObject) = TgUser(
     json.optJSONObject("type")?.optString("@type") == "userTypeBot",
     json.optBoolean("is_contact"),
     listOf(json.optString("first_name"), json.optString("last_name")).filter { it.isNotBlank() }.joinToString(" "),
+    json.optString("phone_number").filter { it.isDigit() }.let { if (it.isEmpty()) "" else "+$it" },
 )
 
 fun tgScope(json: JSONObject) = TgScope(json.optInt("mute_for"), json.optBoolean("disable_mention_notifications"))
 
 /** The order of the chat in the main list, 0 when [positions] has none. */
-fun mainOrder(positions: JSONArray?): Long {
+fun mainOrder(positions: JSONArray?): Long = listOrder(positions, "chatListMain")
+
+/** The order of the chat in the archive, 0 when [positions] has none. */
+fun archiveOrder(positions: JSONArray?): Long = listOrder(positions, "chatListArchive")
+
+private fun listOrder(positions: JSONArray?, list: String): Long {
     if (positions == null) return 0
     for (i in 0 until positions.length()) {
         val position = positions.optJSONObject(i) ?: continue
-        if (position.optJSONObject("list")?.optString("@type") == "chatListMain") return position.optLong("order")
+        if (position.optJSONObject("list")?.optString("@type") == list) return position.optLong("order")
     }
     return 0
 }
@@ -90,10 +102,12 @@ fun tgChat(json: JSONObject): TgChat {
         peer = peer,
         title = json.optString("title"),
         mainOrder = mainOrder(json.optJSONArray("positions")),
+        archiveOrder = archiveOrder(json.optJSONArray("positions")),
         unreadCount = json.optInt("unread_count"),
         markedUnread = json.optBoolean("is_marked_as_unread"),
         mentions = json.optInt("unread_mention_count"),
         lastRead = json.optLong("last_read_inbox_message_id"),
+        reactions = tgAvailableReactions(json.optJSONObject("available_reactions")),
     ).withSettings(settings).withLastMessage(json.optJSONObject("last_message"))
 }
 
@@ -108,11 +122,14 @@ fun TgChat.withSettings(settings: JSONObject) = copy(
 fun TgChat.withLastMessage(message: JSONObject?) = if (message == null) {
     copy(preview = "", lastMS = 0, lastOutgoing = false, lastID = 0)
 } else {
+    val outgoing = message.optBoolean("is_outgoing")
+    val at = message.optLong("date") * 1000
     copy(
         lastID = message.optLong("id"),
         preview = previewOf(message.optJSONObject("content")),
-        lastMS = message.optLong("date") * 1000,
-        lastOutgoing = message.optBoolean("is_outgoing"),
+        lastMS = at,
+        lastOutgoing = outgoing,
+        lastIncomingMS = if (outgoing) lastIncomingMS else maxOf(lastIncomingMS, at),
     )
 }
 
@@ -244,7 +261,73 @@ private fun extensionOf(mime: String) = when (mime.lowercase()) {
     else -> "bin"
 }
 
-fun tgMessage(message: JSONObject, senderName: String): Message = Message(
+/** The emoji a chat takes as reactions: null for all of them, empty for none. Custom ones cannot be offered. */
+fun tgAvailableReactions(available: JSONObject?): List<String>? {
+    if (available?.optString("@type") != "chatAvailableReactionsSome") return null
+    val list = available.optJSONArray("reactions") ?: return emptyList()
+    return (0 until list.length()).mapNotNull { list.optJSONObject(it) }
+        .filter { it.optString("@type") == "reactionTypeEmoji" }.map { it.optString("emoji") }
+}
+
+/** What stands for a reaction this app cannot draw: its count is still shown. */
+const val TG_PLACEHOLDER_REACTION = "\u25FB"
+
+/**
+ * The reactions to a message. [names] says who the users are; those it does not know are counted all the same.
+ * A custom or paid reaction is a plain placeholder with its count.
+ */
+fun tgReactions(message: JSONObject, names: (Long) -> String = { "" }): List<Reaction> {
+    val list = message.optJSONObject("interaction_info")?.optJSONArray("reactions") ?: return emptyList()
+    val found = LinkedHashMap<String, Reaction>()
+    for (i in 0 until list.length()) {
+        val reaction = list.optJSONObject(i) ?: continue
+        val type = reaction.optJSONObject("type")
+        val emoji = if (type?.optString("@type") == "reactionTypeEmoji") type.optString("emoji") else TG_PLACEHOLDER_REACTION
+        val who = reaction.optJSONArray("recent_sender_ids")?.let { ids ->
+            (0 until ids.length()).mapNotNull { ids.optJSONObject(it) }
+                .filter { it.optString("@type") == "messageSenderUser" }.map { names(it.optLong("user_id")) }
+        }.orEmpty().filter { it.isNotEmpty() }
+        val before = found[emoji]
+        found[emoji] = Reaction(
+            emoji,
+            (before?.count ?: 0) + reaction.optInt("total_count"),
+            (before?.mine ?: false) || reaction.optBoolean("is_chosen"),
+            (before?.names ?: emptyList()) + who,
+        )
+    }
+    return found.values.filter { it.count > 0 }
+}
+
+/** The message this one replies to in its own chat, or 0. */
+fun tgReplyTarget(message: JSONObject): Long {
+    val reply = message.optJSONObject("reply_to") ?: return 0
+    if (reply.optString("@type") != "messageReplyToMessage") return 0
+    val chat = reply.optLong("chat_id")
+    return if (chat == 0L || chat == message.optLong("chat_id")) reply.optLong("message_id") else 0
+}
+
+/** What can be done with a message now. [reactions] is the chat's ([TgChat.reactions]). */
+fun tgAllowed(message: JSONObject, reactions: List<String>?): Allowed {
+    val sent = tgStatus(message).let { it == "" || it == "sent" }
+    if (!sent) return Allowed()
+    val mine = message.optBoolean("is_outgoing")
+    val text = message.optJSONObject("content")?.optString("@type") == "messageText"
+    return Allowed(
+        react = reactions == null || reactions.isNotEmpty(),
+        reply = true,
+        edit = mine && text && message.optBoolean("can_be_edited"),
+        unsend = mine && message.optBoolean("can_be_deleted_for_all_users"),
+        emoji = reactions.orEmpty(),
+    )
+}
+
+fun tgMessage(
+    message: JSONObject,
+    senderName: String,
+    quote: Quote? = null,
+    reactions: List<String>? = null,
+    names: (Long) -> String = { "" },
+): Message = Message(
     id = tgMessageID(message.optLong("chat_id"), message.optLong("id")),
     senderName = senderName,
     body = tgBody(message.optJSONObject("content")),
@@ -252,4 +335,8 @@ fun tgMessage(message: JSONObject, senderName: String): Message = Message(
     timestampMS = message.optLong("date") * 1000,
     fromMe = message.optBoolean("is_outgoing"),
     media = tgMedia(message.optJSONObject("content")),
+    reactions = tgReactions(message, names),
+    replyTo = quote,
+    edited = message.optInt("edit_date") > 0,
+    actions = tgAllowed(message, reactions),
 )

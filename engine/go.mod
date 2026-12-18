@@ -14,6 +14,7 @@ require (
 	go.mau.fi/mautrix-whatsapp v0.2611.1-0.20261205114524-67df1c3a4cfe
 	go.mau.fi/util v0.11.2-0.20261208005826-acd4f4cf73e2
 	go.mau.fi/whatsmeow v0.0.0-20261208180039-2e604102efac
+	golang.org/x/crypto v0.60.0
 	google.golang.org/protobuf v1.36.12
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1
 	gopkg.in/yaml.v3 v3.0.1
@@ -66,7 +67,6 @@ require (
 	go.mau.fi/webp v0.3.0 // indirect
 	go.mau.fi/zeroconfig v0.2.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
-	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/exp v0.0.0-20261204235906-32bfc6760be1 // indirect
 	golang.org/x/image v0.48.0 // indirect
 	golang.org/x/mobile v0.0.0-20261202152028-1141fba19917 // indirect
@@ -74,7 +74,7 @@ require (
 	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
-	golang.org/x/text v0.44.0 // indirect
+	golang.org/x/text v0.44.0
 	golang.org/x/tools v0.53.1-0.20261126161324-9b1bd87ef490 // indirect
 	lukechampine.com/adiantum v1.1.1 // indirect
 )
