@@ -134,7 +134,7 @@ func TestExtrasSecondRestoreAddsNothing(t *testing.T) {
 	must(t, err)
 	_, err = g.restore(t, e, "correct horse", true)
 	must(t, err)
-	for table, want := range map[string]int{"um_reaction": 2, "um_pin": 2, "um_snooze": 2, "um_scheduled": 2, "um_person": 1} {
+	for table, want := range map[string]int{"um_reaction": 2, "um_pin_person": 1, "um_snooze_person": 1, "um_pin": 0, "um_snooze": 0, "um_scheduled": 2, "um_person": 1} {
 		if n := storetest.Count(t, g.st, table); n != want {
 			t.Errorf("%s has %d, want %d", table, n, want)
 		}
