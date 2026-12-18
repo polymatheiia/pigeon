@@ -287,6 +287,64 @@ class FakeTd(script: FakeTd.() -> Unit = {}) : TdTransport {
         for (type in listOf("viewMessages", "openChat", "closeChat")) on(type) { ok() }
     }
 
+    /** Makes the message actions of [scriptActions] fail with this TDLib message. */
+    @Volatile var actionError: String? = null
+
+    /**
+     * Message actions as TDLib does them: reactions, editing and deleting change the message in [history] and
+     * report it as an update; getMessageLocally answers from [history]. Reactions of the owner are [me]'s.
+     */
+    fun scriptActions(me: Long) {
+        fun find(request: JSONObject) = history[request.getLong("chat_id")].orEmpty().firstOrNull { it.getLong("id") == request.getLong("message_id") }
+        fun fail(): JSONObject? = actionError?.let { error(400, it) }
+        fun reacted(request: JSONObject, change: (MutableList<JSONObject>, String) -> Unit): JSONObject {
+            fail()?.let { return it }
+            val message = find(request) ?: return error(404, "Message not found")
+            val emoji = request.getJSONObject("reaction_type").getString("emoji")
+            val list = (message.optJSONObject("interaction_info")?.optJSONArray("reactions")?.let { all -> (0 until all.length()).map { all.getJSONObject(it) } } ?: emptyList()).toMutableList()
+            change(list, emoji)
+            val info = obj("messageInteractionInfo", "reactions" to org.json.JSONArray(list))
+            message.put("interaction_info", info)
+            update(obj("updateMessageInteractionInfo", "chat_id" to message.getLong("chat_id"), "message_id" to message.getLong("id"), "interaction_info" to info))
+            return ok()
+        }
+        on("getMessageLocally") { request -> find(request)?.let(::refreshed) ?: error(404, "Message not found") }
+        on("addMessageReaction") { request ->
+            reacted(request) { list, emoji ->
+                val existing = list.firstOrNull { it.getJSONObject("type").getString("emoji") == emoji }
+                if (existing != null) {
+                    existing.put("total_count", existing.getInt("total_count") + 1).put("is_chosen", true)
+                } else {
+                    list.add(reaction(emoji, 1, chosen = true, me))
+                }
+            }
+        }
+        on("removeMessageReaction") { request ->
+            reacted(request) { list, emoji ->
+                val existing = list.firstOrNull { it.getJSONObject("type").getString("emoji") == emoji } ?: return@reacted
+                if (existing.getInt("total_count") <= 1) list.remove(existing) else existing.put("total_count", existing.getInt("total_count") - 1).put("is_chosen", false)
+            }
+        }
+        on("editMessageText") { request ->
+            fail() ?: run {
+                val message = find(request) ?: return@run error(404, "Message not found")
+                message.put("content", contentOf(request.getJSONObject("input_message_content"))).put("edit_date", 1_700_002_000)
+                update(obj("updateMessageContent", "chat_id" to message.getLong("chat_id"), "message_id" to message.getLong("id"), "new_content" to message.getJSONObject("content")))
+                message
+            }
+        }
+        on("deleteMessages") { request ->
+            fail() ?: run {
+                val chat = request.getLong("chat_id")
+                val ids = request.getJSONArray("message_ids")
+                val gone = (0 until ids.length()).map { ids.getLong(it) }
+                history[chat] = history[chat].orEmpty().filter { it.getLong("id") !in gone }
+                update(obj("updateDeleteMessages", "chat_id" to chat, "message_ids" to org.json.JSONArray(gone), "is_permanent" to true, "from_cache" to false))
+                ok()
+            }
+        }
+    }
+
     private val nextFile = AtomicInteger(700)
 
     /** The content a sent input message becomes, with a file of its own. */
@@ -524,6 +582,15 @@ class FakeTd(script: FakeTd.() -> Unit = {}) : TdTransport {
                 "animation" to obj("animation", "duration" to seconds, "width" to 320, "height" to 240, "file_name" to "funny.mp4", "mime_type" to "video/mp4", "animation" to file),
                 "caption" to caption(caption),
             )
+
+        /** A reaction to a message as TDLib reports it: [senders] are the users who reacted, the newest first. */
+        fun reaction(emoji: String, total: Int, chosen: Boolean, vararg senders: Long) = obj(
+            "messageReaction",
+            "type" to obj("reactionTypeEmoji", "emoji" to emoji),
+            "total_count" to total,
+            "is_chosen" to chosen,
+            "recent_sender_ids" to org.json.JSONArray(senders.map { obj("messageSenderUser", "user_id" to it) }),
+        )
 
         fun textContent(text: String) = obj("messageText", "text" to obj("formattedText", "text" to text, "entities" to emptyList<Any>()))
 

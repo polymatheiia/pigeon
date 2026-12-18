@@ -152,6 +152,133 @@ class FakeEngineApi : EngineApi {
         emit("message", chatID, id)
     }
 
+    // Message actions.
+
+    val reacted = mutableListOf<Pair<String, String>>()
+    val unreacted = mutableListOf<Pair<String, String>>()
+    val replied = mutableListOf<Pair<String, String>>()
+    val edited = mutableListOf<Pair<String, String>>()
+    val unsentIDs = mutableListOf<String>()
+
+    /** Makes the next actions fail with this message. */
+    var actionFailure: String? = null
+
+    /** While set, an action waits for it to open: the screen shows it pending meanwhile. */
+    var actionGate: CountDownLatch? = null
+
+    /** What a message allows, where a test says so; otherwise what Messenger would: see [allowedFor]. */
+    private val allowances = mutableMapOf<String, JSONObject>()
+
+    @Synchronized
+    fun allow(id: String, react: Boolean = true, reply: Boolean = true, edit: Boolean = false, unsend: Boolean = false, emoji: List<String> = emptyList()) {
+        allowances[id] = JSONObject().put("react", react).put("reply", reply).put("edit", edit).put("unsend", unsend)
+            .put("emoji", JSONArray(emoji))
+    }
+
+    private fun allowedFor(message: JSONObject): JSONObject = allowances[message.getString("id")] ?: run {
+        val own = message.getBoolean("fromMe")
+        val gone = message.optBoolean("unsent") || (own && message.getString("status") != "sent")
+        JSONObject().put("react", !gone).put("reply", !gone).put("edit", own && !gone && !message.has("media"))
+            .put("unsend", own && !gone)
+    }
+
+    private fun act(what: String) {
+        checkNotHalted()
+        actionGate?.let { check(it.await(10, TimeUnit.SECONDS)) { "the action was never released" } }
+        actionFailure?.let { error(it) }
+    }
+
+    private fun find(messageID: String): Pair<String, JSONObject> = synchronized(this) {
+        val (chatID, list) = stored.entries.first { (_, list) -> list.any { it.getString("id") == messageID } }
+        chatID to list.first { it.getString("id") == messageID }
+    }
+
+    private fun setReaction(message: JSONObject, emoji: String, name: String, mine: Boolean, add: Boolean) {
+        val all = message.optJSONArray("reactions") ?: JSONArray()
+        val kept = (0 until all.length()).map { all.getJSONObject(it) }.toMutableList()
+        if (mine) kept.removeAll { it.getBoolean("mine") }
+        val existing = kept.firstOrNull { it.getString("emoji") == emoji }
+        if (add) {
+            if (existing != null) {
+                existing.put("count", existing.getInt("count") + 1).put("mine", existing.getBoolean("mine") || mine)
+            } else {
+                kept.add(JSONObject().put("emoji", emoji).put("count", 1).put("mine", mine).put("names", JSONArray(listOfNotNull(name.ifEmpty { null }))))
+            }
+        } else {
+            kept.removeAll { it.getString("emoji") == emoji }
+        }
+        message.put("reactions", JSONArray(kept))
+    }
+
+    override fun react(messageID: String, emoji: String) {
+        act("react")
+        val (chatID, message) = find(messageID)
+        synchronized(this) {
+            reacted.add(messageID to emoji)
+            setReaction(message, emoji, "", mine = true, add = true)
+        }
+        emit("reaction", chatID, messageID)
+    }
+
+    override fun unreact(messageID: String, emoji: String) {
+        act("unreact")
+        val (chatID, message) = find(messageID)
+        synchronized(this) {
+            unreacted.add(messageID to emoji)
+            setReaction(message, emoji, "", mine = true, add = false)
+        }
+        emit("reaction", chatID, messageID)
+    }
+
+    /** Someone else reacting, as the engine reports it. */
+    fun deliverReaction(chatID: String, messageID: String, emoji: String, name: String = "Bob", notify: Boolean = true) {
+        synchronized(this) { setReaction(find(messageID).second, emoji, name, mine = false, add = true) }
+        emit("reaction", chatID, messageID, notify, emoji = emoji, name = name)
+    }
+
+    /** Someone taking their reaction back. */
+    fun removeReaction(chatID: String, messageID: String, emoji: String) {
+        synchronized(this) { setReaction(find(messageID).second, emoji, "", mine = false, add = false) }
+        emit("reaction", chatID, messageID)
+    }
+
+    override fun reply(messageID: String, text: String): String {
+        act("reply")
+        val (chatID, original) = find(messageID)
+        val id = synchronized(this) {
+            replied.add(messageID to text)
+            val id = "reply-${replied.size}"
+            add(chatID, id, text, System.currentTimeMillis(), fromMe = true, status = "sent")
+            stored.getValue(chatID).first { it.getString("id") == id }.put(
+                "replyTo",
+                JSONObject().put("messageID", messageID).put("senderName", original.getString("senderName")).put("body", original.getString("body")),
+            )
+            id
+        }
+        emit("message", chatID, id)
+        return id
+    }
+
+    override fun edit(messageID: String, text: String) {
+        act("edit")
+        val (chatID, message) = find(messageID)
+        synchronized(this) {
+            edited.add(messageID to text)
+            message.put("body", text).put("edited", true)
+        }
+        emit("message", chatID, messageID)
+    }
+
+    override fun unsend(messageID: String) {
+        act("unsend")
+        val (chatID, message) = find(messageID)
+        synchronized(this) {
+            unsentIDs.add(messageID)
+            message.put("body", "").put("unsent", true).remove("reactions")
+        }
+        emit("message", chatID, messageID)
+    }
+
     /** The network's answer to a send. */
     fun sendStatus(chatID: String, messageID: String) = emit("send_status", chatID, messageID)
 
@@ -183,9 +310,12 @@ class FakeEngineApi : EngineApi {
         messageID: String = "",
         notify: Boolean = false,
         status: String = "",
+        emoji: String = "",
+        name: String = "",
     ) = listener(
         JSONObject().put("type", type).put("chatID", chatID)
             .put("messageID", messageID).put("notify", notify).put("status", status)
+            .put("emoji", emoji).put("name", name)
             .apply { if (network.isNotEmpty()) put("network", network) }.toString(),
     )
 
@@ -266,7 +396,8 @@ class FakeEngineApi : EngineApi {
                 beforeMS <= 0 || it.getLong("timestampMS") < beforeMS ||
                     (it.getLong("timestampMS") == beforeMS && beforeID.isNotEmpty() && it.getString("id") < beforeID)
             }
-            .takeLast(2),
+            .takeLast(2)
+            .map { JSONObject(it.toString()).put("actions", allowedFor(it)) },
     ).toString()
 
     override fun send(chatID: String, text: String): String {

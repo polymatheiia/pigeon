@@ -71,6 +71,29 @@ data class Media(
 /** Someone a search found. */
 data class Person(val id: String, val name: String)
 
+/** The people who reacted to a message with one emoji. [names] may be shorter than [count]. */
+data class Reaction(val emoji: String, val count: Int, val mine: Boolean, val names: List<String> = emptyList())
+
+/** What a reply points at. The text is the original's text now, never a copy. */
+data class Quote(
+    val messageID: String,
+    val senderName: String = "",
+    val body: String = "",
+    /** The original was taken back. */
+    val unsent: Boolean = false,
+    /** The original is not on this phone. */
+    val missing: Boolean = false,
+)
+
+/** What the network allows on a message now. [emoji] are the only reactions the chat takes; empty means any. */
+data class Allowed(
+    val react: Boolean = false,
+    val reply: Boolean = false,
+    val edit: Boolean = false,
+    val unsend: Boolean = false,
+    val emoji: List<String> = emptyList(),
+)
+
 data class Message(
     val id: String,
     val senderName: String,
@@ -79,6 +102,12 @@ data class Message(
     val timestampMS: Long,
     val fromMe: Boolean,
     val media: Media? = null,
+    val reactions: List<Reaction> = emptyList(),
+    val replyTo: Quote? = null,
+    val edited: Boolean = false,
+    /** The text is gone and only a line says so. */
+    val unsent: Boolean = false,
+    val actions: Allowed = Allowed(),
     /** The chat it is in, set in a person's merged thread. */
     val chat: ChatKey? = null,
 )
@@ -182,8 +211,36 @@ fun parseMessages(json: String): List<Message> = JSONArray(json).objects {
         it.getLong("timestampMS"),
         it.getBoolean("fromMe"),
         it.optJSONObject("media")?.let(::parseMedia),
+        it.optJSONArray("reactions")?.objects(::parseReaction).orEmpty(),
+        it.optJSONObject("replyTo")?.let(::parseQuote),
+        it.optBoolean("edited"),
+        it.optBoolean("unsent"),
+        it.optJSONObject("actions")?.let(::parseAllowed) ?: Allowed(),
     )
 }
+
+private fun parseReaction(reaction: JSONObject) = Reaction(
+    reaction.getString("emoji"),
+    reaction.getInt("count"),
+    reaction.optBoolean("mine"),
+    reaction.optJSONArray("names")?.let { names -> names.map { names.getString(it) } }.orEmpty(),
+)
+
+private fun parseQuote(quote: JSONObject) = Quote(
+    quote.getString("messageID"),
+    quote.optString("senderName"),
+    quote.optString("body"),
+    quote.optBoolean("unsent"),
+    quote.optBoolean("missing"),
+)
+
+private fun parseAllowed(actions: JSONObject) = Allowed(
+    actions.optBoolean("react"),
+    actions.optBoolean("reply"),
+    actions.optBoolean("edit"),
+    actions.optBoolean("unsend"),
+    actions.optJSONArray("emoji")?.let { emoji -> emoji.map { emoji.getString(it) } }.orEmpty(),
+)
 
 /** A kind this app does not know is a file: it can still be opened. */
 private fun parseMedia(media: JSONObject) = Media(

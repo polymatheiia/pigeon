@@ -1,4 +1,4 @@
--- v0 -> v7: Latest schema
+-- v0 -> v8: Latest schema
 
 CREATE TABLE um_chat (
 	id               TEXT    PRIMARY KEY,
@@ -20,7 +20,11 @@ CREATE TABLE um_message (
 	body         TEXT    NOT NULL,
 	status       TEXT    NOT NULL,
 	timestamp_ms BIGINT  NOT NULL,
-	from_me      BOOLEAN NOT NULL
+	from_me      BOOLEAN NOT NULL,
+	reply_to     TEXT    NOT NULL DEFAULT '',
+	reply_gone   BOOLEAN NOT NULL DEFAULT false,
+	edited       BOOLEAN NOT NULL DEFAULT false,
+	unsent       BOOLEAN NOT NULL DEFAULT false
 );
 
 CREATE INDEX um_message_chat_idx ON um_message (chat_id, timestamp_ms);
@@ -67,3 +71,15 @@ CREATE TABLE um_picture (
 	used_ms    BIGINT NOT NULL,
 	fetched_ms BIGINT NOT NULL
 );
+
+CREATE TABLE um_reaction (
+	event_id     TEXT    PRIMARY KEY,
+	message_id   TEXT    NOT NULL,
+	chat_id      TEXT    NOT NULL,
+	sender_id    TEXT    NOT NULL,
+	sender_name  TEXT    NOT NULL,
+	emoji        TEXT    NOT NULL,
+	from_me      BOOLEAN NOT NULL,
+	timestamp_ms BIGINT  NOT NULL
+);
+CREATE INDEX um_reaction_message_idx ON um_reaction (message_id);
