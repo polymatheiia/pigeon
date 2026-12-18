@@ -1,4 +1,4 @@
--- v0 -> v11: Latest schema
+-- v0 -> v12: Latest schema
 
 CREATE TABLE um_chat (
 	id               TEXT    PRIMARY KEY,
@@ -30,6 +30,7 @@ CREATE TABLE um_message (
 );
 
 CREATE INDEX um_message_chat_idx ON um_message (chat_id, timestamp_ms);
+CREATE INDEX um_message_reply_idx ON um_message (reply_to);
 
 CREATE TABLE um_media (
 	message_id  TEXT   PRIMARY KEY,
@@ -86,6 +87,7 @@ CREATE TABLE um_reaction (
 	timestamp_ms BIGINT  NOT NULL
 );
 CREATE INDEX um_reaction_message_idx ON um_reaction (message_id);
+CREATE INDEX um_reaction_chat_idx ON um_reaction (chat_id);
 CREATE TABLE um_pin (
 	network TEXT NOT NULL,
 	chat_id TEXT NOT NULL,

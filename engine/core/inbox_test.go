@@ -213,6 +213,7 @@ func TestARequestStoredBeforeTheUpgradeStaysARequest(t *testing.T) {
 		"DROP TABLE um_person",
 		"DROP TABLE um_media",
 		"DROP TABLE um_reaction",
+		"DROP INDEX um_message_reply_idx",
 		"ALTER TABLE um_message DROP COLUMN reply_to",
 		"ALTER TABLE um_message DROP COLUMN reply_gone",
 		"ALTER TABLE um_message DROP COLUMN edited",
