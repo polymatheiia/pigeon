@@ -122,3 +122,36 @@ func (s *Session) SetPersonName(personID int64, name string) error {
 func (s *Session) SetPersonPicture(personID int64, network, chatID string) error {
 	return s.engine.SetPersonPicture(context.Background(), personID, store.ChatRef{Network: network, ChatID: chatID})
 }
+
+// NetworkChanged tells the engine what a network's chats are now: a JSON array of
+// chats as for People, "" for none. It replaces what was told of that network and
+// gives each one-to-one chat it did not know a person. Messenger's are not told.
+func (s *Session) NetworkChanged(network, chats string) error {
+	members, err := parseMembers(chats)
+	if err != nil {
+		return err
+	}
+	return s.engine.Registry().NetworkChanged(context.Background(), network, members)
+}
+
+// PeopleKnown is People from the chats the networks last told of.
+func (s *Session) PeopleKnown() (string, error) {
+	rows, err := s.engine.Registry().Rows(context.Background())
+	for i := range rows {
+		rows[i].Members = list(rows[i].Members)
+	}
+	return listJSON(rows, err)
+}
+
+// SuggestionsKnown is Suggestions from the chats the networks last told of.
+func (s *Session) SuggestionsKnown() (string, error) {
+	got, err := s.engine.Registry().Suggestions(context.Background())
+	return listJSON(got, err)
+}
+
+// ReplyTargetsKnown is ReplyTargets from the chats the networks last told of.
+func (s *Session) ReplyTargetsKnown(personID int64) (string, error) {
+	targets, err := s.engine.Registry().ReplyTargets(context.Background(), personID)
+	targets.Choices = list(targets.Choices)
+	return toJSON(targets, err)
+}

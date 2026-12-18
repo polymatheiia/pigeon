@@ -169,3 +169,43 @@ func TestPersonNameAndPictureThroughSession(t *testing.T) {
 	require.Equal(t, chats[0].ID, rows[0].Picture.ChatID)
 	require.NoError(t, s.SetPersonPicture(person, "", ""))
 }
+
+func TestTheAppToldOfNetworksIsRememberedAndNeedsNoChatListPerCall(t *testing.T) {
+	s, net, _ := openFake(t)
+	require.NoError(t, net.AddLogin(t.Context()))
+	net.AddChat("anna", fakenet.ChatSpec{Direct: true})
+	net.Deliver("anna", "m1", "them", "hi")
+	var chats []struct{ ID, Name string }
+	require.NoError(t, json.Unmarshal([]byte(must(t, s.Chats)), &chats))
+
+	require.NoError(t, s.NetworkChanged("telegram", `[{"chatID":"t1","name":"`+chats[0].Name+`","preview":"tg","lastActivityMS":4102444800000,"lastIncomingMS":4102444800000}]`))
+	require.NoError(t, s.NetworkChanged("whatsapp1", `[{"chatID":"w1","name":"Bob","lastActivityMS":4102444700000}]`))
+
+	payload, err := s.PeopleKnown()
+	rows := decode[[]struct {
+		PersonID int64
+		Preview  string
+		Members  []object
+	}](t, payload, err)
+	require.Len(t, rows, 3)
+	require.Equal(t, "tg", rows[0].Preview)
+	require.NotZero(t, rows[0].PersonID, "told chats are linked")
+
+	payload, err = s.SuggestionsKnown()
+	require.NoError(t, err)
+	require.Contains(t, payload, `"reason":"name"`)
+
+	payload, err = s.ReplyTargetsKnown(rows[0].PersonID)
+	require.NoError(t, err)
+	require.Contains(t, payload, `"default":{"network":"telegram","chatID":"t1"}`)
+
+	require.Error(t, s.NetworkChanged("telegram", "not json"))
+	require.NoError(t, s.NetworkChanged("telegram", ""))
+	payload, err = s.PeopleKnown()
+	rows = decode[[]struct {
+		PersonID int64
+		Preview  string
+		Members  []object
+	}](t, payload, err)
+	require.Len(t, rows, 2, "an empty list takes the network's chats away")
+}
