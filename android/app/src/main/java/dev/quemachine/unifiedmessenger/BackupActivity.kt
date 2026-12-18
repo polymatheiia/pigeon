@@ -194,6 +194,9 @@ class BackupActivity : Activity() {
         e.message?.startsWith("folder is not a backup folder") == true ->
             "That folder has other files in it. Choose an empty folder or a backup folder."
         e.message?.startsWith("folder has no backup") == true -> "There is no backup in that folder."
+        // A restore that stopped halfway: the engine's counts, without its cause.
+        e.message?.startsWith("restored ") == true && e.message?.contains(" months (") == true ->
+            "${e.message!!.substringBefore("; run it again")}. Run the restore again to finish."
         else -> "It did not work (${e.javaClass.simpleName})."
     }
 

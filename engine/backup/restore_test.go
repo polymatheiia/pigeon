@@ -5,10 +5,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"unifiedmessenger/engine/store"
+	"unifiedmessenger/engine/store/storetest"
 )
 
 // source makes a backup of a small store and returns the env that made it.
@@ -26,13 +28,7 @@ func source(t *testing.T) *env {
 	_, err = e.st.LinkChat(ctx, "telegram", "tg9", false)
 	must(t, err)
 	// the owner put the telegram chat and Anna on one person
-	var anna, tg int64
-	must(t, e.st.DB().QueryRow(ctx, "SELECT person_id FROM um_person_chat WHERE chat_id = 'c1'").Scan(&anna))
-	must(t, e.st.DB().QueryRow(ctx, "SELECT person_id FROM um_person_chat WHERE chat_id = 'tg9'").Scan(&tg))
-	_, err = e.st.DB().Exec(ctx, "UPDATE um_person_chat SET person_id = $1 WHERE chat_id = 'tg9'", anna)
-	must(t, err)
-	_, err = e.st.DB().Exec(ctx, "DELETE FROM um_person WHERE id = $1", tg)
-	must(t, err)
+	must(t, e.st.MergePersons(ctx, mustPerson(t, e.st, store.NetworkMessenger, "c1"), mustPerson(t, e.st, "telegram", "tg9")))
 	e.run(map[string]string{"pins": `["c1"]`})
 	return e
 }
@@ -101,9 +97,7 @@ func TestSecondRestoreAddsNothing(t *testing.T) {
 	if res.Chats+res.Messages+res.Files != 0 {
 		t.Fatalf("%+v", res)
 	}
-	var persons int
-	must(t, g.st.DB().QueryRow(ctx, "SELECT COUNT(*) FROM um_person").Scan(&persons))
-	if persons != 1 {
+	if persons := storetest.Count(t, g.st, "um_person"); persons != 1 {
 		t.Fatalf("%d persons", persons)
 	}
 }
@@ -135,16 +129,12 @@ func TestRestoreNeedsConfirmAndKeepsLiveData(t *testing.T) {
 func TestRestoreLeavesLoginsAlone(t *testing.T) {
 	e := source(t)
 	g := newTarget(t)
-	_, err := g.st.DB().Exec(ctx, "CREATE TABLE login (secret TEXT)")
+	storetest.Exec(t, g.st, "CREATE TABLE login (secret TEXT)")
+	storetest.Exec(t, g.st, "INSERT INTO login VALUES ('LIVE-SESSION')")
+	_, err := g.restore(t, e, "correct horse", false)
 	must(t, err)
-	_, err = g.st.DB().Exec(ctx, "INSERT INTO login VALUES ('LIVE-SESSION')")
-	must(t, err)
-	_, err = g.restore(t, e, "correct horse", false)
-	must(t, err)
-	var s string
-	var n int
-	must(t, g.st.DB().QueryRow(ctx, "SELECT secret FROM login").Scan(&s))
-	must(t, g.st.DB().QueryRow(ctx, "SELECT COUNT(*) FROM login").Scan(&n))
+	s := storetest.String(t, g.st, "SELECT secret FROM login")
+	n := storetest.Count(t, g.st, "login")
 	if s != "LIVE-SESSION" || n != 1 {
 		t.Fatal("the login changed")
 	}
@@ -157,9 +147,7 @@ func TestWrongPassphraseRestoresNothing(t *testing.T) {
 	if !errors.Is(err, ErrWrongPassphrase) {
 		t.Fatalf("err %v", err)
 	}
-	var n int
-	must(t, g.st.DB().QueryRow(ctx, "SELECT COUNT(*) FROM um_chat").Scan(&n))
-	if n != 0 {
+	if n := storetest.Count(t, g.st, "um_chat"); n != 0 {
 		t.Fatal("a chat was restored")
 	}
 	if entries, _ := os.ReadDir(g.media); len(entries) != 0 {
@@ -240,9 +228,7 @@ func TestNothingRestoredIsPending(t *testing.T) {
 	g := newTarget(t)
 	_, err := g.restore(t, e, "correct horse", false)
 	must(t, err)
-	var n int
-	must(t, g.st.DB().QueryRow(ctx, "SELECT COUNT(*) FROM um_message WHERE status IN ('pending', 'failed', 'unknown')").Scan(&n))
-	if n != 0 {
+	if n := storetest.Count(t, g.st, "um_message WHERE status IN ('pending', 'failed', 'unknown')"); n != 0 {
 		t.Fatal("a restored message could be sent")
 	}
 }
@@ -322,19 +308,10 @@ func (e *env) now() time.Time { return e.clock }
 func TestFailedRestoreKeepsTheFilesOfMessagesItWouldHaveUnsent(t *testing.T) {
 	e := newEnv(t)
 	e.chat("c1", "Anna")
-	e.chat("c2", "Anna too")
 	e.msg("m1", "c1", "hello", dec2026)
 	e.file("m2", "c1", "PHOTO-CONTENT", dec2026+1)
-	// One person with two chats, so that the restore has a link to make after the messages.
-	_, err := e.st.LinkChat(ctx, "messenger", "c1", false)
-	must(t, err)
-	_, err = e.st.LinkChat(ctx, "messenger", "c2", false)
-	must(t, err)
-	var anna int64
-	must(t, e.st.DB().QueryRow(ctx, "SELECT person_id FROM um_person_chat WHERE chat_id = 'c1'").Scan(&anna))
-	_, err = e.st.DB().Exec(ctx, "UPDATE um_person_chat SET person_id = $1 WHERE chat_id = 'c2'", anna)
-	must(t, err)
-	_, err = e.st.DB().Exec(ctx, "DELETE FROM um_person WHERE id <> $1", anna)
+	e.msg("m3", "c1", "after the photo", dec2026+2)
+	_, err := e.st.SetReaction(ctx, store.Reaction{EventID: "r1", MessageID: "m3", SenderID: "anna", Emoji: "x", TimestampMS: dec2026 + 3})
 	must(t, err)
 	_, _, err = e.st.MarkUnsent(ctx, "m2")
 	must(t, err)
@@ -347,9 +324,8 @@ func TestFailedRestoreKeepsTheFilesOfMessagesItWouldHaveUnsent(t *testing.T) {
 	_, err = g.st.UpsertMessage(ctx, store.Message{ID: "m2", ChatID: "c1", Status: "sent", TimestampMS: dec2026 + 1,
 		Media: &store.Media{Kind: "photo", Name: "pic.jpg", MIME: "image/jpeg", Size: 13, Path: live}})
 	must(t, err)
-	// The restore fails when it makes the person, after it has unsent the message.
-	_, err = g.st.DB().Exec(ctx, "CREATE TRIGGER no_person BEFORE INSERT ON um_person BEGIN SELECT RAISE(ABORT, 'no'); END")
-	must(t, err)
+	// The restore fails on the reaction of m3, after it has unsent m2 in the same piece.
+	storetest.FailInserts(t, g.st, "um_reaction")
 
 	_, err = g.restore(t, e, "correct horse", true)
 	if err == nil {
@@ -360,6 +336,55 @@ func TestFailedRestoreKeepsTheFilesOfMessagesItWouldHaveUnsent(t *testing.T) {
 	}
 	if _, err := os.Stat(live); err != nil {
 		t.Fatalf("a failed restore took the file of a message that is still there: %v", err)
+	}
+}
+
+func TestARestoreThatStopsBetweenPiecesIsFinishedByTheNext(t *testing.T) {
+	e := newEnv(t)
+	e.chat("c1", "Anna")
+	e.msg("m1", "c1", "december", dec2026)
+	e.msg("m2", "c1", "january", jan2026)
+	_, err := e.st.SetReaction(ctx, store.Reaction{EventID: "r1", MessageID: "m2", SenderID: "anna", Emoji: "x", TimestampMS: jan2026 + 1})
+	must(t, err)
+	e.run(nil)
+
+	g := newTarget(t)
+	storetest.FailInserts(t, g.st, "um_reaction") // the January piece fails, after December is in
+	res, err := g.restore(t, e, "correct horse", false)
+	if err == nil {
+		t.Fatal("the restore was meant to fail")
+	}
+	if res.Messages != 1 {
+		t.Fatalf("the finished piece is not counted: %+v", res)
+	}
+	var stopped *StoppedError
+	if !errors.As(err, &stopped) || stopped.Months != 1 || stopped.OfMonths != 2 || stopped.Messages != 1 {
+		t.Fatalf("the error does not carry the counts: %v", err)
+	}
+	if !strings.Contains(err.Error(), "restored 1 of 2 months") || !strings.Contains(err.Error(), "run it again") {
+		t.Fatalf("the message does not say how far it got: %v", err)
+	}
+	if m, _, _ := g.st.Message(ctx, "m1"); m.Body != "december" {
+		t.Fatal("the first piece was lost with the second")
+	}
+	if m, _, _ := g.st.Message(ctx, "m2"); m.ID != "" {
+		t.Fatal("half of a piece was kept")
+	}
+	storetest.AllowInserts(t, g.st, "um_reaction")
+
+	res, err = g.restore(t, e, "correct horse", true)
+	must(t, err)
+	if res.Messages != 1 || res.Chats != 0 {
+		t.Fatalf("the rerun added %+v", res)
+	}
+	chat, _, _ := g.st.Chat(ctx, "c1")
+	if chat.Preview != "january" || chat.LastActivityMS != jan2026 {
+		t.Fatalf("%+v", chat)
+	}
+	res, err = g.restore(t, e, "correct horse", true)
+	must(t, err)
+	if res.Messages+res.Chats+res.Files != 0 {
+		t.Fatalf("a third restore added %+v", res)
 	}
 }
 

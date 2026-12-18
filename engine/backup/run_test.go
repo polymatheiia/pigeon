@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"unifiedmessenger/engine/store"
+	"unifiedmessenger/engine/store/storetest"
 )
 
 type env struct {
@@ -117,10 +118,8 @@ func TestRunWritesNothingReadable(t *testing.T) {
 	e.msg("m1", "chat-id-777", "the secret plan", dec2026)
 	e.file("m2", "chat-id-777", "PHOTO-BYTES-UNIQUE", dec2026+1)
 	// A login the bridge keeps in the same database must stay out.
-	_, err := e.st.DB().Exec(ctx, "CREATE TABLE login (secret TEXT)")
-	must(t, err)
-	_, err = e.st.DB().Exec(ctx, "INSERT INTO login VALUES ('SESSION-TOKEN-xyz')")
-	must(t, err)
+	storetest.Exec(t, e.st, "CREATE TABLE login (secret TEXT)")
+	storetest.Exec(t, e.st, "INSERT INTO login VALUES ('SESSION-TOKEN-xyz')")
 	e.run(map[string]string{"theme": "dark-setting"})
 	all := e.allBytes()
 	for _, word := range []string{"secret plan", "Anna", "Kowalska", "PHOTO-BYTES", "pic.jpg", "SESSION-TOKEN", "dark-setting",
@@ -256,10 +255,8 @@ func TestContentTheStoreLacksStays(t *testing.T) {
 	e.run(nil)
 	// The cache evicted the file, and a new install of the store lacks the old message.
 	must(t, os.Remove(path))
-	_, err := e.st.DB().Exec(ctx, "DELETE FROM um_backup_tomb")
-	must(t, err)
-	_, err = e.st.DB().Exec(ctx, "UPDATE um_media SET path = ''")
-	must(t, err)
+	must(t, e.st.ClearTombstones(ctx, 1<<30))
+	storetest.Exec(t, e.st, "UPDATE um_media SET path = ''")
 	e.msg("m3", "c1", "newer", dec2026+2)
 	e.run(nil)
 	p, _ := e.readMonth("c1", dec2026)
@@ -278,7 +275,7 @@ func TestContentTheStoreLacksStays(t *testing.T) {
 	// And a store that has none of them leaves everything alone.
 	other := newStore(t)
 	before := e.files()
-	_, err = run(ctx, other, e.folder, e.master, nil, e.tmp, "", time.Now)
+	_, err := run(ctx, other, e.folder, e.master, nil, e.tmp, "", time.Now)
 	must(t, err)
 	if fmt.Sprint(before) != fmt.Sprint(e.files()) {
 		t.Fatal("an empty install changed the folder")

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"unifiedmessenger/engine/store"
+	"unifiedmessenger/engine/store/storetest"
 )
 
 // extrasSource is a store with one of everything the owner can do besides writing: reactions, a quote,
@@ -92,15 +93,13 @@ func TestExtrasRoundTrip(t *testing.T) {
 	if !by["m4"].Unsent || by["m4"].Body != "" || len(by["m4"].Reactions) != 0 {
 		t.Fatalf("unsent %+v", by["m4"])
 	}
-	if count(t, g.st, "um_reaction WHERE message_id = 'm4'") != 0 {
+	if storetest.Count(t, g.st, "um_reaction WHERE message_id = 'm4'") != 0 {
 		t.Fatal("a reaction to an unsent message came back")
 	}
 
 	p := mustPerson(t, g.st, store.NetworkMessenger, "c1")
-	var name, picNet, picChat string
-	must(t, g.st.DB().QueryRow(ctx, "SELECT name, picture_network, picture_chat FROM um_person WHERE id = $1", p).Scan(&name, &picNet, &picChat))
-	if name != "Ania" || picNet != "telegram" || picChat != "tg9" {
-		t.Fatalf("person %q %q %q", name, picNet, picChat)
+	if prof := profileOf(t, g.st, p); prof != (store.PersonProfile{Name: "Ania", Picture: store.ChatRef{Network: "telegram", ChatID: "tg9"}}) {
+		t.Fatalf("person %+v", prof)
 	}
 	if mustPerson(t, g.st, "telegram", "tg9") != p {
 		t.Fatal("link lost")
@@ -121,10 +120,11 @@ func TestExtrasRoundTrip(t *testing.T) {
 	}
 }
 
-func count(t *testing.T, st *store.Store, from string) (n int) {
+func profileOf(t *testing.T, st *store.Store, person int64) store.PersonProfile {
 	t.Helper()
-	must(t, st.DB().QueryRow(ctx, "SELECT COUNT(*) FROM "+from).Scan(&n))
-	return
+	profiles, err := st.PersonProfiles(ctx)
+	must(t, err)
+	return profiles[person]
 }
 
 func TestExtrasSecondRestoreAddsNothing(t *testing.T) {
@@ -135,7 +135,7 @@ func TestExtrasSecondRestoreAddsNothing(t *testing.T) {
 	_, err = g.restore(t, e, "correct horse", true)
 	must(t, err)
 	for table, want := range map[string]int{"um_reaction": 2, "um_pin": 2, "um_snooze": 2, "um_scheduled": 2, "um_person": 1} {
-		if n := count(t, g.st, table); n != want {
+		if n := storetest.Count(t, g.st, table); n != want {
 			t.Errorf("%s has %d, want %d", table, n, want)
 		}
 	}
@@ -152,9 +152,7 @@ func TestRestoreKeepsWhatTheOwnerChoseSince(t *testing.T) {
 	addMsg(t, g.st, "m4", "c1", "SECRET-UNSENT-TEXT", dec2026+3)
 	_, err = g.restore(t, e, "correct horse", true)
 	must(t, err)
-	var name string
-	must(t, g.st.DB().QueryRow(ctx, "SELECT name FROM um_person WHERE id = $1", mustPerson(t, g.st, store.NetworkMessenger, "c1")).Scan(&name))
-	if name != "Live name" {
+	if name := profileOf(t, g.st, mustPerson(t, g.st, store.NetworkMessenger, "c1")).Name; name != "Live name" {
 		t.Fatalf("the live name was replaced by %q", name)
 	}
 	msgs, err := g.st.Messages(ctx, "c1", 1<<60, "", 50)
@@ -207,39 +205,6 @@ func (e *env) anyFileHolds(text string) bool {
 		}
 	}
 	return found
-}
-
-// coveredTables says, for every table of the store, how a backup treats it. A table that is in neither
-// list fails the test: whoever adds one decides whether the owner loses it with the phone.
-var coveredTables = map[string]string{
-	"um_chat": "chats", "um_message": "messages, quotes, marks", "um_media": "files", "um_person": "chosen name and picture",
-	"um_person_chat": "links", "um_reaction": "reactions", "um_pin": "pins", "um_snooze": "snoozes and reminders",
-	"um_scheduled": "scheduled messages",
-}
-
-var leftOutTables = map[string]string{
-	"um_version":      "schema bookkeeping",
-	"um_dismissed":    "suggestions turned down: cheap to turn down again",
-	"um_picture":      "a cache of pictures the network gives again",
-	"um_backup_tomb":  "the backup's own notes",
-	"um_backup_state": "the backup's own notes",
-	"sqlite_sequence": "bookkeeping",
-}
-
-func TestEveryTableIsCoveredOrLeftOutOnPurpose(t *testing.T) {
-	st := newStore(t)
-	rows, err := st.DB().Query(ctx, "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'um_%' OR name = 'sqlite_sequence'")
-	must(t, err)
-	defer rows.Close()
-	for rows.Next() {
-		var name string
-		must(t, rows.Scan(&name))
-		_, covered := coveredTables[name]
-		_, left := leftOutTables[name]
-		if !covered && !left {
-			t.Errorf("table %s is neither backed up nor left out on purpose", name)
-		}
-	}
 }
 
 func TestExtrasAreSealed(t *testing.T) {

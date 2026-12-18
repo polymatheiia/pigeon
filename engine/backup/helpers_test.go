@@ -29,7 +29,7 @@ func newStore(t *testing.T) *store.Store {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = Install(ctx, st); err != nil {
+	if err = st.EnableTombstones(ctx); err != nil {
 		t.Fatal(err)
 	}
 	return st
@@ -40,4 +40,10 @@ func must(t *testing.T, err error) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+func addMsg(t *testing.T, st *store.Store, id, chat, body string, ts int64) {
+	t.Helper()
+	_, err := st.UpsertMessage(ctx, store.Message{ID: id, ChatID: chat, Body: body, Status: "sent", TimestampMS: ts})
+	must(t, err)
 }
