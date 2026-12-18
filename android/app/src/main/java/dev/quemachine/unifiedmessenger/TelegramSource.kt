@@ -301,36 +301,23 @@ class TelegramSource(
 
     // Message actions.
 
+    private val host = object : TelegramHost {
+        override val session get() = this@TelegramSource.session
+        override val network get() = this@TelegramSource.network
+        override fun <T> locked(block: () -> T) = this@TelegramSource.locked(block)
+        override fun mayAct(chat: Long) = this@TelegramSource.mayAct(chat)
+        override fun mayWriteTo(chat: Long) = this@TelegramSource.mayWriteTo(chat)
+        override fun outcomeOf(chat: Long, sent: JSONObject) = this@TelegramSource.outcomeOf(chat, sent)
+        override fun announce(type: String, chatID: String, messageID: String) = this@TelegramSource.announce(type, chatID, messageID)
+        override fun nameOf(message: JSONObject) = this@TelegramSource.nameOf(message)
+    }
+    private val actions = TelegramActions(host, gone)
+    private val scheduling = TelegramScheduling(host, withScheduled)
+
     /** Who a user is, as far as this phone knows. The owner has no name here, as in the engine's reactions. */
     private fun userName(id: Long): String = if (id == session.myID) "" else locked { users[id]?.name }.orEmpty()
 
-    /** What a reply points at, read from the phone's own copy of the original, never a stored copy. */
-    private fun quoteOf(message: JSONObject): Quote? {
-        val target = tgReplyTarget(message)
-        if (target == 0L) return null
-        val chat = message.optLong("chat_id")
-        val id = tgMessageID(chat, target)
-        if (locked { id in gone }) return Quote(id, unsent = true)
-        val original = try {
-            session.td.call(obj("getMessageLocally", "chat_id" to chat, "message_id" to target))
-        } catch (e: TdError) {
-            return Quote(id, missing = true)
-        }
-        val body = tgBody(original.optJSONObject("content"))
-        return Quote(id, nameOf(original), if (body.length > QUOTE_LENGTH) body.take(QUOTE_LENGTH) + "\u2026" else body)
-    }
-
-    /** What the owner's own reaction to a message is now, as emoji. */
-    private fun chosen(chat: Long, number: Long): List<String> {
-        val message = try {
-            session.td.call(obj("getMessageLocally", "chat_id" to chat, "message_id" to number))
-        } catch (e: TdError) {
-            return emptyList()
-        }
-        return tgReactions(message).filter { it.mine }.map { it.emoji }
-    }
-
-    private fun reactionType(emoji: String) = obj("reactionTypeEmoji", "emoji" to emoji)
+    private fun quoteOf(message: JSONObject): Quote? = actions.quoteOf(message)
 
     private fun mayAct(chat: Long) {
         if (session.stoppedReason().isNotEmpty()) throw IllegalStateException("Telegram stopped: ${session.stoppedReason()}")
@@ -339,79 +326,15 @@ class TelegramSource(
         if (request) throw IllegalStateException("Accept the request before replying")
     }
 
-    private fun target(messageID: String) = parseTgMessageID(messageID) ?: throw IllegalArgumentException("Not a Telegram message")
+    override fun react(messageID: String, emoji: String) = actions.react(messageID, emoji)
 
-    /** Reacts, and so replaces an earlier reaction of the owner's, as on the other networks. */
-    override fun react(messageID: String, emoji: String) {
-        val (chat, number) = target(messageID)
-        mayAct(chat)
-        for (earlier in chosen(chat, number).filter { it != emoji }) {
-            session.td.call(obj("removeMessageReaction", "chat_id" to chat, "message_id" to number, "reaction_type" to reactionType(earlier)))
-        }
-        session.td.call(
-            obj(
-                "addMessageReaction",
-                "chat_id" to chat,
-                "message_id" to number,
-                "reaction_type" to reactionType(emoji),
-                "is_big" to false,
-                "update_recent_reactions" to true,
-            ),
-        )
-        announce("reaction", chat.toString(), messageID)
-    }
+    override fun unreact(messageID: String, emoji: String) = actions.unreact(messageID, emoji)
 
-    override fun unreact(messageID: String, emoji: String) {
-        val (chat, number) = target(messageID)
-        mayAct(chat)
-        session.td.call(obj("removeMessageReaction", "chat_id" to chat, "message_id" to number, "reaction_type" to reactionType(emoji)))
-        announce("reaction", chat.toString(), messageID)
-    }
+    override fun reply(messageID: String, text: String): String = actions.reply(messageID, text)
 
-    override fun reply(messageID: String, text: String): String {
-        val (chat, number) = target(messageID)
-        mayWriteTo(chat)
-        val sent = session.td.call(
-            obj(
-                "sendMessage",
-                "chat_id" to chat,
-                "reply_to" to obj("inputMessageReplyToMessage", "chat_id" to chat, "message_id" to number),
-                "input_message_content" to obj(
-                    "inputMessageText",
-                    "text" to obj("formattedText", "text" to text, "entities" to emptyList<Any>()),
-                    "clear_draft" to false,
-                ),
-            ),
-        )
-        return outcomeOf(chat, sent)
-    }
+    override fun edit(messageID: String, text: String) = actions.edit(messageID, text)
 
-    override fun edit(messageID: String, text: String) {
-        val (chat, number) = target(messageID)
-        mayWriteTo(chat)
-        session.td.call(
-            obj(
-                "editMessageText",
-                "chat_id" to chat,
-                "message_id" to number,
-                "input_message_content" to obj(
-                    "inputMessageText",
-                    "text" to obj("formattedText", "text" to text, "entities" to emptyList<Any>()),
-                    "clear_draft" to false,
-                ),
-            ),
-        )
-        announce("message", chat.toString(), messageID)
-    }
-
-    /** Takes the message back for everyone: Telegram then removes it, with no line. */
-    override fun unsend(messageID: String) {
-        val (chat, number) = target(messageID)
-        mayAct(chat)
-        session.td.call(obj("deleteMessages", "chat_id" to chat, "message_ids" to listOf(number), "revoke" to true))
-        locked { gone.add(messageID) }
-        announce("message", chat.toString(), messageID)
-    }
+    override fun unsend(messageID: String) = actions.unsend(messageID)
 
     /**
      * TDLib reports who reacted to a message now. What is new since the last report is a reaction, and it is news
@@ -645,96 +568,17 @@ class TelegramSource(
 
     override val schedules get() = true
 
-    /** Writes the message now and has Telegram send it at [atMS]. A time Telegram would refuse is refused here. */
-    override fun schedule(chatID: String, text: String, atMS: Long): ScheduledMessage {
-        val chat = chatNumber(chatID)
-        mayWriteTo(chat)
-        if (text.isBlank()) throw IllegalArgumentException("There is nothing to send")
-        mayScheduleAt(atMS)
-        val sent = session.td.call(
-            obj(
-                "sendMessage",
-                "chat_id" to chat,
-                "options" to sendAt(atMS),
-                "input_message_content" to textContent(text),
-            ),
-        )
-        locked { withScheduled.add(chat) }
-        return ScheduledMessage(ChatKey(network, chatID), tgMessageID(chat, sent.optLong("id")), text, atMS, ScheduleState.SCHEDULED)
-    }
+    override fun schedule(chatID: String, text: String, atMS: Long): ScheduledMessage = scheduling.schedule(chatID, text, atMS)
 
-    private fun mayScheduleAt(atMS: Long) {
-        if (atMS - System.currentTimeMillis() < MIN_SCHEDULE_MS) throw IllegalArgumentException("Telegram needs a time a little further on")
-    }
+    override fun scheduled(): List<ScheduledMessage> = scheduling.scheduled()
 
-    private fun sendAt(atMS: Long) = obj(
-        "messageSendOptions",
-        "scheduling_state" to obj("messageSchedulingStateSendAtDate", "send_date" to (atMS / 1000).toInt()),
-    )
+    override fun editScheduled(id: String, text: String) = scheduling.editScheduled(id, text)
 
-    private fun textContent(text: String) = obj(
-        "inputMessageText",
-        "text" to obj("formattedText", "text" to text, "entities" to emptyList<Any>()),
-        "clear_draft" to false,
-    )
+    override fun moveScheduled(id: String, atMS: Long) = scheduling.moveScheduled(id, atMS)
 
-    /** Every chat Telegram says has scheduled messages, soonest first. */
-    override fun scheduled(): List<ScheduledMessage> {
-        val found = mutableListOf<ScheduledMessage>()
-        for (chat in locked { withScheduled.toList() }) {
-            val messages = try {
-                session.td.call(obj("getChatScheduledMessages", "chat_id" to chat)).optJSONArray("messages")
-            } catch (e: TdError) {
-                continue
-            }
-            if (messages == null || messages.length() == 0) {
-                locked { withScheduled.remove(chat) }
-                continue
-            }
-            for (i in 0 until messages.length()) {
-                val raw = messages.optJSONObject(i) ?: continue
-                val at = raw.optJSONObject("scheduling_state")?.optLong("send_date")?.times(1000) ?: 0L
-                found += ScheduledMessage(
-                    ChatKey(network, chat.toString()), tgMessageID(chat, raw.optLong("id")), tgBody(raw.optJSONObject("content")),
-                    at, ScheduleState.SCHEDULED,
-                )
-            }
-        }
-        return found.sortedBy { it.sendAtMS }
-    }
+    override fun cancelScheduled(id: String) = scheduling.cancelScheduled(id)
 
-    private fun scheduledMessage(id: String): Pair<Long, Long> =
-        parseTgMessageID(id) ?: throw IllegalArgumentException("Not a Telegram message")
-
-    override fun editScheduled(id: String, text: String) {
-        val (chat, number) = scheduledMessage(id)
-        if (text.isBlank()) throw IllegalArgumentException("There is nothing to send")
-        session.td.call(obj("editMessageText", "chat_id" to chat, "message_id" to number, "input_message_content" to textContent(text)))
-    }
-
-    override fun moveScheduled(id: String, atMS: Long) {
-        val (chat, number) = scheduledMessage(id)
-        mayScheduleAt(atMS)
-        session.td.call(
-            obj(
-                "editMessageSchedulingState", "chat_id" to chat, "message_id" to number,
-                "scheduling_state" to sendAt(atMS).getJSONObject("scheduling_state"),
-            ),
-        )
-    }
-
-    override fun cancelScheduled(id: String) {
-        val (chat, number) = scheduledMessage(id)
-        session.td.call(obj("deleteMessages", "chat_id" to chat, "message_ids" to listOf(number), "revoke" to true))
-    }
-
-    /** Without a scheduling state Telegram sends the message at once. Asked once: a second ask finds nothing to send. */
-    override fun sendScheduledNow(id: String): String {
-        val (chat, number) = scheduledMessage(id)
-        mayWriteTo(chat)
-        session.td.call(obj("editMessageSchedulingState", "chat_id" to chat, "message_id" to number))
-        return id
-    }
+    override fun sendScheduledNow(id: String): String = scheduling.sendScheduledNow(id)
 
     /** The user, from what is known or from TDLib. */
     private fun userOf(id: Long): TgUser? {
@@ -1375,11 +1219,8 @@ class TelegramSource(
         const val MAX_PAGES = 100_000
         const val MAX_GONE = 100
         const val MAX_GONE_KEPT = 2000
-        const val QUOTE_LENGTH = 200
         const val SEARCH_LIMIT = 20
 
-        /** Telegram refuses a scheduled time that is nearer than this. */
-        const val MIN_SCHEDULE_MS = 15_000L
         const val OUTBOX = "outbox"
         const val OUTBOX_DAYS = 7L
         const val UNAVAILABLE = "Unavailable"
