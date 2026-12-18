@@ -77,13 +77,14 @@ class ReplyReceiver : BroadcastReceiver() {
             // The engine refuses a chat that is not the person's before anything is sent.
             if (person != 0L) api.checkReplyTarget(person, to.network, to.id)
             val source = inbox.source(to.network)
-            fun newestIncoming(chat: ChatKey = to): String? =
-                runCatching { inbox.source(chat.network).messages(chat.id, 0).lastOrNull { !it.fromMe }?.id }.getOrNull()
+            val thread = ChatThread(listOf(to))
+            fun newestIncoming(chat: ChatKey = to): String? = thread.newestIncoming(inbox, chat)
             val before = newestIncoming()
             // The person's other unread chats, as they were when the owner wrote: what comes into one meanwhile is unseen.
             val others: Map<ChatKey, String?> = if (person == 0L) emptyMap() else
                 runCatching { inbox.rows(api).first.firstOrNull { it.personID == person } }.getOrNull()
                     ?.members.orEmpty().filter { it.unread && it.key != to }.associate { it.key to newestIncoming(it.key) }
+            thread.chats = listOf(to) + others.keys
             val id = source.send(to.id, text)
             Engine.inbox(api).sent(to)
             // The network answers after send returns, so a pending message gets a moment before it counts as unanswered.
@@ -98,16 +99,9 @@ class ReplyReceiver : BroadcastReceiver() {
             val unseen = newestIncoming() != before
             // A reply reads the chat, as opening it does.
             if (status == "sent" && !unseen) {
-                if (person == 0L) {
-                    runCatching { source.markRead(to.id) }
-                } else {
-                    // Opening the thread reads every chat of the person, but a reply shows nothing new: the target is read,
-                    // and each other unread chat only if nothing came into it meanwhile.
-                    runCatching { source.markRead(to.id) }
-                    for ((chat, newest) in others) {
-                        if (newestIncoming(chat) == newest) runCatching { inbox.source(chat.network).markRead(chat.id) }
-                    }
-                }
+                // Opening the thread reads every chat of the person, but a reply shows nothing new: the target is read,
+                // and each other unread chat only if nothing came into it meanwhile.
+                runCatching { thread.markRead(inbox, thread.chats, ifNothingNewSince = others) }
             }
             status to unseen
         }) { result ->
