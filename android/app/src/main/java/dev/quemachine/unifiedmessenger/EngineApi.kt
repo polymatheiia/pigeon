@@ -188,11 +188,11 @@ class RealEngine(private val session: Session) : EngineApi {
     override fun linkChat(network: String, chatID: String, isGroup: Boolean) = session.linkChat(network, chatID, isGroup)
     override fun unlinkChat(network: String, chatID: String) = session.unlinkChat(network, chatID)
     override fun networkChanged(network: String, chats: String) = session.networkChanged(network, chats)
-    override fun people(): String = session.peopleKnown()
-    override fun suggestions(): String = session.suggestionsKnown()
+    override fun people(): String = session.people()
+    override fun suggestions(): String = session.suggestions()
     override fun dismissSuggestion(networkA: String, chatA: String, networkB: String, chatB: String) =
         session.dismissSuggestion(networkA, chatA, networkB, chatB)
-    override fun replyTargets(personID: Long): String = session.replyTargetsKnown(personID)
+    override fun replyTargets(personID: Long): String = session.replyTargets(personID)
     override fun checkReplyTarget(personID: Long, network: String, chatID: String) =
         session.checkReplyTarget(personID, network, chatID)
     override fun linkChats(networkA: String, chatA: String, networkB: String, chatB: String) =

@@ -23,7 +23,8 @@ func annaOnTwoNetworks(t *testing.T) (*Engine, *fakenet.Network, map[string]stor
 
 func targets(t *testing.T, e *Engine, person int64, external ...Member) ReplyTargets {
 	t.Helper()
-	got, err := e.ReplyTargets(ctx, person, external)
+	tell(t, e, external)
+	got, err := e.Registry().ReplyTargets(ctx, person)
 	require.NoError(t, err)
 	return got
 }

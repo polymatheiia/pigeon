@@ -24,13 +24,6 @@ type ReplyTargets struct {
 	Choices []Member `json:"choices"`
 }
 
-// ReplyTargets lists where a reply to the person may go. external are the chats
-// of every network but Messenger: the old way in, see People.
-func (e *Engine) ReplyTargets(ctx context.Context, personID int64, external []Member) (ReplyTargets, error) {
-	e.reg.setExternal(external)
-	return e.reg.ReplyTargets(ctx, personID)
-}
-
 func replyTargets(members []Member) ReplyTargets {
 	var choices []Member
 	for _, m := range members {

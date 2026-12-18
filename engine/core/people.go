@@ -61,14 +61,6 @@ func (r PersonRow) Notifies(network, chatID string) bool {
 	return false
 }
 
-// People returns the inbox, one row per person, newest first. external are the
-// chats of every network but Messenger. It is the old way in: the registry is
-// told of the networks' chats with NetworkChanged instead.
-func (e *Engine) People(ctx context.Context, external []Member) ([]PersonRow, error) {
-	e.reg.setExternal(external)
-	return e.reg.Rows(ctx)
-}
-
 // localMembers is Messenger's chats, from the store, as the registry takes them.
 func (e *Engine) localMembers(ctx context.Context) ([]Member, error) {
 	chats, err := e.Chats(ctx)

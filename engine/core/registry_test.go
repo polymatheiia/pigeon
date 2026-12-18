@@ -164,3 +164,31 @@ func TestMessengersOwnChatsAreNotToldByANetwork(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, rows, "Messenger's chats come from its own store")
 }
+
+func TestRowsComeWokenFirstThenPinnedThenNewest(t *testing.T) {
+	r, st := registryOnly(t)
+	told(t, r, "telegram",
+		Member{ChatID: "t1", Name: "A", LastActivityMS: 10},
+		Member{ChatID: "t2", Name: "B", LastActivityMS: 20},
+		Member{ChatID: "t3", Name: "C", LastActivityMS: 30},
+		Member{ChatID: "t4", Name: "D", LastActivityMS: 5})
+	names := func() (out []string) {
+		rows, err := r.Rows(ctx)
+		require.NoError(t, err)
+		for _, row := range rows {
+			out = append(out, row.Name)
+		}
+		return
+	}
+	require.Equal(t, []string{"C", "B", "A", "D"}, names())
+
+	require.NoError(t, st.Pin(ctx, store.ChatRef{Network: "telegram", ChatID: "t1"}, true))
+	require.Equal(t, []string{"A", "C", "B", "D"}, names(), "a pinned row first")
+
+	// Two snoozes end: a woken row sits at the top, ordered by when it was due if that is later than its last message.
+	require.NoError(t, st.Snooze(ctx, store.ChatRef{Network: "telegram", ChatID: "t4"}, 100))
+	require.NoError(t, st.Snooze(ctx, store.ChatRef{Network: "telegram", ChatID: "t3"}, 25))
+	_, err := st.WakeDue(ctx, 200)
+	require.NoError(t, err)
+	require.Equal(t, []string{"D", "C", "A", "B"}, names(), "D was due at 100, after C's last message at 30")
+}

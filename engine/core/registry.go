@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -59,20 +60,6 @@ func (r *Registry) NetworkChanged(ctx context.Context, network string, chats []M
 	return failure
 }
 
-// setExternal replaces what every network but Messenger told, linking nothing.
-// It is for the callers that still pass all the chats at each call.
-func (r *Registry) setExternal(chats []Member) {
-	byNetwork := map[string][]Member{}
-	for _, m := range chats {
-		if !store.Local(m.Network) {
-			byNetwork[m.Network] = append(byNetwork[m.Network], m)
-		}
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.told = byNetwork
-}
-
 // members is every chat the inbox shows: Messenger's from the store, the others
 // as last told, in no order.
 func (r *Registry) members(ctx context.Context) ([]Member, error) {
@@ -106,7 +93,53 @@ func (r *Registry) Rows(ctx context.Context) ([]PersonRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	return buildRows(members, links, profiles), nil
+	organised, err := r.st.Organise(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return orderRows(buildRows(members, links, profiles), organised), nil
+}
+
+// orderRows is the one order of the inbox: rows with a snooze that ended first, then pinned
+// ones, then the rest, each newest first. A woken row counts as active when its snooze was due,
+// if that is later than its last message. Rows that tie keep the order they came in.
+func orderRows(rows []PersonRow, organised store.Organise) []PersonRow {
+	pinned := map[store.ChatRef]bool{}
+	for _, c := range organised.Pinned {
+		pinned[c] = true
+	}
+	snoozes := map[store.ChatRef]store.Snooze{}
+	for _, n := range organised.Snoozed {
+		snoozes[store.ChatRef{Network: n.Network, ChatID: n.ChatID}] = n
+	}
+	type placed struct {
+		woken, pinned bool
+		activity      int64
+	}
+	place := func(row PersonRow) (p placed) {
+		p.activity = row.LastActivityMS
+		var due int64
+		for _, m := range row.Members {
+			p.pinned = p.pinned || pinned[m.ref()]
+			if n, ok := snoozes[m.ref()]; ok {
+				p.woken = p.woken || n.Woken
+				due = max(due, n.UntilMS)
+			}
+		}
+		if p.woken {
+			p.activity = max(p.activity, due)
+		}
+		return p
+	}
+	slices.SortStableFunc(rows, func(a, b PersonRow) int {
+		x, y := place(a), place(b)
+		return cmp.Or(
+			cmp.Compare(boolInt(y.woken), boolInt(x.woken)),
+			cmp.Compare(boolInt(y.pinned), boolInt(x.pinned)),
+			cmp.Compare(y.activity, x.activity),
+		)
+	})
+	return rows
 }
 
 // Suggestions lists the pairs of people whose chats share a phone number (WhatsApp
