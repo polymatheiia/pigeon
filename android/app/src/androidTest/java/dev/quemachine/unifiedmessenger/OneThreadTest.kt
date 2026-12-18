@@ -486,6 +486,30 @@ class OneThreadTest {
     }
 
     @Test
+    fun aReactionIsInTheNotificationOfThePersonNotOfTheChat() {
+        link()
+        fake.add("c1", "mine", "see you", 1500, fromMe = true, status = "sent")
+        openEngine()
+        manager.cancelAll()
+        SystemClock.sleep(500)
+        fake.deliverReaction("c1", "mine", "❤️", "Anna")
+        eventually { assertEquals(1, posted().size) }
+        assertTrue(posted().single().tag.startsWith("um://chat/person/"))
+
+        // A message on the other network joins it, and taking the reaction back takes its line away.
+        other.deliver("f1", "f-m2", "hello from Fake", 4000)
+        eventually { assertEquals(2, posted().single().notification.extras.getParcelableArray(Notification.EXTRA_MESSAGES)!!.size) }
+        assertEquals(1, posted().size)
+        fake.removeReaction("c1", "mine", "❤️")
+        eventually {
+            assertEquals(
+                listOf("hello from Fake"),
+                posted().single().notification.extras.getParcelableArray(Notification.EXTRA_MESSAGES)!!.map { (it as Bundle).getCharSequence("text").toString() },
+            )
+        }
+    }
+
+    @Test
     fun aMutedNetworkStaysSilentWhileTheOthersNotify() {
         other.addChat("f1", "Anna", muted = true)
         other.addStored("f1", "f-m1", "running late", 3000)

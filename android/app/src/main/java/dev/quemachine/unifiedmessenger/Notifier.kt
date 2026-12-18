@@ -125,7 +125,8 @@ class Notifier(context: Context) {
         // A reaction nobody has to hear about changes only what the thread shows, unless a line says it.
         val prefix = reactionLinePrefix(event.messageID)
         val silent = (event.type == "message" || event.type == "reaction") && !event.notify
-        val shownNow = lines[event.key]?.any { it.id == event.messageID || it.id.startsWith(prefix) } == true
+        // In the chat's notification or in its person's, which holds lines of several chats.
+        val shownNow = lines.values.any { shown -> shown.any { it.id == event.messageID || it.id.startsWith(prefix) } }
         if (silent && message !in arriving && !shownNow) return
         if (event.type == "message" && event.notify) arriving.add(message)
         Engine.read(context, { api -> look(api, Engine.inbox(api), event) }) { result ->
@@ -356,21 +357,24 @@ class Notifier(context: Context) {
         val chat = reacted.chat
         if (chat.muted || chat.request || chat.key == Engine.onScreen || chat.key in Engine.onScreenPerson || chat.key in seen.snoozed) return
         val event = reacted.event
+        // Under the person's notification when the chat has one, as messages are.
+        val slot = seen.slot(chat.key)
+        if (slot in seen.people) { if (shown(slot) == null) replyTo.remove(slot); replyTo.putIfAbsent(slot, chat.key) }
         val who = event.name.ifEmpty { chat.name.ifEmpty { "Someone" } }
         val text = reactionText(who, event.emoji, reacted.message)
         val line = Message(
             reactionLinePrefix(event.messageID) + event.emoji + "|" + who, who, text, "", System.currentTimeMillis(), false,
         )
-        val fresh = shown(chat.key) == null && lines[chat.key].isNullOrEmpty()
-        val shownLines = lines.getOrPut(chat.key) { mutableListOf() }
+        val fresh = shown(slot) == null && lines[slot].isNullOrEmpty()
+        val shownLines = lines.getOrPut(slot) { mutableListOf() }
         shownLines.removeAll { it.id == line.id }
         shownLines.add(line)
         shownLines.sortBy { it.timestampMS }
         while (shownLines.size > MAX_LINES) shownLines.removeAt(0)
-        names[chat.key] = chat.name
-        if (fresh && !chat.unread) reactionOnly.add(chat.key)
+        names[slot] = seen.people[slot]?.name ?: chat.name
+        if (fresh && !chat.unread) reactionOnly.add(slot)
         // New in the reactions channel, which is silent; an update of a posted one only alerts once.
-        render(chat.key, chat, quiet = true, seen, channel = if (shown(chat.key) == null) REACTIONS else CHANNEL)
+        render(slot, chat, quiet = true, seen, channel = if (shown(slot) == null) REACTIONS else CHANNEL)
     }
 
     /** The words of a reaction line: who reacted, with what, and to what the message says now. */
@@ -385,7 +389,8 @@ class Notifier(context: Context) {
      * says what it says now: the old words are not kept.
      */
     private fun reviseReactions(changed: Changed, chat: Chat?, seen: Seen) {
-        val shown = lines[changed.key] ?: return
+        val slot = seen.slot(changed.key)
+        val shown = lines[slot] ?: return
         val prefix = reactionLinePrefix(changed.messageID)
         val ours = shown.filter { it.id.startsWith(prefix) }
         if (ours.isEmpty()) return
@@ -410,15 +415,19 @@ class Notifier(context: Context) {
             }
         }
         if (!edited) return
-        if (shown.isEmpty()) return drop(changed.key)
-        if (chat != null && shown(changed.key) != null) render(changed.key, chat, quiet = true, seen)
+        if (shown.isEmpty()) return drop(slot)
+        if (chat != null && shown(slot) != null) render(slot, chat, quiet = true, seen)
     }
 
     /** Also removes what an earlier process posted. */
     private fun removeRead(seen: Seen) {
         val chats = seen.chats
         // Opened, a chat has been seen, reactions and all.
-        reactionOnly.removeAll { key -> (key == Engine.onScreen || key in Engine.onScreenPerson).also { if (it) cancel(key) } }
+        reactionOnly.removeAll { key ->
+            val open = key == Engine.onScreen || key in Engine.onScreenPerson ||
+                seen.people[key]?.members?.any { it.key in Engine.onScreenPerson } == true
+            open.also { if (it) cancel(key) }
+        }
         val shown = manager.activeNotifications
             .filter { it.id == CHAT_NOTIFICATION }
             .mapNotNull { chatKey(Uri.parse(it.tag)) }
