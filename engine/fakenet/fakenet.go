@@ -62,6 +62,7 @@ type Network struct {
 	variant      Variant
 
 	avatars       map[string][]byte
+	silent        map[string]bool
 	avatarErr     error
 	avatarFetches int
 	acts          actions
@@ -570,6 +571,9 @@ func (c *client) GetChatInfo(_ context.Context, portal *bridgev2.Portal) (*bridg
 
 // GetUserInfo asks only about people without a name, as mautrix-meta does.
 func (c *client) GetUserInfo(_ context.Context, ghost *bridgev2.Ghost) (*bridgev2.UserInfo, error) {
+	if c.n.silentAbout(string(ghost.ID)) {
+		return nil, nil
+	}
 	if avatar, ok := c.n.avatar(string(ghost.ID)); ok {
 		info := &bridgev2.UserInfo{Avatar: avatar}
 		if ghost.Name == "" {
@@ -770,6 +774,24 @@ func (n *Network) SetAvatar(userID string, data []byte) {
 		n.avatars = map[string][]byte{}
 	}
 	n.avatars[userID] = data
+}
+
+// SilenceUserInfo makes the network answer nothing at all about a person, as
+// mautrix-meta does for one that already has a name: the picture is not given
+// here even if there is one. False undoes it.
+func (n *Network) SilenceUserInfo(userID string, silent bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.silent == nil {
+		n.silent = map[string]bool{}
+	}
+	n.silent[userID] = silent
+}
+
+func (n *Network) silentAbout(userID string) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.silent[userID]
 }
 
 // FailAvatars makes asking for a picture fail with err, until it is called with nil.

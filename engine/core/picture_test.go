@@ -63,7 +63,7 @@ func TestPictureAskedForTwiceAtOnceIsFetchedOnce(t *testing.T) {
 	require.Equal(t, before+1, net.AvatarFetches())
 }
 
-func TestChatWithoutAPictureOrAGroupAsksOnceAndShowsNone(t *testing.T) {
+func TestChatWithoutAPictureOrAGroupShowsNoneAndAGroupAsksNothing(t *testing.T) {
 	e, net, _ := loggedIn(t)
 	net.AddChat("bob", fakenet.ChatSpec{Direct: true, Peer: "bob-id"})
 	net.Deliver("bob", "m1", "bob-id", "hi")
@@ -80,7 +80,8 @@ func TestChatWithoutAPictureOrAGroupAsksOnceAndShowsNone(t *testing.T) {
 	for _, c := range chats {
 		_, found, err := e.st.Picture(ctx, c.ID)
 		require.NoError(t, err)
-		require.Equal(t, c.Name == "bob", found, "bob's missing picture is remembered, a group asks nothing")
+		// By now bob has a name, so the network answers nothing about him: that is not remembered as "none".
+		require.False(t, found, c.Name)
 	}
 }
 
@@ -204,4 +205,24 @@ func TestAHugePictureIsNotKept(t *testing.T) {
 	path, err := e.ProfilePicture(ctx, chat.ID)
 	require.NoError(t, err)
 	require.Empty(t, path)
+}
+
+func TestAnswerOfNothingAboutAPersonIsNotRememberedAsNoPicture(t *testing.T) {
+	e, net, chat := chatWithPicture(t, []byte("png-bytes"))
+	net.SilenceUserInfo("anna-id", true)
+	path, err := e.ProfilePicture(ctx, chat.ID)
+	require.NoError(t, err)
+	require.Empty(t, path)
+	_, found, err := e.st.Picture(ctx, chat.ID)
+	require.NoError(t, err)
+	require.False(t, found, "the network said nothing: that is not 'no picture' for a week")
+
+	// Once the network answers, and the short wait is over, the picture comes.
+	net.SilenceUserInfo("anna-id", false)
+	e.pictureMu.Lock()
+	e.pictureFailed[chat.ID] = time.Now().Add(-time.Hour)
+	e.pictureMu.Unlock()
+	path, err = e.ProfilePicture(ctx, chat.ID)
+	require.NoError(t, err)
+	require.NotEmpty(t, path)
 }
