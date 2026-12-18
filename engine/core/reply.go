@@ -85,7 +85,7 @@ func (e *Engine) personMembers(ctx context.Context, personID int64, external []M
 			if m.Network != c.Network || m.ChatID != c.ChatID {
 				continue
 			}
-			if m.Network == store.NetworkMessenger {
+			if store.Local(m.Network) {
 				if m.LastIncomingMS, err = e.st.LastIncomingMS(ctx, m.ChatID); err != nil {
 					return nil, err
 				}
@@ -116,7 +116,7 @@ func (e *Engine) SendToPerson(ctx context.Context, personID int64, target store.
 	if err := e.CheckReplyTarget(ctx, personID, target); err != nil {
 		return "", err
 	}
-	if target.Network != store.NetworkMessenger {
+	if !store.Local(target.Network) {
 		return "", ErrNotHere
 	}
 	return e.Send(ctx, target.ChatID, text)

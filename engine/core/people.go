@@ -76,7 +76,7 @@ func (e *Engine) members(ctx context.Context, external []Member) ([]Member, erro
 		})
 	}
 	for _, m := range external {
-		if m.Network != store.NetworkMessenger {
+		if !store.Local(m.Network) {
 			members = append(members, m)
 		}
 	}
