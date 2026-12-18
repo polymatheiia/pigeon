@@ -58,6 +58,12 @@ data class Palette(
     )
 }
 
+/** A single colour fitted to a theme: the same hue and saturation, moved in lightness until it is readable. */
+sealed interface FitResult {
+    data class Ok(val colour: Int, val adjusted: Boolean) : FitResult
+    data class Refused(val reason: String) : FitResult
+}
+
 sealed interface PaletteResult {
     /** [adjusted] is true when the accent had to change (in lightness only) to keep its contrast. */
     data class Ok(val palette: Palette, val adjusted: Boolean) : PaletteResult
@@ -134,6 +140,20 @@ object PaletteGenerator {
         )
     }
 
+    /**
+     * Text-readable ([TEXT] to 1) against every colour in [against], by lightness only; refused if that takes more
+     * than [MAX_SHIFT]. For a colour the owner picks that is not the accent (a network's).
+     */
+    fun fit(colour: Int, dark: Boolean, against: List<Int>, what: String): FitResult {
+        val (h, s, l) = toHsl(colour)
+        val (fitted, at) = solve(h, s, l, !dark, against, TEXT_AIM)
+            ?: return FitResult.Refused("No lightness of this colour is readable for $what on the ${if (dark) "dark" else "light"} theme.")
+        if (abs(at - l) > MAX_SHIFT) {
+            return FitResult.Refused("This colour would have to change too much to stay readable for $what on the ${if (dark) "dark" else "light"} theme.")
+        }
+        return FitResult.Ok(fitted, (fitted and 0xFFFFFF) != (colour and 0xFFFFFF))
+    }
+
     private fun fail(what: String) = PaletteResult.Refused("No readable $what could be made for this colour.")
 
     /** WCAG 2.x contrast ratio of two opaque colours, 1 to 21. */
@@ -165,7 +185,7 @@ object PaletteGenerator {
         return null
     }
 
-    private fun toHsl(c: Int): Triple<Double, Double, Double> {
+    internal fun toHsl(c: Int): Triple<Double, Double, Double> {
         val r = ((c shr 16) and 0xFF) / 255.0
         val g = ((c shr 8) and 0xFF) / 255.0
         val b = (c and 0xFF) / 255.0
@@ -183,7 +203,7 @@ object PaletteGenerator {
         return Triple((h + 360) % 360, s, l)
     }
 
-    private fun fromHsl(h: Double, s: Double, l: Double): Int {
+    internal fun fromHsl(h: Double, s: Double, l: Double): Int {
         val c = (1 - abs(2 * l - 1)) * s
         val x = c * (1 - abs((h / 60) % 2 - 1))
         val m = l - c / 2
