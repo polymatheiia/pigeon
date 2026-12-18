@@ -233,3 +233,37 @@ func TestUpgradeFromVersion4KeepsMessages(t *testing.T) {
 	react(t, s, "r1", "m1", "anna", "❤️", false)
 	require.Len(t, annotated(t, s, "dm")[0].Reactions, 1)
 }
+
+// plan returns the query plan of a statement, one line per step.
+func plan(t *testing.T, s *Store, query string) string {
+	t.Helper()
+	rows, err := s.DB().Query(ctx, "EXPLAIN QUERY PLAN "+query)
+	require.NoError(t, err)
+	defer rows.Close()
+	var all string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		require.NoError(t, rows.Scan(&id, &parent, &unused, &detail))
+		all += detail + "\n"
+	}
+	require.NoError(t, rows.Err())
+	return all
+}
+
+func TestRepliesAndReactionsOfAChatAreFoundByIndex(t *testing.T) {
+	for name, s := range map[string]*Store{
+		"new":      open(t),
+		"upgraded": upgradedFromV4(t),
+	} {
+		require.NotContains(t, plan(t, s, "UPDATE um_message SET reply_gone = true WHERE reply_to = 'x'"), "SCAN", name)
+		require.NotContains(t, plan(t, s, "DELETE FROM um_reaction WHERE chat_id = 'x'"), "SCAN", name)
+	}
+}
+
+func upgradedFromV4(t *testing.T) *Store {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "um.db")
+	require.NoError(t, openOld(t, path, "testdata/v4").Close())
+	return openAt(t, path)
+}
