@@ -300,6 +300,15 @@ func defaultLogin(ctx context.Context, br *bridgev2.Bridge) (*bridgev2.UserLogin
 	return login, nil
 }
 
+// chatCaps returns what the network lets the owner do in the portal's chat.
+func chatCaps(ctx context.Context, portal *bridgev2.Portal) (*event.RoomFeatures, error) {
+	login, err := defaultLogin(ctx, portal.Bridge)
+	if err != nil {
+		return nil, err
+	}
+	return login.Client.GetCapabilities(ctx, portal), nil
+}
+
 // Chats returns all chats, newest first.
 func (e *Engine) Chats(ctx context.Context) ([]store.Chat, error) {
 	chats, err := e.st.Chats(ctx)
@@ -367,11 +376,11 @@ var ErrTooLong = errors.New("the message is too long for this chat")
 
 // checkLength refuses a text that the chat does not take.
 func (e *Engine) checkLength(ctx context.Context, portal *bridgev2.Portal, text string) error {
-	login, err := defaultLogin(ctx, portal.Bridge)
+	caps, err := chatCaps(ctx, portal)
 	if err != nil {
 		return err
 	}
-	if limit := login.Client.GetCapabilities(ctx, portal).MaxTextLength; limit > 0 && utf8.RuneCountInString(text) > limit {
+	if limit := caps.MaxTextLength; limit > 0 && utf8.RuneCountInString(text) > limit {
 		return fmt.Errorf("%w: at most %d characters", ErrTooLong, limit)
 	}
 	return nil
