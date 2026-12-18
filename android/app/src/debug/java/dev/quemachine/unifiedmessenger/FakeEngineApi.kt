@@ -809,8 +809,12 @@ class FakeEngineApi : EngineApi {
         return all.filter { persons[it.key] == personID && !it.isGroup }
     }
 
+    /** When set, the engine cannot say who the people are. */
+    @Volatile var peopleError: String? = null
+
     @Synchronized
     override fun people(external: String): String {
+        peopleError?.let { error(it) }
         val all = chatEntries() + parseExternal(external).filter { it.key.network != "messenger" }
         val rows = mutableListOf<JSONObject>()
         val grouped = all.groupBy { if (it.isGroup) null else persons[it.key] }
