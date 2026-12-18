@@ -68,3 +68,22 @@ object LookChoices {
         )
     }
 }
+
+/** "#2F5DA8" or "2f5da8" as an opaque colour; null if it is not six hex digits. */
+fun parseColour(text: String): Int? {
+    val digits = text.trim().removePrefix("#")
+    if (digits.length != 6 || !digits.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return null
+    return (0xFF shl 24) or digits.toInt(16)
+}
+
+fun colourText(colour: Int): String = String.format("#%06X", colour and 0xFFFFFF)
+
+/** Accents offered as a start; each is checked like any other. */
+val ACCENT_PRESETS = listOf(
+    "Blue" to 0xFF2F5DA8.toInt(),
+    "Teal" to 0xFF0F766E.toInt(),
+    "Green" to 0xFF2E7D32.toInt(),
+    "Amber" to 0xFFB45309.toInt(),
+    "Red" to 0xFFB3261E.toInt(),
+    "Violet" to 0xFF6D3FBF.toInt(),
+)
