@@ -36,22 +36,6 @@ func (s *Session) SplitChat(network, chatID string) error {
 	return s.engine.SplitChat(context.Background(), store.ChatRef{Network: network, ChatID: chatID})
 }
 
-// People returns the inbox as JSON, one row per person, newest first. external
-// is a JSON array of the chats of every network but Messenger: network, chatID,
-// name, preview, lastActivityMS, unread, muted, request, isGroup, archived,
-// lastIncomingMS and phone.
-func (s *Session) People(external string) (string, error) {
-	members, err := parseMembers(external)
-	if err != nil {
-		return "", err
-	}
-	rows, err := s.engine.People(context.Background(), members)
-	for i := range rows {
-		rows[i].Members = list(rows[i].Members)
-	}
-	return listJSON(rows, err)
-}
-
 func parseMembers(external string) ([]core.Member, error) {
 	var members []core.Member
 	if external == "" {
@@ -63,34 +47,10 @@ func parseMembers(external string) ([]core.Member, error) {
 	return members, nil
 }
 
-// Suggestions returns, as JSON, the pairs of chats that may be one person, by
-// phone number ("phone") or name ("name"). external is as for People. Nothing
-// is linked by it.
-func (s *Session) Suggestions(external string) (string, error) {
-	members, err := parseMembers(external)
-	if err != nil {
-		return "", err
-	}
-	got, err := s.engine.Suggestions(context.Background(), members)
-	return listJSON(got, err)
-}
-
 // DismissSuggestion turns a suggestion down for good.
 func (s *Session) DismissSuggestion(networkA, chatA, networkB, chatB string) error {
 	return s.engine.DismissSuggestion(context.Background(),
 		store.ChatRef{Network: networkA, ChatID: chatA}, store.ChatRef{Network: networkB, ChatID: chatB})
-}
-
-// ReplyTargets returns as JSON where a reply to the person may go: "default"
-// (the chat they wrote on last, empty if none) and "choices". external is as for People.
-func (s *Session) ReplyTargets(personID int64, external string) (string, error) {
-	members, err := parseMembers(external)
-	if err != nil {
-		return "", err
-	}
-	targets, err := s.engine.ReplyTargets(context.Background(), personID, members)
-	targets.Choices = list(targets.Choices)
-	return toJSON(targets, err)
 }
 
 // CheckReplyTarget fails unless the chat is one of the person's. The app calls it
@@ -134,8 +94,9 @@ func (s *Session) NetworkChanged(network, chats string) error {
 	return s.engine.Registry().NetworkChanged(context.Background(), network, members)
 }
 
-// PeopleKnown is People from the chats the networks last told of.
-func (s *Session) PeopleKnown() (string, error) {
+// People returns the inbox as JSON, one row per person, newest first, from the chats the networks last told of:
+// network, chatID, name, preview, lastActivityMS, unread, muted, request, isGroup, archived, lastIncomingMS and phone.
+func (s *Session) People() (string, error) {
 	rows, err := s.engine.Registry().Rows(context.Background())
 	for i := range rows {
 		rows[i].Members = list(rows[i].Members)
@@ -143,14 +104,16 @@ func (s *Session) PeopleKnown() (string, error) {
 	return listJSON(rows, err)
 }
 
-// SuggestionsKnown is Suggestions from the chats the networks last told of.
-func (s *Session) SuggestionsKnown() (string, error) {
+// Suggestions returns, as JSON, the pairs of chats that may be one person, by phone number ("phone") or name
+// ("name"), from the chats the networks last told of. Nothing is linked by it.
+func (s *Session) Suggestions() (string, error) {
 	got, err := s.engine.Registry().Suggestions(context.Background())
 	return listJSON(got, err)
 }
 
-// ReplyTargetsKnown is ReplyTargets from the chats the networks last told of.
-func (s *Session) ReplyTargetsKnown(personID int64) (string, error) {
+// ReplyTargets returns as JSON where a reply to the person may go: "default" (the chat they wrote on last,
+// empty if none) and "choices".
+func (s *Session) ReplyTargets(personID int64) (string, error) {
 	targets, err := s.engine.Registry().ReplyTargets(context.Background(), personID)
 	targets.Choices = list(targets.Choices)
 	return toJSON(targets, err)

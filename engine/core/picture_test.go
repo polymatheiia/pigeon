@@ -27,7 +27,7 @@ func TestPictureIsFetchedOnlyWhenAskedForAndOnlyOnce(t *testing.T) {
 	before := net.AvatarFetches()
 	_, err := e.Chats(ctx)
 	require.NoError(t, err)
-	_, err = e.People(ctx, nil)
+	_, err = e.Registry().Rows(ctx)
 	require.NoError(t, err)
 	require.Equal(t, before, net.AvatarFetches(), "listing chats fetches no picture")
 

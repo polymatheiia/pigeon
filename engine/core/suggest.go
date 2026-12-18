@@ -56,14 +56,6 @@ func foldName(name string) string {
 	return strings.Join(strings.Fields(b.String()), " ")
 }
 
-// Suggestions lists the pairs of people whose chats share a phone number or a
-// name, see Registry.Suggestions. external are the chats of every network but
-// Messenger: the old way in, see People.
-func (e *Engine) Suggestions(ctx context.Context, external []Member) ([]Suggestion, error) {
-	e.reg.setExternal(external)
-	return e.reg.Suggestions(ctx)
-}
-
 func suggest(members []Member, links map[store.ChatRef]int64, dismissed map[[2]store.ChatRef]bool) []Suggestion {
 	type candidate struct {
 		m      Member

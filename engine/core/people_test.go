@@ -31,9 +31,32 @@ func rowFor(t *testing.T, rows []PersonRow, person int64) PersonRow {
 
 func people(t *testing.T, e *Engine, external ...Member) []PersonRow {
 	t.Helper()
-	rows, err := e.People(ctx, external)
+	tell(t, e, external)
+	rows, err := e.Registry().Rows(ctx)
 	require.NoError(t, err)
 	return rows
+}
+
+// tell makes the registry know exactly these chats of the networks the app keeps: each network that
+// has some is told of them, and one told of earlier that has none now is told it has none.
+func tell(t *testing.T, e *Engine, chats []Member) {
+	t.Helper()
+	byNetwork := map[string][]Member{}
+	for _, m := range chats {
+		if !store.Local(m.Network) {
+			byNetwork[m.Network] = append(byNetwork[m.Network], m)
+		}
+	}
+	e.reg.mu.Lock()
+	for network := range e.reg.told {
+		if _, ok := byNetwork[network]; !ok {
+			byNetwork[network] = nil
+		}
+	}
+	e.reg.mu.Unlock()
+	for network, members := range byNetwork {
+		require.NoError(t, e.Registry().NetworkChanged(ctx, network, members))
+	}
 }
 
 func TestLinkedChatsAreOneRowAcrossNetworks(t *testing.T) {
@@ -135,15 +158,19 @@ func mustPerson(t *testing.T, e *Engine, network, chatID string) int64 {
 	return id
 }
 
-func TestGroupsAndUnlinkedChatsGetARowEach(t *testing.T) {
+func TestGroupsAndNewChatsGetARowEach(t *testing.T) {
 	e, _, _ := twoDirectChats(t)
 	rows := people(t, e,
 		Member{Network: "telegram", ChatID: "-100", Name: "Team", IsGroup: true},
 		Member{Network: "whatsapp1", ChatID: "w9", Name: "New"})
 	require.Len(t, rows, 4)
 	for _, r := range rows {
-		if r.Members[0].ChatID == "-100" || r.Members[0].ChatID == "w9" {
-			require.Zero(t, r.PersonID)
+		switch r.Members[0].ChatID {
+		case "-100":
+			require.Zero(t, r.PersonID, "a group has no person")
+			require.Len(t, r.Members, 1)
+		case "w9":
+			require.NotZero(t, r.PersonID, "a chat the registry learns of is linked")
 			require.Len(t, r.Members, 1)
 		}
 	}

@@ -1,5 +1,6 @@
 package dev.quemachine.unifiedmessenger
 
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -147,5 +148,18 @@ class InboxSnapshotTest {
         toldInbox().rows(api)
         assertEquals(emptyList<List<String>>(), api.linkCalls)
         assertTrue("every one-to-one chat has a person", listOf(a, b, c).all { src -> api.personOf(src.network, src.chats().single().key.id) != 0L })
+    }
+
+    @Test
+    fun theRowsKeepTheOrderTheEngineGaveThem() {
+        val engine = FakeEngineApi().apply { addChat("m1", "Mia"); add("m1", "x", "hi", 5000) }
+        // An order the inbox would never make by itself: the oldest first, a pinned one last.
+        val oddly = object : EngineApi by engine {
+            override fun people(): String = JSONArray(JSONArray(engine.people()).let { rows -> (0 until rows.length()).map { rows.get(it) }.reversed() }).toString()
+        }
+        val inbox = Inbox(listOf(MessengerSource(oddly), a, b, c), oddly, snapshot)
+        val names = inbox.rows(oddly).first.map { it.name }
+        assertEquals("the newest is last because the engine said so", "Mia", names.last())
+        assertEquals(JSONArray(oddly.people()).let { rows -> (0 until rows.length()).map { rows.getJSONObject(it).getString("name") } }, names)
     }
 }

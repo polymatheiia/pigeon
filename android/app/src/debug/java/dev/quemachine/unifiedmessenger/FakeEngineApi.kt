@@ -857,7 +857,15 @@ class FakeEngineApi : EngineApi {
             if (person != null) row(person, own)?.let(rows::add) else own.forEach { row(0, listOf(it))?.let(rows::add) }
         }
         // Chats nobody linked have no person: each is a row.
-        rows.sortWith(compareByDescending<JSONObject> { it.getLong("lastActivityMS") }.thenBy { it.getLong("personID") })
+        // The engine's order: woken first, then pinned, then newest.
+        fun keys(row: JSONObject) = (0 until row.getJSONArray("members").length()).map {
+            row.getJSONArray("members").getJSONObject(it).let { m -> m.getString("network") to m.getString("chatID") }
+        }
+        fun woken(row: JSONObject) = keys(row).any { snoozes[it]?.woken == true }
+        fun pinned(row: JSONObject) = keys(row).any { it in this.pinned }
+        fun activity(row: JSONObject) =
+            if (woken(row)) maxOf(row.getLong("lastActivityMS"), keys(row).maxOf { snoozes[it]?.untilMS ?: 0 }) else row.getLong("lastActivityMS")
+        rows.sortWith(compareByDescending<JSONObject> { woken(it) }.thenByDescending { pinned(it) }.thenByDescending { activity(it) }.thenBy { it.getLong("personID") })
         return JSONArray(rows).toString()
     }
 

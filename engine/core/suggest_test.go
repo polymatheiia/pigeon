@@ -13,7 +13,8 @@ import (
 
 func suggestions(t *testing.T, e *Engine, external ...Member) []Suggestion {
 	t.Helper()
-	got, err := e.Suggestions(ctx, external)
+	tell(t, e, external)
+	got, err := e.Registry().Suggestions(ctx)
 	require.NoError(t, err)
 	return got
 }

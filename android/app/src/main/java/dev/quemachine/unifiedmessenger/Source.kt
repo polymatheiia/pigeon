@@ -273,7 +273,7 @@ class Inbox(val sources: List<Source>, internal val registry: EngineApi? = null,
     }
 
     /**
-     * One row per person, newest first. api is Messenger's engine, which keeps who is who for every network.
+     * One row per person, in the order the engine gives (woken, pinned, then newest). api is Messenger's engine, which keeps who is who for every network.
      * The second list says what went wrong with the networks that are missing.
      */
     fun rows(api: EngineApi): Pair<List<PersonRow>, List<String>> = rowsKnown(api).let { it.first to it.second }
@@ -286,20 +286,15 @@ class Inbox(val sources: List<Source>, internal val registry: EngineApi? = null,
         val rows = runCatching { api.people() }.fold({ parsePeopleRows(it) }, {
             return outside.map { chat ->
                 PersonRow(0, chat.name, chat.preview, chat.lastActivityMS, chat.unread, chat.muted, chat.request, chat.key, listOf(chat))
-            }.filter { !it.members[0].archived }.map { decorated(it, state) }.let(::ordered).let { rows ->
+            }.filter { !it.members[0].archived }.map { decorated(it, state) }.sortedByDescending { it.lastActivityMS }.let { rows ->
                 Triple(rows, failures + (it.message ?: it.toString()), false)
             }
         })
-        return Triple(ordered(rows.map { decorated(it, state) }), failures, true)
+        // The engine orders the rows: woken first, then pinned, then newest.
+        return Triple(rows.map { decorated(it, state) }, failures, true)
     }
 
     private fun decorated(row: PersonRow, state: OrganiseState) = row.copy(members = row.members.map(state::apply))
-
-    /** Woken rows first (they came back to the top), then pinned ones, then the rest, each newest first. */
-    private fun ordered(rows: List<PersonRow>) = newestFirst(
-        rows, { it.woken }, { it.pinned },
-        { if (it.woken) maxOf(it.lastActivityMS, it.members.maxOf { m -> m.snoozedUntilMS }) else it.lastActivityMS },
-    )
 
     private fun <T> newestFirst(items: List<T>, woken: (T) -> Boolean, pinned: (T) -> Boolean, activity: (T) -> Long): List<T> =
         items.sortedWith(compareByDescending(woken).thenByDescending(pinned).thenByDescending(activity))

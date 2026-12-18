@@ -61,7 +61,8 @@ func TestPeopleThroughSessionMergesTheAppsChats(t *testing.T) {
 	require.NoError(t, s.LinkChats("messenger", chats[0].ID, "telegram", "t1"))
 
 	external := `[{"network":"telegram","chatID":"t1","name":"Anna","preview":"tg","lastActivityMS":4102444800000,"unread":false,"muted":true}]`
-	payload, err := s.People(external)
+	require.NoError(t, s.NetworkChanged("telegram", external))
+	payload, err := s.People()
 	rows := decode[[]struct {
 		PersonID int64
 		Preview  string
@@ -78,9 +79,9 @@ func TestPeopleThroughSessionMergesTheAppsChats(t *testing.T) {
 	// The app reads the picture and the default target by these exact names.
 	require.Contains(t, payload, `"picture":{"network":"telegram","chatID":"t1"}`)
 
-	_, err = s.People("not json")
-	require.Error(t, err)
-	empty, err := s.People("")
+	require.Error(t, s.NetworkChanged("telegram", "not json"))
+	require.NoError(t, s.NetworkChanged("telegram", ""))
+	empty, err := s.People()
 	require.NoError(t, err)
 	require.Contains(t, empty, `"members":[`)
 }
@@ -98,20 +99,23 @@ func TestSuggestionsAndReplyTargetsThroughSession(t *testing.T) {
 	name := chats[0].Name
 	external := `[{"network":"telegram","chatID":"t1","name":"` + name + `","lastIncomingMS":4102444800000}]`
 
-	payload, err := s.Suggestions(external)
+	require.NoError(t, s.NetworkChanged("telegram", external))
+	payload, err := s.Suggestions()
 	got := decode[[]struct {
 		Reason string
 		A, B   struct{ Network, ChatID string }
 	}](t, payload, err)
 	require.Len(t, got, 1)
 	require.Equal(t, "name", got[0].Reason)
-	empty, err := s.Suggestions("")
+	require.NoError(t, s.NetworkChanged("telegram", ""))
+	empty, err := s.Suggestions()
 	require.NoError(t, err)
 	require.Equal(t, "[]", empty)
+	require.NoError(t, s.NetworkChanged("telegram", external))
 
 	person, err := s.PersonOf("telegram", "t1")
 	require.NoError(t, err)
-	payload, err = s.ReplyTargets(person, external)
+	payload, err = s.ReplyTargets(person)
 	targets := decode[struct {
 		Default struct{ Network, ChatID string }
 		Choices []object
@@ -127,7 +131,7 @@ func TestSuggestionsAndReplyTargetsThroughSession(t *testing.T) {
 	require.Empty(t, net.Sent())
 
 	require.NoError(t, s.DismissSuggestion(got[0].A.Network, got[0].A.ChatID, got[0].B.Network, got[0].B.ChatID))
-	payload, err = s.Suggestions(external)
+	payload, err = s.Suggestions()
 	require.NoError(t, err)
 	require.Equal(t, "[]", payload)
 }
@@ -160,7 +164,7 @@ func TestPersonNameAndPictureThroughSession(t *testing.T) {
 	require.NoError(t, s.SetPersonPicture(person, "messenger", chats[0].ID))
 	require.Error(t, s.SetPersonPicture(person, "telegram", "t9"))
 
-	payload, err := s.People("")
+	payload, err := s.People()
 	rows := decode[[]struct {
 		Name    string
 		Picture struct{ Network, ChatID string }
@@ -181,7 +185,7 @@ func TestTheAppToldOfNetworksIsRememberedAndNeedsNoChatListPerCall(t *testing.T)
 	require.NoError(t, s.NetworkChanged("telegram", `[{"chatID":"t1","name":"`+chats[0].Name+`","preview":"tg","lastActivityMS":4102444800000,"lastIncomingMS":4102444800000}]`))
 	require.NoError(t, s.NetworkChanged("whatsapp1", `[{"chatID":"w1","name":"Bob","lastActivityMS":4102444700000}]`))
 
-	payload, err := s.PeopleKnown()
+	payload, err := s.People()
 	rows := decode[[]struct {
 		PersonID int64
 		Preview  string
@@ -191,17 +195,17 @@ func TestTheAppToldOfNetworksIsRememberedAndNeedsNoChatListPerCall(t *testing.T)
 	require.Equal(t, "tg", rows[0].Preview)
 	require.NotZero(t, rows[0].PersonID, "told chats are linked")
 
-	payload, err = s.SuggestionsKnown()
+	payload, err = s.Suggestions()
 	require.NoError(t, err)
 	require.Contains(t, payload, `"reason":"name"`)
 
-	payload, err = s.ReplyTargetsKnown(rows[0].PersonID)
+	payload, err = s.ReplyTargets(rows[0].PersonID)
 	require.NoError(t, err)
 	require.Contains(t, payload, `"default":{"network":"telegram","chatID":"t1"}`)
 
 	require.Error(t, s.NetworkChanged("telegram", "not json"))
 	require.NoError(t, s.NetworkChanged("telegram", ""))
-	payload, err = s.PeopleKnown()
+	payload, err = s.People()
 	rows = decode[[]struct {
 		PersonID int64
 		Preview  string
