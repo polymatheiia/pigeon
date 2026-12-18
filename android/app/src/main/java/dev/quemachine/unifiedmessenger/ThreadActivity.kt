@@ -983,28 +983,15 @@ class ThreadActivity : Screen<ThreadState>() {
         loadingOlder = true
         showError(null)
         showHistoryState("Loading older messages…")
-        val oldestMessage = shown.firstOrNull()
-        val oldest = oldestMessage?.timestampMS ?: 0
-        val oldestID = oldestMessage?.id.orEmpty()
         val snapshot = shown.toList()
-        Engine.call(this, { api ->
-            if (person != 0L) return@call loadOlderOfPerson(api, snapshot)
-            val source = source(api)
-            var page = if (oldest > 0) source.messages(key.id, oldest, oldestID) else emptyList()
-            var end = false
-            if (page.isEmpty()) {
-                end = source.loadOlder(key.id)
-                page = source.messages(key.id, oldest, oldestID)
-            }
-            page to end
-        }) { result ->
+        Engine.call(this, { api -> thread.loadOlder(Engine.inbox(api), snapshot) }) { result ->
             loadingOlder = false
-            result.fold({ (page, end) ->
-                atStart = end
-                prepend(page)
-                showHistoryState(if (end) "Beginning of history" else null)
+            result.fold({ older ->
+                atStart = older.atStartOfAll
+                prepend(older.messages)
+                showHistoryState(if (atStart) "Beginning of history" else null)
                 // The whole shown range is merged again, so that nothing a network just loaded is left out of it.
-                if (asked.getAndSet(false)) {
+                if (older.asked) {
                     rereadLoaded = true
                     refresh()
                 }
@@ -1013,27 +1000,6 @@ class ThreadActivity : Screen<ThreadState>() {
                 showError(it)
             })
         }
-    }
-
-    /**
-     * Stored messages first. When the thread is held at a chat that has nothing older stored, only that chat asks
-     * its network, and then the page is read again: no chat is passed over while it still has more to load.
-     */
-    /** A network was asked for older messages: what it gave may belong inside what is already shown. */
-    private val asked = java.util.concurrent.atomic.AtomicBoolean(false)
-
-    private fun loadOlderOfPerson(api: EngineApi, snapshot: List<Message>): Pair<List<Message>, Boolean> {
-        val inbox = Engine.inbox(api)
-        var page = thread.before(inbox, snapshot)
-        if (page.messages.isEmpty()) {
-            // Everything stored is shown: ask the networks that were holding the thread, one after the other.
-            for (chat in page.behind) {
-                asked.set(true)
-                if (inbox.source(chat.network).loadOlder(chat.id)) thread.atStart.add(chat)
-            }
-            page = thread.before(inbox, snapshot)
-        }
-        return page.messages to members.all { it in thread.atStart }
     }
 
     private fun prepend(page: List<Message>) {
