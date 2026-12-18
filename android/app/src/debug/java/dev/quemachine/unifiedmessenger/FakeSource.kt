@@ -93,8 +93,10 @@ class FakeSource(override val network: String = "fake", override val label: Stri
         muted: Boolean = false,
         request: Boolean = false,
         isGroup: Boolean = false,
+        archived: Boolean = false,
+        phone: String = "",
     ) {
-        entries[id] = Chat(ChatKey(network, id), name, "", 0, isGroup, unread, muted, request)
+        entries[id] = Chat(ChatKey(network, id), name, "", 0, isGroup, unread, muted, request, archived, phone)
         stored.getOrPut(id) { mutableListOf() }
     }
 
@@ -102,7 +104,7 @@ class FakeSource(override val network: String = "fake", override val label: Stri
     fun deliver(chatID: String, id: String, body: String, timestampMS: Long, notify: Boolean = true, media: Media? = null) {
         synchronized(this) {
             add(chatID, Message(id, "Carol", body, "", timestampMS, false, media))
-            change(chatID) { it.copy(unread = true) }
+            change(chatID) { it.copy(unread = true, lastIncomingMS = maxOf(it.lastIncomingMS, timestampMS)) }
         }
         announce("message", chatID, id, notify)
     }
@@ -110,6 +112,84 @@ class FakeSource(override val network: String = "fake", override val label: Stri
     fun readElsewhere(chatID: String) {
         change(chatID) { it.copy(unread = false) }
         announce("read", chatID)
+    }
+
+    /** A message that was already there when the app started: it makes no event and no unread mark. */
+    fun addStored(chatID: String, id: String, body: String, timestampMS: Long, fromMe: Boolean = false) {
+        synchronized(this) {
+            add(chatID, Message(id, if (fromMe) "" else "Carol", body, "", timestampMS, fromMe))
+            if (!fromMe) change(chatID) { it.copy(lastIncomingMS = maxOf(it.lastIncomingMS, timestampMS)) }
+        }
+    }
+
+    // Message actions.
+
+    val reacted = mutableListOf<Pair<String, String>>()
+    val unreacted = mutableListOf<Pair<String, String>>()
+    val replied = mutableListOf<Pair<String, String>>()
+    val edited = mutableListOf<Pair<String, String>>()
+    val unsentIDs = mutableListOf<String>()
+
+    /** Makes the next actions fail with this message. */
+    var actionError: String? = null
+
+    private fun actionNow() {
+        actionError?.let { error(it) }
+    }
+
+    private fun replaceMessage(messageID: String, change: (Message) -> Message): String = synchronized(this) {
+        val (chatID, list) = stored.entries.first { (_, list) -> list.any { it.id == messageID } }
+        list.replaceAll { if (it.id == messageID) change(it) else it }
+        chatID
+    }
+
+    override fun react(messageID: String, emoji: String) {
+        actionNow()
+        synchronized(this) { reacted.add(messageID to emoji) }
+        val chatID = replaceMessage(messageID) { it.copy(reactions = it.reactions.filter { r -> !r.mine } + Reaction(emoji, 1, true)) }
+        announce("reaction", chatID, messageID)
+    }
+
+    override fun unreact(messageID: String, emoji: String) {
+        actionNow()
+        synchronized(this) { unreacted.add(messageID to emoji) }
+        val chatID = replaceMessage(messageID) { it.copy(reactions = it.reactions.filter { r -> !(r.mine && r.emoji == emoji) }) }
+        announce("reaction", chatID, messageID)
+    }
+
+    override fun reply(messageID: String, text: String): String {
+        actionNow()
+        val (chatID, original) = synchronized(this) {
+            replied.add(messageID to text)
+            stored.entries.first { (_, list) -> list.any { it.id == messageID } }.let { it.key to it.value.first { m -> m.id == messageID } }
+        }
+        val id = "reply-${replied.size}"
+        synchronized(this) {
+            add(chatID, Message(id, "", text, "sent", System.currentTimeMillis(), true, replyTo = Quote(messageID, original.senderName, original.body)))
+        }
+        announce("message", chatID, id)
+        return id
+    }
+
+    override fun edit(messageID: String, text: String) {
+        actionNow()
+        synchronized(this) { edited.add(messageID to text) }
+        announce("message", replaceMessage(messageID) { it.copy(body = text, edited = true) }, messageID)
+    }
+
+    override fun unsend(messageID: String) {
+        actionNow()
+        synchronized(this) { unsentIDs.add(messageID) }
+        announce("message", replaceMessage(messageID) { it.copy(body = "", unsent = true, reactions = emptyList(), actions = Allowed()) }, messageID)
+    }
+
+    /** Someone else reacting, as the network's source reports it. */
+    fun deliverReaction(chatID: String, messageID: String, emoji: String, name: String = "Carol", notify: Boolean = true) {
+        replaceMessage(messageID) { it.copy(reactions = it.reactions + Reaction(emoji, 1, false, listOf(name))) }
+        emit(
+            JSONObject().put("type", "reaction").put("network", network).put("chatID", chatID).put("messageID", messageID)
+                .put("notify", notify).put("emoji", emoji).put("name", name).toString(),
+        )
     }
 
     private fun add(chatID: String, message: Message) {
@@ -136,19 +216,52 @@ class FakeSource(override val network: String = "fake", override val label: Stri
             .put("messageID", messageID).put("notify", notify).put("status", status).toString(),
     )
 
+    /** How many times chats() was asked. */
+    val chatsCalls = java.util.concurrent.atomic.AtomicInteger()
+
     @Synchronized
     override fun chats(): List<Chat> {
+        chatsCalls.incrementAndGet()
         chatsError?.let { error(it) }
         return entries.values.toList()
     }
 
-    @Synchronized
-    override fun messages(chatID: String, beforeMS: Long, beforeID: String): List<Message> =
-        stored[chatID].orEmpty().filter {
-            beforeMS <= 0 || it.timestampMS < beforeMS || (it.timestampMS == beforeMS && beforeID.isNotEmpty() && it.id < beforeID)
-        }
+    /** While set, a read of messages waits for it: a load that ends when the test says so. */
+    @Volatile var messagesGate: java.util.concurrent.CountDownLatch? = null
 
-    override fun loadOlder(chatID: String) = true
+    override fun messages(chatID: String, beforeMS: Long, beforeID: String): List<Message> {
+        messagesGate?.await(30, java.util.concurrent.TimeUnit.SECONDS)
+        return read(chatID, beforeMS, beforeID)
+    }
+
+    @Synchronized
+    private fun read(chatID: String, beforeMS: Long, beforeID: String): List<Message> {
+        // Like Telegram: a cursor of another chat is an error, not an empty page.
+        require(beforeID.isEmpty() || stored[chatID].orEmpty().any { it.id == beforeID }) { "Not a message of this chat" }
+        return stored[chatID].orEmpty().filter {
+            beforeMS <= 0 || it.timestampMS < beforeMS || (it.timestampMS == beforeMS && beforeID.isNotEmpty() && it.id < beforeID)
+        }.takeLast(pageLimit)
+    }
+
+    /** The most messages one read returns, the newest of those before the cursor, as a network's page is. */
+    @Volatile var pageLimit = Int.MAX_VALUE
+
+    /** The chats the network was asked for older messages of. */
+    val olderAsked = mutableListOf<String>()
+    override fun loadOlder(chatID: String): Boolean {
+        synchronized(this) { olderAsked.add(chatID) }
+        return true
+    }
+
+    /** The pictures this network has, by chat: a path. Asked for only when one is on screen. */
+    val pictures = mutableMapOf<String, String>()
+    val pictureAsks = mutableListOf<String>()
+
+    @Synchronized
+    override fun profilePicture(chatID: String): String {
+        pictureAsks.add(chatID)
+        return pictures[chatID].orEmpty()
+    }
 
     override fun send(chatID: String, text: String): String {
         sendError?.let { error(it) }
@@ -277,13 +390,17 @@ class FakeSource(override val network: String = "fake", override val label: Stri
     @Synchronized
     override fun markRead(chatID: String) {
         markedRead.add(chatID)
+        val was = synchronized(this) { entries[chatID]?.unread == true }
         change(chatID) { it.copy(unread = false) }
+        // A network says so when a chat is read, as Telegram's updates do.
+        if (was) announce("read", chatID)
     }
 
     @Synchronized
     override fun acceptRequest(chatID: String) {
         accepted.add(chatID)
         change(chatID) { it.copy(request = false) }
+        announce("chat", chatID)
     }
 
     @Synchronized
@@ -291,8 +408,86 @@ class FakeSource(override val network: String = "fake", override val label: Stri
         deleted.add(chatID)
         entries.remove(chatID)
         stored.remove(chatID)
+        announce("chat", chatID)
     }
 
     override fun state() = currentState
     override fun reconnect() {}
+
+    // Search and scheduled messages
+
+    /** What a search finds. */
+    var hits = listOf<SearchHit>()
+    var messageSearchError: String? = null
+    val messageSearches = mutableListOf<String>()
+
+    @Synchronized
+    override fun searchMessages(query: String): List<SearchHit> {
+        messageSearches.add(query)
+        messageSearchError?.let { error(it) }
+        val q = query.trim().lowercase()
+        return hits.filter { q.isNotEmpty() && (it.chatName.lowercase().contains(q) || it.text.lowercase().contains(q)) }
+            .sortedByDescending { it.timestampMS }
+    }
+
+    override val schedules get() = true
+    val scheduledList = mutableListOf<ScheduledMessage>()
+    val scheduledSent = mutableListOf<Pair<String, String>>()
+    var scheduleError: String? = null
+    var runDueCalls = 0
+        private set
+    private var scheduledIDs = 0
+
+    @Synchronized
+    override fun schedule(chatID: String, text: String, atMS: Long): ScheduledMessage {
+        scheduleError?.let { error(it) }
+        return ScheduledMessage(ChatKey(network, chatID), "$network-s${++scheduledIDs}", text, atMS, ScheduleState.SCHEDULED)
+            .also { scheduledList.add(it) }
+    }
+
+    @Synchronized
+    override fun scheduled(): List<ScheduledMessage> = scheduledList.sortedBy { it.sendAtMS }
+
+    @Synchronized
+    private fun changeScheduled(id: String, edit: (ScheduledMessage) -> ScheduledMessage) {
+        val i = scheduledList.indexOfFirst { it.id == id }
+        check(i >= 0) { "no such scheduled message" }
+        scheduledList[i] = edit(scheduledList[i])
+    }
+
+    override fun editScheduled(id: String, text: String) = changeScheduled(id) { it.copy(body = text) }
+    override fun moveScheduled(id: String, atMS: Long) = changeScheduled(id) { it.copy(sendAtMS = atMS, state = ScheduleState.SCHEDULED, detail = "") }
+
+    @Synchronized
+    override fun cancelScheduled(id: String) {
+        check(scheduledList.removeAll { it.id == id }) { "no such scheduled message" }
+    }
+
+    @Synchronized
+    override fun sendScheduledNow(id: String): String {
+        val message = scheduledList.first { it.id == id }
+        scheduledList.remove(message)
+        scheduledSent.add(message.key.id to message.body)
+        return "sent-$id"
+    }
+
+    @Synchronized
+    override fun runDue() {
+        runDueCalls++
+    }
+
+    /** What waits for the owner, until told about. */
+    val notices = mutableListOf<ScheduledMessage>()
+    val noticed = mutableListOf<String>()
+
+    @Synchronized
+    override fun scheduledNotices(): List<ScheduledMessage> = notices.filter { it.id !in noticed }
+
+    @Synchronized
+    override fun scheduledNoticed(id: String) {
+        noticed.add(id)
+    }
+
+    @Volatile var nextDue = 0L
+    override fun nextDueMS() = nextDue
 }

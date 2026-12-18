@@ -64,6 +64,7 @@ type Engine struct {
 	log  zerolog.Logger
 	db   *dbutil.Database
 	st   *store.Store
+	reg  *Registry
 	sink func(localmatrix.Event)
 
 	mu       sync.Mutex // guards br, haltCode, haltInMemory, stopBridge and started
@@ -98,6 +99,9 @@ type Engine struct {
 	fetches     map[string]*mediaFetch
 	mediaClosed bool
 	mediaFiles  sync.Mutex // held while cached files are recorded, used or evicted
+
+	pictures pictureFetcher
+	due      scheduler
 }
 
 func bridgeConfig(historyDelaySeconds int, profile *Profile) *bridgeconfig.BridgeConfig {
@@ -165,6 +169,7 @@ func Open(ctx context.Context, cfg Config) (_ *Engine, err error) {
 		stopBridge:   func() {},
 		historyDelay: time.Duration(cfg.HistoryDelaySeconds) * time.Second,
 		historySlot:  make(chan struct{}, 1),
+		due:          scheduler{gap: dueGap},
 		mediaLimit:   maxCacheBytes,
 		fetches:      map[string]*mediaFetch{},
 	}
@@ -211,6 +216,7 @@ func Open(ctx context.Context, cfg Config) (_ *Engine, err error) {
 	if e.st, err = store.Open(ctx, e.db); err != nil {
 		return nil, err
 	}
+	e.reg = NewRegistry(e.st, e.localMembers)
 	// Before anything can write there. Failing leaves files, which harms less than
 	// not opening.
 	if err := sweepMedia(ctx, e.st, cfg.DataDir); err != nil {
@@ -252,6 +258,7 @@ func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, error) {
 	matrix.OnSendError = e.haltIfSendWarning
 	matrix.MediaDir = filepath.Join(e.cfg.DataDir, mediaDir)
 	matrix.SharePreviews = e.cfg.Profile != nil && e.cfg.Profile.SharePreviews
+	matrix.UnsendLine = e.cfg.Profile == nil || !e.cfg.Profile.RemoveUnsent
 	br := bridgev2.NewBridge("um", e.db, e.log, bridgeConfig(e.cfg.HistoryDelaySeconds, e.cfg.Profile), matrix, e.cfg.Network, commands.NewProcessor)
 	if e.requestsByPolicy() {
 		matrix.RequestPolicy = e.cfg.Profile.Requests(br)
@@ -295,6 +302,15 @@ func defaultLogin(ctx context.Context, br *bridgev2.Bridge) (*bridgev2.UserLogin
 	return login, nil
 }
 
+// chatCaps returns what the network lets the owner do in the portal's chat.
+func chatCaps(ctx context.Context, portal *bridgev2.Portal) (*event.RoomFeatures, error) {
+	login, err := defaultLogin(ctx, portal.Bridge)
+	if err != nil {
+		return nil, err
+	}
+	return login.Client.GetCapabilities(ctx, portal), nil
+}
+
 // Chats returns all chats, newest first.
 func (e *Engine) Chats(ctx context.Context) ([]store.Chat, error) {
 	chats, err := e.st.Chats(ctx)
@@ -318,7 +334,11 @@ func (e *Engine) Messages(ctx context.Context, chatID string, beforeMS int64, be
 	if beforeMS <= 0 {
 		beforeMS = math.MaxInt64
 	}
-	return e.st.Messages(ctx, chatID, beforeMS, beforeID, pageSize)
+	page, err := e.st.Messages(ctx, chatID, beforeMS, beforeID, pageSize)
+	if err != nil {
+		return nil, err
+	}
+	return e.annotate(ctx, page)
 }
 
 func (e *Engine) portal(ctx context.Context, chatID string) (*bridgev2.Portal, error) {
@@ -358,11 +378,11 @@ var ErrTooLong = errors.New("the message is too long for this chat")
 
 // checkLength refuses a text that the chat does not take.
 func (e *Engine) checkLength(ctx context.Context, portal *bridgev2.Portal, text string) error {
-	login, err := defaultLogin(ctx, portal.Bridge)
+	caps, err := chatCaps(ctx, portal)
 	if err != nil {
 		return err
 	}
-	if limit := login.Client.GetCapabilities(ctx, portal).MaxTextLength; limit > 0 && utf8.RuneCountInString(text) > limit {
+	if limit := caps.MaxTextLength; limit > 0 && utf8.RuneCountInString(text) > limit {
 		return fmt.Errorf("%w: at most %d characters", ErrTooLong, limit)
 	}
 	return nil
@@ -392,6 +412,9 @@ func (e *Engine) Retry(ctx context.Context, messageID string) (string, error) {
 	}
 	m := outgoing(newMessageID(), failed.ChatID, failed.Body)
 	m.Media = failed.Media
+	if quoted, err := e.st.Annotate(ctx, []store.Message{failed}); err == nil && quoted[0].ReplyTo != nil {
+		m.ReplyTo = &store.Quote{MessageID: quoted[0].ReplyTo.MessageID}
+	}
 	// Of two retries only one gets the message, and only that one sends.
 	claimed, err := e.st.ReplaceFailed(ctx, messageID, m.ID, m.TimestampMS)
 	if err != nil {

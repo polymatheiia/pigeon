@@ -131,6 +131,7 @@ internal class Share private constructor(val token: String, val text: String?) {
             try {
                 if (text != null) source.send(chat.id, text)
                 else source.sendFile(chat.id, item!!.path, item.kind, item.mime, item.name, item.width, item.height, item.durationMS)
+                Engine.inbox(api).sent(chat)
             } finally {
                 item?.let { Captures.drop(File(it.path)) }
             }

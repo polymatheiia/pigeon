@@ -48,6 +48,8 @@ class TelegramSource(
     private val wrote = HashSet<Long>()
     private val probed = HashSet<Long>()
     private val linked = HashSet<Long>()
+    /** Chats that Telegram says hold scheduled messages. */
+    private val withScheduled = HashSet<Long>()
     private var accepted: Set<Long> = readAccepted()
     private val afterwards = ArrayList<() -> Unit>()
     private val opened = HashSet<Long>()
@@ -57,6 +59,19 @@ class TelegramSource(
     private val outbox = HashMap<String, File>()
     /** Chats the owner started here: listed before they have a message, which TDLib does not list. */
     private val begun = HashSet<Long>()
+    /** Messages known to be gone for good, so that a reply to one says "unsent" and not "not loaded". Bounded. */
+    private val gone = object : LinkedHashSet<String>() {
+        override fun add(element: String): Boolean {
+            val added = super.add(element)
+            if (size > MAX_GONE_KEPT) remove(first())
+            return added
+        }
+    }
+
+    /** Who reacted with what to a message, as last reported, to tell a new reaction from one already known. Bounded. */
+    private val reactionsSeen = object : LinkedHashMap<String, Set<String>>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Set<String>>?) = size > MAX_GONE_KEPT
+    }
     private val waiters = HashMap<String, CompletableFuture<TgSent>>()
     private val outcomes = object : LinkedHashMap<String, TgSent>() {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, TgSent>?) = size > MAX_OUTCOMES
@@ -243,7 +258,8 @@ class TelegramSource(
         locked {
             page.firstOrNull()?.optLong("id")?.let { first -> oldest[chat] = minOf(first, oldest[chat] ?: first) }
         }
-        return page.map { tgMessage(it, nameOf(it)) }
+        val reactions = locked { chats[chat]?.reactions }
+        return page.map { tgMessage(it, nameOf(it), quoteOf(it), reactions, ::userName) }
     }
 
     /**
@@ -281,6 +297,95 @@ class TelegramSource(
             ),
         )
         return outcomeOf(chat, sent)
+    }
+
+    // Message actions.
+
+    private val host = object : TelegramHost {
+        override val session get() = this@TelegramSource.session
+        override val network get() = this@TelegramSource.network
+        override fun <T> locked(block: () -> T) = this@TelegramSource.locked(block)
+        override fun mayAct(chat: Long) = this@TelegramSource.mayAct(chat)
+        override fun mayWriteTo(chat: Long) = this@TelegramSource.mayWriteTo(chat)
+        override fun outcomeOf(chat: Long, sent: JSONObject) = this@TelegramSource.outcomeOf(chat, sent)
+        override fun announce(type: String, chatID: String, messageID: String) = this@TelegramSource.announce(type, chatID, messageID)
+        override fun nameOf(message: JSONObject) = this@TelegramSource.nameOf(message)
+    }
+    private val actions = TelegramActions(host, gone)
+    private val scheduling = TelegramScheduling(host, withScheduled)
+
+    /** Who a user is, as far as this phone knows. The owner has no name here, as in the engine's reactions. */
+    private fun userName(id: Long): String = if (id == session.myID) "" else locked { users[id]?.name }.orEmpty()
+
+    private fun quoteOf(message: JSONObject): Quote? = actions.quoteOf(message)
+
+    private fun mayAct(chat: Long) {
+        if (session.stoppedReason().isNotEmpty()) throw IllegalStateException("Telegram stopped: ${session.stoppedReason()}")
+        val (known, request) = locked { (chats[chat] != null) to (shown[chat]?.request == true) }
+        if (!known) throw IllegalStateException("Not a Telegram chat")
+        if (request) throw IllegalStateException("Accept the request before replying")
+    }
+
+    override fun react(messageID: String, emoji: String) = actions.react(messageID, emoji)
+
+    override fun unreact(messageID: String, emoji: String) = actions.unreact(messageID, emoji)
+
+    override fun reply(messageID: String, text: String): String = actions.reply(messageID, text)
+
+    override fun edit(messageID: String, text: String) = actions.edit(messageID, text)
+
+    override fun unsend(messageID: String) = actions.unsend(messageID)
+
+    /**
+     * TDLib reports who reacted to a message now. What is new since the last report is a reaction, and it is news
+     * if the message is the owner's. With no earlier report a lone reaction is new and anything more is taken as
+     * already known, so that a restart does not bring old reactions back as news.
+     */
+    private fun reactionsChanged(update: JSONObject) {
+        val chat = update.optLong("chat_id")
+        val number = update.optLong("message_id")
+        val id = tgMessageID(chat, number)
+        val shownReactions = update.optJSONObject("interaction_info")?.optJSONArray("reactions")
+        val now = LinkedHashMap<String, Pair<String, Long>>()
+        var total = 0
+        for (i in 0 until (shownReactions?.length() ?: 0)) {
+            val reaction = shownReactions?.optJSONObject(i) ?: continue
+            total += reaction.optInt("total_count")
+            val type = reaction.optJSONObject("type")
+            val emoji = if (type?.optString("@type") == "reactionTypeEmoji") type.optString("emoji") else TG_PLACEHOLDER_REACTION
+            val senders = reaction.optJSONArray("recent_sender_ids")
+            for (j in 0 until (senders?.length() ?: 0)) {
+                val sender = senders?.optJSONObject(j) ?: continue
+                val user = sender.optLong("user_id")
+                if (sender.optString("@type") == "messageSenderUser" && user != session.myID) now["$emoji|$user"] = emoji to user
+            }
+        }
+        val before = reactionsSeen.put(id, now.keys.toSet())
+        val fresh = when {
+            before != null -> now.filterKeys { it !in before }
+            total == 1 -> now
+            else -> emptyMap()
+        }
+        afterwards += { announce("reaction", chat.toString(), id) }
+        if (fresh.isEmpty()) return
+        afterwards += {
+            help {
+                val own = try {
+                    session.td.call(obj("getMessageLocally", "chat_id" to chat, "message_id" to number)).optBoolean("is_outgoing")
+                } catch (e: TdError) {
+                    false
+                }
+                val listed = locked { shown[chat]?.let { !it.request } == true }
+                if (own && listed) {
+                    for ((emoji, user) in fresh.values) {
+                        val name = locked { users[user]?.name }.orEmpty().ifEmpty {
+                            try { tgUser(session.td.call(obj("getUser", "user_id" to user))).name } catch (e: Exception) { "" }
+                        }
+                        announce("reaction", chat.toString(), id, notify = true, emoji = emoji, name = name)
+                    }
+                }
+            }
+        }
     }
 
     /** Sends a failed message again, once; what is not a failed message is refused. */
@@ -421,6 +526,60 @@ class TelegramSource(
         return ids.mapNotNull { id -> userOf(id)?.takeIf { !it.bot && it.id != session.myID }?.let { Person(it.id.toString(), it.name) } }
     }
 
+    // Search and scheduled messages. Telegram keeps its scheduled messages and sends them with the phone off.
+
+    /**
+     * Chats by name, and messages by text, caption or file name, from the phone and from Telegram's servers.
+     * Channels and archived chats are included, message requests are not.
+     */
+    override fun searchMessages(query: String): List<SearchHit> {
+        val text = query.trim()
+        if (text.isEmpty()) return emptyList()
+        val hits = LinkedHashMap<String, SearchHit>()
+        val found = session.td.call(obj("searchChats", "query" to text, "limit" to SEARCH_LIMIT)).optJSONArray("chat_ids")
+        for (i in 0 until (found?.length() ?: 0)) {
+            val chat = locked { chats[found!!.optLong(i)] } ?: continue
+            if (locked { shown[chat.id]?.request == true }) continue
+            val key = ChatKey(network, chat.id.toString())
+            hits["chat:${chat.id}"] = SearchHit(key, chat.title, chat.kind != TgKind.PRIVATE, "", chat.preview, chat.lastMS, chat.lastOutgoing)
+        }
+        for (list in listOf("chatListMain", "chatListArchive")) {
+            val answer = session.td.call(
+                obj(
+                    "searchMessages", "chat_list" to obj(list), "query" to text, "offset" to "",
+                    "limit" to SEARCH_LIMIT, "min_date" to 0, "max_date" to 0,
+                ),
+            )
+            val messages = answer.optJSONArray("messages") ?: continue
+            for (i in 0 until messages.length()) {
+                val raw = messages.optJSONObject(i) ?: continue
+                val chat = locked { chats[raw.optLong("chat_id")] } ?: continue
+                if (locked { shown[chat.id]?.request == true }) continue
+                val message = tgMessage(raw, "")
+                val shownText = message.body.ifEmpty { message.media?.name.orEmpty() }
+                hits["message:${message.id}"] = SearchHit(
+                    ChatKey(network, chat.id.toString()), chat.title, chat.kind != TgKind.PRIVATE,
+                    message.id, shownText, message.timestampMS, message.fromMe,
+                )
+            }
+        }
+        return hits.values.sortedByDescending { it.timestampMS }
+    }
+
+    override val schedules get() = true
+
+    override fun schedule(chatID: String, text: String, atMS: Long): ScheduledMessage = scheduling.schedule(chatID, text, atMS)
+
+    override fun scheduled(): List<ScheduledMessage> = scheduling.scheduled()
+
+    override fun editScheduled(id: String, text: String) = scheduling.editScheduled(id, text)
+
+    override fun moveScheduled(id: String, atMS: Long) = scheduling.moveScheduled(id, atMS)
+
+    override fun cancelScheduled(id: String) = scheduling.cancelScheduled(id)
+
+    override fun sendScheduledNow(id: String): String = scheduling.sendScheduledNow(id)
+
     /** The user, from what is known or from TDLib. */
     private fun userOf(id: Long): TgUser? {
         locked { users[id] }?.let { return it }
@@ -532,17 +691,33 @@ class TelegramSource(
             "updateNewChat" -> update.optJSONObject("chat")?.let { json ->
                 val chat = tgChat(json)
                 chats[chat.id] = chat
+                if (json.optBoolean("has_scheduled_messages")) withScheduled.add(chat.id)
                 recompute(chat.id)
             }
+            "updateChatHasScheduledMessages" -> {
+                val id = update.optLong("chat_id")
+                if (update.optBoolean("has_scheduled_messages")) withScheduled.add(id) else withScheduled.remove(id)
+            }
             "updateChatLastMessage" -> change(update) {
-                it.withLastMessage(update.optJSONObject("last_message")).copy(mainOrder = mainOrder(update.optJSONArray("positions")))
+                it.withLastMessage(update.optJSONObject("last_message")).copy(
+                    mainOrder = mainOrder(update.optJSONArray("positions")),
+                    archiveOrder = archiveOrder(update.optJSONArray("positions")),
+                )
             }
             "updateChatPosition" -> change(update) {
                 val position = update.optJSONObject("position")
-                if (position?.optJSONObject("list")?.optString("@type") == "chatListMain") it.copy(mainOrder = position.optLong("order")) else it
+                when (position?.optJSONObject("list")?.optString("@type")) {
+                    "chatListMain" -> it.copy(mainOrder = position.optLong("order"))
+                    "chatListArchive" -> it.copy(archiveOrder = position.optLong("order"))
+                    else -> it
+                }
             }
             "updateChatRemovedFromList" -> change(update) {
-                if (update.optJSONObject("chat_list")?.optString("@type") == "chatListMain") it.copy(mainOrder = 0) else it
+                when (update.optJSONObject("chat_list")?.optString("@type")) {
+                    "chatListMain" -> it.copy(mainOrder = 0)
+                    "chatListArchive" -> it.copy(archiveOrder = 0)
+                    else -> it
+                }
             }
             "updateChatReadInbox" -> {
                 val id = update.optLong("chat_id")
@@ -568,6 +743,8 @@ class TelegramSource(
                 recomputeWhere { true }
             }
             "updateNewMessage" -> update.optJSONObject("message")?.let(::newMessage)
+            "updateChatAvailableReactions" -> change(update) { it.copy(reactions = tgAvailableReactions(update.optJSONObject("available_reactions"))) }
+            "updateMessageInteractionInfo" -> reactionsChanged(update)
             // An edit, or a message gone for good: the thread shows it as it is now. Never with text, never a notification.
             "updateMessageContent", "updateMessageEdited" -> {
                 val chat = update.optLong("chat_id")
@@ -579,6 +756,7 @@ class TelegramSource(
                 val gone = update.optJSONArray("message_ids")
                 for (i in 0 until minOf(gone?.length() ?: 0, MAX_GONE)) {
                     val id = tgMessageID(chat, gone?.optLong(i) ?: 0)
+                    this.gone.add(id)
                     afterwards += { announce("message", chat.toString(), id) }
                 }
             }
@@ -649,7 +827,8 @@ class TelegramSource(
 
     /** The chat as the screens see it, or null when they do not. */
     private fun build(chat: TgChat): Chat? {
-        if (chat.mainOrder == 0L && chat.id !in begun) return null
+        // A chat in the archive is kept for the person's thread; the rows and the lists leave it out.
+        if (chat.mainOrder == 0L && chat.archiveOrder == 0L && chat.id !in begun) return null
         val me = session.myID
         val user = if (chat.kind == TgKind.PRIVATE) users[chat.peer] else null
         when (chat.kind) {
@@ -671,11 +850,24 @@ class TelegramSource(
             unread = tgUnread(chat),
             muted = tgMuted(chat, scope),
             request = request,
+            archived = chat.mainOrder == 0L && chat.archiveOrder > 0 && chat.id !in begun,
+            phone = user?.phone.orEmpty(),
+            lastIncomingMS = chat.lastIncomingMS,
         )
     }
 
-    private fun announce(type: String, chatID: String, messageID: String, status: String = "", notify: Boolean = false) {
+    private fun announce(
+        type: String,
+        chatID: String,
+        messageID: String,
+        status: String = "",
+        notify: Boolean = false,
+        emoji: String = "",
+        name: String = "",
+    ) {
         val event = JSONObject()
+            .put("emoji", emoji)
+            .put("name", name)
             .put("type", type)
             .put("network", network)
             .put("chatID", chatID)
@@ -1026,7 +1218,9 @@ class TelegramSource(
         const val PAGE = 100
         const val MAX_PAGES = 100_000
         const val MAX_GONE = 100
+        const val MAX_GONE_KEPT = 2000
         const val SEARCH_LIMIT = 20
+
         const val OUTBOX = "outbox"
         const val OUTBOX_DAYS = 7L
         const val UNAVAILABLE = "Unavailable"

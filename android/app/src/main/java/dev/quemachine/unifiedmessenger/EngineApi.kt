@@ -1,5 +1,7 @@
 package dev.quemachine.unifiedmessenger
 
+import dev.quemachine.unifiedmessenger.mobile.BackupFolder
+import dev.quemachine.unifiedmessenger.mobile.Mobile
 import dev.quemachine.unifiedmessenger.mobile.Session
 
 /**
@@ -22,6 +24,13 @@ interface EngineApi {
     fun messages(chatID: String, beforeMS: Long, beforeID: String): String
     fun send(chatID: String, text: String): String
     fun markRead(chatID: String)
+
+    /** Message actions: each returns once the network answered and throws with the reason if it did not. */
+    fun react(messageID: String, emoji: String)
+    fun unreact(messageID: String, emoji: String)
+    fun reply(messageID: String, text: String): String
+    fun edit(messageID: String, text: String)
+    fun unsend(messageID: String)
 
     /**
      * Returns once the file is copied and the message queued, pending; the upload runs after that.
@@ -62,6 +71,75 @@ interface EngineApi {
     /** Records that a chat of a network the engine does not run (Telegram) is a person here. Groups have none. */
     fun linkChat(network: String, chatID: String, isGroup: Boolean) {}
     fun unlinkChat(network: String, chatID: String) {}
+
+    /**
+     * Tells the engine what a network's chats are now (a JSON array of chats), replacing what it knew of them. The engine
+     * gives each one-to-one chat it did not know a person. Messenger's are the engine's own and are not told.
+     */
+    fun networkChanged(network: String, chats: String) {}
+
+    /** The inbox as JSON, one row per person, from the chats the networks last told. */
+    fun people(): String
+
+    /** The pairs of chats that may be one person, as JSON. Nothing is linked by it. */
+    fun suggestions(): String
+    fun dismissSuggestion(networkA: String, chatA: String, networkB: String, chatB: String)
+
+    /** Where a reply to the person may go, as JSON. */
+    fun replyTargets(personID: Long): String
+
+    /** Fails unless the chat is one of the person's: the check before a send on any network. */
+    fun checkReplyTarget(personID: Long, network: String, chatID: String)
+    fun linkChats(networkA: String, chatA: String, networkB: String, chatB: String)
+    fun splitChat(network: String, chatID: String)
+
+    /** The person a chat belongs to, 0 for a group or a chat that has none. */
+    fun personOf(network: String, chatID: String): Long
+    fun setPersonName(personID: Long, name: String)
+
+    /** Empty strings go back to the newest chat's picture. */
+    fun setPersonPicture(personID: Long, network: String, chatID: String)
+
+    /** The path of the picture of the person in a one-to-one chat, "" when there is none. Asks the network once. */
+    fun profilePicture(chatID: String): String
+
+    /**
+     * Makes the folder a backup folder, or checks the passphrase against one that is, and returns the key to keep.
+     * The calls of a network that has no backup fail.
+     */
+    fun backupSetup(folder: BackupFolder, passphrase: String): ByteArray = throw UnsupportedOperationException()
+
+    /** One backup run. extra is a JSON object of strings; scope names this engine in the folder. Returns JSON. */
+    fun backupRun(folder: BackupFolder, key: ByteArray, extra: String, scope: String): String =
+        throw UnsupportedOperationException()
+
+    /** Adds the backup to what is here; with chats here it fails with [BackupNeedsConfirm] unless confirmed. Returns JSON. */
+    fun backupRestore(folder: BackupFolder, passphrase: String, scope: String, confirm: Boolean): String =
+        throw UnsupportedOperationException()
+
+    // Search, pin, snooze and scheduled messages. A network the engine does not run is kept here too:
+    // pins and snoozes are by (network, chat), and Messenger's engine is where they live.
+    fun searchAll(query: String): String = "[]"
+    fun pin(network: String, chatID: String, pinned: Boolean) {}
+    fun snooze(network: String, chatID: String, untilMS: Long) {}
+    fun unsnooze(network: String, chatID: String) {}
+    fun organiseState(): String = """{"pinned":[],"snoozed":[]}"""
+
+    /** The chats whose snooze ended and whose reminder was not shown, as JSON. */
+    fun dueReminders(): String = "[]"
+    fun reminded(network: String, chatID: String) {}
+
+    /** When the next snooze ends or scheduled message is due, in unix milliseconds, or 0. */
+    fun nextDueMS(): Long = 0
+    fun schedule(chatID: String, text: String, atMS: Long): String = throw UnsupportedOperationException("no scheduling")
+    fun scheduledMessages(): String = "[]"
+    fun editScheduled(id: String, text: String) {}
+    fun moveScheduled(id: String, atMS: Long) {}
+    fun cancelScheduled(id: String) {}
+    fun sendScheduledNow(id: String): String = throw UnsupportedOperationException("no scheduling")
+    fun runDue() {}
+    fun scheduledNotices(): String = "[]"
+    fun scheduledNoticed(id: String) {}
     fun close()
 }
 
@@ -78,6 +156,11 @@ class RealEngine(private val session: Session) : EngineApi {
     override fun messages(chatID: String, beforeMS: Long, beforeID: String): String = session.messages(chatID, beforeMS, beforeID)
     override fun send(chatID: String, text: String): String = session.send(chatID, text)
     override fun markRead(chatID: String) = session.markRead(chatID)
+    override fun react(messageID: String, emoji: String) = session.react(messageID, emoji)
+    override fun unreact(messageID: String, emoji: String) = session.unreact(messageID, emoji)
+    override fun reply(messageID: String, text: String): String = session.reply(messageID, text)
+    override fun edit(messageID: String, text: String) = session.edit(messageID, text)
+    override fun unsend(messageID: String) = session.unsend(messageID)
     override fun sendFile(
         chatID: String,
         path: String,
@@ -104,5 +187,49 @@ class RealEngine(private val session: Session) : EngineApi {
     override fun waitingUntil(): Long = session.waitingUntil()
     override fun linkChat(network: String, chatID: String, isGroup: Boolean) = session.linkChat(network, chatID, isGroup)
     override fun unlinkChat(network: String, chatID: String) = session.unlinkChat(network, chatID)
+    override fun networkChanged(network: String, chats: String) = session.networkChanged(network, chats)
+    override fun people(): String = session.people()
+    override fun suggestions(): String = session.suggestions()
+    override fun dismissSuggestion(networkA: String, chatA: String, networkB: String, chatB: String) =
+        session.dismissSuggestion(networkA, chatA, networkB, chatB)
+    override fun replyTargets(personID: Long): String = session.replyTargets(personID)
+    override fun checkReplyTarget(personID: Long, network: String, chatID: String) =
+        session.checkReplyTarget(personID, network, chatID)
+    override fun linkChats(networkA: String, chatA: String, networkB: String, chatB: String) =
+        session.linkChats(networkA, chatA, networkB, chatB)
+    override fun splitChat(network: String, chatID: String) = session.splitChat(network, chatID)
+    override fun personOf(network: String, chatID: String): Long = session.personOf(network, chatID)
+    override fun setPersonName(personID: Long, name: String) = session.setPersonName(personID, name)
+    override fun setPersonPicture(personID: Long, network: String, chatID: String) =
+        session.setPersonPicture(personID, network, chatID)
+    override fun profilePicture(chatID: String): String = session.profilePicture(chatID)
+    override fun backupSetup(folder: BackupFolder, passphrase: String): ByteArray = session.backupSetup(folder, passphrase)
+    override fun backupRun(folder: BackupFolder, key: ByteArray, extra: String, scope: String): String =
+        session.backupRun(folder, key, extra, scope)
+    override fun backupRestore(folder: BackupFolder, passphrase: String, scope: String, confirm: Boolean): String =
+        session.backupRestore(folder, passphrase, scope, confirm)
+    override fun searchAll(query: String): String = session.searchAll(query)
+    override fun pin(network: String, chatID: String, pinned: Boolean) = session.pin(network, chatID, pinned)
+    override fun snooze(network: String, chatID: String, untilMS: Long) = session.snooze(network, chatID, untilMS)
+    override fun unsnooze(network: String, chatID: String) = session.unsnooze(network, chatID)
+    override fun organiseState(): String = session.organiseState()
+    override fun dueReminders(): String = session.dueReminders()
+    override fun reminded(network: String, chatID: String) = session.reminded(network, chatID)
+    override fun nextDueMS(): Long = session.nextDueMS()
+    override fun schedule(chatID: String, text: String, atMS: Long): String = session.schedule(chatID, text, atMS)
+    override fun scheduledMessages(): String = session.scheduledMessages()
+    override fun editScheduled(id: String, text: String) = session.editScheduled(id, text)
+    override fun moveScheduled(id: String, atMS: Long) = session.moveScheduled(id, atMS)
+    override fun cancelScheduled(id: String) = session.cancelScheduled(id)
+    override fun sendScheduledNow(id: String): String = session.sendScheduledNow(id)
+    override fun runDue() = session.runDue()
+    override fun scheduledNotices(): String = session.scheduledNotices()
+    override fun scheduledNoticed(id: String) = session.scheduledNoticed(id)
     override fun close() = session.close()
 }
+
+/** The start of the engine's error when a restore would merge into chats that are there. */
+val BackupNeedsConfirm: String get() = Mobile.BackupNeedsConfirm
+
+/** The start of the engine's error for a passphrase that does not open the folder. */
+val BackupWrongPassphrase: String get() = Mobile.BackupWrongPassphrase

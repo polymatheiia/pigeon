@@ -14,8 +14,13 @@
         android:text="Encrypted history is not set up."
         android:visibility="gone" />
 
-    <LinearLayout
+    <HorizontalScrollView
         android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:scrollbars="none">
+
+    <LinearLayout
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:orientation="horizontal">
 
@@ -33,6 +38,18 @@
             android:text="New chat" />
 
         <Button
+            android:id="@+id/suggestions"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Same person?" />
+
+        <Button
+            android:id="@+id/backup_open"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Backup" />
+
+        <Button
             android:id="@+id/show_log"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -45,6 +62,7 @@
             android:text="Allow running in the background"
             android:visibility="gone" />
     </LinearLayout>
+    </HorizontalScrollView>
 
     <Button
         android:id="@+id/log_in_telegram"
@@ -93,7 +111,17 @@
         android:layout_height="wrap_content"
         android:orientation="vertical" />
 
+    <EditText
+        android:id="@+id/search"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="Search people, groups and messages"
+        android:imeOptions="actionSearch"
+        android:inputType="text"
+        android:maxLines="1" />
+
     <LinearLayout
+        android:id="@+id/filters"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal">
@@ -113,12 +141,40 @@
             android:text="Unread" />
 
         <Button
+            android:id="@+id/filter_snoozed"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Snoozed" />
+
+        <Button
             android:id="@+id/filter_requests"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="Requests" />
+
+        <Button
+            android:id="@+id/filter_scheduled"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Scheduled" />
     </LinearLayout>
+
+    <TextView
+        android:id="@+id/search_note"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:padding="8dp"
+        android:visibility="gone" />
+
+    <ListView
+        android:id="@+id/search_results"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:visibility="gone" />
 
     <ListView
         android:id="@+id/chats"

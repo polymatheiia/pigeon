@@ -72,6 +72,9 @@ object Engine {
     /** The chat whose thread is being looked at. */
     var onScreen: ChatKey? = null
 
+    /** The chats of the person whose thread is being looked at: a message in any of them is seen. */
+    @Volatile var onScreenPerson: Set<ChatKey> = emptySet()
+
     /** Told true when the first screen starts listening and false when the last one has stopped, as well as the sources. */
     var onForeground: (Boolean) -> Unit = {}
 
@@ -83,7 +86,12 @@ object Engine {
     private var session: Result<EngineApi>? = null
     private val listeners = CopyOnWriteArraySet<(String) -> Unit>()
     private val main = Handler(Looper.getMainLooper())
+    /** Each network's chats, kept until an event of that network says they changed. */
+    val snapshot = Snapshot()
+
     private val emit: (String) -> Unit = { payload ->
+        // Before anything that reads: whoever looks after the event must see it.
+        runCatching { snapshot.changed(parseEvent(payload).key.network) }
         main.post {
             // Screen or no screen.
             notifier?.onEvent(parseEvent(payload))
@@ -186,7 +194,7 @@ object Engine {
     }
 
     @Synchronized
-    fun inbox(api: EngineApi) = Inbox(listOf(MessengerSource(api)) + others)
+    fun inbox(api: EngineApi) = Inbox(listOf(MessengerSource(api)) + others, api, snapshot)
 
     private fun <T> run(on: Executor, context: Context, work: (EngineApi) -> T, done: (Result<T>) -> Unit) {
         val application = context.applicationContext
@@ -217,6 +225,7 @@ object Engine {
     @Synchronized
     fun reset() {
         Fetches.reset()
+        Pictures.reset()
         session?.getOrNull()?.close()
         session = null
         main.removeCallbacks(leave)
@@ -227,6 +236,8 @@ object Engine {
         notifier?.close()
         notifier = null
         onScreen = null
+        onScreenPerson = emptySet()
+        snapshot.reset()
         pendingSteps.clear()
         pendingWhatsApp.clear()
         waitingWhatsApp.clear()
@@ -253,6 +264,8 @@ class EngineService : Service() {
             startForeground(1, notification)
         }
         Engine.call(this, {}) {}
+        // Reminders and scheduled sends are due at a time: see them now, after a boot or a kill, and then now and then.
+        DueWork.startTicker(this)
         // Started again after a kill. The engine's connect limit holds back a loop.
         return START_STICKY
     }
