@@ -413,8 +413,14 @@ internal class PersonRowAdapter(context: Context) : ArrayAdapter<PersonRow>(cont
             typeface = weight
         }
         // The networks the person is on, each once, in the order of their chats.
+        val until = row.members.filter { it.snoozed }.maxOfOrNull { it.snoozedUntilMS } ?: 0L
         view.findViewById<TextView>(R.id.network).text =
-            row.shown.map { labels[it.key.network] ?: networkLabel(it.key.network) }.distinct().joinToString(", ")
+            row.shown.map { labels[it.key.network] ?: networkLabel(it.key.network) }.distinct().joinToString(", ") + when {
+                row.snoozed -> ", snoozed until " + SimpleDateFormat("EEE HH:mm", Locale.getDefault()).format(Date(until))
+                row.woken -> ", reminder"
+                row.pinned -> ", pinned"
+                else -> ""
+            }
         Pictures.show(context, view.findViewById(R.id.picture), row.picture)
         return view
     }

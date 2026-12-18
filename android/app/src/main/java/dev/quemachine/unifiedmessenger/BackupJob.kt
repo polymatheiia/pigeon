@@ -40,10 +40,10 @@ object Backup {
     /** Gives the app's own data back when a backup is restored. Nothing here has any yet. */
     var restoreExtras: (Context, Map<String, String>) -> Unit = { _, _ -> }
 
-    /** Every engine with its own store, with the name its pieces carry in the folder. */
+    /** Every engine with its own store (Messenger's is the api itself, and is listed once), with the name its pieces carry in the folder. */
     fun engines(api: EngineApi): List<Pair<String, EngineApi>> =
         listOf<Pair<String, EngineApi>>("messenger" to api) +
-            Engine.inbox(api).sources.filter { it is EngineBacked }.map { it.network to (it as EngineBacked).api }
+            Engine.inbox(api).sources.filter { it is EngineBacked && it.network != "messenger" }.map { it.network to (it as EngineBacked).api }
 
     private val lock = Any()
 
