@@ -430,8 +430,17 @@ func (s *Store) AbsorbUnknownSend(ctx context.Context, chatID, body string, time
 
 // EditMessage replaces the text of a stored message. Unknown IDs and unsent messages are ignored.
 func (s *Store) EditMessage(ctx context.Context, id, body string) error {
+	return s.editMessage(ctx, id, body, false)
+}
+
+// EditMessageMarked replaces the text and shows the message as edited, in one write: either both happen or neither.
+func (s *Store) EditMessageMarked(ctx context.Context, id, body string) error {
+	return s.editMessage(ctx, id, body, true)
+}
+
+func (s *Store) editMessage(ctx context.Context, id, body string, mark bool) error {
 	return s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
-		rows, err := s.db.Query(ctx, "UPDATE um_message SET body = $2, folded = $3 WHERE id = $1 AND NOT unsent RETURNING chat_id", id, body, Fold(body))
+		rows, err := s.db.Query(ctx, "UPDATE um_message SET body = $2, folded = $3, edited = edited OR $4 WHERE id = $1 AND NOT unsent RETURNING chat_id", id, body, Fold(body), mark)
 		chatIDs, err := dbutil.NewRowIterWithError(rows, dbutil.ScanSingleColumn[string], err).AsList()
 		if err != nil {
 			return err

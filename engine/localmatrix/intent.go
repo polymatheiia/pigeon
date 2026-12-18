@@ -77,9 +77,6 @@ func (i *intent) SendMessage(ctx context.Context, roomID id.RoomID, eventType ev
 			if err != nil {
 				return nil, fmt.Errorf("read message: %w", err)
 			}
-			if err := i.c.st.EditMessage(ctx, string(target), message.NewContent.Body); err != nil {
-				return nil, fmt.Errorf("edit message: %w", err)
-			}
 			// A message decrypted late arrives as an edit of its notice.
 			decrypted := false
 			if media := i.c.mediaOf(ctx, eventType, partID(extra), message.NewContent); media != nil {
@@ -88,10 +85,13 @@ func (i *intent) SendMessage(ctx context.Context, roomID id.RoomID, eventType ev
 				}
 				decrypted = old.Media == nil
 			}
+			// The text and the mark are one write.
+			edit := i.c.st.EditMessage
 			if !decrypted && !old.Unsent && old.Body != message.NewContent.Body {
-				if err := i.c.st.MarkEdited(ctx, string(target)); err != nil {
-					return nil, fmt.Errorf("mark edited: %w", err)
-				}
+				edit = i.c.st.EditMessageMarked
+			}
+			if err := edit(ctx, string(target), message.NewContent.Body); err != nil {
+				return nil, fmt.Errorf("edit message: %w", err)
 			}
 			i.c.sink(Event{Type: "message", ChatID: string(roomID), MessageID: string(target)})
 			return resp, nil
