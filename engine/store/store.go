@@ -18,6 +18,12 @@ import (
 // It is not Chat.Network, which holds the bridge's protocol ID.
 const NetworkMessenger = "messenger"
 
+// Local says whether a chat of the network lives in this engine, as against one
+// the app keeps on its own.
+func Local(network string) bool {
+	return network == NetworkMessenger
+}
+
 type Chat struct {
 	ID             string `json:"id"`
 	Name           string `json:"name"`

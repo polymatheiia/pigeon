@@ -54,7 +54,7 @@ func (e *Engine) LinkChats(ctx context.Context, a, b store.ChatRef) error {
 		chats = append(chats, own...)
 	}
 	for _, c := range chats {
-		if c.Network != store.NetworkMessenger {
+		if !store.Local(c.Network) {
 			continue
 		}
 		if err := e.AcceptRequest(ctx, c.ChatID); err != nil {
@@ -86,7 +86,7 @@ func (e *Engine) PersonMessages(ctx context.Context, personID, beforeMS int64, b
 	}
 	var loadable []string
 	for _, c := range chats {
-		if c.Network == store.NetworkMessenger && e.canLoadOlder(ctx, c.ChatID) {
+		if store.Local(c.Network) && e.canLoadOlder(ctx, c.ChatID) {
 			loadable = append(loadable, c.ChatID)
 		}
 	}
@@ -117,7 +117,7 @@ func (e *Engine) MarkPersonRead(ctx context.Context, personID int64) error {
 	}
 	var errs []error
 	for _, c := range chats {
-		if c.Network == store.NetworkMessenger {
+		if store.Local(c.Network) {
 			errs = append(errs, e.MarkRead(ctx, c.ChatID))
 		}
 	}
