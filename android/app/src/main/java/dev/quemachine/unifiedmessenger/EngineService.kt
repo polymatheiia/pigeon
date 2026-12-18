@@ -55,7 +55,7 @@ object Engine {
 
     /** Makes the source of a WhatsApp account. Tests put fakes here. */
     var whatsAppFactory: (Context, String) -> (((String) -> Unit) -> Source) = { context, slot ->
-        { emit -> WhatsAppSource(slot, openWhatsAppEngine(context, slot, emit)) }
+        { emit -> whatsAppSource(slot, openWhatsAppEngine(context, slot, emit)) }
     }
 
     /** Makes the source of the Instagram account. Tests put a fake here. */
@@ -184,7 +184,7 @@ object Engine {
      */
     fun waitWhatsApp(context: Context, slot: String, done: (Result<Step>) -> Unit) {
         if (!waitingWhatsApp.add(slot)) return
-        call(context, { api -> parseStep((inbox(api).source(slot) as WhatsAppSource).api.waitLogin()) }) { result ->
+        call(context, { api -> parseStep((inbox(api).source(slot) as EngineSource).api.waitLogin()) }) { result ->
             waitingWhatsApp.remove(slot)
             // The code is spent, entered or not.
             pendingWhatsApp.remove(slot)
@@ -241,7 +241,7 @@ object Engine {
         pendingSteps.clear()
         pendingWhatsApp.clear()
         waitingWhatsApp.clear()
-        whatsAppFactory = { context, slot -> { emit -> WhatsAppSource(slot, openWhatsAppEngine(context, slot, emit)) } }
+        whatsAppFactory = { context, slot -> { emit -> whatsAppSource(slot, openWhatsAppEngine(context, slot, emit)) } }
         instagramFactory = { context -> { emit -> InstagramSource(openInstagramEngine(context, emit)) } }
         listeners.clear()
     }
