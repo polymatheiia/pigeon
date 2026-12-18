@@ -128,36 +128,41 @@
 
         <Button
             android:id="@+id/filter_all"
+            style="@style/App.Button.Compact"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
             android:layout_weight="1"
             android:text="All" />
 
         <Button
             android:id="@+id/filter_unread"
+            style="@style/App.Button.Compact"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
             android:layout_weight="1"
             android:text="Unread" />
 
         <Button
             android:id="@+id/filter_snoozed"
+            style="@style/App.Button.Compact"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
             android:layout_weight="1"
             android:text="Snoozed" />
 
         <Button
             android:id="@+id/filter_requests"
+            style="@style/App.Button.Compact"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
             android:layout_weight="1"
             android:text="Requests" />
 
         <Button
             android:id="@+id/filter_scheduled"
+            style="@style/App.Button.Compact"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
             android:layout_weight="1"
             android:text="Scheduled" />
     </LinearLayout>
