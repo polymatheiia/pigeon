@@ -308,7 +308,7 @@ class ThreadActivity : Screen<ThreadState>() {
         // A chat whose snooze ended sits at the top until it is opened: now it is.
         inbox.organise().let { state -> chats.filter { state.snoozed[it]?.second == true }.forEach { runCatching { inbox.unsnooze(it) } } }
         val targets = inbox.replyTargets(api, person)
-        val newest = PersonThread.page(inbox, chats, 0, "", atStartChats).messages
+        val newest = PersonThread.page(inbox, chats, emptyList(), atStartChats).messages
         val labels = inbox.sources.associate { it.network to it.label }
         val voiceOf = targets.default?.let { runCatching { inbox.source(it.network).voice }.getOrNull() } ?: VoiceFormat.M4A
         scheduling = targets.default?.let { runCatching { inbox.source(it.network).schedules }.getOrNull() } == true
@@ -946,8 +946,9 @@ class ThreadActivity : Screen<ThreadState>() {
         val oldestMessage = shown.firstOrNull()
         val oldest = oldestMessage?.timestampMS ?: 0
         val oldestID = oldestMessage?.id.orEmpty()
+        val snapshot = shown.toList()
         Engine.call(this, { api ->
-            if (person != 0L) return@call loadOlderOfPerson(api, oldest, oldestID)
+            if (person != 0L) return@call loadOlderOfPerson(api, snapshot)
             val source = source(api)
             var page = if (oldest > 0) source.messages(key.id, oldest, oldestID) else emptyList()
             var end = false
@@ -981,16 +982,16 @@ class ThreadActivity : Screen<ThreadState>() {
     /** A network was asked for older messages: what it gave may belong inside what is already shown. */
     private val asked = java.util.concurrent.atomic.AtomicBoolean(false)
 
-    private fun loadOlderOfPerson(api: EngineApi, oldest: Long, oldestID: String): Pair<List<Message>, Boolean> {
+    private fun loadOlderOfPerson(api: EngineApi, snapshot: List<Message>): Pair<List<Message>, Boolean> {
         val inbox = Engine.inbox(api)
-        var page = PersonThread.page(inbox, members, oldest, oldestID, atStartChats)
+        var page = PersonThread.page(inbox, members, snapshot, atStartChats)
         if (page.messages.isEmpty()) {
             // Everything stored is shown: ask the networks that were holding the thread, one after the other.
             for (chat in page.behind) {
                 asked.set(true)
                 if (inbox.source(chat.network).loadOlder(chat.id)) atStartChats.add(chat)
             }
-            page = PersonThread.page(inbox, members, oldest, oldestID, atStartChats)
+            page = PersonThread.page(inbox, members, snapshot, atStartChats)
         }
         return page.messages to members.all { it in atStartChats }
     }
