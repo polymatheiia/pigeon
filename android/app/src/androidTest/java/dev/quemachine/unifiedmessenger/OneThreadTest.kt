@@ -226,6 +226,19 @@ class OneThreadTest {
     }
 
     @Test
+    fun aChipPickedByHandSurvivesARotation() {
+        link()
+        ActivityScenario.launch<ThreadActivity>(personIntent()).use {
+            eventually { chip().check(matches(withText("Fake"))) }
+            chip().perform(click())
+            onView(withText("Messenger")).inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).perform(click())
+            chip().check(matches(withText("Messenger")))
+            it.recreate()
+            eventually { chip().check(matches(withText("Messenger"))) }
+        }
+    }
+
+    @Test
     fun theChipStaysWhileThereIsADraftAndMovesAgainWithoutOne() {
         link()
         thread().use {

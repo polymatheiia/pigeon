@@ -121,4 +121,34 @@ class ThreadActionsTest {
             eventually { onView(withId(R.id.text)).check(matches(withText("mine to fix"))) }
         }
     }
+
+    @Test
+    fun anEditSurvivesARotationAndStaysAnEdit() {
+        openThread().use { scenario ->
+            press("mine to change")
+            eventually { onView(withText("Edit")).perform(click()) }
+            onView(withId(R.id.text)).check(matches(withText("mine to change")))
+            scenario.recreate()
+            shows("Editing: mine to change")
+            onView(withId(R.id.text)).perform(replaceText("mine to fix"))
+            onView(withId(R.id.send)).perform(click())
+            eventually { assertEquals(listOf("m2" to "mine to fix"), fake.edited) }
+            assertEquals(emptyList<String>(), fake.sent)
+        }
+    }
+
+    @Test
+    fun aReplySurvivesARotationAndStaysAReply() {
+        openThread().use { scenario ->
+            press("see you at six?")
+            eventually { onView(withText("Reply")).perform(click()) }
+            shows("Replying to Bob: see you at six?")
+            scenario.recreate()
+            shows("Replying to Bob: see you at six?")
+            onView(withId(R.id.text)).perform(replaceText("yes"))
+            onView(withId(R.id.send)).perform(click())
+            eventually { assertEquals(listOf("m1" to "yes"), fake.replied) }
+            assertEquals(emptyList<String>(), fake.sent)
+        }
+    }
 }
