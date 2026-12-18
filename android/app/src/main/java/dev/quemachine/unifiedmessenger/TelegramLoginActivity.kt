@@ -20,7 +20,7 @@ private const val AWAIT_CLEAR = "await_clear"
  * is whatever the [TelegramSession] says it is at; a tap makes one request and the button stays off until
  * the state changes or an error comes back. It never reads the code from SMS or the clipboard: the owner types it.
  */
-class TelegramLoginActivity : Activity() {
+class TelegramLoginActivity : ThemedActivity() {
     private var source: TelegramSource? = null
     private var session: TelegramSession? = null
     private var state: TgAuthState? = null

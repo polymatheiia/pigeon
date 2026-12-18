@@ -11,7 +11,7 @@ import org.json.JSONObject
  * A screen that shows engine state: it reloads when the engine says something
  * changed, and shows why when the engine is halted.
  */
-abstract class Screen<T> : Activity() {
+abstract class Screen<T> : ThemedActivity() {
     /** Why the engine stopped, as of the last load, or "". */
     protected var halted = ""
         private set
