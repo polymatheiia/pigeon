@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"unifiedmessenger/engine/store"
+	"unifiedmessenger/engine/store/storetest"
 )
 
 // The wire format and the digests are fixed: a backup written by any earlier
@@ -205,6 +206,12 @@ func checkCompat(t *testing.T, st *store.Store) {
 			return n.Network == c.Network && n.ChatID == c.ChatID && n.UntilMS >= 9_000_000_000_000
 		}) {
 			t.Errorf("%v is not snoozed: %+v", c, org.Snoozed)
+		}
+	}
+	// The old backup holds a row for each chat; the store keeps one for a person, and one for a chat with none.
+	for table, want := range map[string]int{"um_pin_person": 2, "um_snooze_person": 2, "um_pin": 1, "um_snooze": 1} {
+		if n := storetest.Count(t, st, table); n != want {
+			t.Errorf("%s has %d, want %d", table, n, want)
 		}
 	}
 	list, err := st.ScheduledMessages(ctx)

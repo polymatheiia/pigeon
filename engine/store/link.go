@@ -25,20 +25,21 @@ func (s *Store) LinkChat(ctx context.Context, network, chatID string, isGroup bo
 			return err
 		}
 		if isGroup {
-			personID = 0
 			if found {
+				// A group has no person, so what was the person's pin is the chat's.
+				if err = s.giveChatOrganising(ctx, personID, ChatRef{network, chatID}); err != nil {
+					return err
+				}
+				personID = 0
 				return s.UnlinkChat(ctx, network, chatID)
 			}
+			personID = 0
 			return nil
 		}
 		if found {
 			return nil
 		}
-		if err = s.db.QueryRow(ctx, "INSERT INTO um_person DEFAULT VALUES RETURNING id").Scan(&personID); err != nil {
-			return err
-		}
-		_, err = s.db.Exec(ctx, "INSERT INTO um_person_chat (network, chat_id, person_id) VALUES ($1, $2, $3)",
-			network, chatID, personID)
+		personID, err = s.newPerson(ctx, ChatRef{network, chatID})
 		return err
 	})
 	if err != nil {
@@ -47,15 +48,51 @@ func (s *Store) LinkChat(ctx context.Context, network, chatID string, isGroup bo
 	return personID, nil
 }
 
-// UnlinkChat removes the chat from its person, and the person if that was
-// their last chat. A chat that was never linked changes nothing.
-func (s *Store) UnlinkChat(ctx context.Context, network, chatID string) error {
-	_, err := s.db.Exec(ctx, "DELETE FROM um_person_chat WHERE network = $1 AND chat_id = $2", network, chatID)
-	if err != nil {
-		return err
+// newPerson makes a person of the chats and folds the pin and snooze each of
+// them had on its own into the person's.
+func (s *Store) newPerson(ctx context.Context, chats ...ChatRef) (personID int64, err error) {
+	if err = s.db.QueryRow(ctx, "INSERT INTO um_person DEFAULT VALUES RETURNING id").Scan(&personID); err != nil {
+		return 0, err
 	}
-	_, err = s.db.Exec(ctx, "DELETE FROM um_person WHERE id NOT IN (SELECT person_id FROM um_person_chat)")
-	return err
+	for _, c := range chats {
+		if _, err = s.db.Exec(ctx, "INSERT INTO um_person_chat (network, chat_id, person_id) VALUES ($1, $2, $3)",
+			c.Network, c.ChatID, personID); err != nil {
+			return 0, err
+		}
+		if err = s.foldChatOrganising(ctx, personID, c); err != nil {
+			return 0, err
+		}
+	}
+	return personID, nil
+}
+
+// UnlinkChat removes the chat from its person, and the person if that was
+// their last chat, with its pin and snooze. A chat taken off a person who has
+// other chats keeps the pin and snooze as its own. A chat that was never linked
+// changes nothing.
+func (s *Store) UnlinkChat(ctx context.Context, network, chatID string) error {
+	return s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
+		person, found, err := s.Person(ctx, network, chatID)
+		if err != nil {
+			return err
+		}
+		if found {
+			var chats int
+			if err = s.db.QueryRow(ctx, "SELECT COUNT(*) FROM um_person_chat WHERE person_id = $1", person).Scan(&chats); err != nil {
+				return err
+			}
+			if chats > 1 {
+				if err = s.giveChatOrganising(ctx, person, ChatRef{network, chatID}); err != nil {
+					return err
+				}
+			}
+		}
+		if _, err = s.db.Exec(ctx, "DELETE FROM um_person_chat WHERE network = $1 AND chat_id = $2", network, chatID); err != nil {
+			return err
+		}
+		_, err = s.db.Exec(ctx, "DELETE FROM um_person WHERE id NOT IN (SELECT person_id FROM um_person_chat)")
+		return err
+	})
 }
 
 // PersonChats returns the chats of a person, in a fixed order.
@@ -105,10 +142,11 @@ func (s *Store) MergePersons(ctx context.Context, keep, drop int64) error {
 		if err != nil {
 			return err
 		}
-		if _, err = s.db.Exec(ctx, "DELETE FROM um_person WHERE id = $1", drop); err != nil {
+		if err = s.mergeOrganising(ctx, keep, drop); err != nil {
 			return err
 		}
-		return s.shareOrganising(ctx, keep)
+		_, err = s.db.Exec(ctx, "DELETE FROM um_person WHERE id = $1", drop)
+		return err
 	})
 }
 
@@ -126,12 +164,16 @@ func (s *Store) SplitChat(ctx context.Context, network, chatID string) (personID
 		if err != nil || others < 2 {
 			return err
 		}
+		old := personID
 		if err = s.db.QueryRow(ctx, "INSERT INTO um_person DEFAULT VALUES RETURNING id").Scan(&personID); err != nil {
 			return err
 		}
-		_, err = s.db.Exec(ctx, "UPDATE um_person_chat SET person_id = $3 WHERE network = $1 AND chat_id = $2",
-			network, chatID, personID)
-		return err
+		if _, err = s.db.Exec(ctx, "UPDATE um_person_chat SET person_id = $3 WHERE network = $1 AND chat_id = $2",
+			network, chatID, personID); err != nil {
+			return err
+		}
+		// The chat stays pinned and snoozed if the person was.
+		return s.copyPersonOrganising(ctx, old, personID)
 	})
 	if err != nil {
 		return 0, err

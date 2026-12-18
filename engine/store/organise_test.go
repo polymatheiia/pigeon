@@ -2,6 +2,7 @@ package store
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -420,4 +421,35 @@ func TestUpgradeFromVersion13FoldsChatPinsAndSnoozesIntoTheirPerson(t *testing.T
 	require.NoError(t, s.DB().QueryRow(ctx, "SELECT reminded FROM um_snooze_person WHERE person_id = 7").Scan(&reminded))
 	require.False(t, reminded)
 	require.Len(t, state(t, s).Pinned, 4+1, "the app still sees each chat: t1 w1 m1 t3 and the group")
+}
+
+// schema lists the tables and indexes of a database, as SQLite keeps them.
+func schema(t *testing.T, s *Store) map[string]string {
+	t.Helper()
+	rows, err := s.DB().Query(ctx, "SELECT name, sql FROM sqlite_master WHERE name LIKE 'um_%' AND sql IS NOT NULL")
+	require.NoError(t, err)
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var name, sql string
+		require.NoError(t, rows.Scan(&name, &sql))
+		out[name] = strings.Join(strings.Fields(sql), " ")
+	}
+	return out
+}
+
+func TestUpgradingFromVersion13GivesTheSchemaOfANewStore(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "um.db")
+	require.NoError(t, openOld(t, path, "testdata/v13").Close())
+	require.Equal(t, schema(t, open(t)), schema(t, openAt(t, path)))
+}
+
+func TestAMessengerChatThatBecomesAGroupKeepsItsPin(t *testing.T) {
+	s := open(t)
+	require.NoError(t, s.UpsertChat(ctx, Chat{ID: "m1", Name: "Anna"}))
+	require.NoError(t, s.Pin(ctx, annaMsg, true))
+	require.NoError(t, s.UpsertChat(ctx, Chat{ID: "m1", Name: "Anna", IsGroup: true}))
+	require.Equal(t, []ChatRef{annaMsg}, state(t, s).Pinned)
+	require.Equal(t, 1, rows(t, s, "um_pin"))
+	require.Zero(t, rows(t, s, "um_pin_person"))
 }

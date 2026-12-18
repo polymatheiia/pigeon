@@ -109,18 +109,7 @@ func (s *Store) ExportApp(ctx context.Context) (AppRows, error) {
 	}, err).AsList(); err != nil {
 		return AppRows{}, err
 	}
-	rows, err = s.db.Query(ctx, "SELECT network, chat_id FROM um_pin ORDER BY network, chat_id")
-	if app.Pins, err = dbutil.NewRowIterWithError(rows, func(r dbutil.Scannable) (p ChatRef, err error) {
-		err = r.Scan(&p.Network, &p.ChatID)
-		return
-	}, err).AsList(); err != nil {
-		return AppRows{}, err
-	}
-	rows, err = s.db.Query(ctx, "SELECT network, chat_id, until_ms, woken, reminded FROM um_snooze ORDER BY network, chat_id")
-	if app.Snoozes, err = dbutil.NewRowIterWithError(rows, func(r dbutil.Scannable) (n SnoozeRow, err error) {
-		err = r.Scan(&n.Network, &n.ChatID, &n.UntilMS, &n.Woken, &n.Reminded)
-		return
-	}, err).AsList(); err != nil {
+	if app.Pins, app.Snoozes, err = s.pinsAndSnoozesByChat(ctx); err != nil {
 		return AppRows{}, err
 	}
 	rows, err = s.db.Query(ctx, "SELECT "+scheduledColumns+" FROM um_scheduled ORDER BY id")
