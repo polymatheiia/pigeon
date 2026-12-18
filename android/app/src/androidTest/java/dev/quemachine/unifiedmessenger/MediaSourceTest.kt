@@ -14,7 +14,7 @@ class MediaSourceTest {
         add("c1", "m1", "", 1000, media = Media(MediaKind.PHOTO, "a.jpg", "image/jpeg", 10, ""))
         people = listOf(Person("101", "Alice Example"), Person("102", "Bogdan Example"))
     }
-    private val source = MessengerSource(engine)
+    private val source = EngineSource.messenger(engine)
 
     @Test
     fun theMessengerSourceSpeaksTheEnginesNames() {

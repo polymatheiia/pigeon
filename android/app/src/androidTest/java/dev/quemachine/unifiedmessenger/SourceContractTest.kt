@@ -227,7 +227,7 @@ class EngineAdapterSourceContractTest : SourceContract() {
     override fun world(): SourceWorld = object : SourceWorld {
         private val log = java.util.concurrent.CopyOnWriteArrayList<SourceEvent>()
         val fake = FakeEngineApi().also { it.listener = { json -> log += parseEvent(json) } }
-        override val source: Source = MessengerSource(fake)
+        override val source: Source = EngineSource.messenger(fake)
         override val events: List<SourceEvent> get() = log
         override val pageSize get() = fake.pageSize
         override fun chat(name: String, request: Boolean) = "!$name:fake".also { fake.addChat(it, name, request = request) }

@@ -14,7 +14,7 @@ class MessageActionsTest {
         add("c1", "m1", "see you at six?", 1000)
         add("c1", "m2", "mine", 2000, fromMe = true, status = "sent")
     }
-    private val source = MessengerSource(fake)
+    private val source = EngineSource.messenger(fake)
 
     @Test
     fun theFactsOfAMessageAreRead() {
