@@ -63,7 +63,7 @@ func (s *Session) People(external string) (string, error) {
 	for i := range rows {
 		rows[i].Members = list(rows[i].Members)
 	}
-	return toJSON(list(rows), err)
+	return listJSON(rows, err)
 }
 
 func parseMembers(external string) ([]core.Member, error) {
@@ -86,7 +86,7 @@ func (s *Session) Suggestions(external string) (string, error) {
 		return "", err
 	}
 	got, err := s.engine.Suggestions(context.Background(), members)
-	return toJSON(list(got), err)
+	return listJSON(got, err)
 }
 
 // DismissSuggestion turns a suggestion down for good.

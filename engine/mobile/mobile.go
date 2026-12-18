@@ -97,6 +97,11 @@ func list[T any](items []T) []T {
 	return items
 }
 
+// listJSON is toJSON for a list, which is [] and never null when empty.
+func listJSON[T any](items []T, err error) (string, error) {
+	return toJSON(list(items), err)
+}
+
 func stepJSON(step core.Step, err error) (string, error) {
 	step.Cookies, step.Fields = list(step.Cookies), list(step.Fields)
 	for i := range step.Fields {
@@ -160,7 +165,7 @@ func (s *Session) HistorySetUp() (bool, error) {
 // Chats returns all chats as JSON, newest first.
 func (s *Session) Chats() (string, error) {
 	chats, err := s.engine.Chats(context.Background())
-	return toJSON(list(chats), err)
+	return listJSON(chats, err)
 }
 
 // Messages returns a page of stored messages before the one with time beforeMS
@@ -168,7 +173,7 @@ func (s *Session) Chats() (string, error) {
 // an empty beforeID, everything strictly older than beforeMS.
 func (s *Session) Messages(chatID string, beforeMS int64, beforeID string) (string, error) {
 	messages, err := s.engine.Messages(context.Background(), chatID, beforeMS, beforeID)
-	return toJSON(list(messages), err)
+	return listJSON(messages, err)
 }
 
 // Send sends a text once and returns the stored message's ID.
