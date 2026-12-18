@@ -27,8 +27,26 @@ private const val UPDATE_GAP_MS = 250L
 fun chatUri(key: ChatKey): Uri =
     Uri.Builder().scheme("um").authority("chat").appendPath(key.network).appendPath(key.id).build()
 
-/** The network a person's notification is under: its "chat" is the person, whichever network a message came on. */
-internal const val PERSON_SLOT = "person"
+/** What a notification is for: one chat, or one person, whichever network a message came on. */
+sealed interface Slot {
+    data class Chat(val key: ChatKey) : Slot
+    data class Person(val id: Long) : Slot
+}
+
+/** The network a person's notification has in its address, which no chat has. */
+private const val PERSON_NETWORK = "person"
+
+private fun addressOf(slot: Slot): ChatKey = when (slot) {
+    is Slot.Chat -> slot.key
+    is Slot.Person -> ChatKey(PERSON_NETWORK, slot.id.toString())
+}
+
+fun slotUri(slot: Slot): Uri = chatUri(addressOf(slot))
+
+fun slotOf(uri: Uri?): Slot? {
+    val key = chatKey(uri) ?: return null
+    return if (key.network == PERSON_NETWORK) key.id.toLongOrNull()?.let(Slot::Person) else Slot.Chat(key)
+}
 
 /** The chat that a reply from a person's notification goes to, fixed when the notification was first posted. */
 fun replyTarget(uri: Uri?): ChatKey? {
@@ -48,29 +66,35 @@ class Notifier(context: Context) {
     private val context = context.applicationContext
     private val manager = context.getSystemService(NotificationManager::class.java)
 
-    /** What each chat's notification shows. */
-    private val lines = mutableMapOf<ChatKey, MutableList<Message>>()
-    private val names = mutableMapOf<ChatKey, String>()
+    /** What each notification shows. */
+    private val lines = mutableMapOf<Slot, MutableList<Line>>()
+    private val names = mutableMapOf<Slot, String>()
 
     /**
      * Where a reply from each person's notification goes: the chat of its first message, kept while the
      * notification stays. A later message on another network updates the text, not this: a reply that was
      * half typed would otherwise change where it goes under the owner's fingers.
      */
-    private val replyTo = mutableMapOf<ChatKey, ChatKey>()
+    private val replyTo = mutableMapOf<Slot, ChatKey>()
 
     /** What each network is called, for the notifications of networks beside Messenger. */
     private val labels = mutableMapOf<String, String>()
     private var closed = false
 
     /** The newest version of each chat's notification that is still to be posted. */
-    private val waiting = linkedMapOf<ChatKey, Notification>()
+    private val waiting = linkedMapOf<Slot, Notification>()
     private val main = Handler(Looper.getMainLooper())
     private val postNext = Runnable(::flush)
     private var nextAt = 0L
 
     /** New messages whose read has not answered yet. */
     private val arriving = mutableSetOf<Pair<ChatKey, String>>()
+
+    /** One line of a notification: a message, or the saying that someone reacted to one. */
+    private class Line(val message: Message, val reaction: Reacting? = null)
+
+    /** Who reacted with what to which message; the line says it. */
+    private data class Reacting(val messageID: String, val emoji: String, val who: String)
 
     /** The newest page of a chat, read because one of its shown messages changed. */
     private class Changed(val key: ChatKey, val messageID: String, val page: List<Message>, val reaction: Boolean = false)
@@ -79,7 +103,7 @@ class Notifier(context: Context) {
     private class Reacted(val chat: Chat, val event: SourceEvent, val message: Message?)
 
     /** Chats whose notification says only that someone reacted: it is not unread, so it is not taken away as read. */
-    private val reactionOnly = mutableSetOf<ChatKey>()
+    private val reactionOnly = mutableSetOf<Slot>()
 
     /** chats has no entry for a network that could not be asked. */
     private class Seen(
@@ -88,7 +112,7 @@ class Notifier(context: Context) {
         val arrived: Pair<Chat, Message>?,
         val changed: Changed?,
         /** The people with more than one chat, by the slot their notification is under. */
-        val people: Map<ChatKey, PersonRow>,
+        val people: Map<Slot, PersonRow>,
         val reacted: Reacted? = null,
         /** Chats put off: no notification, mentions and reactions included. */
         val snoozed: Set<ChatKey> = emptySet(),
@@ -96,8 +120,8 @@ class Notifier(context: Context) {
         val peopleKnown: Boolean = true,
     ) {
         /** The notification a chat belongs to: its person's if it has more than one chat, its own otherwise. */
-        fun slot(key: ChatKey): ChatKey =
-            people.entries.firstOrNull { (_, row) -> row.members.any { it.key == key } }?.key ?: key
+        fun slot(key: ChatKey): Slot =
+            people.entries.firstOrNull { (_, row) -> row.members.any { it.key == key } }?.key ?: Slot.Chat(key)
     }
 
     init {
@@ -122,11 +146,9 @@ class Notifier(context: Context) {
         // None of these can change what a notification says, and catching up is a flood of them.
         if (event.type == "send_status" || event.type == "progress") return
         val message = event.key to event.messageID
-        // A reaction nobody has to hear about changes only what the thread shows, unless a line says it.
-        val prefix = reactionLinePrefix(event.messageID)
         val silent = (event.type == "message" || event.type == "reaction") && !event.notify
         // In the chat's notification or in its person's, which holds lines of several chats.
-        val shownNow = lines.values.any { shown -> shown.any { it.id == event.messageID || it.id.startsWith(prefix) } }
+        val shownNow = lines.values.any { shown -> shown.any { it.message.id == event.messageID || it.reaction?.messageID == event.messageID } }
         if (silent && message !in arriving && !shownNow) return
         if (event.type == "message" && event.notify) arriving.add(message)
         Engine.read(context, { api -> look(api, Engine.inbox(api), event) }) { result ->
@@ -186,26 +208,26 @@ class Notifier(context: Context) {
     }
 
     /** The reply went out, which reads the chat. */
-    fun replySent(key: ChatKey, text: String) {
+    fun replySent(key: Slot, text: String) {
         // Android 15 and later hold a replied-to notification against cancel until it is updated.
-        shown(key)?.let { manager.notify(chatUri(key).toString(), CHAT_NOTIFICATION, withLine(it, text, null)) }
+        shown(key)?.let { manager.notify(slotUri(key).toString(), CHAT_NOTIFICATION, withLine(it, text, null)) }
         drop(key)
     }
 
     /** The reply went out, but the notification stays: something in it may be unseen. */
-    fun replyKept(key: ChatKey, text: String) {
+    fun replyKept(key: Slot, text: String) {
         val now = System.currentTimeMillis()
         // So that the next message does not take it away.
-        lines[key]?.add(Message("reply-$now", "", text, "", now, true))
+        lines[key]?.add(Line(Message("reply-$now", "", text, "", now, true)))
         shown(key)?.let { publish(key, withLine(it, text, null)) }
     }
 
     /** Says in the chat's notification that a reply did not go out, and keeps its text. */
-    fun replyFailed(key: ChatKey, text: String, why: String) {
+    fun replyFailed(key: Slot, text: String, why: String) {
         val line = "$why: $text"
         val now = System.currentTimeMillis()
         // So that the next message does not take it away.
-        lines[key]?.add(Message("reply-$now", "", line, "", now, false))
+        lines[key]?.add(Line(Message("reply-$now", "", line, "", now, false)))
         val shown = shown(key)
         val name = shown?.extras?.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)
             ?: shown?.extras?.getCharSequence(Notification.EXTRA_TITLE)
@@ -225,8 +247,8 @@ class Notifier(context: Context) {
     }
 
     /** The chat's notification as it is, or is about to be. */
-    private fun shown(key: ChatKey): Notification? = waiting[key] ?: manager.activeNotifications
-        .firstOrNull { it.id == CHAT_NOTIFICATION && it.tag == chatUri(key).toString() }
+    private fun shown(key: Slot): Notification? = waiting[key] ?: manager.activeNotifications
+        .firstOrNull { it.id == CHAT_NOTIFICATION && it.tag == slotUri(key).toString() }
         ?.notification
 
     /** The notification with one more line, and no sound for it. No sender means the owner. */
@@ -236,7 +258,7 @@ class Notifier(context: Context) {
         return builder.setOnlyAlertOnce(true).build()
     }
 
-    private fun publish(key: ChatKey, notification: Notification) {
+    private fun publish(key: Slot, notification: Notification) {
         val idle = waiting.isEmpty()
         waiting[key] = notification
         if (idle) main.postAtTime(postNext, maxOf(nextAt, SystemClock.uptimeMillis()))
@@ -245,7 +267,7 @@ class Notifier(context: Context) {
     private fun flush() {
         val (key, notification) = waiting.entries.firstOrNull()?.toPair() ?: return
         waiting.remove(key)
-        manager.notify(chatUri(key).toString(), CHAT_NOTIFICATION, notification)
+        manager.notify(slotUri(key).toString(), CHAT_NOTIFICATION, notification)
         // Posted again, it would use up the allowance for nothing.
         if (manager.activeNotifications.none { it.id == SUMMARY }) {
             manager.notify(
@@ -257,20 +279,20 @@ class Notifier(context: Context) {
         if (waiting.isNotEmpty()) main.postAtTime(postNext, nextAt)
     }
 
-    private fun cancel(key: ChatKey) {
+    private fun cancel(key: Slot) {
         lines.remove(key)
         replyTo.remove(key)
         waiting.remove(key)
         // Left behind, the next turn would let one post follow another too closely.
         if (waiting.isEmpty()) main.removeCallbacks(postNext)
-        manager.cancel(chatUri(key).toString(), CHAT_NOTIFICATION)
+        manager.cancel(slotUri(key).toString(), CHAT_NOTIFICATION)
     }
 
     /** Cancels one chat's notification, and the summary if it was the last. */
-    private fun drop(key: ChatKey) {
+    private fun drop(key: Slot) {
         cancel(key)
         if (waiting.isEmpty() && manager.activeNotifications.none {
-                it.id == CHAT_NOTIFICATION && it.tag != chatUri(key).toString()
+                it.id == CHAT_NOTIFICATION && it.tag != slotUri(key).toString()
             }
         ) {
             manager.cancel(SUMMARY)
@@ -302,9 +324,9 @@ class Notifier(context: Context) {
             }
         }
         val found = runCatching { inbox.rowsKnown(api) }.getOrNull()
-        val people = (found?.takeIf { it.third }?.first ?: emptyList())
+        val people: Map<Slot, PersonRow> = (found?.takeIf { it.third }?.first ?: emptyList())
             .filter { it.personID != 0L && it.members.size > 1 && !it.request }
-            .associateBy { ChatKey(PERSON_SLOT, it.personID.toString()) }
+            .associateBy { Slot.Person(it.personID) }
         val snoozed = inbox.organise().snoozed.filterValues { !it.second }.keys
         return Seen(inbox.sources.associate { it.network to it.label }, chats, arrived, changed, people, reacted, snoozed, found?.third == true)
     }
@@ -329,25 +351,23 @@ class Notifier(context: Context) {
     private fun revise(changed: Changed, chat: Chat?, seen: Seen) {
         val slot = seen.slot(changed.key)
         val shown = lines[slot] ?: return
-        val index = shown.indexOfFirst { it.id == changed.messageID }
+        val index = shown.indexOfFirst { it.message.id == changed.messageID }
         if (index < 0) return
         val now = changed.page.firstOrNull { it.id == changed.messageID }
         // An unsent message is gone from here, whether the network leaves a line for it or not.
         if (now != null && !now.unsent) {
-            if (now.body == shown[index].body) return
-            shown[index] = now
+            if (now.body == shown[index].message.body) return
+            shown[index] = Line(now)
         } else {
             // Older than the page is out of reach, which is not the same as gone.
             val first = changed.page.firstOrNull()
-            if (first != null && shown[index].timestampMS < first.timestampMS) return
+            if (first != null && shown[index].message.timestampMS < first.timestampMS) return
             shown.removeAt(index)
         }
         if (shown.isEmpty()) return drop(slot)
         // One that was swiped away stays away.
         if (chat != null && shown(slot) != null) render(slot, chat, quiet = true, seen)
     }
-
-    private fun reactionLinePrefix(messageID: String) = "reaction|$messageID|"
 
     /**
      * Says that someone reacted to the owner's message, in that chat's notification and without a sound. Not for a
@@ -359,17 +379,18 @@ class Notifier(context: Context) {
         val event = reacted.event
         // Under the person's notification when the chat has one, as messages are.
         val slot = seen.slot(chat.key)
-        if (slot in seen.people) { if (shown(slot) == null) replyTo.remove(slot); replyTo.putIfAbsent(slot, chat.key) }
+        if (slot is Slot.Person) { if (shown(slot) == null) replyTo.remove(slot); replyTo.putIfAbsent(slot, chat.key) }
         val who = event.name.ifEmpty { chat.name.ifEmpty { "Someone" } }
         val text = reactionText(who, event.emoji, reacted.message)
-        val line = Message(
-            reactionLinePrefix(event.messageID) + event.emoji + "|" + who, who, text, "", System.currentTimeMillis(), false,
+        val line = Line(
+            Message("reaction|${event.messageID}|${event.emoji}|$who", who, text, "", System.currentTimeMillis(), false),
+            Reacting(event.messageID, event.emoji, who),
         )
         val fresh = shown(slot) == null && lines[slot].isNullOrEmpty()
         val shownLines = lines.getOrPut(slot) { mutableListOf() }
-        shownLines.removeAll { it.id == line.id }
+        shownLines.removeAll { it.reaction == line.reaction }
         shownLines.add(line)
-        shownLines.sortBy { it.timestampMS }
+        shownLines.sortBy { it.message.timestampMS }
         while (shownLines.size > MAX_LINES) shownLines.removeAt(0)
         names[slot] = seen.people[slot]?.name ?: chat.name
         if (fresh && !chat.unread) reactionOnly.add(slot)
@@ -391,16 +412,14 @@ class Notifier(context: Context) {
     private fun reviseReactions(changed: Changed, chat: Chat?, seen: Seen) {
         val slot = seen.slot(changed.key)
         val shown = lines[slot] ?: return
-        val prefix = reactionLinePrefix(changed.messageID)
-        val ours = shown.filter { it.id.startsWith(prefix) }
+        val ours = shown.filter { it.reaction?.messageID == changed.messageID }
         if (ours.isEmpty()) return
         val now = changed.page.firstOrNull { it.id == changed.messageID }
         // A message older than a full page is out of reach, which is not the same as gone.
         if (now == null && changed.page.size >= PAGE) return
         var edited = false
         for (line in ours) {
-            val emoji = line.id.removePrefix(prefix).substringBeforeLast('|')
-            val who = line.id.substringAfterLast('|')
+            val (_, emoji, who) = line.reaction!!
             val kept = now != null && !now.unsent && (!changed.reaction || now.reactions.any { it.emoji == emoji && it.count > 0 })
             val index = shown.indexOf(line)
             if (!kept) {
@@ -408,8 +427,8 @@ class Notifier(context: Context) {
                 edited = true
             } else {
                 val text = reactionText(who, emoji, now)
-                if (text != line.body) {
-                    shown[index] = line.copy(body = text)
+                if (text != line.message.body) {
+                    shown[index] = Line(line.message.copy(body = text), line.reaction)
                     edited = true
                 }
             }
@@ -424,22 +443,23 @@ class Notifier(context: Context) {
         val chats = seen.chats
         // Opened, a chat has been seen, reactions and all.
         reactionOnly.removeAll { key ->
-            val open = key == Engine.onScreen || key in Engine.onScreenPerson ||
+            val open = (key as? Slot.Chat)?.key.let { it != null && (it == Engine.onScreen || it in Engine.onScreenPerson) } ||
                 seen.people[key]?.members?.any { it.key in Engine.onScreenPerson } == true
             open.also { if (it) cancel(key) }
         }
         val shown = manager.activeNotifications
             .filter { it.id == CHAT_NOTIFICATION }
-            .mapNotNull { chatKey(Uri.parse(it.tag)) }
+            .mapNotNull { slotOf(Uri.parse(it.tag)) }
             .toSet() + lines.keys + waiting.keys
         val read = shown.filter { key ->
             if (key in reactionOnly) return@filter false
-            if (key.network == PERSON_SLOT) {
-                if (!seen.peopleKnown) return@filter false
-                // Read when none of the person's chats is unread, or the person has no more than one chat now.
-                seen.people[key]?.let { row -> row.members.none { it.unread && !it.archived } } != false
-            } else {
-                chats[key.network]?.let { it[key]?.unread != true } == true
+            when (key) {
+                is Slot.Person -> {
+                    if (!seen.peopleKnown) return@filter false
+                    // Read when none of the person's chats is unread, or the person has no more than one chat now.
+                    seen.people[key]?.let { row -> row.members.none { it.unread && !it.archived } } != false
+                }
+                is Slot.Chat -> chats[key.key.network]?.let { it[key.key]?.unread != true } == true
             }
         }
         read.forEach(::cancel)
@@ -456,14 +476,14 @@ class Notifier(context: Context) {
         val shown = lines.getOrPut(slot) { mutableListOf() }
         // A new message makes the chat unread, and it is read as any other.
         reactionOnly.remove(slot)
-        shown.removeAll { it.id == message.id }
-        shown.add(message.copy(chat = chat.key))
-        shown.sortBy { it.timestampMS }
+        shown.removeAll { it.message.id == message.id }
+        shown.add(Line(message.copy(chat = chat.key)))
+        shown.sortBy { it.message.timestampMS }
         while (shown.size > MAX_LINES) shown.removeAt(0)
         render(slot, chat, quiet = false, seen)
     }
 
-    private fun render(slot: ChatKey, chat: Chat, quiet: Boolean, seen: Seen, channel: String = CHANNEL) {
+    private fun render(slot: Slot, chat: Chat, quiet: Boolean, seen: Seen, channel: String = CHANNEL) {
         val row = seen.people[slot]
         val name = row?.name ?: chat.name
         val style = Notification.MessagingStyle(person("You"))
@@ -471,7 +491,8 @@ class Notifier(context: Context) {
             style.isGroupConversation = true
             style.conversationTitle = chat.name
         }
-        for (line in lines.getValue(slot)) {
+        for (shownLine in lines.getValue(slot)) {
+            val line = shownLine.message
             val sender = if (line.fromMe) null else person(line.senderName.ifEmpty { name.ifEmpty { "?" } })
             style.addMessage(line.body, line.timestampMS, sender)
         }
@@ -485,7 +506,7 @@ class Notifier(context: Context) {
             // Which account the message came to, where there is more than one. A person's names every network of the lines.
             .apply {
                 if (row != null) {
-                    setSubText(lines.getValue(slot).mapNotNull { it.chat?.network }.distinct().joinToString(", ") { labels[it] ?: networkLabel(it) })
+                    setSubText(lines.getValue(slot).mapNotNull { it.message.chat?.network }.distinct().joinToString(", ") { labels[it] ?: networkLabel(it) })
                 } else if (chat.key.network != "messenger") {
                     labels[chat.key.network]?.let { setSubText(it) }
                 }
@@ -498,17 +519,17 @@ class Notifier(context: Context) {
     private fun person(name: String) = Person.Builder().setName(name).build()
 
     // In both intents the URI keeps one chat's from being taken for another's.
-    private fun open(key: ChatKey, name: String, row: PersonRow? = null) = PendingIntent.getActivity(
+    private fun open(key: Slot, name: String, row: PersonRow? = null) = PendingIntent.getActivity(
         context,
         0,
-        (if (row != null) ThreadActivity.personIntent(context, row) else ThreadActivity.intent(context, key, name))
-            .setData(chatUri(key)),
+        (if (row != null) ThreadActivity.personIntent(context, row) else ThreadActivity.intent(context, addressOf(key), name))
+            .setData(slotUri(key)),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
     /** [target] is where a person's reply goes, and [label] its network, which the action names. */
-    private fun replyAction(key: ChatKey, target: ChatKey? = null, label: String? = null): Notification.Action {
-        val data = chatUri(key).buildUpon().apply {
+    private fun replyAction(key: Slot, target: ChatKey? = null, label: String? = null): Notification.Action {
+        val data = slotUri(key).buildUpon().apply {
             if (target != null) appendQueryParameter("n", target.network).appendQueryParameter("c", target.id)
         }.build()
         val send = PendingIntent.getBroadcast(
@@ -539,10 +560,10 @@ class Notifier(context: Context) {
         const val REPLY = "reply"
 
         /** What was typed into this chat's notification and did not go out. */
-        fun unsentText(context: Context, key: ChatKey): CharSequence? = context
+        fun unsentText(context: Context, key: Slot): CharSequence? = context
             .getSystemService(NotificationManager::class.java)
             .activeNotifications
-            .firstOrNull { it.id == CHAT_NOTIFICATION && it.tag == chatUri(key).toString() }
+            .firstOrNull { it.id == CHAT_NOTIFICATION && it.tag == slotUri(key).toString() }
             ?.notification?.extras?.getCharSequence(UNSENT)
     }
 }
