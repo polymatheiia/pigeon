@@ -3,15 +3,15 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:gravity="center_vertical"
-    android:minHeight="64dp"
+    android:minHeight="@dimen/row_min_height"
     android:orientation="horizontal"
-    android:padding="12dp">
+    android:padding="@dimen/space_m">
 
     <ImageView
         android:id="@+id/picture"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:layout_marginEnd="12dp"
+        android:layout_width="@dimen/avatar_size"
+        android:layout_height="@dimen/avatar_size"
+        android:layout_marginEnd="@dimen/space_m"
         android:contentDescription="Profile picture"
         android:scaleType="centerCrop"
         android:visibility="gone" />
@@ -34,14 +34,14 @@
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:textSize="16sp" />
+                android:textAppearance="@style/TextAppearance.App.Body" />
 
             <TextView
                 android:id="@+id/network"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:paddingStart="8dp"
-                android:textSize="12sp" />
+                android:paddingStart="@dimen/space_s"
+                android:textAppearance="@style/TextAppearance.App.Caption" />
         </LinearLayout>
 
         <TextView
@@ -49,6 +49,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:ellipsize="end"
-            android:maxLines="1" />
+            android:maxLines="1"
+            android:textAppearance="@style/TextAppearance.App.Secondary" />
     </LinearLayout>
 </LinearLayout>

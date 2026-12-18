@@ -17,15 +17,15 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:padding="12dp"
-            android:textSize="18sp"
+            android:padding="@dimen/space_m"
+            android:textAppearance="@style/TextAppearance.App.Heading"
             android:textStyle="bold" />
 
         <Button
             android:id="@+id/more"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:minWidth="0dp"
+            android:minWidth="@dimen/touch_min"
             android:text="More"
             android:visibility="gone" />
     </LinearLayout>
@@ -34,8 +34,8 @@
         android:id="@+id/via"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingLeft="12dp"
-        android:paddingRight="12dp"
+        android:paddingLeft="@dimen/space_m"
+        android:paddingRight="@dimen/space_m"
         android:visibility="gone" />
 
     <TextView
@@ -43,7 +43,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center"
-        android:padding="4dp"
+        android:padding="@dimen/space_xs"
         android:visibility="gone" />
 
     <ListView
@@ -93,7 +93,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="2"
-            android:paddingHorizontal="12dp" />
+            android:paddingHorizontal="@dimen/space_m" />
 
         <Button
             android:id="@+id/action_cancel"
@@ -114,7 +114,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:contentDescription="Attach"
-            android:minWidth="48dp"
+            android:minWidth="@dimen/touch_min"
             android:text="+" />
 
         <Button
@@ -122,7 +122,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:contentDescription="Reply on"
-            android:minWidth="0dp"
+            android:minWidth="@dimen/touch_min"
             android:visibility="gone" />
 
         <EditText
@@ -139,14 +139,14 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:contentDescription="Record a voice message"
-            android:minWidth="0dp"
+            android:minWidth="@dimen/touch_min"
             android:text="Mic" />
 
         <Button
             android:id="@+id/send"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:minWidth="0dp"
+            android:minWidth="@dimen/touch_min"
             android:text="Send" />
     </LinearLayout>
 
@@ -163,7 +163,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:padding="12dp" />
+            android:padding="@dimen/space_m" />
 
         <Button
             android:id="@+id/record_cancel"
