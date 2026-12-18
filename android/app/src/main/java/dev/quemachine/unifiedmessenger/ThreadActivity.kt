@@ -182,7 +182,12 @@ class ThreadActivity : Screen<ThreadState>() {
             Engine.call(this, { api ->
                 when {
                     editing != null -> { sourceOf(api, editing).edit(editing.id, text); "" }
-                    replying != null -> sourceOf(api, replying).reply(replying.id, text).also { Engine.inbox(api).sent(to) }
+                    replying != null -> {
+                        // The reply goes to the chat of the message it answers, so that chat is the one checked and woken.
+                        val at = replying.chat ?: to
+                        if (person != 0L) api.checkReplyTarget(person, at.network, at.id)
+                        sourceOf(api, replying).reply(replying.id, text).also { Engine.inbox(api).sent(at) }
+                    }
                     else -> sendSource(api, to).send(to.id, text).also { Engine.inbox(api).sent(to) }
                 }
             }) { result ->

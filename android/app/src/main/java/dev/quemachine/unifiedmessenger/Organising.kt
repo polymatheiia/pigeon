@@ -81,7 +81,13 @@ object TimePick {
 
 /** A message that went out ends the snooze of its chat and of the person's other chats, with no reminder. */
 fun Inbox.sent(key: ChatKey) {
-    runCatching { if (organise().snoozed.containsKey(key)) unsnooze(key) }
+    runCatching {
+        val snoozed = organise().snoozed
+        // Snoozing a person snoozes each of their chats, so a message to one of them ends the snooze of all.
+        val chats = registry?.let { api -> rows(api).first.firstOrNull { row -> row.members.any { it.key == key } } }
+            ?.members?.map { it.key }.orEmpty()
+        for (chat in (chats + key).distinct()) if (snoozed.containsKey(chat)) runCatching { unsnooze(chat) }
+    }
 }
 
 /** The app's side of timers: reminders, scheduled sends, and what the owner is told when one cannot go. */
