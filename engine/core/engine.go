@@ -102,7 +102,7 @@ type Engine struct {
 	pictureMu     sync.Mutex // guards pictureLocks and pictureFailed
 	pictureLocks  map[string]*sync.Mutex
 	pictureFailed map[string]time.Time
-	dueMu       sync.Mutex // held while scheduled messages are sent
+	dueMu         sync.Mutex // held while scheduled messages are sent
 }
 
 func bridgeConfig(historyDelaySeconds int, profile *Profile) *bridgeconfig.BridgeConfig {
