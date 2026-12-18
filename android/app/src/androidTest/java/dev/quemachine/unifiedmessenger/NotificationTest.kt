@@ -364,10 +364,10 @@ class NotificationTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val notifier = Notifier(context)
             val (a, b, c) = listOf("a", "b", "c").map { ChatKey("messenger", it) }
-            notifier.replyFailed(a, "one", "Not sent")
-            notifier.replySent(a, "one")
-            notifier.replyFailed(b, "two", "Not sent")
-            notifier.replyFailed(c, "three", "Not sent")
+            notifier.replyFailed(Slot.Chat(a), "one", "Not sent")
+            notifier.replySent(Slot.Chat(a), "one")
+            notifier.replyFailed(Slot.Chat(b), "two", "Not sent")
+            notifier.replyFailed(Slot.Chat(c), "three", "Not sent")
         }
 
         expect("um://chat/messenger/b", "um://chat/messenger/c")

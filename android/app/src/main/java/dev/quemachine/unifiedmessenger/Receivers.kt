@@ -54,10 +54,10 @@ class BootReceiver : BroadcastReceiver() {
 class ReplyReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         // The target comes from the notification's own intent, never from what was typed.
-        val key = chatKey(intent.data) ?: return
+        val key = slotOf(intent.data) ?: return
         // A person's notification names the chat its first message came on; without one nothing is sent.
-        val person = if (key.network == PERSON_SLOT) key.id.toLongOrNull() ?: return else 0L
-        val to = if (person != 0L) replyTarget(intent.data) ?: return else key
+        val person = (key as? Slot.Person)?.id ?: 0L
+        val to = if (key is Slot.Person) replyTarget(intent.data) ?: return else (key as Slot.Chat).key
         val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notifier.REPLY)?.toString()
         if (text.isNullOrBlank()) return
 
