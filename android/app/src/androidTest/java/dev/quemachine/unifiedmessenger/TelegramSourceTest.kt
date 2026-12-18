@@ -452,7 +452,7 @@ class TelegramSourceTest {
         }
         val w = start(listOf(aliceChat()))
         w.listed(1)
-        val (rows, failures) = Inbox(listOf(MessengerSource(messenger), w.source)).chats()
+        val (rows, failures) = Inbox(listOf(EngineSource.messenger(messenger), w.source)).chats()
         assertEquals(emptyList<String>(), failures)
         assertEquals(setOf(ChatKey("messenger", "1"), ChatKey("telegram", "1")), rows.map { it.key }.toSet())
         assertEquals(2, rows.size)

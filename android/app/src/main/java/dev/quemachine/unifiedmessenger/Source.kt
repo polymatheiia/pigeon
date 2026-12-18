@@ -178,46 +178,6 @@ interface Source {
     private fun engine(): EngineApi = (this as? EngineBacked)?.api ?: throw UnsupportedOperationException("$label cannot schedule")
 }
 
-/** Logging in stays on the engine. */
-class MessengerSource(override val api: EngineApi) : Source, EngineBacked {
-    override val network = MESSENGER
-    override val label = "Messenger"
-    override fun chats() = parseChats(api.chats(), network)
-    override fun messages(chatID: String, beforeMS: Long, beforeID: String) = parseMessages(api.messages(chatID, beforeMS, beforeID))
-    override fun loadOlder(chatID: String) = api.loadOlder(chatID)
-    override fun send(chatID: String, text: String) = api.send(chatID, text)
-    override fun react(messageID: String, emoji: String) = api.react(messageID, emoji)
-    override fun unreact(messageID: String, emoji: String) = api.unreact(messageID, emoji)
-    override fun reply(messageID: String, text: String) = api.reply(messageID, text)
-    override fun edit(messageID: String, text: String) = api.edit(messageID, text)
-    override fun unsend(messageID: String) = api.unsend(messageID)
-    override fun sendFile(
-        chatID: String,
-        path: String,
-        kind: MediaKind,
-        mime: String,
-        name: String,
-        width: Int,
-        height: Int,
-        durationMS: Long,
-    ) = api.sendFile(chatID, path, kind.name.lowercase(), mime, name, width.toLong(), height.toLong(), durationMS)
-    override fun retry(messageID: String) = api.retry(messageID)
-    override fun fetch(messageID: String) = api.fetch(messageID)
-    override fun cancel(messageID: String) = api.cancel(messageID)
-    override fun touch(messageIDs: List<String>) = api.touch(JSONArray(messageIDs).toString())
-    override fun search(query: String) = parsePeople(api.search(query))
-    override fun startChat(personID: String) = api.startChat(personID)
-    override fun createGroup(name: String, personIDs: List<String>) = api.createGroup(name, JSONArray(personIDs).toString())
-    override val groupNotice = "not end-to-end encrypted"
-    override val maxFileBytes = 100_000_000L
-    override fun markRead(chatID: String) = api.markRead(chatID)
-    override fun profilePicture(chatID: String) = api.profilePicture(chatID)
-    override fun acceptRequest(chatID: String) = api.acceptRequest(chatID)
-    override fun deleteRequest(chatID: String) = api.deleteRequest(chatID)
-    override fun state() = SourceState(api.halted(), api.reconnectable(), api.waitingUntil())
-    override fun reconnect() = api.reconnect()
-}
-
 /**
  * All networks as one list. [registry] is the engine that keeps what the owner pinned and snoozed, for every
  * network: Messenger's. Without it nothing is pinned or snoozed.

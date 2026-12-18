@@ -194,7 +194,7 @@ object Engine {
     }
 
     @Synchronized
-    fun inbox(api: EngineApi) = Inbox(listOf(MessengerSource(api)) + others, api, snapshot)
+    fun inbox(api: EngineApi) = Inbox(listOf(EngineSource.messenger(api)) + others, api, snapshot)
 
     private fun <T> run(on: Executor, context: Context, work: (EngineApi) -> T, done: (Result<T>) -> Unit) {
         val application = context.applicationContext
