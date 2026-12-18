@@ -67,6 +67,9 @@ type Profile struct {
 	// SharePreviews makes a shared post or link a text of its caption and link,
 	// with no preview image to fetch.
 	SharePreviews bool
+	// RemoveUnsent removes a message that was unsent with no line in its place.
+	// Messenger and WhatsApp leave a line.
+	RemoveUnsent bool
 }
 
 // AccountError is an error after which nothing more may be sent, with the reason

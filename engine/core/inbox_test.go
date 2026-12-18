@@ -207,6 +207,11 @@ func TestARequestStoredBeforeTheUpgradeStaysARequest(t *testing.T) {
 		"DROP TABLE um_person_chat",
 		"DROP TABLE um_person",
 		"DROP TABLE um_media",
+		"DROP TABLE um_reaction",
+		"ALTER TABLE um_message DROP COLUMN reply_to",
+		"ALTER TABLE um_message DROP COLUMN reply_gone",
+		"ALTER TABLE um_message DROP COLUMN edited",
+		"ALTER TABLE um_message DROP COLUMN unsent",
 		"UPDATE um_version SET version = 1",
 	} {
 		_, err := e.db.Exec(ctx, query)

@@ -52,6 +52,8 @@ func Profile() *core.Profile {
 		LoginUserAgent: useragent.UserAgent,
 		// A shared post, reel or story is its caption and link.
 		SharePreviews: true,
+		// Instagram removes an unsent message with no line.
+		RemoveUnsent: true,
 	}
 }
 

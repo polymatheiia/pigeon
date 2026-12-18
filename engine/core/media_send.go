@@ -14,6 +14,7 @@ import (
 
 	"go.mau.fi/util/exmime"
 	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/id"
 
 	"unifiedmessenger/engine/localmatrix"
 	"unifiedmessenger/engine/store"
@@ -108,6 +109,9 @@ func headerSafe(value string) string {
 func content(m store.Message) event.Content {
 	message := &event.MessageEventContent{MsgType: event.MsgText, Body: m.Body}
 	c := event.Content{Parsed: message}
+	if m.ReplyTo != nil {
+		message.RelatesTo = (&event.RelatesTo{}).SetReplyTo(id.EventID(m.ReplyTo.MessageID))
+	}
 	if m.Media == nil {
 		return c
 	}

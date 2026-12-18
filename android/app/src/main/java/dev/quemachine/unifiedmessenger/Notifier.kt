@@ -15,6 +15,7 @@ import android.os.Looper
 import android.os.SystemClock
 
 private const val CHANNEL = "messages"
+private const val REACTIONS = "reactions"
 private const val GROUP = "chats"
 private const val STOPPED = "stopped"
 private const val MAX_LINES = 25
@@ -72,7 +73,13 @@ class Notifier(context: Context) {
     private val arriving = mutableSetOf<Pair<ChatKey, String>>()
 
     /** The newest page of a chat, read because one of its shown messages changed. */
-    private class Changed(val key: ChatKey, val messageID: String, val page: List<Message>)
+    private class Changed(val key: ChatKey, val messageID: String, val page: List<Message>, val reaction: Boolean = false)
+
+    /** A new reaction to the owner's message; the message is null when it is older than the page that was read. */
+    private class Reacted(val chat: Chat, val event: SourceEvent, val message: Message?)
+
+    /** Chats whose notification says only that someone reacted: it is not unread, so it is not taken away as read. */
+    private val reactionOnly = mutableSetOf<ChatKey>()
 
     /** chats has no entry for a network that could not be asked. */
     private class Seen(
@@ -82,6 +89,7 @@ class Notifier(context: Context) {
         val changed: Changed?,
         /** The people with more than one chat, by the slot their notification is under. */
         val people: Map<ChatKey, PersonRow>,
+        val reacted: Reacted? = null,
     ) {
         /** The notification a chat belongs to: its person's if it has more than one chat, its own otherwise. */
         fun slot(key: ChatKey): ChatKey =
@@ -91,6 +99,13 @@ class Notifier(context: Context) {
     init {
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL, "Messages", NotificationManager.IMPORTANCE_HIGH),
+        )
+        manager.createNotificationChannel(
+            // A reaction does not make a sound or a vibration, whichever way it is posted.
+            NotificationChannel(REACTIONS, "Reactions", NotificationManager.IMPORTANCE_LOW).apply {
+                setSound(null, null)
+                enableVibration(false)
+            },
         )
         manager.createNotificationChannel(
             // No popup: it would cover the list's own Reconnect button.
@@ -103,8 +118,11 @@ class Notifier(context: Context) {
         // None of these can change what a notification says, and catching up is a flood of them.
         if (event.type == "send_status" || event.type == "progress") return
         val message = event.key to event.messageID
-        val silent = event.type == "message" && !event.notify
-        if (silent && message !in arriving && lines[event.key]?.any { it.id == event.messageID } != true) return
+        // A reaction nobody has to hear about changes only what the thread shows, unless a line says it.
+        val prefix = reactionLinePrefix(event.messageID)
+        val silent = (event.type == "message" || event.type == "reaction") && !event.notify
+        val shownNow = lines[event.key]?.any { it.id == event.messageID || it.id.startsWith(prefix) } == true
+        if (silent && message !in arriving && !shownNow) return
         if (event.type == "message" && event.notify) arriving.add(message)
         Engine.read(context, { api -> look(api, Engine.inbox(api), event) }) { result ->
             arriving.remove(message)
@@ -271,12 +289,17 @@ class Notifier(context: Context) {
                     .firstOrNull { it.id == event.messageID && !it.fromMe }
                     ?.let { chat to it }
             }
-        val changed = event.takeIf { it.type == "message" && !it.notify }
-            ?.let { Changed(it.key, it.messageID, inbox.source(it.key.network).messages(it.key.id, 0)) }
+        val changed = event.takeIf { (it.type == "message" || it.type == "reaction") && !it.notify }
+            ?.let { Changed(it.key, it.messageID, inbox.source(it.key.network).messages(it.key.id, 0), it.type == "reaction") }
+        val reacted = event.takeIf { it.type == "reaction" && it.notify }?.let { news ->
+            chats[news.key.network]?.get(news.key)?.let { chat ->
+                Reacted(chat, news, inbox.source(news.key.network).messages(news.key.id, 0).firstOrNull { it.id == news.messageID })
+            }
+        }
         val people = runCatching { inbox.rows(api).first }.getOrDefault(emptyList())
             .filter { it.personID != 0L && it.members.size > 1 && !it.request }
             .associateBy { ChatKey(PERSON_SLOT, it.personID.toString()) }
-        return Seen(inbox.sources.associate { it.network to it.label }, chats, arrived, changed, people)
+        return Seen(inbox.sources.associate { it.network to it.label }, chats, arrived, changed, people, reacted)
     }
 
     private fun update(seen: Seen) {
@@ -286,7 +309,12 @@ class Notifier(context: Context) {
             val shown = chat.key == Engine.onScreen || chat.key in Engine.onScreenPerson
             if (chat.unread && !chat.muted && !chat.request && !chat.archived && !shown) post(chat, message, seen)
         }
-        seen.changed?.let { revise(it, seen.chats[it.key.network]?.get(it.key), seen) }
+        seen.changed?.let {
+            val chat = seen.chats[it.key.network]?.get(it.key)
+            reviseReactions(it, chat, seen)
+            if (!it.reaction) revise(it, chat, seen)
+        }
+        seen.reacted?.let { react(it, seen) }
         removeRead(seen)
     }
 
@@ -297,7 +325,8 @@ class Notifier(context: Context) {
         val index = shown.indexOfFirst { it.id == changed.messageID }
         if (index < 0) return
         val now = changed.page.firstOrNull { it.id == changed.messageID }
-        if (now != null) {
+        // An unsent message is gone from here, whether the network leaves a line for it or not.
+        if (now != null && !now.unsent) {
             if (now.body == shown[index].body) return
             shown[index] = now
         } else {
@@ -311,14 +340,85 @@ class Notifier(context: Context) {
         if (chat != null && shown(slot) != null) render(slot, chat, quiet = true, seen)
     }
 
+    private fun reactionLinePrefix(messageID: String) = "reaction|$messageID|"
+
+    /**
+     * Says that someone reacted to the owner's message, in that chat's notification and without a sound. Not for a
+     * muted chat or a request, nor for the one on screen. It does not make the chat unread.
+     */
+    private fun react(reacted: Reacted, seen: Seen) {
+        val chat = reacted.chat
+        if (chat.muted || chat.request || chat.key == Engine.onScreen || chat.key in Engine.onScreenPerson) return
+        val event = reacted.event
+        val who = event.name.ifEmpty { chat.name.ifEmpty { "Someone" } }
+        val text = reactionText(who, event.emoji, reacted.message)
+        val line = Message(
+            reactionLinePrefix(event.messageID) + event.emoji + "|" + who, who, text, "", System.currentTimeMillis(), false,
+        )
+        val fresh = shown(chat.key) == null && lines[chat.key].isNullOrEmpty()
+        val shownLines = lines.getOrPut(chat.key) { mutableListOf() }
+        shownLines.removeAll { it.id == line.id }
+        shownLines.add(line)
+        shownLines.sortBy { it.timestampMS }
+        while (shownLines.size > MAX_LINES) shownLines.removeAt(0)
+        names[chat.key] = chat.name
+        if (fresh && !chat.unread) reactionOnly.add(chat.key)
+        // New in the reactions channel, which is silent; an update of a posted one only alerts once.
+        render(chat.key, chat, quiet = true, seen, channel = if (shown(chat.key) == null) REACTIONS else CHANNEL)
+    }
+
+    /** The words of a reaction line: who reacted, with what, and to what the message says now. */
+    private fun reactionText(who: String, emoji: String, message: Message?): String {
+        val original = message?.takeIf { !it.unsent }
+        val about = original?.body?.ifEmpty { original.media?.name }?.takeIf { it.isNotEmpty() } ?: "a message"
+        return "$who reacted $emoji to: ${about.take(REACTION_QUOTE)}"
+    }
+
+    /**
+     * A reaction that was taken back, or whose message is gone, is no longer said, and one whose message was edited
+     * says what it says now: the old words are not kept.
+     */
+    private fun reviseReactions(changed: Changed, chat: Chat?, seen: Seen) {
+        val shown = lines[changed.key] ?: return
+        val prefix = reactionLinePrefix(changed.messageID)
+        val ours = shown.filter { it.id.startsWith(prefix) }
+        if (ours.isEmpty()) return
+        val now = changed.page.firstOrNull { it.id == changed.messageID }
+        // A message older than a full page is out of reach, which is not the same as gone.
+        if (now == null && changed.page.size >= PAGE) return
+        var edited = false
+        for (line in ours) {
+            val emoji = line.id.removePrefix(prefix).substringBeforeLast('|')
+            val who = line.id.substringAfterLast('|')
+            val kept = now != null && !now.unsent && (!changed.reaction || now.reactions.any { it.emoji == emoji && it.count > 0 })
+            val index = shown.indexOf(line)
+            if (!kept) {
+                shown.removeAt(index)
+                edited = true
+            } else {
+                val text = reactionText(who, emoji, now)
+                if (text != line.body) {
+                    shown[index] = line.copy(body = text)
+                    edited = true
+                }
+            }
+        }
+        if (!edited) return
+        if (shown.isEmpty()) return drop(changed.key)
+        if (chat != null && shown(changed.key) != null) render(changed.key, chat, quiet = true, seen)
+    }
+
     /** Also removes what an earlier process posted. */
     private fun removeRead(seen: Seen) {
         val chats = seen.chats
+        // Opened, a chat has been seen, reactions and all.
+        reactionOnly.removeAll { key -> (key == Engine.onScreen || key in Engine.onScreenPerson).also { if (it) cancel(key) } }
         val shown = manager.activeNotifications
             .filter { it.id == CHAT_NOTIFICATION }
             .mapNotNull { chatKey(Uri.parse(it.tag)) }
             .toSet() + lines.keys + waiting.keys
         val read = shown.filter { key ->
+            if (key in reactionOnly) return@filter false
             if (key.network == PERSON_SLOT) {
                 // Read when none of the person's chats is unread, or the person has no more than one chat now.
                 seen.people[key]?.let { row -> row.members.none { it.unread && !it.archived } } != false
@@ -338,6 +438,8 @@ class Notifier(context: Context) {
         if (row != null && shown(slot) == null) replyTo.remove(slot)
         if (row != null) replyTo.putIfAbsent(slot, chat.key)
         val shown = lines.getOrPut(slot) { mutableListOf() }
+        // A new message makes the chat unread, and it is read as any other.
+        reactionOnly.remove(slot)
         shown.removeAll { it.id == message.id }
         shown.add(message.copy(chat = chat.key))
         shown.sortBy { it.timestampMS }
@@ -345,7 +447,7 @@ class Notifier(context: Context) {
         render(slot, chat, quiet = false, seen)
     }
 
-    private fun render(slot: ChatKey, chat: Chat, quiet: Boolean, seen: Seen) {
+    private fun render(slot: ChatKey, chat: Chat, quiet: Boolean, seen: Seen, channel: String = CHANNEL) {
         val row = seen.people[slot]
         val name = row?.name ?: chat.name
         val style = Notification.MessagingStyle(person("You"))
@@ -358,7 +460,7 @@ class Notifier(context: Context) {
             style.addMessage(line.body, line.timestampMS, sender)
         }
         val target = replyTo[slot]
-        val notification = builder()
+        val notification = builder(channel)
             .setStyle(style)
             .setContentIntent(open(slot, name, row))
             .setCategory(Notification.CATEGORY_MESSAGE)
@@ -406,11 +508,15 @@ class Notifier(context: Context) {
             .build()
     }
 
-    private fun builder() = Notification.Builder(context, CHANNEL)
+    private fun builder(channel: String = CHANNEL) = Notification.Builder(context, channel)
         .setSmallIcon(android.R.drawable.stat_notify_chat)
         .setGroup(GROUP)
 
     companion object {
+        const val REACTION_QUOTE = 60
+
+        /** The engine's page: a message that is not in a full newest page may only be older. */
+        const val PAGE = 50
         const val CHAT_NOTIFICATION = 2
         const val SUMMARY = 3
         const val STATE_NOTIFICATION = 4
