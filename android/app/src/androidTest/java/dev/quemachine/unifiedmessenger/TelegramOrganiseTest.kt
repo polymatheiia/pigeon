@@ -152,6 +152,27 @@ class TelegramOrganiseTest {
         assertTrue(w.td.requests("sendMessage").isEmpty())
     }
 
+    @Test
+    fun aStoppedNetworkEditsMovesCancelsAndSendsNothingScheduled() {
+        val w = start {
+            on("editMessageText") { ok() }
+            on("editMessageSchedulingState") { ok() }
+            on("deleteMessages") { ok() }
+        }
+        w.td.update(authState("authorizationStateClosed"))
+        eventually { assertTrue(w.source.state().stopped.isNotEmpty()) }
+        val tries = listOf<() -> Unit>(
+            { w.source.editScheduled("1:70", "edited") },
+            { w.source.moveScheduled("1:70", at) },
+            { w.source.cancelScheduled("1:70") },
+            { w.source.sendScheduledNow("1:70") },
+        )
+        for (attempt in tries) assertThrows(Exception::class.java) { attempt() }
+        for (call in listOf("editMessageText", "editMessageSchedulingState", "deleteMessages")) {
+            assertTrue("$call was asked of a stopped network", w.td.requests(call).isEmpty())
+        }
+    }
+
     private fun scheduledOnServer(vararg ids: Long, chat: Long = 1, time: Long): JSONObject {
         val list = ids.map { id ->
             message(chat, id, "later $id", outgoing = true, from = me).put(
