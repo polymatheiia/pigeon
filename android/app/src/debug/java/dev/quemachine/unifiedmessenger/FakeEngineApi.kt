@@ -845,11 +845,6 @@ class FakeEngineApi : EngineApi {
     }
 
     @Synchronized
-    override fun unlinkChat(network: String, chatID: String) {
-        persons.remove(ChatKey(network, chatID))
-    }
-
-    @Synchronized
     override fun personOf(network: String, chatID: String): Long {
         val key = ChatKey(network, chatID)
         if (network == "messenger" && key !in persons && chats[chatID]?.isGroup == false) persons[key] = ++lastPerson
