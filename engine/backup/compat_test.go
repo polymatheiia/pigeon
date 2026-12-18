@@ -3,9 +3,11 @@ package backup
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"unifiedmessenger/engine/store"
+	"unifiedmessenger/engine/store/storetest"
 )
 
 // The wire format and the digests are fixed: a backup written by any earlier
@@ -69,6 +71,14 @@ func compatSource(t *testing.T, e *env, mediaPath string) {
 	must(t, e.st.SetPersonPicture(ctx, anna, store.ChatRef{Network: "telegram", ChatID: "tg9"}))
 	must(t, e.st.Pin(ctx, store.ChatRef{Network: store.NetworkMessenger, ChatID: "c1"}, true))
 	must(t, e.st.Snooze(ctx, store.ChatRef{Network: store.NetworkMessenger, ChatID: "c1"}, 9_000_000_000_000))
+	// Non-Messenger chats outside c1's person: tg7 has no person, tg8 has one of its own.
+	tg7, tg8 := store.ChatRef{Network: "telegram", ChatID: "tg7"}, store.ChatRef{Network: "telegram", ChatID: "tg8"}
+	_, err = e.st.LinkChat(ctx, tg8.Network, tg8.ChatID, false)
+	must(t, err)
+	for _, c := range []store.ChatRef{tg7, tg8} {
+		must(t, e.st.Pin(ctx, c, true))
+		must(t, e.st.Snooze(ctx, c, 9_000_000_000_001))
+	}
 	must(t, e.st.AddScheduled(ctx, store.Scheduled{ID: "s1", Network: store.NetworkMessenger, ChatID: "c1", Body: "later text", ReplyTo: "m1", SendAtMS: 9_100_000_000_000, CreatedMS: 5}))
 	must(t, e.st.AddScheduled(ctx, store.Scheduled{ID: "s2", Network: store.NetworkMessenger, ChatID: "c1", Body: "mid-send", SendAtMS: 9_200_000_000_000, CreatedMS: 6}))
 	claimed, err := e.st.ClaimScheduled(ctx, "s2")
@@ -80,7 +90,7 @@ func compatSource(t *testing.T, e *env, mediaPath string) {
 
 // goldenDigests are what the build that wrote testdata/oldcode recorded for compatSource.
 var goldenDigests = map[string]string{
-	"app":             "bfb3a988c4008bdb2d5240530a05e2198ebefe09f267398307a203d32dbe43b1",
+	"app":             "95a50c7df9b04b2143e7703a1b2621eb2a7fcfd136b145b3d757ebe7e2f00c6e",
 	"chat/c1/2025-12": "e1334d0b3bc625f5d7196728385cbfc6dc23ee9f1d9ab41747e550b1e8b14887",
 	"chat/c1/2026-01": "254245d2ab739890a3e32332abfbe8a5506e8c1aea8cf8f605d07343c1a73ddd",
 	"chat/c2/2025-12": "9a35433ca659c00e4454f3861547ca77093232ea3ea29d7b416a86f68d85cbb0",
@@ -183,8 +193,26 @@ func checkCompat(t *testing.T, st *store.Store) {
 	}
 	org, err := st.Organise(ctx)
 	must(t, err)
-	if len(org.Pinned) != 2 || len(org.Snoozed) != 2 {
+	// c1 and tg9 are one person, tg8 a person of its own, tg7 has none.
+	if len(org.Pinned) != 4 || len(org.Snoozed) != 4 {
 		t.Fatalf("organise %+v", org)
+	}
+	for _, c := range []store.ChatRef{{Network: store.NetworkMessenger, ChatID: "c1"}, {Network: "telegram", ChatID: "tg9"},
+		{Network: "telegram", ChatID: "tg8"}, {Network: "telegram", ChatID: "tg7"}} {
+		if !slices.Contains(org.Pinned, c) {
+			t.Errorf("%v is not pinned: %+v", c, org.Pinned)
+		}
+		if !slices.ContainsFunc(org.Snoozed, func(n store.Snooze) bool {
+			return n.Network == c.Network && n.ChatID == c.ChatID && n.UntilMS >= 9_000_000_000_000
+		}) {
+			t.Errorf("%v is not snoozed: %+v", c, org.Snoozed)
+		}
+	}
+	// The old backup holds a row for each chat; the store keeps one for a person, and one for a chat with none.
+	for table, want := range map[string]int{"um_pin_person": 2, "um_snooze_person": 2, "um_pin": 1, "um_snooze": 1} {
+		if n := storetest.Count(t, st, table); n != want {
+			t.Errorf("%s has %d, want %d", table, n, want)
+		}
 	}
 	list, err := st.ScheduledMessages(ctx)
 	must(t, err)

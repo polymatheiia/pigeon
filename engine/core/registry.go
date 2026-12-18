@@ -93,7 +93,7 @@ func (r *Registry) Rows(ctx context.Context) ([]PersonRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	organised, err := r.st.Organise(ctx)
+	organised, err := r.st.OrganiseByPerson(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -103,7 +103,16 @@ func (r *Registry) Rows(ctx context.Context) ([]PersonRow, error) {
 // orderRows is the one order of the inbox: rows with a snooze that ended first, then pinned
 // ones, then the rest, each newest first. A woken row counts as active when its snooze was due,
 // if that is later than its last message. Rows that tie keep the order they came in.
-func orderRows(rows []PersonRow, organised store.Organise) []PersonRow {
+func orderRows(rows []PersonRow, organised store.PersonOrganise) []PersonRow {
+	pinnedPeople := map[int64]bool{}
+	for _, id := range organised.PinnedPeople {
+		pinnedPeople[id] = true
+	}
+	snoozedPeople := map[int64]store.PersonSnooze{}
+	for _, n := range organised.SnoozedPeople {
+		snoozedPeople[n.PersonID] = n
+	}
+	// A row with no person (a group, a chat nobody linked) is pinned and snoozed by its chat.
 	pinned := map[store.ChatRef]bool{}
 	for _, c := range organised.Pinned {
 		pinned[c] = true
@@ -119,11 +128,18 @@ func orderRows(rows []PersonRow, organised store.Organise) []PersonRow {
 	place := func(row PersonRow) (p placed) {
 		p.activity = row.LastActivityMS
 		var due int64
-		for _, m := range row.Members {
-			p.pinned = p.pinned || pinned[m.ref()]
-			if n, ok := snoozes[m.ref()]; ok {
-				p.woken = p.woken || n.Woken
-				due = max(due, n.UntilMS)
+		if row.PersonID != 0 {
+			p.pinned = pinnedPeople[row.PersonID]
+			if n, ok := snoozedPeople[row.PersonID]; ok {
+				p.woken, due = n.Woken, n.UntilMS
+			}
+		} else {
+			for _, m := range row.Members {
+				p.pinned = p.pinned || pinned[m.ref()]
+				if n, ok := snoozes[m.ref()]; ok {
+					p.woken = p.woken || n.Woken
+					due = max(due, n.UntilMS)
+				}
 			}
 		}
 		if p.woken {

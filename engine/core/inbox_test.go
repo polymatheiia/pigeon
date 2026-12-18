@@ -202,6 +202,8 @@ func TestARequestStoredBeforeTheUpgradeStaysARequest(t *testing.T) {
 	for _, query := range []string{
 		"ALTER TABLE um_chat DROP COLUMN folded_name",
 		"ALTER TABLE um_message DROP COLUMN folded",
+		"DROP TABLE um_pin_person",
+		"DROP TABLE um_snooze_person",
 		"DROP TABLE um_pin",
 		"DROP TABLE um_snooze",
 		"DROP TABLE um_scheduled",

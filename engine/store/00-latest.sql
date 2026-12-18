@@ -1,4 +1,4 @@
--- v0 -> v13: Latest schema
+-- v0 -> v14: Latest schema
 
 CREATE TABLE um_chat (
 	id               TEXT    PRIMARY KEY,
@@ -128,4 +128,15 @@ CREATE TABLE um_backup_state (
 	logical   TEXT NOT NULL,
 	digest    TEXT NOT NULL,
 	PRIMARY KEY (folder_id, logical)
+);
+
+CREATE TABLE um_pin_person (
+	person_id BIGINT PRIMARY KEY REFERENCES um_person (id) ON DELETE CASCADE
+);
+
+CREATE TABLE um_snooze_person (
+	person_id BIGINT  PRIMARY KEY REFERENCES um_person (id) ON DELETE CASCADE,
+	until_ms  BIGINT  NOT NULL,
+	woken     BOOLEAN NOT NULL DEFAULT false,
+	reminded  BOOLEAN NOT NULL DEFAULT false
 );

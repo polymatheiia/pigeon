@@ -62,16 +62,8 @@ func (s *Store) ImportApp(ctx context.Context, app ImportApp) (res ImportResult,
 				return err
 			}
 		}
-		for _, p := range app.Pins {
-			if _, err := s.db.Exec(ctx, "INSERT INTO um_pin (network, chat_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", p.Network, p.ChatID); err != nil {
-				return err
-			}
-		}
-		for _, n := range app.Snoozes {
-			if _, err := s.db.Exec(ctx, `INSERT INTO um_snooze (network, chat_id, until_ms, woken, reminded) VALUES ($1, $2, $3, $4, $5)
-				ON CONFLICT DO NOTHING`, n.Network, n.ChatID, n.UntilMS, n.Woken, n.Reminded); err != nil {
-				return err
-			}
+		if err := s.importOrganising(ctx, app.Pins, app.Snoozes); err != nil {
+			return err
 		}
 		for _, m := range app.Scheduled {
 			state := m.State
@@ -117,14 +109,9 @@ func (s *Store) importGroup(ctx context.Context, g LinkGroup) error {
 			return err
 		}
 	} else {
-		if err := s.db.QueryRow(ctx, "INSERT INTO um_person DEFAULT VALUES RETURNING id").Scan(&person); err != nil {
+		var err error
+		if person, err = s.newPerson(ctx, free...); err != nil {
 			return err
-		}
-		for _, c := range free {
-			if _, err := s.db.Exec(ctx, "INSERT INTO um_person_chat (network, chat_id, person_id) VALUES ($1, $2, $3)",
-				c.Network, c.ChatID, person); err != nil {
-				return err
-			}
 		}
 	}
 	if g.Name != "" {
@@ -240,4 +227,47 @@ func (s *Store) importMessage(ctx context.Context, chatID string, m MessageRow) 
 		}
 	}
 	return added, orphaned, files, nil
+}
+
+// importOrganising adds the pins and snoozes the store does not have. A backup keeps them
+// for each chat, as every build did before they went by person: a chat that has a person
+// (the links are restored before this) pins the person, and of the snoozes of one person
+// the latest counts, as in the migration. A chat with none keeps its own row. A person
+// that is already pinned or snoozed keeps what it has.
+func (s *Store) importOrganising(ctx context.Context, pins []ChatRef, snoozes []SnoozeRow) error {
+	for _, p := range pins {
+		if err := s.Pin(ctx, p, true); err != nil {
+			return err
+		}
+	}
+	best := map[int64]SnoozeRow{}
+	var order []int64
+	for _, n := range snoozes {
+		person, found, err := s.Person(ctx, n.Network, n.ChatID)
+		if err != nil {
+			return err
+		}
+		if !found {
+			if _, err := s.db.Exec(ctx, `INSERT INTO um_snooze (network, chat_id, until_ms, woken, reminded) VALUES ($1, $2, $3, $4, $5)
+				ON CONFLICT DO NOTHING`, n.Network, n.ChatID, n.UntilMS, n.Woken, n.Reminded); err != nil {
+				return err
+			}
+			continue
+		}
+		prior, seen := best[person]
+		if !seen {
+			order = append(order, person)
+		}
+		if !seen || n.UntilMS > prior.UntilMS || n.UntilMS == prior.UntilMS && (n.Woken && !prior.Woken || n.Woken == prior.Woken && n.Reminded && !prior.Reminded) {
+			best[person] = n
+		}
+	}
+	for _, person := range order {
+		n := best[person]
+		if _, err := s.db.Exec(ctx, `INSERT INTO um_snooze_person (person_id, until_ms, woken, reminded) VALUES ($1, $2, $3, $4)
+			ON CONFLICT DO NOTHING`, person, n.UntilMS, n.Woken, n.Reminded); err != nil {
+			return err
+		}
+	}
+	return nil
 }
