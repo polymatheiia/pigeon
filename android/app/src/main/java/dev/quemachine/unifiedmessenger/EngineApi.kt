@@ -132,7 +132,7 @@ interface EngineApi {
     /** The rows of a folder in the order of the inbox, as JSON for [parsePeopleRows]. Fails for a folder that is not there. */
     fun folderPeople(folderID: Long): String
 
-    /** Adds a folder after the others and returns its ID. Fails for a blank name or one that another folder has. */
+    /** Adds a folder after the others and returns its ID. Fails for a blank name, "All" (the tab bar's own) or one another folder has. */
     fun createFolder(name: String, icon: String, rules: FolderRules): Long
     fun renameFolder(folderID: Long, name: String, icon: String)
     fun setFolderRules(folderID: Long, rules: FolderRules)
@@ -146,6 +146,12 @@ interface EngineApi {
 
     /** In a folder whose rules would take the person in, this keeps them out; adding brings them back. */
     fun removeFromFolder(folderID: Long, personID: Long)
+
+    /** Adds a chat: its person if it has one, else the chat itself. This is how a group is added. */
+    fun addChatToFolder(folderID: Long, network: String, chatID: String)
+
+    /** Takes a chat, or its person, out of a folder; as [removeFromFolder] in a folder with rules. */
+    fun removeChatFromFolder(folderID: Long, network: String, chatID: String)
 
     /** The chats whose snooze ended and whose reminder was not shown, as JSON. */
     fun dueReminders(): String = "[]"
@@ -244,6 +250,9 @@ class RealEngine(private val session: Session) : EngineApi {
     override fun deleteFolder(folderID: Long) = session.deleteFolder(folderID)
     override fun addToFolder(folderID: Long, personID: Long) = session.addToFolder(folderID, personID)
     override fun removeFromFolder(folderID: Long, personID: Long) = session.removeFromFolder(folderID, personID)
+    override fun addChatToFolder(folderID: Long, network: String, chatID: String) = session.addChatToFolder(folderID, network, chatID)
+    override fun removeChatFromFolder(folderID: Long, network: String, chatID: String) =
+        session.removeChatFromFolder(folderID, network, chatID)
     override fun dueReminders(): String = session.dueReminders()
     override fun reminded(network: String, chatID: String) = session.reminded(network, chatID)
     override fun nextDueMS(): Long = session.nextDueMS()

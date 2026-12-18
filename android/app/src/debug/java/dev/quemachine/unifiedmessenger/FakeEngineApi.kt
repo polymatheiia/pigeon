@@ -967,6 +967,9 @@ class FakeEngineApi : EngineApi {
     private class FolderState(val id: Long, var name: String, var icon: String, var rules: FolderRules) {
         /** Person to whether they are left out of a folder whose rules would take them in. */
         val byHand = linkedMapOf<Long, Boolean>()
+
+        /** The same for a chat with no person: a group. */
+        val chatByHand = linkedMapOf<ChatKey, Boolean>()
     }
 
     private val folderStates = mutableListOf<FolderState>()
@@ -976,6 +979,7 @@ class FakeEngineApi : EngineApi {
 
     private fun checkFolderName(name: String, except: Long) {
         check(name.isNotBlank()) { "a folder needs a name" }
+        check(!name.trim().equals("all", ignoreCase = true)) { "a folder cannot be named All" }
         check(folderStates.none { it.id != except && it.name.trim().equals(name.trim(), ignoreCase = true) }) {
             "a folder with that name exists"
         }
@@ -984,7 +988,7 @@ class FakeEngineApi : EngineApi {
     private fun FolderRules.admits() = networks.isNotEmpty() || groupsOnly || unreadOnly || requests
 
     private fun FolderState.takes(row: PersonRow): Boolean {
-        val excluded = if (row.personID != 0L) byHand[row.personID] else null
+        val excluded = if (row.personID != 0L) byHand[row.personID] else chatByHand[row.members[0].key]
         val member = when (excluded) {
             true -> false
             false -> true
@@ -1076,6 +1080,23 @@ class FakeEngineApi : EngineApi {
         val folder = folderState(folderID)
         check(personID != 0L && persons.containsValue(personID)) { "no such person" }
         folder.byHand[personID] = false
+        foldersChanged()
+    }
+
+    @Synchronized
+    override fun addChatToFolder(folderID: Long, network: String, chatID: String) {
+        val person = personOf(network, chatID)
+        if (person != 0L) return addToFolder(folderID, person)
+        folderState(folderID).chatByHand[ChatKey(network, chatID)] = false
+        foldersChanged()
+    }
+
+    @Synchronized
+    override fun removeChatFromFolder(folderID: Long, network: String, chatID: String) {
+        val person = personOf(network, chatID)
+        if (person != 0L) return removeFromFolder(folderID, person)
+        val folder = folderState(folderID)
+        if (folder.rules.admits()) folder.chatByHand[ChatKey(network, chatID)] = true else folder.chatByHand.remove(ChatKey(network, chatID))
         foldersChanged()
     }
 

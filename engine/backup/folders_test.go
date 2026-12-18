@@ -309,3 +309,83 @@ func TestRestoreFromABackupWrittenWithFolders(t *testing.T) {
 		t.Fatalf("%+v %+v", folders, members)
 	}
 }
+
+// groupsSource has a Messenger group and a Telegram group nobody has a person for, in two folders.
+func groupsSource(t *testing.T) *env {
+	t.Helper()
+	e := foldersSource(t)
+	must(t, e.st.UpsertChat(ctx, store.Chat{ID: "g1", Name: "Team", IsGroup: true, Network: "messenger", AccountID: "me"}))
+	e.msg("mg", "g1", "group text", dec2026)
+	folders, _ := folderState(t, e.st)
+	tgGroup := store.ChatRef{Network: "telegram", ChatID: "-100"}
+	must(t, e.st.AddChatToFolder(ctx, folders[0].ID, store.ChatRef{Network: store.NetworkMessenger, ChatID: "g1"}))
+	must(t, e.st.AddChatToFolder(ctx, folders[0].ID, tgGroup))
+	must(t, e.st.RemoveChatFromFolder(ctx, folders[1].ID, tgGroup))
+	e.run(nil)
+	return e
+}
+
+func TestGroupsInFoldersAreWrittenAsEntriesOfOneChat(t *testing.T) {
+	e := groupsSource(t)
+	app := e.readApp()
+	got := app.Folders[0].People
+	if len(got) != 3 || !slices.Equal(got[1].Chats, []pref{{"messenger", "g1"}}) || !slices.Equal(got[2].Chats, []pref{{"telegram", "-100"}}) {
+		t.Fatalf("%+v", got)
+	}
+	if last := app.Folders[1].People; !last[len(last)-1].Excluded || !slices.Equal(last[len(last)-1].Chats, []pref{{"telegram", "-100"}}) {
+		t.Fatalf("%+v", last)
+	}
+}
+
+func TestGroupsInFoldersComeBackAndASecondRestoreAddsNothing(t *testing.T) {
+	e := groupsSource(t)
+	g := newTarget(t)
+	res, err := g.restore(t, e, "correct horse", false)
+	must(t, err)
+	if res.Folders != 3 {
+		t.Fatalf("%+v", res)
+	}
+	folders, _ := folderState(t, g.st)
+	chats, err := g.st.FolderChatMembers(ctx)
+	must(t, err)
+	want := []store.FolderChatMember{
+		{FolderID: folders[0].ID, Chat: store.ChatRef{Network: "messenger", ChatID: "g1"}},
+		{FolderID: folders[0].ID, Chat: store.ChatRef{Network: "telegram", ChatID: "-100"}},
+		{FolderID: folders[1].ID, Chat: store.ChatRef{Network: "telegram", ChatID: "-100"}, Excluded: true},
+	}
+	if !slices.Equal(chats, want) {
+		t.Fatalf("%+v, want %+v", chats, want)
+	}
+	if _, err = g.restore(t, e, "correct horse", true); err != nil {
+		t.Fatal(err)
+	}
+	if n := storetest.Count(t, g.st, "um_folder_chat"); n != 3 {
+		t.Fatalf("%d chat rows after a second restore", n)
+	}
+}
+
+func TestAFolderTheOwnerHasWithTheNameKeepsNoneOfTheBackupsGroups(t *testing.T) {
+	e := groupsSource(t)
+	g := newTarget(t)
+	mine, err := g.st.CreateFolder(ctx, "FAMILY", "", store.FolderRules{})
+	must(t, err)
+	if _, err = g.restore(t, e, "correct horse", false); err != nil {
+		t.Fatal(err)
+	}
+	chats, err := g.st.FolderChatMembers(ctx)
+	must(t, err)
+	for _, c := range chats {
+		if c.FolderID == mine {
+			t.Fatalf("a group was put in the owner's folder: %+v", chats)
+		}
+	}
+}
+
+func TestABackupWithFoldersButNoGroupsStillRestores(t *testing.T) {
+	g := newTarget(t)
+	res, err := Restore(ctx, g.st, DirFolder{Dir: foldersFixtureDir}, fixturePass, g.media, g.tmp, "", false)
+	must(t, err)
+	if res.Folders != 3 || storetest.Count(t, g.st, "um_folder_chat") != 0 {
+		t.Fatalf("%+v", res)
+	}
+}
