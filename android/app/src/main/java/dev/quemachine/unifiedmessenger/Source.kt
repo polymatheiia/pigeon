@@ -222,8 +222,11 @@ class MessengerSource(override val api: EngineApi) : Source, EngineBacked {
  * All networks as one list. [registry] is the engine that keeps what the owner pinned and snoozed, for every
  * network: Messenger's. Without it nothing is pinned or snoozed.
  */
-class Inbox(val sources: List<Source>, internal val registry: EngineApi? = null) {
+class Inbox(val sources: List<Source>, internal val registry: EngineApi? = null, private val snapshot: Snapshot = Snapshot.NONE) {
     fun source(network: String): Source = sources.first { it.network == network }
+
+    /** A network's chats, from the snapshot. Throws what the network throws. */
+    fun chatsOf(network: String): List<Chat> = snapshot.chats(source(network))
 
     /** What is pinned and snoozed. A registry that fails leaves the list as it is, undecorated. */
     fun organise(): OrganiseState =
@@ -237,7 +240,7 @@ class Inbox(val sources: List<Source>, internal val registry: EngineApi? = null)
         val chats = mutableListOf<Chat>()
         val failures = mutableListOf<String>()
         for (source in sources) {
-            runCatching { source.chats() }.fold({ chats += it.filter { chat -> !chat.archived } }, { failures += it.message ?: it.toString() })
+            runCatching { snapshot.chats(source) }.fold({ chats += it.filter { chat -> !chat.archived } }, { failures += it.message ?: it.toString() })
         }
         val state = organise()
         val ordered = newestFirst(
@@ -255,7 +258,7 @@ class Inbox(val sources: List<Source>, internal val registry: EngineApi? = null)
         val failures = mutableListOf<String>()
         val chats = mutableListOf<Chat>()
         for (source in sources.filter { it.network != MESSENGER }) {
-            runCatching { source.chats() }.fold({ chats += it }, { failures += it.message ?: it.toString() })
+            runCatching { snapshot.chats(source) }.fold({ chats += it }, { failures += it.message ?: it.toString() })
         }
         for (chat in chats) {
             if (Engine.linked.add(chat.key)) {
