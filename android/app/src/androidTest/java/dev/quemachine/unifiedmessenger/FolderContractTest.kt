@@ -123,6 +123,45 @@ abstract class FolderContract {
     }
 
     @Test
+    fun aGroupIsAddedByItsChatAndLeavesTheSameWay() {
+        val engine = world()
+        val f = engine.createFolder("Family", "", FolderRules())
+        engine.addChatToFolder(f, "telegram", "-1")
+        engine.addChatToFolder(f, "telegram", "-1")
+        engine.addChatToFolder(f, "telegram", "t1")
+        assertEquals(listOf("Anna", "Team"), engine.names(f))
+        assertEquals(2, engine.folder(f).unread.toLong())
+        engine.snooze("telegram", "-1", System.currentTimeMillis() + 3_600_000)
+        assertEquals(2, engine.folder(f).people.toLong())
+        assertEquals("a snoozed group is listed and not counted", 1, engine.folder(f).unread.toLong())
+        engine.removeChatFromFolder(f, "telegram", "-1")
+        engine.removeChatFromFolder(f, "telegram", "t1")
+        assertEquals(emptyList<String>(), engine.names(f))
+        assertThrows(Exception::class.java) { engine.addChatToFolder(f + 99, "telegram", "-1") }
+    }
+
+    @Test
+    fun aGroupCanBeLeftOutOfARuleFolder() {
+        val engine = world()
+        val f = engine.createFolder("Groups", "", FolderRules(groupsOnly = true))
+        assertEquals(listOf("Team"), engine.names(f))
+        engine.removeChatFromFolder(f, "telegram", "-1")
+        assertEquals(emptyList<String>(), engine.names(f))
+        engine.addChatToFolder(f, "telegram", "-1")
+        assertEquals(listOf("Team"), engine.names(f))
+    }
+
+    @Test
+    fun noFolderIsNamedAll() {
+        val engine = world()
+        assertThrows(Exception::class.java) { engine.createFolder(" ALL ", "", FolderRules()) }
+        val f = engine.createFolder("Work", "", FolderRules())
+        assertThrows(Exception::class.java) { engine.renameFolder(f, "all", "") }
+        engine.renameFolder(f, "All of us", "")
+        assertEquals(listOf("All of us"), parseFolders(engine.folders()).map { it.name })
+    }
+
+    @Test
     fun aGroupAndAMissingFolderRefuseAnAdd() {
         val engine = world()
         val f = engine.createFolder("Close", "", FolderRules())
