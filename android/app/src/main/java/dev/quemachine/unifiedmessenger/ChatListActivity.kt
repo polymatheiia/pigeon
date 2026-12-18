@@ -158,6 +158,10 @@ class ChatListActivity : Screen<ChatListState>() {
             startActivity(Intent(this, BackupActivity::class.java))
         }
         Backup.schedule(this)
+        findViewById<Button>(R.id.settings_open).setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+        AppIcons.sync(this, AppSettings(this))
         findViewById<Button>(R.id.show_log).setOnClickListener {
             startActivity(Intent(this, LogActivity::class.java))
         }

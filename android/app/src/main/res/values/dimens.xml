@@ -21,6 +21,7 @@
     <dimen name="content_max_width">280dp</dimen>
     <dimen name="photo_max_size">240dp</dimen>
     <dimen name="progress_width">200dp</dimen>
+    <dimen name="preview_height">160dp</dimen>
 
     <!-- Type scale, in sp so that it follows the font size the person chose. 12sp is the floor. -->
     <dimen name="text_caption">12sp</dimen>
