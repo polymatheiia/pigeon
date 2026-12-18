@@ -40,7 +40,7 @@ object MessageActions {
     fun toggle(message: Message, emoji: String): Boolean = message.reactions.any { it.emoji == emoji && it.mine }
 
     /** In a thread that merges networks, replying to a message moves the chip to that message's network, draft or not. */
-    fun chipAfterReply(chip: String, target: ChatKey): String = target.network
+    fun chipAfterReply(target: ChatKey): String = target.network
 
     /** Switching the chip away from the network of the reply target drops the reply. */
     fun replyAfterChip(target: ChatKey?, chip: String): ChatKey? = target?.takeIf { it.network == chip }
@@ -52,7 +52,7 @@ object MessageActions {
      */
     fun chipForReply(choices: List<ChatKey>, replyTarget: ChatKey): ChatKey? =
         choices.firstOrNull { it == replyTarget }
-            ?: choices.firstOrNull { it.network == chipAfterReply("", replyTarget) }
+            ?: choices.firstOrNull { it.network == chipAfterReply(replyTarget) }
 
     /** One line for a reaction row: "❤️ 2  👍". */
     fun summary(reactions: List<Reaction>): String =
