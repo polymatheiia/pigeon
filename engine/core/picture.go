@@ -40,73 +40,79 @@ func (e *Engine) ProfilePicture(ctx context.Context, chatID string) (string, err
 	if path, ok, err := e.cachedPicture(ctx, chatID); err != nil || ok {
 		return path, err
 	}
-	lock := e.pictureLock(chatID)
+	lock := e.pictures.lock(chatID)
 	lock.mu.Lock()
-	defer e.pictureUnlock(chatID, lock)
+	defer e.pictures.unlock(chatID, lock)
 	// Another caller may have fetched it while this one waited.
 	if path, ok, err := e.cachedPicture(ctx, chatID); err != nil || ok {
 		return path, err
 	}
-	if e.pictureRecentlyFailed(chatID) {
+	if e.pictures.recentlyFailed(chatID, e.now()) {
 		return "", ErrPictureFailed
 	}
 	path, err := e.fetchPicture(ctx, chatID)
 	if errors.Is(err, errNoInfo) {
 		// Not remembered as "no picture": the network only did not say, and is asked again after the short wait.
-		e.pictureFail(chatID)
+		e.pictures.fail(chatID, e.now())
 		return "", nil
 	}
 	if err != nil {
-		e.pictureFail(chatID)
+		e.pictures.fail(chatID, e.now())
 		return "", fmt.Errorf("%w: %w", ErrPictureFailed, err)
 	}
 	return path, nil
 }
 
-// pictureLock returns the lock of one chat's picture and counts the caller as
-// one who wants it; pictureUnlock gives it back and forgets the lock when no
-// one wants it.
-func (e *Engine) pictureLock(chatID string) *pictureLock {
-	e.pictureMu.Lock()
-	defer e.pictureMu.Unlock()
-	if e.pictureLocks == nil {
-		e.pictureLocks, e.pictureFailed = map[string]*pictureLock{}, map[string]time.Time{}
-	}
-	if e.pictureLocks[chatID] == nil {
-		e.pictureLocks[chatID] = new(pictureLock)
-	}
-	e.pictureLocks[chatID].users++
-	return e.pictureLocks[chatID]
+// pictureFetcher keeps the fetches of one chat's picture one at a time, and
+// remembers which failed lately.
+type pictureFetcher struct {
+	mu     sync.Mutex // guards locks and failed
+	locks  map[string]*pictureLock
+	failed map[string]time.Time
 }
 
-func (e *Engine) pictureUnlock(chatID string, l *pictureLock) {
+// lock returns the lock of one chat's picture and counts the caller as one who
+// wants it; unlock gives it back and forgets the lock when no one wants it.
+func (p *pictureFetcher) lock(chatID string) *pictureLock {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.locks == nil {
+		p.locks, p.failed = map[string]*pictureLock{}, map[string]time.Time{}
+	}
+	if p.locks[chatID] == nil {
+		p.locks[chatID] = new(pictureLock)
+	}
+	p.locks[chatID].users++
+	return p.locks[chatID]
+}
+
+func (p *pictureFetcher) unlock(chatID string, l *pictureLock) {
 	l.mu.Unlock()
-	e.pictureMu.Lock()
-	defer e.pictureMu.Unlock()
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	if l.users--; l.users == 0 {
-		delete(e.pictureLocks, chatID)
+		delete(p.locks, chatID)
 	}
 }
 
-// pictureFail remembers that the picture could not be had now, and forgets the
+// fail remembers that the picture could not be had at now, and forgets the
 // failures whose wait is over.
-func (e *Engine) pictureFail(chatID string) {
-	e.pictureMu.Lock()
-	defer e.pictureMu.Unlock()
-	now := e.now()
-	for id, at := range e.pictureFailed {
+func (p *pictureFetcher) fail(chatID string, now time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for id, at := range p.failed {
 		if now.Sub(at) >= pictureRetry {
-			delete(e.pictureFailed, id)
+			delete(p.failed, id)
 		}
 	}
-	e.pictureFailed[chatID] = now
+	p.failed[chatID] = now
 }
 
-func (e *Engine) pictureRecentlyFailed(chatID string) bool {
-	e.pictureMu.Lock()
-	defer e.pictureMu.Unlock()
-	at, ok := e.pictureFailed[chatID]
-	return ok && e.now().Sub(at) < pictureRetry
+func (p *pictureFetcher) recentlyFailed(chatID string, now time.Time) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	at, ok := p.failed[chatID]
+	return ok && now.Sub(at) < pictureRetry
 }
 
 // cachedPicture says whether the picture is known and fresh, and where it is.
@@ -197,5 +203,5 @@ func (e *Engine) keepPicture(ctx context.Context, chatID string, data []byte) (s
 // pictureLock keeps the fetches of one chat's picture one at a time.
 type pictureLock struct {
 	mu    sync.Mutex
-	users int // guarded by Engine.pictureMu
+	users int // guarded by pictureFetcher.mu
 }
