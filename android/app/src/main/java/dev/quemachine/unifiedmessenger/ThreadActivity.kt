@@ -59,8 +59,8 @@ class ThreadActivity : Screen<ThreadState>() {
     /** Whose messages the thread shows, in a person's thread. */
     private var members = emptyList<ChatKey>()
 
-    /** The chats whose networks have no older messages; filled as they say so. */
-    private val atStartChats = java.util.concurrent.ConcurrentHashMap.newKeySet<ChatKey>()
+    /** The messages of the chat, or of the person's chats, as they are paged and merged. */
+    private lateinit var thread: ChatThread
 
     /** Which network each shown message of a person's thread came in on, for what is asked of it. */
     private val owners = mutableMapOf<String, String>()
@@ -122,6 +122,7 @@ class ThreadActivity : Screen<ThreadState>() {
         content(R.layout.thread)
         key = ChatKey(intent.getStringExtra(NETWORK)!!, intent.getStringExtra(CHAT_ID)!!)
         person = intent.getLongExtra(PERSON, 0)
+        thread = if (person != 0L) ChatThread(emptyList()) else ChatThread(listOf(key), stamped = false)
         findViewById<TextView>(R.id.title).text = intent.getStringExtra(NAME).orEmpty().ifEmpty { UNNAMED }
         focusID = intent.getStringExtra(FOCUS_ID).orEmpty()
         focusMS = intent.getLongExtra(FOCUS_MS, 0)
@@ -344,7 +345,8 @@ class ThreadActivity : Screen<ThreadState>() {
         // A chat whose snooze ended sits at the top until it is opened: now it is.
         inbox.organise().let { state -> chats.filter { state.snoozed[it]?.second == true }.forEach { runCatching { inbox.unsnooze(it) } } }
         val targets = inbox.replyTargets(api, person)
-        val newest = PersonThread.page(inbox, chats, emptyList(), atStartChats).messages
+        thread.chats = chats
+        val newest = thread.newest(inbox).messages
         val labels = inbox.sources.associate { it.network to it.label }
         val voiceOf = targets.default?.let { runCatching { inbox.source(it.network).voice }.getOrNull() } ?: VoiceFormat.M4A
         scheduling = targets.default?.let { runCatching { inbox.source(it.network).schedules }.getOrNull() } == true
@@ -354,7 +356,7 @@ class ThreadActivity : Screen<ThreadState>() {
         if (rereadLoaded) {
             rereadLoaded = false
             if (oldest != null) {
-                all = PersonThread.back(inbox, chats, newest, oldest, atStartChats)
+                all = thread.through(inbox, newest, oldest)
                 complete = true
             }
         }
@@ -370,32 +372,22 @@ class ThreadActivity : Screen<ThreadState>() {
     override fun load(api: EngineApi, halted: String): ThreadState {
         if (person != 0L) return loadPerson(api)
         val source = source(api)
+        val inbox = Engine.inbox(api)
         scheduling = source.schedules
         // A chat whose snooze ended sits at the top until it is opened: now it is.
-        Engine.inbox(api).let { inbox -> if (inbox.organise().snoozed[key]?.second == true) runCatching { inbox.unsnooze(key) } }
+        if (inbox.organise().snoozed[key]?.second == true) runCatching { inbox.unsnooze(key) }
         val chat = source.chats().firstOrNull { it.key == key }
-        val newest = source.messages(key.id, 0)
+        val newest = thread.newest(inbox).messages
         if (focusID.isNotEmpty() && focusMS > 0) {
             // Page back until the found message is covered, so that nothing is skipped between it and the newest.
-            var all = newest
-            var pages = 0
-            while (all.isNotEmpty() && all.first().timestampMS > focusMS && pages++ < MAX_FOCUS_PAGES) {
-                val page = source.messages(key.id, all.first().timestampMS, all.first().id)
-                if (page.isEmpty()) break
-                all = page + all
-            }
+            val all = thread.through(inbox, newest, focusMS)
             return ThreadState(chat, source.label, all, complete = true, voice = source.voice, deleteNote = source.requestDeleteNote)
         }
         if (!rereadLoaded) return ThreadState(chat, source.label, newest, voice = source.voice, deleteNote = source.requestDeleteNote)
         rereadLoaded = false
         // Page back until the oldest message the screen shows is covered.
         val oldest = shown.firstOrNull()?.timestampMS ?: return ThreadState(chat, source.label, newest, voice = source.voice, deleteNote = source.requestDeleteNote)
-        var all = newest
-        while (all.isNotEmpty() && all.first().timestampMS > oldest) {
-            val page = source.messages(key.id, all.first().timestampMS, all.first().id)
-            if (page.isEmpty()) break
-            all = page + all
-        }
+        val all = thread.through(inbox, newest, oldest)
         return ThreadState(chat, source.label, all, complete = true, voice = source.voice, deleteNote = source.requestDeleteNote)
     }
 
@@ -1032,16 +1024,16 @@ class ThreadActivity : Screen<ThreadState>() {
 
     private fun loadOlderOfPerson(api: EngineApi, snapshot: List<Message>): Pair<List<Message>, Boolean> {
         val inbox = Engine.inbox(api)
-        var page = PersonThread.page(inbox, members, snapshot, atStartChats)
+        var page = thread.before(inbox, snapshot)
         if (page.messages.isEmpty()) {
             // Everything stored is shown: ask the networks that were holding the thread, one after the other.
             for (chat in page.behind) {
                 asked.set(true)
-                if (inbox.source(chat.network).loadOlder(chat.id)) atStartChats.add(chat)
+                if (inbox.source(chat.network).loadOlder(chat.id)) thread.atStart.add(chat)
             }
-            page = PersonThread.page(inbox, members, snapshot, atStartChats)
+            page = thread.before(inbox, snapshot)
         }
-        return page.messages to members.all { it in atStartChats }
+        return page.messages to members.all { it in thread.atStart }
     }
 
     private fun prepend(page: List<Message>) {
@@ -1075,7 +1067,6 @@ class ThreadActivity : Screen<ThreadState>() {
         private const val TARGET_NETWORK = "targetNetwork"
         private const val TARGET_ID = "targetID"
         private const val CHOSEN = "chosen"
-        private const val MAX_FOCUS_PAGES = 400
         private const val REQUEST_GALLERY = 4101
         private const val REQUEST_FILE = 4102
         private const val REQUEST_CAMERA = 4103
