@@ -199,3 +199,14 @@ func parseRules(rules string) (store.FolderRules, error) {
 	}
 	return parsed, nil
 }
+
+// AddChatToFolder puts a chat in a folder by hand: its person if it has one, else the chat itself,
+// which is how a group is added.
+func (s *Session) AddChatToFolder(folderID int64, network, chatID string) error {
+	return s.engine.AddChatToFolder(context.Background(), folderID, store.ChatRef{Network: network, ChatID: chatID})
+}
+
+// RemoveChatFromFolder takes a chat, or its person, out of a folder, also one whose rules would take it in.
+func (s *Session) RemoveChatFromFolder(folderID int64, network, chatID string) error {
+	return s.engine.RemoveChatFromFolder(context.Background(), folderID, store.ChatRef{Network: network, ChatID: chatID})
+}
