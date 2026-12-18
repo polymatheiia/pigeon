@@ -3,9 +3,9 @@ package backup
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -30,6 +30,21 @@ type Restored struct {
 	Damaged  []string          `json:"damaged"` // pieces that did not open
 	Extra    map[string]string `json:"extra"`
 }
+
+// StoppedError says a restore stopped after some pieces were committed. What it holds is
+// counts only; Err is the cause. Running the restore again finishes the rest.
+type StoppedError struct {
+	Months, OfMonths       int // chat-months committed, and found in the backup
+	Chats, Messages, Files int // what the committed pieces added
+	Err                    error
+}
+
+func (e *StoppedError) Error() string {
+	return fmt.Sprintf("restored %d of %d months (%d chats, %d messages, %d files); run it again to finish: %v",
+		e.Months, e.OfMonths, e.Chats, e.Messages, e.Files, e.Err)
+}
+
+func (e *StoppedError) Unwrap() error { return e.Err }
 
 // Restore adds what the backup holds to the store, files to mediaDir. It only
 // adds: what the store already has, a live edit or link, stays. It touches no
@@ -63,11 +78,11 @@ func Restore(ctx context.Context, st *store.Store, f Folder, passphrase, mediaDi
 		return res, err
 	}
 	r := &runner{folder: f, keys: keys, tmp: tmp, scope: scope, names: names}
-	var count int
-	if err = st.DB().QueryRow(ctx, "SELECT COUNT(*) FROM um_chat").Scan(&count); err != nil {
+	live, err := st.Chats(ctx)
+	if err != nil {
 		return res, err
 	}
-	if count > 0 && !confirm {
+	if len(live) > 0 && !confirm {
 		return res, ErrNeedsConfirm
 	}
 
@@ -148,144 +163,80 @@ func Restore(ctx context.Context, st *store.Store, f Folder, passphrase, mediaDi
 		}
 	}
 
-	var toRemove []string
-	err = st.DB().DoTxn(ctx, nil, func(ctx context.Context) error {
-		db := st.DB()
-		for _, c := range app.Chats {
-			out, err := db.Exec(ctx, `INSERT INTO um_chat (id, name, preview, network, account_id, is_group, last_activity_ms, folded_name)
-				VALUES ($1, $2, '', $3, $4, $5, 0, $6) ON CONFLICT (id) DO NOTHING`, c.ID, c.Name, c.Network, c.AccountID, c.IsGroup, store.Fold(c.Name))
-			if err != nil {
-				return err
-			}
-			if n, _ := out.RowsAffected(); n > 0 {
-				res.Chats++
-			}
-		}
-		touched := map[string]bool{}
-		for _, p := range months {
-			for _, m := range p.Messages {
-				status := ""
-				if m.FromMe {
-					status = "sent"
-				}
-				var existedUnsent bool
-				existed := true
-				if err := db.QueryRow(ctx, "SELECT unsent FROM um_message WHERE id = $1", m.ID).Scan(&existedUnsent); err != nil {
-					if !errors.Is(err, sql.ErrNoRows) {
-						return err
-					}
-					existed = false
-				}
-				body := m.Body
-				if m.Unsent {
-					body = ""
-				}
-				out, err := db.Exec(ctx, `INSERT INTO um_message (id, chat_id, sender_id, sender_name, body, status, timestamp_ms, from_me,
-						folded, reply_to, reply_gone, edited, unsent)
-					VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) ON CONFLICT (id) DO NOTHING`,
-					m.ID, p.Chat, m.SenderID, m.SenderName, body, status, m.TS, m.FromMe,
-					store.Fold(body), m.ReplyTo, m.ReplyGone, m.Edited && !m.Unsent, m.Unsent)
-				if err != nil {
-					return err
-				}
-				if n, _ := out.RowsAffected(); n > 0 {
-					res.Messages++
-					touched[p.Chat] = true
-				}
-				gone, err := restoreMessageExtras(ctx, st, p.Chat, m, existed, existedUnsent)
-				if err != nil {
-					return err
-				}
-				toRemove = append(toRemove, gone...)
-				if m.Media != nil && !m.Unsent {
-					path := paths[m.Media.Hash]
-					out, err = db.Exec(ctx, `INSERT INTO um_media (message_id, kind, name, mime, size, ref, path, used_ms, width, height, duration_ms, folded_name)
-						VALUES ($1, $2, $3, $4, $5, NULL, $6, $7, $8, $9, $10, $11) ON CONFLICT (message_id) DO NOTHING`,
-						m.ID, m.Media.Kind, m.Media.Name, m.Media.MIME, m.Media.Size, path, m.TS, m.Media.Width, m.Media.Height, m.Media.DurationMS,
-						store.Fold(m.Media.Name))
-					if err != nil {
-						return err
-					}
-					if n, _ := out.RowsAffected(); n > 0 && path != "" {
-						res.Files++
-					} else if path != "" {
-						// The live message has no file: this one fills it. A file it has stays.
-						if _, err = db.Exec(ctx, "UPDATE um_media SET path = $2 WHERE message_id = $1 AND path = ''", m.ID, path); err != nil {
-							return err
-						}
-					}
-				}
-			}
-		}
-		for chat := range touched {
-			if _, err := db.Exec(ctx, `
-				UPDATE um_chat SET
-					preview = COALESCE((SELECT body FROM um_message WHERE chat_id = $1 AND NOT unsent ORDER BY timestamp_ms DESC, id DESC LIMIT 1), ''),
-					last_activity_ms = MAX(last_activity_ms, COALESCE((SELECT MAX(timestamp_ms) FROM um_message WHERE chat_id = $1), 0))
-				WHERE id = $1`, chat); err != nil {
-				return err
-			}
-		}
-		if err := restoreOrganising(ctx, st, app); err != nil {
-			return err
-		}
-		return restoreLinks(ctx, st, app.Links)
-	})
-	if err != nil {
-		// Rolled back: the messages are as they were, and so are their files.
-		return Restored{Extra: map[string]string{}}, err
+	// The app piece first, so that every chat is there when its messages come. Each piece is its own
+	// transaction: a restore that stops halfway has added whole pieces, and a second one finishes it.
+	stopped := func(done int, cause error) error {
+		return &StoppedError{Months: done, OfMonths: len(months), Chats: res.Chats, Messages: res.Messages, Files: res.Files, Err: cause}
 	}
-	removeFiles(toRemove)
+	counted, err := st.ImportApp(ctx, importApp(app))
+	if err != nil {
+		return res, stopped(0, err)
+	}
+	res.Chats += counted.Chats
+	for done, p := range months {
+		msgs := make([]store.MessageRow, 0, len(p.Messages))
+		for _, m := range p.Messages {
+			msgs = append(msgs, importMessage(p.Chat, m, paths))
+		}
+		counted, err = st.ImportMessages(ctx, p.Chat, msgs)
+		if err != nil {
+			// This piece is rolled back, so the files of messages it would have unsent are still wanted.
+			return res, stopped(done, err)
+		}
+		res.Messages += counted.Messages
+		res.Files += counted.Files
+		removeFiles(counted.Orphaned)
+	}
 	for k, v := range app.Extra {
 		res.Extra[k] = v
 	}
 	return res, nil
 }
 
-// restoreLinks makes a person of each group of chats that has none yet. A chat
-// that already belongs to a person keeps it.
-func restoreLinks(ctx context.Context, st *store.Store, links []plink) error {
-	groups := map[string][]plink{}
-	for _, l := range links {
-		groups[l.Group] = append(groups[l.Group], l)
+// importApp and importMessage map the wire structs of a piece to the store's rows.
+func importApp(app appPiece) store.ImportApp {
+	out := store.ImportApp{}
+	for _, c := range app.Chats {
+		out.Chats = append(out.Chats, store.ChatRow{ID: c.ID, Name: c.Name, Network: c.Network, AccountID: c.AccountID, IsGroup: c.IsGroup})
+	}
+	groups := map[string]*store.LinkGroup{}
+	for _, l := range app.Links {
+		g := groups[l.Group]
+		if g == nil {
+			// What the owner chose is the same on every link of the group; the first one speaks for it.
+			g = &store.LinkGroup{Name: l.Name, PicNetwork: l.PicNetwork, PicChat: l.PicChat}
+			groups[l.Group] = g
+		}
+		g.Chats = append(g.Chats, store.ChatRef{Network: l.Network, ChatID: l.ChatID})
 	}
 	for _, label := range slices.Sorted(mapKeys(groups)) {
-		var free []plink
-		for _, l := range groups[label] {
-			_, found, err := st.Person(ctx, l.Network, l.ChatID)
-			if err != nil {
-				return err
-			}
-			if !found {
-				free = append(free, l)
-			}
-		}
-		if len(free) == 0 {
-			// Everyone is placed already: what the owner chose carries over where the person has no choice yet.
-			if person, found, err := st.Person(ctx, groups[label][0].Network, groups[label][0].ChatID); err != nil {
-				return err
-			} else if found {
-				if err = restorePersonProfile(ctx, st, person, groups[label][0]); err != nil {
-					return err
-				}
-			}
-			continue
-		}
-		var person int64
-		if err := st.DB().QueryRow(ctx, "INSERT INTO um_person DEFAULT VALUES RETURNING id").Scan(&person); err != nil {
-			return err
-		}
-		for _, l := range free {
-			if _, err := st.DB().Exec(ctx, "INSERT INTO um_person_chat (network, chat_id, person_id) VALUES ($1, $2, $3)",
-				l.Network, l.ChatID, person); err != nil {
-				return err
-			}
-		}
-		if err := restorePersonProfile(ctx, st, person, groups[label][0]); err != nil {
-			return err
-		}
+		out.Groups = append(out.Groups, *groups[label])
 	}
-	return nil
+	for _, p := range app.Pins {
+		out.Pins = append(out.Pins, store.ChatRef{Network: p.Network, ChatID: p.ChatID})
+	}
+	for _, n := range app.Snoozes {
+		out.Snoozes = append(out.Snoozes, store.SnoozeRow{Network: n.Network, ChatID: n.ChatID, UntilMS: n.UntilMS, Woken: n.Woken, Reminded: n.Reminded})
+	}
+	for _, m := range app.Scheduled {
+		out.Scheduled = append(out.Scheduled, store.Scheduled{ID: m.ID, Network: m.Network, ChatID: m.ChatID, Body: m.Body, ReplyTo: m.ReplyTo,
+			SendAtMS: m.SendAtMS, State: m.State, Detail: m.Detail, Notified: m.Notified, CreatedMS: m.CreatedMS})
+	}
+	return out
+}
+
+func importMessage(chat string, m pmsg, paths map[string]string) store.MessageRow {
+	out := store.MessageRow{ChatID: chat, ID: m.ID, SenderID: m.SenderID, SenderName: m.SenderName, Body: m.Body, TimestampMS: m.TS,
+		FromMe: m.FromMe, ReplyTo: m.ReplyTo, ReplyGone: m.ReplyGone, Edited: m.Edited, Unsent: m.Unsent}
+	if m.Media != nil {
+		out.Media = &store.MediaRow{Kind: m.Media.Kind, Name: m.Media.Name, MIME: m.Media.MIME, Size: m.Media.Size,
+			Width: m.Media.Width, Height: m.Media.Height, DurationMS: m.Media.DurationMS, Path: paths[m.Media.Hash]}
+	}
+	for _, r := range m.Reactions {
+		out.Reactions = append(out.Reactions, store.ReactionRow{EventID: r.EventID, SenderID: r.SenderID, SenderName: r.SenderName,
+			Emoji: r.Emoji, FromMe: r.FromMe, TimestampMS: r.TS})
+	}
+	return out
 }
 
 const (
