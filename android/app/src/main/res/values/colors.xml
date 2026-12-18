@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated for the default accent by PaletteGenerator; PaletteResourcesTest keeps the two in step. -->
+<resources>
+    <color name="surface">#FFFBFBFC</color>
+    <color name="on_surface">#FF16191D</color>
+    <color name="surface_container_low">#FFF5F6F7</color>
+    <color name="surface_container">#FFEFF1F3</color>
+    <color name="surface_container_high">#FFE8EAED</color>
+    <color name="muted">#FF495F83</color>
+    <color name="outline">#FF6E86AD</color>
+    <color name="accent">#FF2F5DA8</color>
+    <color name="on_accent">#FFFCFCFD</color>
+    <color name="accent_container">#FFCFDCF2</color>
+    <color name="on_accent_container">#FF0D1A30</color>
+    <color name="danger">#FFAD1F1F</color>
+    <color name="danger_container">#FFF7DEDE</color>
+    <color name="on_danger_container">#FF391313</color>
+    <color name="bubble_in">#FFE8EAED</color>
+    <color name="on_bubble_in">#FF16191D</color>
+    <color name="bubble_out">#FFCFDCF2</color>
+    <color name="on_bubble_out">#FF0D1A30</color>
+    <color name="network_messenger">#FF5B24A8</color>
+    <color name="network_telegram">#FF1D668B</color>
+    <color name="network_instagram">#FFA82466</color>
+    <color name="network_whatsapp">#FF176D34</color>
+</resources>
