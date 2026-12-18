@@ -199,9 +199,10 @@ func Restore(ctx context.Context, st *store.Store, f Folder, passphrase, mediaDi
 				toRemove = append(toRemove, gone...)
 				if m.Media != nil && !m.Unsent {
 					path := paths[m.Media.Hash]
-					out, err = db.Exec(ctx, `INSERT INTO um_media (message_id, kind, name, mime, size, ref, path, used_ms, width, height, duration_ms)
-						VALUES ($1, $2, $3, $4, $5, NULL, $6, $7, $8, $9, $10) ON CONFLICT (message_id) DO NOTHING`,
-						m.ID, m.Media.Kind, m.Media.Name, m.Media.MIME, m.Media.Size, path, m.TS, m.Media.Width, m.Media.Height, m.Media.DurationMS)
+					out, err = db.Exec(ctx, `INSERT INTO um_media (message_id, kind, name, mime, size, ref, path, used_ms, width, height, duration_ms, folded_name)
+						VALUES ($1, $2, $3, $4, $5, NULL, $6, $7, $8, $9, $10, $11) ON CONFLICT (message_id) DO NOTHING`,
+						m.ID, m.Media.Kind, m.Media.Name, m.Media.MIME, m.Media.Size, path, m.TS, m.Media.Width, m.Media.Height, m.Media.DurationMS,
+						store.Fold(m.Media.Name))
 					if err != nil {
 						return err
 					}
@@ -219,7 +220,7 @@ func Restore(ctx context.Context, st *store.Store, f Folder, passphrase, mediaDi
 		for chat := range touched {
 			if _, err := db.Exec(ctx, `
 				UPDATE um_chat SET
-					preview = COALESCE((SELECT body FROM um_message WHERE chat_id = $1 ORDER BY timestamp_ms DESC, id DESC LIMIT 1), ''),
+					preview = COALESCE((SELECT body FROM um_message WHERE chat_id = $1 AND NOT unsent ORDER BY timestamp_ms DESC, id DESC LIMIT 1), ''),
 					last_activity_ms = MAX(last_activity_ms, COALESCE((SELECT MAX(timestamp_ms) FROM um_message WHERE chat_id = $1), 0))
 				WHERE id = $1`, chat); err != nil {
 				return err
