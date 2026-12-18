@@ -10,7 +10,7 @@ data class EngineConfig(val groupNotice: String, val maxFileBytes: Long, val voi
  * What differs between the networks is the network ID, the label and the [EngineConfig]. Logging in stays on the engine.
  */
 class EngineSource(
-    val api: EngineApi,
+    val api: EngineNetwork,
     override val network: String,
     private val labelOf: () -> String,
     config: EngineConfig,
@@ -70,6 +70,6 @@ class EngineSource(
         /** Messenger's groups are not end-to-end encrypted. */
         val MESSENGER = EngineConfig("not end-to-end encrypted", 100_000_000L, VoiceFormat.M4A)
 
-        fun messenger(api: EngineApi) = EngineSource(api, "messenger", { "Messenger" }, MESSENGER)
+        fun messenger(api: EngineNetwork) = EngineSource(api, "messenger", { "Messenger" }, MESSENGER)
     }
 }

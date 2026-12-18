@@ -34,7 +34,7 @@ val WHATSAPP = EngineConfig("", 100_000_000L, VoiceFormat.OGG_OPUS)
  * One WhatsApp account, which has an engine of its own. Linking it stays on the engine, as Messenger's does. The label is
  * "WhatsApp 1", and the number once the account is linked.
  */
-fun whatsAppSource(slot: String, api: EngineApi, labelOf: (() -> String)? = null) = EngineSource(
+fun whatsAppSource(slot: String, api: EngineNetwork, labelOf: (() -> String)? = null) = EngineSource(
     api, slot,
     {
         labelOf?.invoke() ?: WhatsAppAccounts.name(slot).let { name ->

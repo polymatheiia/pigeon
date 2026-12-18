@@ -27,7 +27,7 @@ object InstagramAccount {
 val INSTAGRAM = EngineConfig("not end-to-end encrypted", 25_000_000L, VoiceFormat.M4A)
 
 /** The account's source. Logging in stays on the account's engine. */
-fun instagramSource(api: EngineApi) = EngineSource(api, InstagramAccount.NETWORK, { "Instagram" }, INSTAGRAM)
+fun instagramSource(api: EngineNetwork) = EngineSource(api, InstagramAccount.NETWORK, { "Instagram" }, INSTAGRAM)
 
 /** The account's engine, with its own directory and database key. */
 fun openInstagramEngine(context: Context, listener: (String) -> Unit): EngineApi {

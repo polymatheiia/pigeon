@@ -208,7 +208,7 @@ object Engine {
      * Runs work on the engine of a network and hands the result to the main thread: Messenger's is the session's own,
      * the others have one each. A network that was not added fails.
      */
-    fun <T> callFor(context: Context, network: String, work: (EngineApi) -> T, done: (Result<T>) -> Unit) =
+    fun <T> callFor(context: Context, network: String, work: (EngineNetwork) -> T, done: (Result<T>) -> Unit) =
         call(context, { api ->
             if (network == "messenger") work(api) else work((inbox(api).source(network) as EngineSource).api)
         }, done)

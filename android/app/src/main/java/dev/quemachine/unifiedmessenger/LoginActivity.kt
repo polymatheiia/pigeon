@@ -83,7 +83,7 @@ class LoginActivity : Screen<Unit>() {
     }
 
     /** Makes one login call and shows the step it returns. */
-    private fun step(call: (EngineApi) -> String) {
+    private fun step(call: (EngineLogin) -> String) {
         showError(null)
         showProgress("Working…")
         Engine.callFor(this, network, { parseStep(call(it)) }) { result ->
