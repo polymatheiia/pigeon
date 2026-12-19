@@ -64,6 +64,26 @@ class SearchOrganiseScreenTest {
     }
 
     @Test
+    fun searchDoesNotWaitBehindAReadThatIsStuckOnTheNetwork() {
+        fake.searchHits = listOf(SearchHit(ChatKey("messenger", "c1"), "Bob Example", false, "m1", "the lake house", 1000, false))
+        useFake(fake)
+        launch<ChatListActivity>().use {
+            shows("Bob Example")
+            val stuck = java.util.concurrent.CountDownLatch(1)
+            val started = java.util.concurrent.CountDownLatch(1)
+            // What a Telegram sender name or a slow banner check does to the one reading thread.
+            Engine.read(context, { started.countDown(); stuck.await(30, java.util.concurrent.TimeUnit.SECONDS) }) {}
+            try {
+                assertTrue(started.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                type("lake")
+                shows("the lake house")
+            } finally {
+                stuck.countDown()
+            }
+        }
+    }
+
+    @Test
     fun nothingFoundSaysSo() {
         useFake(fake, other)
         launch<ChatListActivity>().use {
