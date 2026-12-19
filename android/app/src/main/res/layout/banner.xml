@@ -6,6 +6,7 @@
         style="@style/App.Banner.Danger"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:accessibilityLiveRegion="polite"
         android:textStyle="bold"
         android:visibility="gone" />
 
@@ -14,6 +15,7 @@
         style="@style/App.Banner"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:accessibilityLiveRegion="polite"
         android:visibility="gone" />
 
     <Button
@@ -28,6 +30,7 @@
         style="@style/App.Banner.Danger"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:accessibilityLiveRegion="polite"
         android:textIsSelectable="true"
         android:visibility="gone" />
 </merge>
