@@ -33,22 +33,12 @@ abstract class Screen<T> : ThemedActivity() {
 
     protected fun content(view: View) {
         setContentView(view)
-        fitSystemBars()
+        fitSystemBars(findViewById(android.R.id.content))
     }
 
     protected fun content(layout: Int) {
         setContentView(layout)
-        fitSystemBars()
-    }
-
-    private fun fitSystemBars() {
-        if (Build.VERSION.SDK_INT >= 30) {
-            findViewById<View>(android.R.id.content).setOnApplyWindowInsetsListener { view, insets ->
-                val used = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
-                view.setPadding(used.left, used.top, used.right, used.bottom)
-                WindowInsets.CONSUMED
-            }
-        }
+        fitSystemBars(findViewById(android.R.id.content))
     }
 
     override fun onResume() {

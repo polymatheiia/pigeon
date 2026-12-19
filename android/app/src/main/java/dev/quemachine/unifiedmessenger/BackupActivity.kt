@@ -165,13 +165,7 @@ class BackupActivity : ThemedActivity() {
 
         setContentView(ScrollView(this).apply {
             addView(column)
-            if (android.os.Build.VERSION.SDK_INT >= 30) {
-                setOnApplyWindowInsetsListener { view, insets ->
-                    val used = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
-                    view.setPadding(used.left, used.top, used.right, used.bottom)
-                    WindowInsets.CONSUMED
-                }
-            }
+            fitSystemBars(this)
         })
         show()
     }
