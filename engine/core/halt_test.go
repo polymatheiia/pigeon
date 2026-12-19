@@ -3,6 +3,8 @@ package core
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -354,4 +356,25 @@ func TestProfileWithoutRulesKeepsMessengersRules(t *testing.T) {
 	require.NoError(t, net.AddLogin(ctx))
 	net.SetState(status.BridgeState{StateEvent: status.StateBadCredentials, Error: "fb-checkpoint"})
 	require.Eventually(t, func() bool { return halted(e) }, 5*time.Second, 10*time.Millisecond)
+}
+
+// A halt that could not be written is written again when the disk allows, so a restart stays stopped.
+func TestHaltThatCouldNotBeWrittenIsWrittenLater(t *testing.T) {
+	dir, net, s := t.TempDir(), fakenet.New(), &sink{}
+	e := open(t, dir, net, s)
+	require.NoError(t, net.AddLogin(ctx))
+	net.Deliver("c1", "m1", "bob", "hi")
+	chatID := onlyChat(t, e).ID
+	require.NoError(t, os.Mkdir(filepath.Join(dir, haltFile), 0o700)) // the record cannot be written
+	net.SetState(status.BridgeState{StateEvent: status.StateBadCredentials, Error: "fb-checkpoint"})
+	require.Eventually(t, func() bool {
+		return s.has(localmatrix.Event{Type: "state", Status: "halted", Detail: "fb-checkpoint"})
+	}, 5*time.Second, 10*time.Millisecond)
+	requireRefusesEverything(t, e, chatID)
+	require.False(t, e.Reconnectable(), "an account warning is not lifted by Reconnect")
+	require.NoError(t, os.Remove(filepath.Join(dir, haltFile)))
+	_, err := e.Send(ctx, chatID, "yo") // the next use writes the record
+	require.ErrorIs(t, err, ErrHalted)
+	e = requireStaysHalted(t, e, net, dir, "fb-checkpoint")
+	require.Empty(t, net.Sent())
 }
