@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"slices"
+	"sync/atomic"
 
 	"go.mau.fi/util/dbutil"
 )
@@ -86,8 +87,14 @@ var upgradeFiles embed.FS
 var upgrades = dbutil.BuildUpgradeTable().WithFS(upgradeFiles).Finish()
 
 type Store struct {
-	db *dbutil.Database
+	db        *dbutil.Database
+	overLimit atomic.Int64 // bytes the media cache was over its limit after the last EvictMedia
 }
+
+// CacheOverLimit is how far over its limit the media cache stayed after the last
+// EvictMedia: what is left cannot be evicted (files of unsent or failed messages,
+// and files with no network reference, which hold the only copy).
+func (s *Store) CacheOverLimit() int64 { return s.overLimit.Load() }
 
 // Open creates or upgrades the um_ tables. They have their own version table
 // because bridgev2 replaces the upgrade table on the shared handle.
@@ -659,6 +666,7 @@ func (s *Store) EvictMedia(ctx context.Context, limit int64) (paths []string, er
 		for _, f := range files {
 			total += f.size
 		}
+		defer func() { s.overLimit.Store(max(total-limit, 0)) }()
 		for _, f := range files {
 			if total <= limit {
 				break

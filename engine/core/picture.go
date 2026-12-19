@@ -221,11 +221,7 @@ func (e *Engine) keepPicture(ctx context.Context, chatID string, data []byte) (s
 		e.removeFiles([]string{path})
 		return "", err
 	}
-	evicted, err := e.st.EvictMedia(ctx, e.mediaLimit)
-	if err != nil {
-		e.log.Err(err).Msg("Failed to trim the media cache")
-	}
-	e.removeFiles(evicted)
+	evicted := e.evictMedia(ctx)
 	for _, gone := range evicted {
 		if gone == path {
 			return "", nil
