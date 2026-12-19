@@ -35,14 +35,14 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="One person" />
+            android:text="@string/mode_person" />
 
         <Button
             android:id="@+id/mode_group"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="New group" />
+            android:text="@string/mode_group" />
     </LinearLayout>
 
     <LinearLayout
@@ -63,14 +63,14 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:labelFor="@id/group_name"
-            android:text="Group name"
+            android:text="@string/group_name"
             android:textAppearance="@style/TextAppearance.App.Caption" />
 
         <EditText
             android:id="@+id/group_name"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Group name"
+            android:hint="@string/hint_group_name"
             android:inputType="textCapSentences"
             android:maxLines="1" />
 
@@ -86,14 +86,14 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:enabled="false"
-            android:text="Create group" />
+            android:text="@string/create_group" />
 
         <Button
             android:id="@+id/make_again"
             style="@style/App.Button.Tonal"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Make it again"
+            android:text="@string/make_again"
             android:visibility="gone" />
     </LinearLayout>
 
@@ -101,7 +101,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:labelFor="@id/query"
-        android:text="Search for a person"
+        android:text="@string/search_for_a_person"
         android:textAppearance="@style/TextAppearance.App.Caption" />
 
     <LinearLayout
@@ -115,7 +115,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:hint="Search for a person"
+            android:hint="@string/hint_query"
             android:imeOptions="actionSearch"
             android:inputType="text"
             android:maxLines="1" />
@@ -124,7 +124,7 @@
             android:id="@+id/search"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Search" />
+            android:text="@string/search" />
     </LinearLayout>
 
     <TextView

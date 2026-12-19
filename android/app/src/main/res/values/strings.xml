@@ -1,8 +1,74 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Strings that need a plural or a number in them live here; the rest of the app's words are still in its layouts and code. -->
+    <!-- Strings that need a plural or a number in them live here; the words of the layouts follow; the words the code builds are still in the code. -->
     <plurals name="people_count">
         <item quantity="one">%d person</item>
         <item quantity="other">%d people</item>
     </plurals>
+
+    <!-- The words of the layouts. -->
+    <string name="reconnect">Reconnect</string>
+    <string name="notice">Encrypted history is not set up.</string>
+    <string name="log_in">Log in</string>
+    <string name="new_chat">New chat</string>
+    <string name="new_chat_telegram">New Telegram chat</string>
+    <string name="suggestions">Same person?</string>
+    <string name="more_open">More</string>
+    <string name="backup_open">Backup</string>
+    <string name="show_log">Log</string>
+    <string name="folders_open">Folders</string>
+    <string name="settings_open">Settings</string>
+    <string name="log_in_telegram">Log in to Telegram</string>
+    <string name="add_instagram">Add Instagram</string>
+    <string name="log_in_instagram">Log in to Instagram</string>
+    <string name="add_whatsapp">Add WhatsApp account</string>
+    <string name="allow_background">Allow running in the background</string>
+    <string name="hint_search">Search people, groups and messages</string>
+    <string name="filter_all">Everything</string>
+    <string name="filter_unread">Unread</string>
+    <string name="filter_snoozed">Snoozed</string>
+    <string name="filter_requests">Requests</string>
+    <string name="filter_scheduled">Scheduled</string>
+    <string name="row_hint">Press and hold a chat for more: pin, snooze, folders.</string>
+    <string name="open_in_instagram">Open in Instagram</string>
+    <string name="desc_photo">Photo</string>
+    <string name="media_cancel">Cancel</string>
+    <string name="media_save">Save</string>
+    <string name="media_share">Share</string>
+    <string name="retry">Retry</string>
+    <string name="mode_person">One person</string>
+    <string name="mode_group">New group</string>
+    <string name="group_name">Group name</string>
+    <string name="hint_group_name">Group name</string>
+    <string name="create_group">Create group</string>
+    <string name="make_again">Make it again</string>
+    <string name="search_for_a_person">Search for a person</string>
+    <string name="hint_query">Search for a person</string>
+    <string name="search">Search</string>
+    <string name="scheduled_messages">Scheduled messages</string>
+    <string name="scheduled_empty">Nothing is scheduled.</string>
+    <string name="link">Same person</string>
+    <string name="dismiss">Not the same</string>
+    <string name="same_person">Same person?</string>
+    <string name="empty">Nothing to suggest</string>
+    <string name="tg_title">Log in to Telegram</string>
+    <string name="tg_notice">Unofficial client. Uses the Telegram API.</string>
+    <string name="tg_phone_label">Phone number</string>
+    <string name="hint_tg_phone">Phone number with country code</string>
+    <string name="tg_code_label">Code</string>
+    <string name="hint_tg_code">Code</string>
+    <string name="tg_password_label">Password</string>
+    <string name="hint_tg_password">Password</string>
+    <string name="tg_logout">Log out of Telegram</string>
+    <string name="more">More</string>
+    <string name="load_older">Load older messages</string>
+    <string name="accept">Accept</string>
+    <string name="delete_request">Delete</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="attach">Attach</string>
+    <string name="hint_text">Message</string>
+    <string name="mic">Voice</string>
+    <string name="send">Send</string>
+    <string name="record_cancel">Discard</string>
+    <string name="record_stop">Send recording</string>
 </resources>

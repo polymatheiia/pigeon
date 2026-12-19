@@ -11,7 +11,7 @@
         android:layout_height="wrap_content"
         android:accessibilityHeading="true"
         android:padding="@dimen/space_l"
-        android:text="Scheduled messages"
+        android:text="@string/scheduled_messages"
         android:textAppearance="@style/TextAppearance.App.Title" />
 
     <TextView
@@ -19,7 +19,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:paddingHorizontal="@dimen/space_l"
-        android:text="Nothing is scheduled."
+        android:text="@string/scheduled_empty"
         android:textAppearance="@style/TextAppearance.App.Body" />
 
     <ListView
