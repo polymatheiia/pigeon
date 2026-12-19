@@ -61,7 +61,10 @@ internal object BackupWork {
 
 /**
  * Backup settings: the folder, the passphrase, when the last backup finished, and the restore. The passphrase is
- * typed here only to set up or to restore, goes to the engine and is not kept; the key it makes is kept protected.
+ * typed here only to set up or to restore, goes to the engine and is not kept by the app's own state; the key it makes
+ * is kept protected. Kept in memory as a Kotlin String is, though: a String cannot be zeroed, so the passphrase lives in
+ * the process (the dialog listener and the engine callback) until the garbage collector takes it. The risk is a read of
+ * the process's memory; the field is cleared and the screen is FLAG_SECURE, but that is all a String allows.
  */
 class BackupActivity : ThemedActivity() {
     override val secure get() = true
