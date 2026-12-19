@@ -163,10 +163,11 @@ class ChatListTest {
     @Test
     fun saysWhenItWillConnect() {
         fake.waitingUntil = 1_800_000_000_000
-        val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(fake.waitingUntil))
+        // In the owner's own clock (12 or 24 hours, their language), and with no claim about how often it connected.
+        val time = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(fake.waitingUntil))
         useFake(fake)
         launch<ChatListActivity>().use {
-            shows("Messenger connects again at $time. It connected 3 times in the last hour.")
+            shows("Messenger connects again at $time.")
         }
     }
 

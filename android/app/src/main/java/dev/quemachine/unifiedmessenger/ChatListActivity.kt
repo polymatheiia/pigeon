@@ -252,8 +252,7 @@ class ChatListActivity : Screen<ChatListState>() {
         showFiltered()
         findViewById<TextView>(R.id.connection).apply {
             val until = data.messenger.waitingUntilMS
-            val time = SimpleDateFormat("HH:mm", Locale.US).format(Date(until))
-            text = "Messenger connects again at $time. It connected 3 times in the last hour."
+            text = "Messenger connects again at ${clock(until)}."
             visibility = if (until > 0) View.VISIBLE else View.GONE
         }
         findViewById<View>(R.id.reconnect).visibility =
@@ -294,6 +293,9 @@ class ChatListActivity : Screen<ChatListState>() {
         findViewById<TextView>(R.id.notice).visibility = if (data.noHistory) View.VISIBLE else View.GONE
     }
 
+    /** A time of day as the owner's phone writes it: 12 or 24 hours, in their language. */
+    private fun clock(ms: Long) = android.text.format.DateFormat.getTimeFormat(this).format(Date(ms))
+
     /** Why each network beside Messenger is stopped or waiting, if it is. Each has its own: one does not stop the others. */
     private fun showOthers(others: List<OtherState>) {
         findViewById<LinearLayout>(R.id.source_banners).apply {
@@ -307,8 +309,7 @@ class ChatListActivity : Screen<ChatListState>() {
                     })
                 }
                 if (state.waitingUntilMS > 0) {
-                    val time = SimpleDateFormat("HH:mm", Locale.US).format(Date(state.waitingUntilMS))
-                    addView(TextView(context, null, 0, R.style.App_Banner).apply { text = "${other.label} connects again at $time." })
+                    addView(TextView(context, null, 0, R.style.App_Banner).apply { text = "${other.label} connects again at ${clock(state.waitingUntilMS)}." })
                 }
                 if (state.reconnectable) {
                     addView(
