@@ -55,12 +55,12 @@ object Engine {
 
     /** Makes the source of a WhatsApp account. Tests put fakes here. */
     var whatsAppFactory: (Context, String) -> (((String) -> Unit) -> Source) = { context, slot ->
-        { emit -> WhatsAppSource(slot, openWhatsAppEngine(context, slot, emit)) }
+        { emit -> whatsAppSource(slot, openWhatsAppEngine(context, slot, emit)) }
     }
 
     /** Makes the source of the Instagram account. Tests put a fake here. */
     var instagramFactory: (Context) -> (((String) -> Unit) -> Source) = { context ->
-        { emit -> InstagramSource(openInstagramEngine(context, emit)) }
+        { emit -> instagramSource(openInstagramEngine(context, emit)) }
     }
 
     /** The display_and_wait step each WhatsApp account's login is at, so that a screen left can be opened again. */
@@ -184,7 +184,7 @@ object Engine {
      */
     fun waitWhatsApp(context: Context, slot: String, done: (Result<Step>) -> Unit) {
         if (!waitingWhatsApp.add(slot)) return
-        call(context, { api -> parseStep((inbox(api).source(slot) as WhatsAppSource).api.waitLogin()) }) { result ->
+        call(context, { api -> parseStep((inbox(api).source(slot) as EngineSource).api.waitLogin()) }) { result ->
             waitingWhatsApp.remove(slot)
             // The code is spent, entered or not.
             pendingWhatsApp.remove(slot)
@@ -194,7 +194,7 @@ object Engine {
     }
 
     @Synchronized
-    fun inbox(api: EngineApi) = Inbox(listOf(MessengerSource(api)) + others, api, snapshot)
+    fun inbox(api: EngineApi) = Inbox(listOf(EngineSource.messenger(api)) + others, api, snapshot)
 
     private fun <T> run(on: Executor, context: Context, work: (EngineApi) -> T, done: (Result<T>) -> Unit) {
         val application = context.applicationContext
@@ -208,9 +208,9 @@ object Engine {
      * Runs work on the engine of a network and hands the result to the main thread: Messenger's is the session's own,
      * the others have one each. A network that was not added fails.
      */
-    fun <T> callFor(context: Context, network: String, work: (EngineApi) -> T, done: (Result<T>) -> Unit) =
+    fun <T> callFor(context: Context, network: String, work: (EngineNetwork) -> T, done: (Result<T>) -> Unit) =
         call(context, { api ->
-            if (network == "messenger") work(api) else work((inbox(api).source(network) as EngineBacked).api)
+            if (network == "messenger") work(api) else work((inbox(api).source(network) as EngineSource).api)
         }, done)
 
     /** Runs a read in the background and hands the result to the main thread. */
@@ -241,8 +241,8 @@ object Engine {
         pendingSteps.clear()
         pendingWhatsApp.clear()
         waitingWhatsApp.clear()
-        whatsAppFactory = { context, slot -> { emit -> WhatsAppSource(slot, openWhatsAppEngine(context, slot, emit)) } }
-        instagramFactory = { context -> { emit -> InstagramSource(openInstagramEngine(context, emit)) } }
+        whatsAppFactory = { context, slot -> { emit -> whatsAppSource(slot, openWhatsAppEngine(context, slot, emit)) } }
+        instagramFactory = { context -> { emit -> instagramSource(openInstagramEngine(context, emit)) } }
         listeners.clear()
     }
 }

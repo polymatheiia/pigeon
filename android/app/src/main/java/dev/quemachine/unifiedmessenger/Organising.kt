@@ -134,15 +134,15 @@ object DueWork {
                     runCatching { api.reminded(key.network, key.id) }
                 }
             }
-            for (source in inbox.sources) runCatching { source.runDue() }
+            for (source in inbox.sources) runCatching { source.schedules?.runDue() }
             for (source in inbox.sources) {
-                for (message in runCatching { source.scheduledNotices() }.getOrDefault(emptyList())) {
+                for (message in runCatching { source.schedules?.scheduledNotices().orEmpty() }.getOrDefault(emptyList())) {
                     val name = runCatching { inbox.chatsOf(source.network).firstOrNull { it.key == message.key }?.name }.getOrNull().orEmpty()
                     notifier.waiting(message, name, source.label)
-                    runCatching { source.scheduledNoticed(message.id) }
+                    runCatching { source.schedules?.scheduledNoticed(message.id) }
                 }
             }
-            val next = (listOf(api.nextDueMS()) + inbox.sources.map { runCatching { it.nextDueMS() }.getOrDefault(0) })
+            val next = (listOf(api.nextDueMS()) + inbox.sources.map { runCatching { it.schedules?.nextDueMS() ?: 0 }.getOrDefault(0) })
                 .filter { it > 0 }.minOrNull()
             next
         }) { result ->
@@ -269,8 +269,8 @@ class ScheduledActionReceiver : BroadcastReceiver() {
         Engine.call(context, { api ->
             val source = Engine.inbox(api).source(network)
             when (what) {
-                "send" -> source.sendScheduledNow(id)
-                "delete" -> source.cancelScheduled(id)
+                "send" -> source.scheduler().sendScheduledNow(id)
+                "delete" -> source.scheduler().cancelScheduled(id)
             }
         }) { result ->
             val manager = context.getSystemService(NotificationManager::class.java)

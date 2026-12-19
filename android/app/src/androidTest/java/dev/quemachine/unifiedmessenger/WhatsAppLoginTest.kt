@@ -180,7 +180,7 @@ class WhatsAppLoginTest {
         Engine.whatsAppFactory = { _, slot ->
             { emit ->
                 fakes.getValue(slot).also { it.listener = emit; it.network = slot }
-                WhatsAppSource(slot, fakes.getValue(slot))
+                whatsAppSource(slot, fakes.getValue(slot))
             }
         }
         launch<ChatListActivity>().use {

@@ -304,7 +304,7 @@ class Notifier(context: Context) {
         main.removeCallbacks(postNext)
     }
 
-    private fun look(api: EngineApi, inbox: Inbox, event: SourceEvent): Seen {
+    private fun look(api: EngineRegistry, inbox: Inbox, event: SourceEvent): Seen {
         val chats = mutableMapOf<String, Map<ChatKey, Chat>>()
         for (source in inbox.sources) {
             runCatching { inbox.chatsOf(source.network) }.onSuccess { found -> chats[source.network] = found.associateBy { it.key } }

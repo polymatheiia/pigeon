@@ -145,7 +145,20 @@ func (n *Network) DeliverOwn(chatID, msgID, text string) {
 	n.deliver(chatID, msgID, text, bridgev2.EventSender{IsFromMe: true, Sender: selfID, SenderLogin: loginID})
 }
 
+// DeliverAt is Deliver with the time the network stamped the message, which may be the same as another's.
+func (n *Network) DeliverAt(chatID, msgID, senderID, text string, at time.Time, fromMe bool) {
+	sender := bridgev2.EventSender{Sender: networkid.UserID(senderID)}
+	if fromMe {
+		sender = bridgev2.EventSender{IsFromMe: true, Sender: selfID, SenderLogin: loginID}
+	}
+	n.deliverAt(chatID, msgID, text, sender, at)
+}
+
 func (n *Network) deliver(chatID, msgID, text string, sender bridgev2.EventSender) {
+	n.deliverAt(chatID, msgID, text, sender, time.Now())
+}
+
+func (n *Network) deliverAt(chatID, msgID, text string, sender bridgev2.EventSender, at time.Time) {
 	br := n.bridge()
 	br.QueueRemoteEvent(br.GetCachedUserLoginByID(loginID), &simplevent.Message[string]{
 		EventMeta: simplevent.EventMeta{
@@ -153,7 +166,7 @@ func (n *Network) deliver(chatID, msgID, text string, sender bridgev2.EventSende
 			PortalKey:    networkid.PortalKey{ID: networkid.PortalID(chatID), Receiver: loginID},
 			Sender:       sender,
 			CreatePortal: true,
-			Timestamp:    time.Now(),
+			Timestamp:    at,
 		},
 		ID:   networkid.MessageID(msgID),
 		Data: text,
