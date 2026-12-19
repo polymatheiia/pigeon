@@ -73,6 +73,9 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
     /** The chats of the person, as the last load said. */
     private var rowMembers = emptyList<Chat>()
     private lateinit var messages: MessageAdapter
+    private val personMenu by lazy {
+        ThreadPersonMenu(this, key, { intent.getStringExtra(NAME).orEmpty() }, person, { rowMembers }, { labels }, ::showError, ::refresh, ::finish)
+    }
     private val messageMenu by lazy { ThreadMessageMenu(this, key.network, ::sourceOf, ::showError, ::refresh, ::startReply, ::startEdit) }
     private lateinit var threadLook: ThreadLook
     private val background = ThreadBackgroundController(this)
@@ -167,7 +170,7 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
             showAction()
         }
         updateControls()
-        findViewById<View>(R.id.more).setOnClickListener { showMenu() }
+        findViewById<View>(R.id.more).setOnClickListener { personMenu.show() }
         findViewById<View>(R.id.target).apply {
             visibility = if (person != 0L) View.VISIBLE else View.GONE
             setOnClickListener { chooseTarget() }
@@ -518,60 +521,6 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
         showTarget()
     }
 
-    /** Linking, unlinking, and which name and picture the person has. */
-    private fun showMenu() {
-        val items = mutableListOf("Link to person" to { startActivity(LinkActivity.intent(this, key, intent.getStringExtra(NAME).orEmpty())) })
-        if (person != 0L && rowMembers.size > 1) {
-            for (member in rowMembers) {
-                items += "Unlink ${describe(member, labels).substringBefore('\n')}" to { confirmUnlink(member) }
-            }
-            items += "Choose name" to ::chooseName
-            items += "Choose picture" to ::choosePicture
-        }
-        AlertDialog.Builder(this)
-            .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
-            .showThemed()
-    }
-
-    private fun confirmUnlink(member: Chat) {
-        AlertDialog.Builder(this)
-            .setMessage("Give ${describe(member, labels).substringBefore('\n')} a conversation of its own again? No message is lost.")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Unlink") { _, _ ->
-                showError(null)
-                Engine.call(this, { api -> api.splitChat(member.key.network, member.key.id) }) { result ->
-                    // The thread is of the person who keeps the other chats, or of nobody once only one is left.
-                    result.fold({ finish() }, ::showError)
-                }
-            }
-            .showThemed()
-    }
-
-    private fun chooseName() {
-        val names = rowMembers.map { it.name }.filter { it.isNotEmpty() }.distinct()
-        AlertDialog.Builder(this)
-            .setTitle("Name")
-            .setItems(names.toTypedArray()) { _, which -> setName(names[which]) }
-            .setNeutralButton("Typed name") { _, _ ->
-                val input = EditText(this)
-                look.paintDialogContent(input)
-                AlertDialog.Builder(this)
-                    .setView(input)
-                    .setNegativeButton("Cancel", null)
-                    .setPositiveButton("Save") { _, _ -> setName(input.text.toString()) }
-                    .showThemed()
-            }
-            .showThemed()
-    }
-
-    private fun setName(name: String) {
-        showError(null)
-        Engine.call(this, { api -> api.setPersonName(person, name) }) { result ->
-            result.onFailure(::showError)
-            refresh()
-        }
-    }
-
     // Reactions, replies, editing and unsending
 
     /** The message the next one replies to, or the one being edited. */
@@ -619,20 +568,6 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
     /** An action goes to the network of the message it is on. */
     private fun sourceOf(api: EngineApi, message: Message) =
         Engine.inbox(api).source(message.chat?.network ?: key.network)
-
-    private fun choosePicture() {
-        AlertDialog.Builder(this)
-            .setTitle("Picture from")
-            .setItems(rowMembers.map { describe(it, labels).substringBefore('\n') }.toTypedArray()) { _, which ->
-                val chat = rowMembers[which].key
-                showError(null)
-                Engine.call(this, { api -> api.setPersonPicture(person, chat.network, chat.id) }) { result ->
-                    result.onFailure(::showError)
-                    refresh()
-                }
-            }
-            .showThemed()
-    }
 
     private fun targetLabel(chat: Chat): String {
         val network = labels[chat.key.network] ?: networkLabel(chat.key.network)
