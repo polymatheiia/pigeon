@@ -13,6 +13,7 @@ import android.os.Looper
 import android.text.format.Formatter
 import android.util.LruCache
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.ProgressBar
@@ -524,7 +525,14 @@ internal class MediaView(row: View, private val rows: MediaRows) {
         cancel.setOnClickListener { rows.cancel(message.id, byOwner = true) }
 
         photo.visibility = View.GONE
-        if (showPhoto) showPhoto(message, path)
+        if (showPhoto) {
+            showPhoto(message, path)
+        } else if (media.kind == MediaKind.PHOTO && busy) {
+            // Still coming: the room it will take is kept, empty.
+            reservePhotoSpace(media)
+        } else {
+            freePhotoSpace()
+        }
         // A photo is its own label, unless it cannot be shown.
         if (media.kind == MediaKind.PHOTO && broken != path) label = ""
 
@@ -560,13 +568,46 @@ internal class MediaView(row: View, private val rows: MediaRows) {
             }
         }
         if (photo.drawable != null) {
+            freePhotoSpace()
             photo.visibility = View.VISIBLE
             photo.setOnClickListener { rows.open(message) }
+        } else {
+            // Waiting for the decode: keep the room it will take, empty, so that nothing below moves when it arrives.
+            message.media?.let(::reservePhotoSpace)
+        }
+    }
+
+    private fun reservePhotoSpace(media: Media) {
+        val max = (PHOTO_DP * photo.resources.displayMetrics.density).toInt()
+        val size = reservedPhotoSize(media.width, media.height, max) ?: return
+        photo.layoutParams = photo.layoutParams.apply { width = size.first; height = size.second }
+        photo.visibility = View.INVISIBLE
+    }
+
+    /** The photo is as big as its picture again, not as the room kept for it. */
+    private fun freePhotoSpace() {
+        val params = photo.layoutParams
+        if (params.width != ViewGroup.LayoutParams.WRAP_CONTENT || params.height != ViewGroup.LayoutParams.WRAP_CONTENT) {
+            photo.layoutParams = params.apply {
+                width = ViewGroup.LayoutParams.WRAP_CONTENT
+                height = ViewGroup.LayoutParams.WRAP_CONTENT
+            }
         }
     }
 
     private fun duration(ms: Long): String =
         if (ms <= 0) "" else (ms / 1000).let { "%d:%02d".format(it / 60, it % 60) }
+}
+
+/**
+ * The size, in pixels, a photo of a known size will be shown at once it is decoded: its own size, scaled down to fit
+ * [maxPx] each way. Null when the size is not known. The row keeps this room while the picture is decoded, so the
+ * messages below it do not move when it arrives.
+ */
+internal fun reservedPhotoSize(width: Int, height: Int, maxPx: Int): Pair<Int, Int>? {
+    if (width <= 0 || height <= 0 || maxPx <= 0) return null
+    val scale = minOf(1.0, maxPx.toDouble() / width, maxPx.toDouble() / height)
+    return maxOf(1, Math.round(width * scale).toInt()) to maxOf(1, Math.round(height * scale).toInt())
 }
 
 /** The picture at about the size it is shown: a power of two down from the file's own. */
