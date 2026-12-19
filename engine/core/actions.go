@@ -222,11 +222,8 @@ func (e *Engine) Reply(ctx context.Context, messageID, text string) (string, err
 	}
 	m := outgoing(newMessageID(), t.msg.ChatID, text)
 	m.ReplyTo = &store.Quote{MessageID: messageID}
-	if _, err = e.st.UpsertMessage(ctx, m); err != nil {
-		return "", fmt.Errorf("store message: %w", err)
-	}
-	if err = e.st.SetReplyTo(ctx, m.ID, messageID); err != nil {
-		return "", fmt.Errorf("store reply: %w", err)
+	if err = e.st.UpsertReply(ctx, m, messageID); err != nil {
+		return "", err
 	}
 	e.queue(ctx, t.portal, m)
 	return m.ID, nil

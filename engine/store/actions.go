@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"unicode/utf8"
 
@@ -108,6 +109,20 @@ func (s *Store) OwnReaction(ctx context.Context, messageID, emoji string) (event
 func (s *Store) SetReplyTo(ctx context.Context, messageID, targetID string) error {
 	_, err := s.db.Exec(ctx, "UPDATE um_message SET reply_to = $2, reply_gone = false WHERE id = $1", messageID, targetID)
 	return err
+}
+
+// UpsertReply stores a message together with the message it answers: both or
+// neither.
+func (s *Store) UpsertReply(ctx context.Context, m Message, targetID string) error {
+	return s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
+		if _, err := s.UpsertMessage(ctx, m); err != nil {
+			return fmt.Errorf("store message: %w", err)
+		}
+		if err := s.SetReplyTo(ctx, m.ID, targetID); err != nil {
+			return fmt.Errorf("store reply: %w", err)
+		}
+		return nil
+	})
 }
 
 // MarkEdited makes the message show as edited.
