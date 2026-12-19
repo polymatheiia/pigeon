@@ -384,3 +384,16 @@ func TestHaltThatCouldNotBeWrittenIsWrittenLater(t *testing.T) {
 	e = requireStaysHalted(t, e, net, dir, "fb-checkpoint")
 	require.Empty(t, net.Sent())
 }
+
+// A restart that fails to lift the halt leaves the engine as it was, down to the connector it answers through.
+func TestFailedResumeKeepsTheCurrentConnector(t *testing.T) {
+	e, net, dir := loggedIn(t)
+	net.FailSendsWith(httpclient.ErrCheckpointRequired)
+	sendTo(t, e, net, "yo")
+	require.True(t, halted(e))
+	before := e.matrix()
+	require.NoError(t, os.Remove(filepath.Join(dir, haltFile)))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, haltFile, "x"), 0o700)) // the record cannot be removed
+	require.Error(t, e.Resume(resumeConfirmation))
+	require.Same(t, before, e.matrix())
+}

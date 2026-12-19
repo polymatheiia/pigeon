@@ -233,7 +233,7 @@ func Open(ctx context.Context, cfg Config) (_ *Engine, err error) {
 	if err := sweepMedia(ctx, e.st, cfg.DataDir); err != nil {
 		log.Err(err).Msg("Failed to remove unused files")
 	}
-	if e.br, err = e.newBridge(ctx); err != nil {
+	if e.br, e.mx, err = e.newBridge(ctx); err != nil {
 		return nil, err
 	}
 	stopAndClose := func() {
@@ -263,8 +263,9 @@ func (e *Engine) matrix() *localmatrix.Connector {
 	return e.mx
 }
 
-// newBridge builds a bridge on the open database without starting it.
-func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, error) {
+// newBridge builds a bridge on the open database without starting it, and the
+// connector it answers through. The caller installs both together.
+func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, *localmatrix.Connector, error) {
 	matrix := localmatrix.New(e.st, owner, e.onEvent)
 	matrix.OnSendError = e.haltIfSendWarning
 	matrix.MediaDir = filepath.Join(e.cfg.DataDir, mediaDir)
@@ -285,15 +286,12 @@ func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, error) {
 	// Otherwise stopping the bridge would close the database under the app.
 	br.ExternallyManagedDB = true
 	if err := br.DB.Upgrade(ctx); err != nil {
-		return nil, fmt.Errorf("upgrade bridge database: %w", err)
+		return nil, nil, fmt.Errorf("upgrade bridge database: %w", err)
 	}
 	if err := e.adoptRequests(ctx); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	e.mu.Lock()
-	e.mx = matrix
-	e.mu.Unlock()
-	return br, nil
+	return br, matrix, nil
 }
 
 func (e *Engine) Close() {
