@@ -64,8 +64,11 @@ class FieldLabelsTest {
     @Test
     fun theFolderNameHasALabel() {
         ActivityScenario.launch(FolderEditorActivity::class.java).use {
-            onView(withId(R.id.folder_new)).perform(click())
+            // The form is lost if the screen is made again (a configuration change that a test before left in flight): open it again.
             eventually {
+                if (runCatching { onView(withId(R.id.folder_name)).check(androidx.test.espresso.assertion.ViewAssertions.matches(androidx.test.espresso.matcher.ViewMatchers.isDisplayed())) }.isFailure) {
+                    onView(withId(R.id.folder_new)).perform(click())
+                }
                 var label: String? = null
                 onView(withId(R.id.folder_name)).perform(inspect { v -> label = labelOf(v.rootView, v.id) })
                 assertEquals("Name", label)
