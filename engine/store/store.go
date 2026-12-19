@@ -602,27 +602,30 @@ func (s *Store) TouchMedia(ctx context.Context, messageIDs []string, usedMS int6
 
 // EvictMedia forgets the least recently used cached files until the rest are at
 // most limit bytes, and returns the paths for the caller to remove. A pending or
-// failed send keeps its file, because sending it again reads from there.
+// failed send keeps its file, because sending it again reads from there. So does
+// a file with no network reference (one we sent, or a restore brought back):
+// the cache holds its only copy.
 func (s *Store) EvictMedia(ctx context.Context, limit int64) (paths []string, err error) {
 	type cachedFile struct {
 		picture  bool
 		id, path string
 		status   string
 		size     int64
+		refetch  bool // the network can serve it again
 	}
 	err = s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
 		// Profile pictures share the cache with the files of messages.
 		rows, err := s.db.Query(ctx, `
-			SELECT false, message_id, path, COALESCE(status, ''), size, used_ms
+			SELECT false, message_id, path, COALESCE(status, ''), size, used_ms, ref IS NOT NULL AND length(ref) > 0
 			FROM um_media LEFT JOIN um_message ON id = message_id
 			WHERE path <> ''
 			UNION ALL
-			SELECT true, chat_id, path, '', size, used_ms FROM um_picture WHERE path <> ''
+			SELECT true, chat_id, path, '', size, used_ms, true FROM um_picture WHERE path <> ''
 			ORDER BY 6, 2
 		`)
 		files, err := dbutil.NewRowIterWithError(rows, func(row dbutil.Scannable) (f cachedFile, err error) {
 			var used int64
-			err = row.Scan(&f.picture, &f.id, &f.path, &f.status, &f.size, &used)
+			err = row.Scan(&f.picture, &f.id, &f.path, &f.status, &f.size, &used, &f.refetch)
 			return
 		}, err).AsList()
 		if err != nil {
@@ -635,7 +638,7 @@ func (s *Store) EvictMedia(ctx context.Context, limit int64) (paths []string, er
 		for _, f := range files {
 			if total <= limit {
 				break
-			} else if f.status == "pending" || f.status == "failed" {
+			} else if f.status == "pending" || f.status == "failed" || !f.refetch {
 				continue
 			}
 			if f.picture {
