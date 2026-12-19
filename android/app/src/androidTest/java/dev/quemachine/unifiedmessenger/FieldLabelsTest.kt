@@ -20,7 +20,11 @@ class FieldLabelsTest {
 
     private val fake = FakeEngineApi()
 
-    @Before fun start() { useFake(fake) }
+    @Before fun start() {
+        useFake(fake)
+        // The backup screen shows a running or finished note by what an earlier test left.
+        BackupWork.reset()
+    }
     @After fun stop() { NewChat.reset(); Engine.reset() }
 
     private fun views(view: View): List<View> =
@@ -32,12 +36,8 @@ class FieldLabelsTest {
 
     @Test
     fun theFieldsOfTheLayoutsHaveLabels() {
-        for ((layout, fields) in mapOf(
-            R.layout.telegram_login to listOf(R.id.tg_phone, R.id.tg_code, R.id.tg_password),
-        )) {
-            val root = View.inflate(android.view.ContextThemeWrapper(context, R.style.App), layout, null)
-            for (field in fields) assertTrue("$layout $field", !labelOf(root, field).isNullOrBlank())
-        }
+        val root = View.inflate(android.view.ContextThemeWrapper(context, R.style.App), R.layout.telegram_login, null)
+        for (field in listOf(R.id.tg_phone, R.id.tg_code, R.id.tg_password)) assertTrue("telegram_login $field", !labelOf(root, field).isNullOrBlank())
     }
 
     @Test
@@ -62,7 +62,7 @@ class FieldLabelsTest {
     }
 
     @Test
-    fun theFolderNameAndTheBackupPassphraseHaveLabelsToo() {
+    fun theFolderNameHasALabel() {
         ActivityScenario.launch(FolderEditorActivity::class.java).use {
             onView(withId(R.id.folder_new)).perform(click())
             eventually {
@@ -71,11 +71,17 @@ class FieldLabelsTest {
                 assertEquals("Name", label)
             }
         }
+    }
+
+    @Test
+    fun theBackupPassphraseHasALabel() {
         ActivityScenario.launch(BackupActivity::class.java).use { screen ->
-            screen.onActivity { activity ->
-                val root = activity.findViewById<View>(android.R.id.content)
-                assertEquals("Passphrase", labelOf(root, R.id.backup_pass))
-                assertEquals("Passphrase again", labelOf(root, R.id.backup_pass2))
+            eventually {
+                screen.onActivity { activity ->
+                    val root = activity.findViewById<View>(android.R.id.content)
+                    assertEquals("Passphrase", labelOf(root, R.id.backup_pass))
+                    assertEquals("Passphrase again", labelOf(root, R.id.backup_pass2))
+                }
             }
         }
     }
