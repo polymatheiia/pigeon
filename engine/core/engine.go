@@ -77,8 +77,9 @@ type Engine struct {
 	started      <-chan struct{} // closed once the bridge has connected or given up
 	waitingUntil time.Time       // zero unless waiting for room to connect
 
-	haltUnwritten bool       // guarded by mu: the halt is recorded in memory only, its write failed
-	restarting    sync.Mutex // held while a stopped bridge is replaced, and to close
+	haltUnwritten  bool       // guarded by mu: the halt is recorded in memory only, its write failed
+	haltWriteTried time.Time  // guarded by mu: when that write was last tried again
+	restarting     sync.Mutex // held while a stopped bridge is replaced, and to close
 
 	close func()
 

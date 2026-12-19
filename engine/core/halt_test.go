@@ -360,8 +360,8 @@ func TestProfileWithoutRulesKeepsMessengersRules(t *testing.T) {
 
 // A halt that could not be written is written again when the disk allows, so a restart stays stopped.
 func TestHaltThatCouldNotBeWrittenIsWrittenLater(t *testing.T) {
-	dir, net, s := t.TempDir(), fakenet.New(), &sink{}
-	e := open(t, dir, net, s)
+	dir, net, c, s := t.TempDir(), fakenet.New(), newClock(), &sink{}
+	e := openClock(t, dir, net, c, s)
 	require.NoError(t, net.AddLogin(ctx))
 	net.Deliver("c1", "m1", "bob", "hi")
 	chatID := onlyChat(t, e).ID
@@ -373,8 +373,14 @@ func TestHaltThatCouldNotBeWrittenIsWrittenLater(t *testing.T) {
 	requireRefusesEverything(t, e, chatID)
 	require.False(t, e.Reconnectable(), "an account warning is not lifted by Reconnect")
 	require.NoError(t, os.Remove(filepath.Join(dir, haltFile)))
-	_, err := e.Send(ctx, chatID, "yo") // the next use writes the record
+	// Not tried on every call: each try is two fsyncs under the engine's lock.
+	_, err := e.Send(ctx, chatID, "yo")
 	require.ErrorIs(t, err, ErrHalted)
+	require.NoFileExists(t, filepath.Join(dir, haltFile), "tried again too soon")
+	c.Advance(haltWriteRetry)
+	_, err = e.Send(ctx, chatID, "yo") // the next use after the wait writes the record
+	require.ErrorIs(t, err, ErrHalted)
+	require.FileExists(t, filepath.Join(dir, haltFile))
 	e = requireStaysHalted(t, e, net, dir, "fb-checkpoint")
 	require.Empty(t, net.Sent())
 }

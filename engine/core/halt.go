@@ -23,6 +23,9 @@ const (
 	resumeConfirmation = "I checked the account"
 )
 
+// haltWriteRetry is how long to wait before writing an unwritten halt again.
+const haltWriteRetry = 5 * time.Second
+
 // ErrHalted means the engine stopped because of an account warning. Stored
 // chats stay readable; Resume starts it again.
 var ErrHalted = errors.New("stopped after an account warning")
@@ -50,8 +53,12 @@ func (e *Engine) Halted() (bool, string) {
 func (e *Engine) bridge() (*bridgev2.Bridge, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.haltUnwritten && e.haltCode != "" && !e.haltInMemory && writeHalt(e.cfg.DataDir, e.haltCode) == nil {
-		e.haltUnwritten = false
+	// Not on every call: a try is two fsyncs, made under e.mu that the app's polls need too.
+	if now := e.now(); e.haltUnwritten && e.haltCode != "" && !e.haltInMemory && now.Sub(e.haltWriteTried) >= haltWriteRetry {
+		e.haltWriteTried = now
+		if writeHalt(e.cfg.DataDir, e.haltCode) == nil {
+			e.haltUnwritten = false
+		}
 	}
 	switch {
 	case e.haltCode == "":
