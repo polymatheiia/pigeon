@@ -388,7 +388,7 @@ class ChatListActivity : Screen<ChatListState>() {
         }) { result ->
             result.fold({ list ->
                 val title = row.name.ifEmpty { row.primary.name }.ifEmpty { UNNAMED }
-                val dialog = android.app.AlertDialog.Builder(this).setTitle("Add $title to a folder")
+                val dialog = android.app.AlertDialog.Builder(this).setTitle("Folders for $title")
                 if (list.isEmpty()) {
                     dialog.setMessage("No folders yet.")
                 } else {

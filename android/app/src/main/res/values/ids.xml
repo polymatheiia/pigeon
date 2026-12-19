@@ -60,6 +60,10 @@
     <item name="folders_open" type="id" />
     <item name="folder_new" type="id" />
     <item name="folder_name" type="id" />
+    <item name="folder_rule_groups" type="id" />
+    <item name="folder_rule_unread" type="id" />
+    <item name="folder_rule_requests" type="id" />
+    <item name="folder_rule_muted" type="id" />
     <item name="folder_form_error" type="id" />
     <item name="day_separator" type="id" />
     <item name="bubble" type="id" />
