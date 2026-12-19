@@ -83,13 +83,15 @@ class FolderEditorTest {
         fake.createFolder("Misc", "", FolderRules())
         editor().use {
             shows("Family")
-            onView(withContentDescription("Move Work up")).check(matches(not(isEnabled())))
-            onView(withContentDescription("Move Misc down")).check(matches(not(isEnabled())))
+            // At either end the button is not there, rather than dimmed: nothing is offered that does nothing.
+            onView(withContentDescription("Move Work up")).check(doesNotExist())
+            onView(withContentDescription("Move Misc down")).check(doesNotExist())
+            onView(withContentDescription("Move Work down")).check(matches(isDisplayed()))
             onView(withContentDescription("Move Family up")).perform(click())
             eventually { assertEquals(listOf("Family", "Work", "Misc"), order()) }
             onView(withContentDescription("Move Work down")).perform(click())
             eventually { assertEquals(listOf("Family", "Misc", "Work"), order()) }
-            eventually { onView(withContentDescription("Move Work down")).check(matches(not(isEnabled()))) }
+            eventually { onView(withContentDescription("Move Work down")).check(doesNotExist()) }
         }
     }
 
@@ -235,7 +237,8 @@ class FolderEditorTest {
                 val dp = activity.resources.displayMetrics.density
                 val root = activity.findViewById<View>(android.R.id.content)
                 val buttons = views(root).filterIsInstance<Button>().filter { it.visibility == View.VISIBLE }
-                assertTrue(buttons.size >= 9)
+                // New folder, and per folder Edit and Delete and the one move that is possible (none at the ends where it would do nothing).
+                assertTrue(buttons.size >= 7)
                 for (b in buttons) {
                     assertTrue("${b.text} ${b.height}", b.height >= 48 * dp - 1)
                     assertTrue("${b.text} ${b.width}", b.width >= 48 * dp - 1)
