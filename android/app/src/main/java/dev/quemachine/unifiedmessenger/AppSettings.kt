@@ -23,24 +23,50 @@ enum class AppIcon(val alias: String, val label: String) {
 }
 
 /**
+ * One setting of the schema: its key, the type it is stored in (the type of [default]: Int, Boolean or String), what
+ * a getter gives when nothing usable is stored, [clean] (what a getter makes of a stored value that is out of range) and
+ * [valid] (whether a value from a backup is taken in at all). The getters, the export and the import all read this.
+ */
+class Setting<T : Any>(
+    val key: String,
+    val default: T,
+    val valid: (T) -> Boolean = { true },
+    val clean: (T) -> T = { it },
+) {
+    /** True when [value] is of the stored type and valid: the test an imported entry must pass. */
+    @Suppress("UNCHECKED_CAST")
+    fun accepts(value: Any?): Boolean = when (default) {
+        is Int -> value is Int
+        is Boolean -> value is Boolean
+        else -> value is String
+    } && valid(value as T)
+}
+
+private fun colour(key: String) = Setting(key, PaletteGenerator.DEFAULT_ACCENT)
+
+private inline fun <reified E : Enum<E>> choice(key: String, default: E) =
+    Setting(key, default.name, valid = { name -> enumValues<E>().any { it.name == name } })
+
+/**
  * How the app looks, as the owner chose it, in app-private preferences. Every getter returns a usable value even if
- * the stored one is damaged or came from a backup, so a bad value can never break a screen.
+ * the stored one is damaged or came from a backup, so a bad value can never break a screen. [SCHEMA] is the one list
+ * of settings that the getters, the export and the import read.
  */
 class AppSettings(private val prefs: SharedPreferences) {
     constructor(context: Context) : this(context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE))
 
     var theme: ThemeChoice
         get() = enumOf(THEME, ThemeChoice.SYSTEM)
-        set(value) = put(THEME, value.name)
+        set(value) = set(THEME, value.name)
 
     var accent: Int
-        get() = int(ACCENT, PaletteGenerator.DEFAULT_ACCENT) or (0xFF shl 24)
-        set(value) = put(ACCENT, value or (0xFF shl 24))
+        get() = get(ACCENT) or (0xFF shl 24)
+        set(value) = set(ACCENT, value or (0xFF shl 24))
 
     /** Off by default: one accent for everything, and each network is told by its text mark. */
     var networkColours: Boolean
-        get() = bool(NETWORK_COLOURS, false)
-        set(value) = put(NETWORK_COLOURS, value)
+        get() = get(NETWORK_COLOURS)
+        set(value) = set(NETWORK_COLOURS, value)
 
     /** The colour the owner picked for a network, before it is fitted to a theme; null for the generated one. */
     fun networkColour(network: String): Int? =
@@ -52,51 +78,52 @@ class AppSettings(private val prefs: SharedPreferences) {
 
     /** Percent of the system's text size. */
     var textPercent: Int
-        get() = int(TEXT, 100).let { v -> TEXT_PERCENTS.minByOrNull { Math.abs(it - v) }!! }
-        set(value) = put(TEXT, value)
+        get() = get(TEXT)
+        set(value) = set(TEXT, value)
 
     var bubbleRadiusDp: Int
-        get() = int(RADIUS, DEFAULT_RADIUS).coerceIn(0, MAX_RADIUS)
-        set(value) = put(RADIUS, value.coerceIn(0, MAX_RADIUS))
+        get() = get(RADIUS)
+        set(value) = set(RADIUS, value.coerceIn(0, MAX_RADIUS))
 
     var density: Density
         get() = enumOf(DENSITY, Density.COMFORTABLE)
-        set(value) = put(DENSITY, value.name)
+        set(value) = set(DENSITY, value.name)
 
     var backgroundKind: BackgroundKind
         get() = enumOf(BG_KIND, BackgroundKind.NONE)
-        set(value) = put(BG_KIND, value.name)
+        set(value) = set(BG_KIND, value.name)
 
     /** Index into [Backgrounds.HUES]. */
     var backgroundColour: Int
-        get() = int(BG_COLOUR, 0).coerceIn(0, Backgrounds.HUES.size - 1)
-        set(value) = put(BG_COLOUR, value)
+        get() = get(BG_COLOUR)
+        set(value) = set(BG_COLOUR, value)
 
     /** How much a picture is covered, in percent; the screens never go below what keeps the text readable. */
     var dimPercent: Int
-        get() = int(BG_DIM, DEFAULT_DIM).coerceIn(0, 95)
-        set(value) = put(BG_DIM, value.coerceIn(0, 95))
+        get() = get(BG_DIM)
+        set(value) = set(BG_DIM, value.coerceIn(0, 95))
 
     /**
      * Off by default: a notification shows only that a message came while the phone is locked. On, it shows the
      * sender and the text, as before.
      */
     var lockScreenText: Boolean
-        get() = bool(LOCK_TEXT, false)
-        set(value) = put(LOCK_TEXT, value)
+        get() = get(LOCK_TEXT)
+        set(value) = set(LOCK_TEXT, value)
 
     var icon: AppIcon
         get() = enumOf(ICON, AppIcon.BLUE)
-        set(value) = put(ICON, value.name)
+        set(value) = set(ICON, value.name)
 
     /**
-     * What goes in a backup, as one string: every setting that was chosen. The picture is not in it (it is a file,
-     * not a setting), so a restored picture background falls back to none.
+     * What goes in a backup, as one string: every setting of the schema that was chosen. The picture is not in it (it
+     * is a file, not a setting), so a restored picture background falls back to none.
      */
     fun export(): Map<String, String> {
         val json = JSONObject()
         for ((key, value) in prefs.all) {
-            if (key == BG_KIND && value == BackgroundKind.PICTURE.name) continue
+            if (key == BG_KIND.key && value == BackgroundKind.PICTURE.name) continue
+            if (!known(key, value)) continue
             json.put(key, value)
         }
         return if (json.length() == 0) emptyMap() else mapOf(BACKUP_KEY to json.toString())
@@ -108,14 +135,14 @@ class AppSettings(private val prefs: SharedPreferences) {
         val edit = prefs.edit()
         for (key in json.keys()) {
             if (prefs.contains(key)) continue
-            // Only a key this build knows, and only in the type its getter reads: anything else would be stored
-            // and then break every screen at start.
+            // Only a key of the schema, in its type and valid: anything else would be stored and then break every screen
+            // at start.
             val value = json.opt(key)
-            when (typeOf(key)) {
-                Int::class -> if (value is Int) edit.putInt(key, value)
-                Boolean::class -> if (value is Boolean) edit.putBoolean(key, value)
-                String::class -> if (value is String) edit.putString(key, value)
-                else -> {}
+            if (!known(key, value)) continue
+            when (value) {
+                is Int -> edit.putInt(key, value)
+                is Boolean -> edit.putBoolean(key, value)
+                is String -> edit.putString(key, value)
             }
         }
         edit.apply()
@@ -124,6 +151,25 @@ class AppSettings(private val prefs: SharedPreferences) {
     fun clear() {
         prefs.edit().clear().apply()
     }
+
+    /** True for a key of the schema (or a network's colour) with a value of its type that it accepts. */
+    private fun known(key: String, value: Any?): Boolean =
+        if (key.startsWith(NET)) key.removePrefix(NET) in NETWORKS && value is Int
+        else SCHEMA.firstOrNull { it.key == key }?.accepts(value) == true
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T : Any> get(setting: Setting<T>): T {
+        val stored: Any? = runCatching {
+            when (setting.default) {
+                is Int -> prefs.getInt(setting.key, setting.default)
+                is Boolean -> prefs.getBoolean(setting.key, setting.default)
+                else -> prefs.getString(setting.key, setting.default as String)
+            }
+        }.getOrNull()
+        return setting.clean((stored ?: setting.default) as T)
+    }
+
+    private fun set(setting: Setting<*>, value: Any) = put(setting.key, value)
 
     private fun put(key: String, value: Any) {
         val edit = prefs.edit()
@@ -135,21 +181,8 @@ class AppSettings(private val prefs: SharedPreferences) {
         edit.apply()
     }
 
-    private fun int(key: String, fallback: Int): Int = runCatching { prefs.getInt(key, fallback) }.getOrDefault(fallback)
-
-    private fun bool(key: String, fallback: Boolean): Boolean = runCatching { prefs.getBoolean(key, fallback) }.getOrDefault(fallback)
-
-    /** The type a stored key must have, null for a key that is not a setting. */
-    private fun typeOf(key: String): kotlin.reflect.KClass<*>? = when {
-        key.startsWith(NET) && key.removePrefix(NET) in NETWORKS -> Int::class
-        key in INT_KEYS -> Int::class
-        key in BOOL_KEYS -> Boolean::class
-        key in STRING_KEYS -> String::class
-        else -> null
-    }
-
-    private inline fun <reified E : Enum<E>> enumOf(key: String, fallback: E): E =
-        runCatching { enumValueOf<E>(prefs.getString(key, null) ?: return fallback) }.getOrDefault(fallback)
+    private inline fun <reified E : Enum<E>> enumOf(setting: Setting<String>, fallback: E): E =
+        runCatching { enumValueOf<E>(get(setting)) }.getOrDefault(fallback)
 
     companion object {
         const val FILE = "look"
@@ -160,20 +193,21 @@ class AppSettings(private val prefs: SharedPreferences) {
         const val DEFAULT_DIM = 40
         val NETWORKS = listOf("messenger", "telegram", "instagram", "whatsapp")
 
-        private const val THEME = "theme"
-        private const val ACCENT = "accent"
-        private const val NETWORK_COLOURS = "networkColours"
         private const val NET = "net_"
-        private const val TEXT = "text"
-        private const val RADIUS = "radius"
-        private const val DENSITY = "density"
-        private const val BG_KIND = "bgKind"
-        private const val BG_COLOUR = "bgColour"
-        private const val BG_DIM = "bgDim"
-        private const val ICON = "icon"
-        private const val LOCK_TEXT = "lockScreenText"
-        private val INT_KEYS = setOf(ACCENT, TEXT, RADIUS, BG_COLOUR, BG_DIM)
-        private val BOOL_KEYS = setOf(NETWORK_COLOURS, LOCK_TEXT)
-        private val STRING_KEYS = setOf(THEME, DENSITY, BG_KIND, ICON)
+        private val THEME = choice("theme", ThemeChoice.SYSTEM)
+        private val ACCENT = colour("accent")
+        private val NETWORK_COLOURS = Setting("networkColours", false)
+        private val TEXT = Setting("text", 100, valid = { it in TEXT_PERCENTS }, clean = { v -> TEXT_PERCENTS.minByOrNull { Math.abs(it - v) }!! })
+        private val RADIUS = Setting("radius", DEFAULT_RADIUS, valid = { it in 0..MAX_RADIUS }, clean = { it.coerceIn(0, MAX_RADIUS) })
+        private val DENSITY = choice("density", Density.COMFORTABLE)
+        private val BG_KIND = choice("bgKind", BackgroundKind.NONE)
+        private val BG_COLOUR = Setting("bgColour", 0, valid = { it in Backgrounds.HUES.indices }, clean = { it.coerceIn(0, Backgrounds.HUES.size - 1) })
+        private val BG_DIM = Setting("bgDim", DEFAULT_DIM, valid = { it in 0..95 }, clean = { it.coerceIn(0, 95) })
+        private val ICON = choice("icon", AppIcon.BLUE)
+        private val LOCK_TEXT = Setting("lockScreenText", false)
+
+        /** Every setting there is, bar the colours of networks (a key per network, see [NETWORKS]). */
+        val SCHEMA: List<Setting<*>> =
+            listOf(THEME, ACCENT, NETWORK_COLOURS, TEXT, RADIUS, DENSITY, BG_KIND, BG_COLOUR, BG_DIM, ICON, LOCK_TEXT)
     }
 }

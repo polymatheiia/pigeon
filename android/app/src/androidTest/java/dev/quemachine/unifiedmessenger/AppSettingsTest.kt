@@ -116,6 +116,27 @@ class AppSettingsTest {
         assertDefaults()
     }
 
+    @Test
+    fun aBackupDropsAChoiceNoEnumHasAndExportsOnlyWhatTheSchemaKnows() {
+        settings.import(mapOf(AppSettings.BACKUP_KEY to """{"theme":"PURPLE","icon":"RED","density":"SPACIOUS","radius":999,"text":7}"""))
+        // The one valid entry is in; the others were never stored.
+        val prefs = context.getSharedPreferences(AppSettings.FILE, android.content.Context.MODE_PRIVATE)
+        assertEquals(setOf("density"), prefs.all.keys)
+        // A key that is no setting is not carried to the next phone.
+        prefs.edit().putInt("leftover", 1).putString("net_nowhere", "x").commit()
+        assertEquals(setOf("density"), org.json.JSONObject(settings.export().getValue(AppSettings.BACKUP_KEY)).keys().asSequence().toSet())
+    }
+
+    @Test
+    fun theSchemaListsEverySettingOnce() {
+        val keys = AppSettings.SCHEMA.map { it.key }
+        assertEquals(keys.size, keys.toSet().size)
+        assertEquals(
+            setOf("theme", "accent", "networkColours", "text", "radius", "density", "bgKind", "bgColour", "bgDim", "icon", "lockScreenText"),
+            keys.toSet(),
+        )
+    }
+
     private fun assertDefaults() {
         assertEquals(ThemeChoice.SYSTEM, settings.theme)
         assertEquals(PaletteGenerator.DEFAULT_ACCENT, settings.accent)
