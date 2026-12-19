@@ -252,7 +252,16 @@ class NewChatActivity : Screen<NewChatState>() {
         chat = state?.getString(TOKEN)?.let(NewChat::find) ?: NewChat.start(intent.getStringExtra(NETWORK) ?: "messenger")
         val chat = chat!!
 
-        rows = ArrayAdapter(this, android.R.layout.simple_list_item_1)
+        rows = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1) {
+            override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View =
+                (super.getView(position, convertView, parent) as TextView).apply {
+                    setTextAppearance(R.style.TextAppearance_App_Body)
+                    setTextColor(Ui.palette(context).onSurface)
+                    minHeight = resources.getDimensionPixelSize(R.dimen.row_min_height)
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setPaddingRelative(resources.getDimensionPixelSize(R.dimen.space_l), 0, resources.getDimensionPixelSize(R.dimen.space_l), 0)
+                }
+        }
         findViewById<ListView>(R.id.results).apply {
             adapter = rows
             setOnItemClickListener { _, _, position, _ -> choose(shown[position]) }
@@ -379,10 +388,11 @@ class NewChatActivity : Screen<NewChatState>() {
     private fun render() {
         val chat = chat ?: return
         val group = chat.mode == NewChat.Mode.GROUP
+        val palette = Ui.palette(this)
         for ((id, mode) in listOf(R.id.mode_person to NewChat.Mode.PERSON, R.id.mode_group to NewChat.Mode.GROUP)) {
             findViewById<Button>(id).apply {
                 isSelected = chat.mode == mode
-                alpha = if (chat.mode == mode) 1f else 0.5f
+                Ui.choice(this, chat.mode == mode, palette)
             }
         }
         findViewById<View>(R.id.group_box).visibility = if (group) View.VISIBLE else View.GONE

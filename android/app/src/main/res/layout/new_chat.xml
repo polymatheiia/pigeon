@@ -11,6 +11,7 @@
         android:id="@+id/account"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:minHeight="@dimen/touch_min"
         android:visibility="gone" />
 
     <LinearLayout
@@ -59,6 +60,7 @@
             android:id="@+id/group_hint"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:textAppearance="@style/TextAppearance.App.Secondary"
             android:padding="@dimen/space_m" />
 
         <Button
@@ -103,6 +105,7 @@
         android:id="@+id/status"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:textAppearance="@style/TextAppearance.App.Secondary"
         android:padding="@dimen/space_m" />
 
     <ListView
