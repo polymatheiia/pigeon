@@ -162,7 +162,22 @@ internal class PersonRowAdapter(private val context: Context) : BaseAdapter() {
 
     private fun row(row: PersonRow, convertView: View?): View {
         val view = convertView ?: View.inflate(context, R.layout.chat_row, null)
-        val weight = Typeface.defaultFromStyle(if (row.unread) Typeface.BOLD else Typeface.NORMAL)
+        RowPainter(context, look).paint(
+            view, row.name.ifEmpty { UNNAMED }, row.unread, row.preview,
+            ChatRows.time(row.lastActivityMS, System.currentTimeMillis()),
+            ChatRows.networkText(row, labels), ChatRows.marks(row, labels, look.palette, look.networkColours), ChatRows.badges(row),
+        )
+        Pictures.show(context, view.findViewById(R.id.picture), row.picture)
+        return view
+    }
+}
+
+/** Draws the chat row layout on the owner's look: the one place a person row and a search result row get their colours, sizes and marks. */
+internal class RowPainter(private val context: Context, private val look: ListLook) {
+    private fun px(dimen: Int) = context.resources.getDimensionPixelSize(dimen)
+
+    fun paint(view: View, name: String, bold: Boolean, preview: String, time: String, networkText: String, marks: List<NetworkMark>, badges: List<Badge>) {
+        val weight = Typeface.defaultFromStyle(if (bold) Typeface.BOLD else Typeface.NORMAL)
         val palette = look.palette
         val density = look.density
         val metrics = context.resources.displayMetrics
@@ -172,37 +187,34 @@ internal class PersonRowAdapter(private val context: Context) : BaseAdapter() {
         view.background = RippleDrawable(ColorStateList.valueOf(palette.accentContainer), null, android.graphics.drawable.ColorDrawable(0xFF000000.toInt()))
 
         view.findViewById<TextView>(R.id.name).apply {
-            text = row.name.ifEmpty { UNNAMED }
+            text = name
             typeface = weight
             setTextColor(palette.onSurface)
         }
         view.findViewById<TextView>(R.id.preview).apply {
-            text = row.preview
+            text = preview
             typeface = weight
             setTextColor(palette.muted)
         }
         view.findViewById<TextView>(R.id.time).apply {
-            text = ChatRows.time(row.lastActivityMS, System.currentTimeMillis())
+            text = time
             setTextColor(palette.muted)
             fontFeatureSettings = "tnum"
             visibility = View.VISIBLE
         }
         view.findViewById<TextView>(R.id.network).apply {
-            text = ChatRows.networkText(row, labels)
+            text = networkText
             setTextColor(palette.muted)
-            val marks = MarksDrawable(context, ChatRows.marks(row, labels, palette, look.networkColours), look)
-            marks.setBounds(0, 0, marks.intrinsicWidth, marks.intrinsicHeight)
-            setCompoundDrawablesRelative(marks, null, null, null)
+            val drawable = MarksDrawable(context, marks, look)
+            drawable.setBounds(0, 0, drawable.intrinsicWidth, drawable.intrinsicHeight)
+            setCompoundDrawablesRelative(drawable, null, null, null)
             compoundDrawablePadding = px(R.dimen.space_xs)
         }
         view.findViewById<FlowRow>(R.id.badges).apply {
             removeAllViews()
-            val badges = ChatRows.badges(row)
             for (badge in badges) addView(pill(badge))
             visibility = if (badges.isEmpty()) View.GONE else View.VISIBLE
         }
-        Pictures.show(context, view.findViewById(R.id.picture), row.picture)
-        return view
     }
 
     /** Words in a small rounded box. Unread is filled with the accent; the rest are outlined, so the fill is not the only sign. */
