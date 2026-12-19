@@ -87,7 +87,8 @@ class MediaTest {
 
     private val notShown = ViewAssertion { view, _ -> assertFalse(view?.isShown == true) }
 
-    private fun settles() = SystemClock.sleep(600)
+    /** Nothing more is on its way: the engine queues are drained (a barrier, not a sleep). */
+    private fun settles() = engineIdle()
 
     @Test
     fun photoAndVoiceFetchWhenShown() {
