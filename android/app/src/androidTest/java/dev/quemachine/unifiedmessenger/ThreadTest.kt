@@ -96,6 +96,21 @@ class ThreadTest {
         }
     }
 
+    @Test
+    fun aSendTheEngineHoldsBackForSpeedKeepsTheTextAndSaysToWait() {
+        fake.sendFailure = "sending too fast: wait a moment"
+        openThread().use {
+            shows("hello there")
+            onView(withId(R.id.text)).perform(replaceText("again"))
+            onView(withId(R.id.send)).perform(click())
+            shows("Sending too fast. Wait a moment, then send again.")
+            onView(withId(R.id.text)).check(matches(withText("again")))
+            // Not the generic failure, and the engine's own words are not a second line.
+            onView(withText(org.hamcrest.Matchers.containsString("Something went wrong"))).check(doesNotExist())
+            onView(withText(org.hamcrest.Matchers.containsString("Details"))).check(doesNotExist())
+        }
+    }
+
     /** Stored pages come first; only then is the network asked. */
     @Test
     fun scrollingUpLoadsStoredThenOlder() {

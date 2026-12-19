@@ -225,6 +225,7 @@ class OrganiseNotifier(private val context: Context) {
         val text = when (message.state) {
             ScheduleState.UNKNOWN -> "It may not have gone. It will not be sent again."
             ScheduleState.FAILED -> "Not sent: ${message.detail}"
+            ScheduleState.LATE -> if (message.restored) "Restored from a backup: ${message.detail.removePrefix(RESTORED)}." else "Not sent: ${message.detail.ifEmpty { "too late" }}"
             else -> "Not sent: ${message.detail.ifEmpty { "too late" }}"
         }
         val resendable = message.state == ScheduleState.LATE || message.state == ScheduleState.FAILED

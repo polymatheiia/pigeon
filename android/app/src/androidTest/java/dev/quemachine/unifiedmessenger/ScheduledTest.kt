@@ -290,6 +290,23 @@ class ScheduledTest {
     }
 
     @Test
+    fun aRestoredMessageIsToldAsRestoredAndOffersTheSameThreeWaysOut() {
+        row("r", "c1", "from the backup", System.currentTimeMillis() - 7_200_000, state = "late", detail = "restored: check before sending")
+        useFake(fake)
+        runDue()
+        val shown = posted(6).single()
+        assertEquals(listOf("Send now", "Move", "Delete"), shown.notification.actions.map { it.title.toString() })
+        val text = shown.notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+        assertEquals("Restored from a backup: check before sending.", text)
+        launch<ScheduledActivity>().use {
+            eventually { onView(withText(containsString("restored, was due"))).check(matches(isDisplayed())) }
+            onView(withText(containsString("check before sending"))).check(matches(isDisplayed()))
+            // Not the doubled colon of a late message that carries a restored detail.
+            onView(withText(containsString("restored: check"))).check(androidx.test.espresso.assertion.ViewAssertions.doesNotExist())
+        }
+    }
+
+    @Test
     fun aMessageThatMayHaveGoneIsToldWithDeleteOnly() {
         row("a", "c1", "maybe", System.currentTimeMillis() - 1000, state = "unknown")
         useFake(fake)
