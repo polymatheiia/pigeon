@@ -471,6 +471,8 @@ class ChatListActivity : Screen<ChatListState>() {
         findViewById<Button>(R.id.filter_scheduled).let { chip(it, false, palette) }
         showFolderTabs(palette)
         chats.look = look
+        results.look = look
+        results.notifyDataSetChanged()
         chats.show(ChatRows.sections(all.filter(filter.shows), requests = filter == Filter.REQUESTS))
     }
 
@@ -535,14 +537,19 @@ internal class ChatAdapter(context: Context) : ArrayAdapter<Chat>(context, R.lay
 /** What a search found: the chat or the message, with the network it is on. */
 internal class HitAdapter(context: Context) : ArrayAdapter<SearchHit>(context, R.layout.chat_row) {
     var labels = emptyMap<String, String>()
+    var look: ListLook = ListLook.of(context)
 
     override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
         val view = convertView ?: View.inflate(context, R.layout.chat_row, null)
         val hit = getItem(position)!!
-        view.findViewById<TextView>(R.id.name).text = hit.chatName.ifEmpty { UNNAMED }
-        view.findViewById<TextView>(R.id.preview).text = hit.text
-        view.findViewById<TextView>(R.id.network).text = labels[hit.key.network].orEmpty() + ", " +
-            SimpleDateFormat("d MMM HH:mm", Locale.getDefault()).format(Date(hit.timestampMS))
+        RowPainter(context, look).paint(
+            view, hit.chatName.ifEmpty { UNNAMED }, false, hit.text,
+            ChatRows.time(hit.timestampMS, System.currentTimeMillis()),
+            labels[hit.key.network] ?: networkLabel(hit.key.network),
+            ChatRows.hitMarks(hit, labels, look.palette, look.networkColours), ChatRows.hitBadges(hit),
+        )
+        // A result is a chat or a message, never a picture.
+        view.findViewById<View>(R.id.picture).visibility = View.GONE
         return view
     }
 }

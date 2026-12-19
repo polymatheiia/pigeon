@@ -6,7 +6,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
-enum class BadgeKind { UNREAD, MUTED, PINNED, SNOOZED, REQUEST }
+enum class BadgeKind { UNREAD, MUTED, PINNED, SNOOZED, REQUEST, INFO }
 
 /** A state of a row, said in words: the badge is never only a colour or a shape. */
 class Badge(val kind: BadgeKind, val text: String)
@@ -47,6 +47,20 @@ object ChatRows {
         "telegram" -> palette.networkTelegram
         "instagram" -> palette.networkInstagram
         else -> if (network.startsWith("whatsapp")) palette.networkWhatsapp else null
+    }
+
+    /** What a search result is, in words: a chat or a message, a group, from you. */
+    fun hitBadges(hit: SearchHit): List<Badge> = buildList {
+        add(Badge(BadgeKind.INFO, if (hit.isChat) "Chat" else "Message"))
+        if (hit.isGroup) add(Badge(BadgeKind.INFO, "Group"))
+        if (!hit.isChat && hit.fromMe) add(Badge(BadgeKind.INFO, "From you"))
+    }
+
+    fun hitMarks(hit: SearchHit, labels: Map<String, String>, palette: Palette, coloursOn: Boolean): List<NetworkMark> {
+        val network = hit.key.network
+        val label = labels[network] ?: networkLabel(network)
+        val letter = LookChoices.MARKS[network] ?: if (network.startsWith("whatsapp")) "W" else label.take(1).uppercase()
+        return listOf(NetworkMark(network, label, letter, if (coloursOn) colourOf(network, palette) else null))
     }
 
     fun marks(row: PersonRow, labels: Map<String, String>, palette: Palette, coloursOn: Boolean): List<NetworkMark> =
