@@ -59,7 +59,7 @@ fun safeFileName(name: String): String {
 }
 
 /** A wanted file. auto means that the screen wanted it: it is let go when its rows are. */
-internal class Job(val id: String, val network: String, val auto: Boolean, val by: MediaRows) {
+internal class Job(val id: String, val network: String, val auto: Boolean, val by: Any) {
     var started = false
 }
 
@@ -130,6 +130,10 @@ internal class MediaRows(
     }
     private var closed = false
 
+    /** What the jobs of these rows are tagged with: a job outlives its screen and must not hold the rows, and the screen with them. */
+    private val token = Any()
+    private val app = activity.applicationContext
+
     private var player: MediaPlayer? = null
     var playing: String? = null
         private set
@@ -178,7 +182,7 @@ internal class MediaRows(
     /** What the rows on screen are: photos and voice are asked for, and what left the screen is let go. */
     fun sync(visible: List<Message>) {
         val ids = visible.map { it.id }.toSet()
-        for (job in Fetches.jobs.values.filter { it.auto && it.by === this && it.id !in ids }) cancel(job.id, byOwner = false)
+        for (job in Fetches.jobs.values.filter { it.auto && it.by === token && it.id !in ids }) cancel(job.id, byOwner = false)
         // Nothing plays that is not on screen.
         if (playing != null && playing !in ids) stopPlayback()
         for (message in visible) {
@@ -195,7 +199,7 @@ internal class MediaRows(
         if (closed || id in Fetches.jobs) return
         Fetches.failed.remove(id)
         Fetches.stopped.remove(id)
-        Fetches.jobs[id] = Job(id, network(id), auto, this)
+        Fetches.jobs[id] = Job(id, network(id), auto, token)
         redraw(id)
         pump()
     }
@@ -214,7 +218,7 @@ internal class MediaRows(
         Fetches.running++
         if (job.auto) Fetches.automatic++
         val generation = Fetches.generation
-        Engine.call(activity, { Engine.inbox(it).source(job.network).fetch(job.id) }) { result ->
+        Engine.call(app, { Engine.inbox(it).source(job.network).fetch(job.id) }) { result ->
             if (generation != Fetches.generation) return@call
             Fetches.running--
             if (job.auto) Fetches.automatic--
@@ -245,7 +249,7 @@ internal class MediaRows(
         Fetches.progress.remove(id)
         if (job.started) {
             Fetches.ending += id
-            Engine.call(activity, { Engine.inbox(it).source(job.network).cancel(id) }) {}
+            Engine.call(app, { Engine.inbox(it).source(job.network).cancel(id) }) {}
         }
         if (byOwner) Fetches.stopped += id
         redraw(id)
@@ -266,7 +270,7 @@ internal class MediaRows(
         showError(null)
         redraw(id)
         val owner = network(id)
-        Engine.call(activity, { Engine.inbox(it).source(owner).retry(id) }) { result ->
+        Engine.call(app, { Engine.inbox(it).source(owner).retry(id) }) { result ->
             retrying -= id
             if (closed) return@call
             result.onFailure(showError)
@@ -409,7 +413,7 @@ internal class MediaRows(
 
     /** What this screen asked for is let go: the next rows ask again for what they show. A tapped download goes on. */
     fun close() {
-        for (job in Fetches.jobs.values.filter { it.auto && it.by === this }) cancel(job.id, byOwner = false)
+        for (job in Fetches.jobs.values.filter { it.auto && it.by === token }) cancel(job.id, byOwner = false)
         closed = true
         if (Fetches.rows === this) Fetches.rows = null
         stopPlayback()

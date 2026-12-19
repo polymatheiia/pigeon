@@ -318,6 +318,30 @@ class MediaTest {
     }
 
     @Test
+    fun aDownloadThatOutlivesItsScreenDoesNotKeepTheScreenAlive() {
+        source.fetchGate = CountDownLatch(1)
+        deliver("f0", 1000L, file.copy(name = "one.pdf"))
+        val screen = open()
+        shows("one.pdf")
+        onView(inRow("one.pdf", R.id.media_action)).perform(click())
+        eventually { assertEquals(1, source.fetched.size) }
+        screen.close()
+        // The fetch goes on, and what it leaves in the process (the job, the rows slot) points at no screen.
+        val pinned = onMain {
+            Fetches.rows != null || Fetches.jobs.values.any { job ->
+                generateSequence<Class<*>>(job.javaClass) { it.superclass }.flatMap { it.declaredFields.asSequence() }.any { f ->
+                    f.isAccessible = true
+                    val v = f.get(job)
+                    v is android.app.Activity || v is MediaRows
+                }
+            }
+        }
+        assertFalse("a running download pins the closed screen", pinned)
+        source.fetchGate!!.countDown()
+        eventually { assertEquals(0, onMain { Fetches.running }) }
+    }
+
+    @Test
     fun atMostTwoTappedFetchesRunAtOnce() {
         source.fetchGate = CountDownLatch(1)
         listOf("one", "two", "three").forEachIndexed { i, name -> deliver("f$i", 1000L + i, file.copy(name = "$name.pdf")) }
