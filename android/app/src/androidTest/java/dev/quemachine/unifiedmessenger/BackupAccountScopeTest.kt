@@ -37,7 +37,7 @@ class BackupAccountScopeTest {
     }
 
     private fun restoredByKey(api: FakeEngineApi, scope: String) =
-        eventually { assertEquals(listOf("restoreKey:$scope:true"), api.backupCalls) }
+        eventually { assertEquals(listOf("restoreKey:$scope:false"), api.backupCalls) }
 
     @Test
     fun anAccountAddedAfterARestoreIsRestoredWithTheKeyWhenItsEngineIsMade() {
@@ -54,6 +54,16 @@ class BackupAccountScopeTest {
         eventually { assertTrue(settings.owed.isEmpty()) }
     }
 
+    /** A restore on an account that may hold live chats never carries the confirmation that lets it overwrite them. */
+    @Test
+    fun anOwedRestoreIsNeverConfirmed() {
+        settings.configure("content://tree/backup", 1)
+        settings.owe(setOf("whatsapp1"))
+        Engine.addWhatsApp(context, "whatsapp1")
+        eventually { assertEquals(1, whatsapp.backupCalls.size) }
+        assertTrue(whatsapp.backupCalls.single().endsWith(":false"))
+    }
+
     @Test
     fun anAccountThatIsNotOwedIsLeftAlone() {
         settings.configure("content://tree/backup", 1)
@@ -64,14 +74,15 @@ class BackupAccountScopeTest {
     }
 
     @Test
-    fun aRestoreThatFailedStaysOwedForTheNextStart() {
+    fun aRestoreThatFailedIsToldOnceAndNotRepeatedAtEveryStart() {
         settings.configure("content://tree/backup", 1)
         settings.owe(setOf("whatsapp1"))
         whatsapp.backupFailure = "the folder is gone"
         Engine.addWhatsApp(context, "whatsapp1")
         restoredByKey(whatsapp, "whatsapp1")
         engineIdle()
-        assertEquals(setOf("whatsapp1"), settings.owed)
+        assertTrue(settings.owed.isEmpty())
+        assertEquals("The whatsapp1 backup was not restored: open Backup and restore again", settings.lastFailure)
     }
 
     @Test
