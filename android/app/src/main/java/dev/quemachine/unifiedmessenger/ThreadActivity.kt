@@ -20,12 +20,14 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.AbsListView
 import android.widget.ArrayAdapter
+import android.widget.ImageView
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
 import androidx.core.content.FileProvider
+import androidx.core.graphics.ColorUtils
 import org.json.JSONObject
 import java.io.File
 
@@ -73,6 +75,7 @@ class ThreadActivity : Screen<ThreadState>() {
     /** The chats of the person, as the last load said. */
     private var rowMembers = emptyList<Chat>()
     private lateinit var messages: MessageAdapter
+    private lateinit var look: ThreadLook
     private lateinit var list: ListView
     internal lateinit var media: MediaRows
         private set
@@ -140,7 +143,11 @@ class ThreadActivity : Screen<ThreadState>() {
         media = MediaRows(this, { id -> owners[id] ?: key.network }, ::showError, ::refresh, ::dropReplaced)
         messages = MessageAdapter(this, media, ::openLink, ::scrollTo, ::showMessageMenu)
         list = findViewById(R.id.messages)
+        look = ThreadLook.of(this)
+        messages.look = look
+        applyLook()
         list.adapter = messages
+        findViewById<View>(R.id.load_older).setOnClickListener { loadOlder() }
         loadOlderOnPullAtTop()
         syncMediaWithScreen()
         recorder = Recorder(this)
@@ -231,7 +238,50 @@ class ThreadActivity : Screen<ThreadState>() {
 
     override val network get() = key.network
 
+    /** The owner may have changed the look on the settings screen since this one was left. */
+    private fun refreshLook() {
+        val fresh = ThreadLook.of(this)
+        val changed = fresh.palette != look.palette || fresh.radiusDp != look.radiusDp || fresh.networkColours != look.networkColours
+        val picture = fresh.background is ThreadBackground.Picture
+        if (!changed && fresh.background == look.background && !picture) return
+        look = fresh
+        messages.look = fresh
+        applyLook()
+        if (changed) messages.notifyDataSetChanged()
+    }
+
+    /** Paints what is behind the messages and the bars of this screen. The text over a picture stays inside bubbles and pills. */
+    private fun applyLook() {
+        val p = look.palette
+        val area = findViewById<View>(R.id.thread_area)
+        val picture = findViewById<ImageView>(R.id.thread_background)
+        val cover = findViewById<View>(R.id.thread_cover)
+        val plan = look.background
+        val bitmap = if (plan is ThreadBackground.Picture) BackgroundPicture.load(this, PICTURE_EDGE) else null
+        if (plan is ThreadBackground.Picture && bitmap != null) {
+            area.setBackgroundColor(p.surface)
+            picture.setImageBitmap(bitmap)
+            picture.visibility = View.VISIBLE
+            cover.setBackgroundColor(ColorUtils.setAlphaComponent(p.surface, Math.round(plan.cover * 255 / 100f)))
+            cover.visibility = View.VISIBLE
+        } else {
+            area.setBackgroundColor((plan as? ThreadBackground.Plain)?.colour ?: p.surface)
+            picture.setImageDrawable(null)
+            picture.visibility = View.GONE
+            cover.visibility = View.GONE
+        }
+        findViewById<View>(R.id.action_bar).setBackgroundColor(p.surfaceContainer)
+        findViewById<View>(R.id.action_strip).setBackgroundColor(p.accent)
+        findViewById<TextView>(R.id.action_text).setTextColor(p.onSurface)
+    }
+
+    /** The button for older messages: there while there may be some, and not while they are loaded or the network is stopped. */
+    private fun updateOlder() {
+        findViewById<View>(R.id.load_older).visibility = if (!atStart && !loadingOlder && halted == "") View.VISIBLE else View.GONE
+    }
+
     override fun onResume() {
+        refreshLook()
         resumed = true
         Engine.onScreen = key
         Engine.onScreenPerson = members.toSet()
@@ -421,6 +471,7 @@ class ThreadActivity : Screen<ThreadState>() {
             intent.removeExtra(FOCUS_ID)
             intent.removeExtra(FOCUS_MS)
         }
+        updateOlder()
         val request = chat?.request == true
         // A person's thread obeys the stop of the network the reply goes to, not of the chat it was opened from.
         val stopped = if (person != 0L) stops[target?.network].orEmpty() else halted
@@ -586,7 +637,11 @@ class ThreadActivity : Screen<ThreadState>() {
     }
 
     private fun showTarget() {
-        findViewById<TextView>(R.id.target).text = choices.firstOrNull { it.key == target }?.let(::targetLabel) ?: "No reply"
+        val chip = findViewById<TextView>(R.id.target)
+        val label = choices.firstOrNull { it.key == target }?.let(::targetLabel)
+        chip.text = label ?: "No reply"
+        // Said as it reads, so a screen reader and voice control both get the network.
+        chip.contentDescription = if (label != null) "Reply on $label" else "Reply on: no chat takes a reply"
     }
 
     private fun chooseTarget() {
@@ -980,6 +1035,7 @@ class ThreadActivity : Screen<ThreadState>() {
     private fun loadOlder() {
         if (loadingOlder || atStart || halted != "") return
         loadingOlder = true
+        updateOlder()
         showError(null)
         showHistoryState("Loading older messages…")
         val snapshot = shown.toList()
@@ -989,6 +1045,7 @@ class ThreadActivity : Screen<ThreadState>() {
                 atStart = older.atStartOfAll
                 prepend(older.messages)
                 showHistoryState(if (atStart) "Beginning of history" else null)
+                updateOlder()
                 // The whole shown range is merged again, so that nothing a network just loaded is left out of it.
                 if (older.asked) {
                     rereadLoaded = true
@@ -996,6 +1053,7 @@ class ThreadActivity : Screen<ThreadState>() {
                 }
             }, {
                 showHistoryState(null)
+                updateOlder()
                 showError(it)
             })
         }
@@ -1032,6 +1090,8 @@ class ThreadActivity : Screen<ThreadState>() {
         private const val TARGET_NETWORK = "targetNetwork"
         private const val TARGET_ID = "targetID"
         private const val CHOSEN = "chosen"
+        /** The longest edge of the background picture as it is drawn behind the messages. */
+        private const val PICTURE_EDGE = 1200
         private const val REQUEST_GALLERY = 4101
         private const val REQUEST_FILE = 4102
         private const val REQUEST_CAMERA = 4103
