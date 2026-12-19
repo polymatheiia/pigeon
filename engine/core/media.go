@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"slices"
 	"sync/atomic"
-	"time"
 
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/bridgev2"
@@ -136,7 +135,7 @@ func (e *Engine) CancelMedia(messageID string) {
 func (e *Engine) TouchMedia(ctx context.Context, messageIDs []string) error {
 	e.mediaFiles.Lock()
 	defer e.mediaFiles.Unlock()
-	return e.st.TouchMedia(ctx, messageIDs, time.Now().UnixMilli())
+	return e.st.TouchMedia(ctx, messageIDs, e.now().UnixMilli())
 }
 
 // cachedMedia returns the message's file record. Its Path is set only if the
@@ -160,7 +159,7 @@ func (e *Engine) cachedMedia(ctx context.Context, messageID string) (store.Media
 	case err != nil:
 		return store.Media{}, fmt.Errorf("find the cached file: %w", errors.Unwrap(err))
 	default:
-		size, usedMS = info.Size(), time.Now().UnixMilli()
+		size, usedMS = info.Size(), e.now().UnixMilli()
 	}
 	found, err = e.st.SetMediaPath(ctx, messageID, media.Path, size, usedMS)
 	if err != nil {
@@ -346,7 +345,7 @@ func (e *Engine) keepFile(ctx context.Context, messageID, temp string, size int6
 	if err := os.Rename(temp, path); err != nil {
 		return "", fmt.Errorf("keep the file: %w", err)
 	}
-	found, err := e.st.SetMediaPath(ctx, messageID, path, size, time.Now().UnixMilli())
+	found, err := e.st.SetMediaPath(ctx, messageID, path, size, e.now().UnixMilli())
 	if err != nil {
 		e.removeFiles([]string{path})
 		return "", fmt.Errorf("record the file: %w", err)
