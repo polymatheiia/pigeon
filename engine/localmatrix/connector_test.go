@@ -997,3 +997,60 @@ func TestWithoutAPolicyTheBridgeInfoDecides(t *testing.T) {
 	send(t, f.ownIntent(t), roomID, textContent("mine"), nil)
 	require.True(t, f.chat(t, roomID).Request, "Messenger's requests are the bridge's to clear")
 }
+
+func TestAPersonsPictureIsKeptByTheURIThePersonWasGiven(t *testing.T) {
+	ctx := context.Background()
+	f := setup(t)
+	anna, bob := f.c.GhostIntent("anna"), f.c.GhostIntent("bob")
+
+	_, found, err := f.c.Avatar(ctx, "anna")
+	require.NoError(t, err)
+	require.False(t, found)
+
+	one, _, err := anna.UploadMedia(ctx, "", []byte("one"), "", "image/png")
+	require.NoError(t, err)
+	require.NotEqual(t, placeholderURI, one)
+	require.NoError(t, anna.SetAvatarURL(ctx, one))
+	data, found, err := f.c.Avatar(ctx, "anna")
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, []byte("one"), data)
+
+	// A second person with the same picture shares it; a new one for the first drops the old one
+	// only when no one else has it.
+	same, _, err := bob.UploadMedia(ctx, "", []byte("one"), "", "image/png")
+	require.NoError(t, err)
+	require.Equal(t, one, same)
+	require.NoError(t, bob.SetAvatarURL(ctx, same))
+	two, _, err := anna.UploadMedia(ctx, "", []byte("two"), "", "image/png")
+	require.NoError(t, err)
+	require.NoError(t, anna.SetAvatarURL(ctx, two))
+	data, _, err = f.c.Avatar(ctx, "anna")
+	require.NoError(t, err)
+	require.Equal(t, []byte("two"), data)
+	data, found, err = f.c.Avatar(ctx, "bob")
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, []byte("one"), data)
+	require.NoError(t, bob.SetAvatarURL(ctx, ""))
+	var left int
+	require.NoError(t, f.c.db.QueryRow(ctx, "SELECT COUNT(*) FROM um_mx_avatar").Scan(&left))
+	require.Equal(t, 1, left, "the picture no one has any more is gone")
+}
+
+func TestAnAttachmentUploadIsStillOnlyAReferenceAndASetNameKeepsThePicture(t *testing.T) {
+	ctx := context.Background()
+	f := setup(t)
+	uri, _, err := f.c.GhostIntent("anna").UploadMedia(ctx, "!room", []byte("file"), "a.png", "image/png")
+	require.NoError(t, err)
+	require.Equal(t, placeholderURI, uri)
+
+	anna := f.c.GhostIntent("anna")
+	pic, _, err := anna.UploadMedia(ctx, "", []byte("pic"), "", "image/png")
+	require.NoError(t, err)
+	require.NoError(t, anna.SetAvatarURL(ctx, pic))
+	require.NoError(t, anna.SetDisplayName(ctx, "Anna"))
+	_, found, err := f.c.Avatar(ctx, "anna")
+	require.NoError(t, err)
+	require.True(t, found, "a name set later leaves the picture")
+}

@@ -78,7 +78,7 @@ func compatSource(t *testing.T, e *env, mediaPath string) {
 		must(t, e.st.Pin(ctx, c, true))
 		must(t, e.st.Snooze(ctx, c, 9_000_000_000_001))
 	}
-	must(t, e.st.AddScheduled(ctx, store.Scheduled{ID: "s1", Network: store.NetworkMessenger, ChatID: "c1", Body: "later text", ReplyTo: "m1", SendAtMS: 9_100_000_000_000, CreatedMS: 5}))
+	must(t, e.st.AddScheduled(ctx, store.Scheduled{ID: "s1", Network: store.NetworkMessenger, ChatID: "c1", Body: "later text", SendAtMS: 9_100_000_000_000, CreatedMS: 5}))
 	must(t, e.st.AddScheduled(ctx, store.Scheduled{ID: "s2", Network: store.NetworkMessenger, ChatID: "c1", Body: "mid-send", SendAtMS: 9_200_000_000_000, CreatedMS: 6}))
 	claimed, err := e.st.ClaimScheduled(ctx, "s2")
 	must(t, err)
@@ -87,9 +87,11 @@ func compatSource(t *testing.T, e *env, mediaPath string) {
 	}
 }
 
+// "app" was taken again when the scheduled message lost its reply field: the source row had one
+// ("m1") and has none now. A piece written for a row with none is the same bytes as before (the field was omitempty).
 // goldenDigests are what the build that wrote testdata/oldcode recorded for compatSource.
 var goldenDigests = map[string]string{
-	"app":             "95a50c7df9b04b2143e7703a1b2621eb2a7fcfd136b145b3d757ebe7e2f00c6e",
+	"app":             "acdb99fa2ad1ad331f1b22cdb49d246f6e92243fb43b46c363e6ba5f7081aaf4",
 	"chat/c1/2025-12": "e1334d0b3bc625f5d7196728385cbfc6dc23ee9f1d9ab41747e550b1e8b14887",
 	"chat/c1/2026-01": "254245d2ab739890a3e32332abfbe8a5506e8c1aea8cf8f605d07343c1a73ddd",
 	"chat/c2/2025-12": "9a35433ca659c00e4454f3861547ca77093232ea3ea29d7b416a86f68d85cbb0",
@@ -215,7 +217,7 @@ func checkCompat(t *testing.T, st *store.Store) {
 	}
 	list, err := st.ScheduledMessages(ctx)
 	must(t, err)
-	if len(list) != 2 || list[0].ID != "s1" || list[0].ReplyTo != "m1" || list[1].State != store.StateUnknown {
+	if len(list) != 2 || list[0].ID != "s1" || list[1].State != store.StateUnknown {
 		t.Fatalf("scheduled %+v", list)
 	}
 }

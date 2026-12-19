@@ -67,7 +67,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Same person" />
+            android:text="@string/link" />
 
         <Button
             android:id="@+id/dismiss"
@@ -75,6 +75,6 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Not the same" />
+            android:text="@string/dismiss" />
     </LinearLayout>
 </LinearLayout>

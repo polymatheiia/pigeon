@@ -110,7 +110,7 @@ func TestExportAppHasChatsLinksAndOrganising(t *testing.T) {
 	require.NoError(t, s.SetPersonPicture(ctx, anna, ChatRef{Network: "telegram", ChatID: "tg9"}))
 	require.NoError(t, s.Pin(ctx, ChatRef{Network: NetworkMessenger, ChatID: "c1"}, true))
 	require.NoError(t, s.Snooze(ctx, ChatRef{Network: NetworkMessenger, ChatID: "c1"}, 77))
-	require.NoError(t, s.AddScheduled(ctx, Scheduled{ID: "s1", Network: NetworkMessenger, ChatID: "c1", Body: "b", ReplyTo: "m", SendAtMS: 5, CreatedMS: 4}))
+	require.NoError(t, s.AddScheduled(ctx, Scheduled{ID: "s1", Network: NetworkMessenger, ChatID: "c1", Body: "b", SendAtMS: 5, CreatedMS: 4}))
 
 	app, err := s.ExportApp(ctx)
 	require.NoError(t, err)
@@ -126,7 +126,6 @@ func TestExportAppHasChatsLinksAndOrganising(t *testing.T) {
 	require.Len(t, app.Snoozes, 2)
 	require.Equal(t, SnoozeRow{Network: NetworkMessenger, ChatID: "c1", UntilMS: 77}, app.Snoozes[0])
 	require.Len(t, app.Scheduled, 1)
-	require.Equal(t, "m", app.Scheduled[0].ReplyTo)
 }
 
 func TestExportAppOfAnEmptyStore(t *testing.T) {
@@ -152,9 +151,13 @@ var leftOutTables = map[string]string{
 	"um_version":      "schema bookkeeping",
 	"um_dismissed":    "suggestions turned down: cheap to turn down again",
 	"um_picture":      "a cache of pictures the network gives again",
+	"um_unlinked":     "the owner's unlinking, kept on this phone (owner decision 5: not in the backup)",
 	"um_backup_tomb":  "the backup's own notes",
 	"um_backup_state": "the backup's own notes",
 	"sqlite_sequence": "bookkeeping",
+	// The search index (FTS5) and its five shadow tables are made again from the messages.
+	"um_message_fts": "search index, made again from the messages", "um_message_fts_data": "search index", "um_message_fts_idx": "search index",
+	"um_message_fts_content": "search index", "um_message_fts_docsize": "search index", "um_message_fts_config": "search index",
 }
 
 func TestEveryTableIsCoveredOrLeftOutOnPurpose(t *testing.T) {

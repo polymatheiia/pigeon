@@ -186,6 +186,15 @@ func (e *Engine) fetchPicture(ctx context.Context, portal *bridgev2.Portal, chat
 		return "", err
 	}
 	if info == nil {
+		// A person the network already has a name for is not asked about: the picture it gave when it
+		// first met them is the one kept.
+		if mx := e.matrix(); mx != nil {
+			if data, found, err := mx.Avatar(ctx, ghost.ID); err != nil {
+				return "", err
+			} else if found {
+				return e.keepPicture(ctx, chatID, data)
+			}
+		}
 		return "", errNoInfo
 	}
 	if info.Avatar == nil || info.Avatar.Remove || info.Avatar.Get == nil {

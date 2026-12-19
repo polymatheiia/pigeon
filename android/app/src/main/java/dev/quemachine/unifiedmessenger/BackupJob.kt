@@ -23,6 +23,7 @@ private const val RUN_JOB = 71
 private const val CHECK_JOB = 72
 private const val CHANNEL = "backup"
 private const val STALE_NOTICE = 7001
+private const val CANCEL_GRACE_MS = 10_000L
 private const val DAY_MS = 24 * 60 * 60 * 1000L
 
 /** The backup as the rest of the app sees it: one run over every engine, and the notice when runs stop finishing. */
@@ -34,6 +35,9 @@ object Backup {
     var folderFactory: (Context, Uri) -> BackupFolder = defaultFolderFactory
 
     var clock: () -> Long = System::currentTimeMillis
+
+    /** How long a run waits for the engines before it tells them to stop. Tests shorten it. */
+    @Volatile var waitMS: Long = 30 * 60 * 1000L
 
     /** What the app itself adds to a backup: the look settings (not the background picture, which is a file). */
     val defaultExtras: (Context) -> Map<String, String> = { AppSettings(it).export() }
@@ -152,7 +156,12 @@ object Backup {
             note.set(result.getOrElse { describe(it) })
             done.countDown()
         }
-        done.await(30, TimeUnit.MINUTES)
+        if (!done.await(waitMS, TimeUnit.MILLISECONDS)) {
+            // The engine's call cannot be left going when nobody waits for it: it is told to end between two
+            // pieces, and given a moment to say so.
+            stop()
+            done.await(CANCEL_GRACE_MS, TimeUnit.MILLISECONDS)
+        }
         val finished = note.get()
         if (finished == null) settings.succeeded(clock()) else settings.failed(finished)
         finished

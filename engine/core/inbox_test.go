@@ -201,7 +201,15 @@ func TestARequestStoredBeforeTheUpgradeStaysARequest(t *testing.T) {
 	// Back to what version 1 left behind.
 	for _, query := range []string{
 		"ALTER TABLE um_chat DROP COLUMN folded_name",
+		"DROP TABLE um_message_fts",
+		"DROP TRIGGER um_message_fts_insert",
+		"DROP TRIGGER um_message_fts_update",
+		"DROP TRIGGER um_message_fts_delete",
+		"DROP TRIGGER um_media_fts_insert",
+		"DROP TRIGGER um_media_fts_update",
+		"DROP TRIGGER um_media_fts_delete",
 		"ALTER TABLE um_message DROP COLUMN folded",
+		"DROP TABLE um_unlinked",
 		"DROP TABLE um_folder_chat",
 		"DROP TABLE um_folder_person",
 		"DROP TABLE um_folder",

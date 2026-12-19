@@ -39,7 +39,7 @@ func extrasSource(t *testing.T) *env {
 
 	must(t, e.st.Pin(ctx, store.ChatRef{Network: store.NetworkMessenger, ChatID: "c1"}, true))
 	must(t, e.st.Snooze(ctx, store.ChatRef{Network: store.NetworkMessenger, ChatID: "c1"}, 9_000_000_000_000))
-	must(t, e.st.AddScheduled(ctx, store.Scheduled{ID: "s1", Network: store.NetworkMessenger, ChatID: "c1", Body: "later text", ReplyTo: "m1", SendAtMS: 9_100_000_000_000, CreatedMS: 5}))
+	must(t, e.st.AddScheduled(ctx, store.Scheduled{ID: "s1", Network: store.NetworkMessenger, ChatID: "c1", Body: "later text", SendAtMS: 9_100_000_000_000, CreatedMS: 5}))
 	must(t, e.st.AddScheduled(ctx, store.Scheduled{ID: "s2", Network: store.NetworkMessenger, ChatID: "c1", Body: "mid-send", SendAtMS: 9_200_000_000_000, CreatedMS: 6}))
 	claimed, err := e.st.ClaimScheduled(ctx, "s2")
 	must(t, err)
@@ -111,7 +111,7 @@ func TestExtrasRoundTrip(t *testing.T) {
 	}
 	list, err := g.st.ScheduledMessages(ctx)
 	must(t, err)
-	if len(list) != 2 || list[0].ID != "s1" || list[0].Body != "later text" || list[0].ReplyTo != "m1" || list[0].State != store.StateLate {
+	if len(list) != 2 || list[0].ID != "s1" || list[0].Body != "later text" || list[0].State != store.StateLate {
 		t.Fatalf("scheduled %+v", list)
 	}
 	if list[1].ID != "s2" || list[1].State != store.StateUnknown {

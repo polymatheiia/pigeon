@@ -74,7 +74,7 @@ func (r *runner) organising(app *appPiece, prior appPiece, rows store.AppRows, f
 	}
 	var scheduled []pscheduled
 	for _, m := range rows.Scheduled {
-		scheduled = append(scheduled, pscheduled{ID: m.ID, Network: m.Network, ChatID: m.ChatID, Body: m.Body, ReplyTo: m.ReplyTo,
+		scheduled = append(scheduled, pscheduled{ID: m.ID, Network: m.Network, ChatID: m.ChatID, Body: m.Body,
 			SendAtMS: m.SendAtMS, State: m.State, Detail: m.Detail, Notified: m.Notified, CreatedMS: m.CreatedMS})
 	}
 	var folders []pfolder

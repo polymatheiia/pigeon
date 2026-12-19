@@ -208,8 +208,32 @@ func TestAHugePictureIsNotKept(t *testing.T) {
 	require.Empty(t, path)
 }
 
-func TestAnswerOfNothingAboutAPersonIsNotRememberedAsNoPicture(t *testing.T) {
+// What the network gave while the person was first met is kept, so a person the network now answers nothing about
+// (it already has their name) still shows it.
+func TestAPictureGivenWhenThePersonWasMetShowsWhenTheNetworkNowSaysNothing(t *testing.T) {
 	e, net, chat := chatWithPicture(t, []byte("png-bytes"))
+	net.SilenceUserInfo("anna-id", true)
+	fetches := net.AvatarFetches()
+	path, err := e.ProfilePicture(ctx, chat.ID)
+	require.NoError(t, err)
+	require.NotEmpty(t, path)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, []byte("png-bytes"), data)
+	require.Equal(t, fetches, net.AvatarFetches(), "read from what was kept: the network was not asked for the file again")
+	_, err = e.db.Exec(ctx, "UPDATE um_picture SET fetched_ms = 1") // a week later the stored one still serves
+	require.NoError(t, err)
+	path, err = e.ProfilePicture(ctx, chat.ID)
+	require.NoError(t, err)
+	require.NotEmpty(t, path)
+}
+
+func TestAnswerOfNothingAboutAPersonIsNotRememberedAsNoPicture(t *testing.T) {
+	e, net, _ := loggedIn(t)
+	net.AddChat("anna", fakenet.ChatSpec{Direct: true, Peer: "anna-id"})
+	net.Deliver("anna", "m1", "anna-id", "hi")
+	chat := onlyChat(t, e)
+	net.SetAvatar("anna-id", []byte("png-bytes")) // given after the person was met: nothing was kept
 	net.SilenceUserInfo("anna-id", true)
 	path, err := e.ProfilePicture(ctx, chat.ID)
 	require.NoError(t, err)

@@ -10,7 +10,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:padding="@dimen/space_m"
-        android:text="Same person?"
+        android:text="@string/same_person"
         android:textAppearance="@style/TextAppearance.App.Heading"
         android:textStyle="bold" />
 
@@ -19,7 +19,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:padding="@dimen/space_m"
-        android:text="Nothing to suggest"
+        android:text="@string/empty"
         android:visibility="gone" />
 
     <ListView
