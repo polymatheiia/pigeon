@@ -101,6 +101,40 @@ class UiTest {
     }
 
     @Test
+    fun aDialogIsDismissedWhenItsScreenGoesAway() {
+        val scenario = launch<NewChatActivity>()
+        var dialog: AlertDialog? = null
+        scenario.onActivity { activity ->
+            dialog = AlertDialog.Builder(activity).setTitle("Open").setItems(arrayOf("a", "b"), null).showThemed()
+        }
+        eventually { assertTrue(dialog!!.isShowing) }
+        scenario.moveToState(androidx.lifecycle.Lifecycle.State.DESTROYED)
+        eventually { assertTrue("the dialog was left on a dead window", !dialog!!.isShowing) }
+    }
+
+    @Test
+    fun theRowsOfALongDialogListAreOnThePaletteAlsoWhenTheyAreMadeByScrolling() {
+        AppSettings(context).accent = teal
+        AppSettings(context).theme = ThemeChoice.DARK
+        val p = LookChoices.resolved(AppSettings(context), true)
+        launch<NewChatActivity>().use { screen ->
+            var dialog: AlertDialog? = null
+            screen.onActivity { activity ->
+                dialog = AlertDialog.Builder(activity).setTitle("Many").setItems(Array(80) { "item $it" }, null).showThemed()
+            }
+            eventually { assertTrue(dialog!!.listView.childCount > 0) }
+            screen.onActivity { dialog!!.listView.setSelection(79) }
+            eventually {
+                val list = dialog!!.listView
+                val last = (0 until list.childCount).map { list.getChildAt(it) }.filterIsInstance<TextView>().last()
+                assertEquals("item 79", last.text.toString())
+                for (i in 0 until list.childCount) assertEquals(p.onSurface, (list.getChildAt(i) as TextView).currentTextColor)
+            }
+            screen.onActivity { dialog?.dismiss() }
+        }
+    }
+
+    @Test
     fun textButtonsReadOnAnySurfaceAtTheExtremesOfAccent() {
         val accents = ACCENT_PRESETS.map { it.second } + listOf<Int>(0xFF808080.toInt(), 0xFFFFFF00.toInt(), 0xFF00FFFF.toInt(), 0xFFFF00FF.toInt(), 0xFF123456.toInt(), 0xFFEEEEAA.toInt(), 0xFF010203.toInt())
         var checked = 0

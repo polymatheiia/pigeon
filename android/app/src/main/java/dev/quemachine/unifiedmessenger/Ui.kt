@@ -158,6 +158,16 @@ internal object Ui {
         }
     }
 
+    /** The screen a context belongs to, through the wrappers a dialog builder puts around it. */
+    fun activityOf(context: Context): ThemedActivity? {
+        var c: Context? = context
+        while (c is android.content.ContextWrapper) {
+            if (c is ThemedActivity) return c
+            c = c.baseContext
+        }
+        return null
+    }
+
     fun withAlpha(colour: Int, alpha: Int) = (colour and 0xFFFFFF) or (alpha shl 24)
 
     /** Paints an open dialog on the palette: its surface, its text, its buttons. */
@@ -169,6 +179,16 @@ internal object Ui {
             cornerRadius = context.resources.getDimension(R.dimen.radius_l)
             setColor(p.surfaceContainerHigh)
         })
+        paintDialogViews(window.decorView, p)
+        // A list makes its rows as it scrolls, long after the first paint: each new row is painted when it is added.
+        dialog.listView?.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
+            override fun onChildViewAdded(parent: View, child: View) = paintDialogViews(child, p)
+            override fun onChildViewRemoved(parent: View, child: View) {}
+        })
+    }
+
+    private fun paintDialogViews(root: View, p: Palette) {
+        val context = root.context
         fun paint(view: View) {
             when {
                 view is Button -> {
@@ -187,7 +207,7 @@ internal object Ui {
             }
             if (view is ViewGroup) for (i in 0 until view.childCount) paint(view.getChildAt(i))
         }
-        paint(window.decorView)
+        paint(root)
     }
 }
 
@@ -208,6 +228,8 @@ internal fun AlertDialog.Builder.showThemed(): AlertDialog {
             }
         })
     }
+    // A dialog left open when its screen goes would sit on a dead window.
+    Ui.activityOf(context)?.track(dialog)
     dialog.show()
     return dialog
 }

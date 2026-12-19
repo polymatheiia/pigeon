@@ -30,6 +30,20 @@ open class ThemedActivity : Activity() {
         super.attachBaseContext(Look.wrap(base))
     }
 
+    private val dialogs = mutableListOf<android.app.Dialog>()
+
+    /** A dialog of this screen: dismissed when the screen is destroyed, so none is left on a dead window. */
+    fun track(dialog: android.app.Dialog) {
+        dialogs.removeAll { !it.isShowing }
+        dialogs.add(dialog)
+    }
+
+    override fun onDestroy() {
+        for (dialog in dialogs.toList()) runCatching { dialog.dismiss() }
+        dialogs.clear()
+        super.onDestroy()
+    }
+
     /** Whatever a layout or a screen puts up, its buttons are on the owner's accent. */
     override fun onContentChanged() {
         super.onContentChanged()

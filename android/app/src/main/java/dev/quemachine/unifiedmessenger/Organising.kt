@@ -73,8 +73,8 @@ object TimePick {
         DatePickerDialog(activity, { _, year, month, day ->
             TimePickerDialog(activity, { _, hour, minute ->
                 done(Calendar.getInstance().apply { set(year, month, day, hour, minute, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis)
-            }, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), true).show()
-        }, now.get(Calendar.YEAR), now.get(Calendar.MONTH), now.get(Calendar.DAY_OF_MONTH)).show()
+            }, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), true).also { (activity as? ThemedActivity)?.track(it) }.show()
+        }, now.get(Calendar.YEAR), now.get(Calendar.MONTH), now.get(Calendar.DAY_OF_MONTH)).also { (activity as? ThemedActivity)?.track(it) }.show()
     }
 }
 
