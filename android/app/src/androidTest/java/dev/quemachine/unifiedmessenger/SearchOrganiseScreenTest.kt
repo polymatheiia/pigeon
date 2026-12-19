@@ -189,7 +189,7 @@ class SearchOrganiseScreenTest {
         useFake(fake)
         launch<ChatListActivity>().use {
             shows("Bob Example")
-            onView(withId(R.id.filter_scheduled)).perform(click())
+            onView(withId(R.id.filter_scheduled)).perform(androidx.test.espresso.action.ViewActions.scrollTo(), click())
             shows("Scheduled messages")
             eventually { onView(withText(containsString("later text"))).check(matches(isDisplayed())) }
         }

@@ -203,7 +203,13 @@ class SettingsActivity : ThemedActivity() {
     private fun buildAccent(column: LinearLayout) {
         text(column, "One colour drives the rest. It is checked in the light and the dark theme; a colour that cannot be read in both is not used.", R.style.TextAppearance_App_Secondary)
         val presets = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val scroll = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(presets) }
+        val scroll = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            // The preset that is cut by the edge says there are more.
+            isHorizontalFadingEdgeEnabled = true
+            setFadingEdgeLength(px(R.dimen.space_xl))
+            addView(presets)
+        }
         for ((name, colour) in ACCENT_PRESETS) {
             button(presets, name, description = "Use $name as the accent colour") { tryAccent(colour, fromField = false) }
         }
