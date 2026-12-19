@@ -1,6 +1,7 @@
 package mobile
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -173,4 +174,30 @@ func TestSendRateErrorCarriesItsCodeAcrossTheBoundary(t *testing.T) {
 	}
 	require.Error(t, err)
 	require.Contains(t, err.Error(), ErrCodeSendRate)
+}
+
+// stopping calls the session's BackupCancel on its first Put, as the app does when WorkManager gives the work up.
+type stopping struct {
+	folder
+	s *Session
+}
+
+func (f stopping) Put(name, src string) error {
+	err := f.folder.Put(name, src)
+	f.s.BackupCancel()
+	return err
+}
+
+func TestBackupCancelStopsARunAndIsHarmlessWhenNothingRuns(t *testing.T) {
+	s, _, _, _ := loggedInWithChat(t)
+	s.BackupCancel() // nothing runs
+	dir := t.TempDir()
+	f := folder{backup.DirFolder{Dir: dir}}
+	key, err := s.BackupSetup(f, "a long passphrase")
+	require.NoError(t, err)
+
+	_, err = s.BackupRun(stopping{f, s}, key, "", "messenger")
+	require.ErrorIs(t, err, context.Canceled)
+	_, err = s.BackupRun(f, key, "", "messenger") // the next run is not cancelled
+	require.NoError(t, err)
 }

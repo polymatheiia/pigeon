@@ -26,6 +26,32 @@ const (
 	BackupNoBackup        = "folder has no backup"
 )
 
+// backupContext returns the context of a Run or a Restore, which BackupCancel ends, and what to call when
+// the call is over.
+func (s *Session) backupContext() (context.Context, func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	s.backupMu.Lock()
+	s.backupCancel = cancel
+	s.backupMu.Unlock()
+	return ctx, func() {
+		s.backupMu.Lock()
+		s.backupCancel = nil
+		s.backupMu.Unlock()
+		cancel()
+	}
+}
+
+// BackupCancel stops the BackupRun, BackupRestore or BackupRestoreWithKey that is running, between two
+// pieces: the app calls it when it is told to stop. It does nothing when none runs. The stopped call
+// returns an error that says the context was canceled, and the next run carries on from the same state.
+func (s *Session) BackupCancel() {
+	s.backupMu.Lock()
+	defer s.backupMu.Unlock()
+	if s.backupCancel != nil {
+		s.backupCancel()
+	}
+}
+
 // The passphrase crosses as a Go string, which cannot be wiped from memory; that is
 // accepted by design (the key it makes is what the app keeps).
 //
@@ -53,7 +79,8 @@ func (s *Session) BackupRun(folder BackupFolder, key []byte, extra, scope string
 			return "", errors.New("extra is not a JSON object of strings")
 		}
 	}
-	ctx := context.Background()
+	ctx, done := s.backupContext()
+	defer done()
 	err = s.engine.BackupExclusive(func() error {
 		if err := s.engine.BackupStore().EnableTombstones(ctx); err != nil {
 			return err
@@ -68,7 +95,8 @@ func (s *Session) BackupRun(folder BackupFolder, key []byte, extra, scope string
 // phone has. With chats already there it needs confirm. It touches no login and
 // sends nothing. The result is JSON with counts and the app's own data.
 func (s *Session) BackupRestore(folder BackupFolder, passphrase, scope string, confirm bool) (out string, err error) {
-	ctx := context.Background()
+	ctx, done := s.backupContext()
+	defer done()
 	err = s.engine.BackupExclusive(func() error {
 		if err := s.engine.BackupStore().EnableTombstones(ctx); err != nil {
 			return err
@@ -82,7 +110,8 @@ func (s *Session) BackupRestore(folder BackupFolder, passphrase, scope string, c
 // BackupRestoreWithKey is BackupRestore with the key BackupSetup returned in place of the passphrase: for an
 // account whose engine is made after the owner restored, so that its own scope is restored then.
 func (s *Session) BackupRestoreWithKey(folder BackupFolder, key []byte, scope string, confirm bool) (out string, err error) {
-	ctx := context.Background()
+	ctx, done := s.backupContext()
+	defer done()
 	err = s.engine.BackupExclusive(func() error {
 		if err := s.engine.BackupStore().EnableTombstones(ctx); err != nil {
 			return err
