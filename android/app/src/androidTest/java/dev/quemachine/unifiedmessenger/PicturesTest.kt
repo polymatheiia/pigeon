@@ -70,6 +70,20 @@ class PicturesTest {
             Pictures.show(context, ImageView(context), ChatKey("fake", "f2"))
             engineIdle()
             assertEquals(listOf("f1", "f1", "f2"), other.pictureAsks.toList())
+
+            // The engine still connecting or halted gives its own error as it is: not a verdict on the picture either.
+            for (raw in listOf("still connecting", "stopped after an account warning")) {
+                other.pictureAsks.clear()
+                Pictures.reset()
+                other.pictureError = raw
+                Pictures.show(context, ImageView(context), ChatKey("fake", "f1"))
+                eventually { assertEquals(listOf("f1"), other.pictureAsks.toList()) }
+                engineIdle()
+                other.pictureError = null
+                Pictures.show(context, ImageView(context), ChatKey("fake", "f1"))
+                eventually { assertEquals(listOf("f1", "f1"), other.pictureAsks.toList()) }
+                engineIdle()
+            }
         } finally {
             Pictures.unlisten("owner")
         }

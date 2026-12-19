@@ -52,7 +52,9 @@ internal object Pictures {
             if (path.isEmpty() || !File(path).exists()) null else decode(path)
         }) { result ->
             // The engine's limiter only asks for a wait: it is not a failure, so the next time the row is shown it asks again.
-            if (EngineFault.of(result.exceptionOrNull()) == EngineFault.PICTURE_RATE) asked.remove(key)
+            // The same when the engine is still connecting or halted: it gives those errors as they are, and a halt may be lifted.
+            val error = result.exceptionOrNull()
+            if (EngineFault.of(error) == EngineFault.PICTURE_RATE || EngineFault.notReady(error)) asked.remove(key)
             val decoded = result.getOrNull() ?: return@call
             bitmaps.put(key, decoded)
             listeners.values.toList().forEach { it() }

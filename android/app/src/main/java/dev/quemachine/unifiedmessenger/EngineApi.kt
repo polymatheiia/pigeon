@@ -273,6 +273,7 @@ class RealEngine(private val session: Session) : EngineApi {
     override fun backupSetup(folder: BackupFolder, passphrase: String): ByteArray = session.backupSetup(folder, passphrase)
     override fun backupRun(folder: BackupFolder, key: ByteArray, extra: String, scope: String): String =
         session.backupRun(folder, key, extra, scope)
+    override fun backupCancel() = session.backupCancel()
     override fun backupRestore(folder: BackupFolder, passphrase: String, scope: String, confirm: Boolean): String =
         session.backupRestore(folder, passphrase, scope, confirm)
     override fun backupRestoreWithKey(folder: BackupFolder, key: ByteArray, scope: String, confirm: Boolean): String =
@@ -328,6 +329,12 @@ enum class EngineFault(val code: String) {
     ;
 
     companion object {
+        /** The engine could not ask the network now (still connecting, or stopped after an account warning): a wait, not a verdict. */
+        fun notReady(error: Throwable?): Boolean {
+            val text = error?.message ?: return false
+            return "still connecting" in text || "stopped after an account warning" in text
+        }
+
         fun of(error: Throwable?): EngineFault? {
             val text = error?.message ?: return null
             return entries.firstOrNull { it.code in text }
