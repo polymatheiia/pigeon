@@ -96,7 +96,7 @@ class ChatListActivity : Screen<ChatListState>() {
         // A login that was killed midway must not leave its cookies behind.
         if (Engine.pendingStep == null && Engine.pendingStepFor("instagram") == null) LoginWeb.wipe(null)
 
-        chats = PersonRowAdapter(this)
+        chats = PersonRowAdapter(this).also { it.more = ::organise }
         Pictures.listen(this) { chats.notifyDataSetChanged() }
         findViewById<ListView>(R.id.chats).apply {
             emptyView = this@ChatListActivity.findViewById(R.id.empty)

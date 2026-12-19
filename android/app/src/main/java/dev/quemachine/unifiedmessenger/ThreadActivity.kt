@@ -212,23 +212,27 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
                 if (!isDestroyed) refresh()
             }
         }
-        // A long press on Send picks the time: the message goes to this chat, on this network, then.
-        findViewById<Button>(R.id.send).setOnLongClickListener {
-            val text = input.text.toString()
-            if (text.isBlank() || !canSend || !scheduling) return@setOnLongClickListener true
-            TimePick.pick(this, "Send at") { at ->
-                // Cleared at once, so that a second tap cannot schedule it twice.
-                if (input.text.toString() != text) return@pick
-                input.text.clear()
-                showError(null)
-                val to = target ?: key
-                Engine.call(this, { api -> sendSource(api, to).scheduler().schedule(to.id, text, at) }) { result ->
-                    result.fold({
-                        android.widget.Toast.makeText(this, "Scheduled", android.widget.Toast.LENGTH_SHORT).show()
-                    }, { Drafts.failed(slot, Drafts.Draft(text, null, null, it)) })
-                }
+        // A long press on Send is not seen by a screen reader: it is named as an action of the button.
+        Ui.longPressAction(findViewById<Button>(R.id.send), "Send at a chosen time") { scheduleFromSend() }
+        findViewById<Button>(R.id.send).setOnLongClickListener { scheduleFromSend(); true }
+    }
+
+    /** A long press on Send picks the time: the message goes to this chat, on this network, then. */
+    private fun scheduleFromSend() {
+        val input = findViewById<EditText>(R.id.text)
+        val text = input.text.toString()
+        if (text.isBlank() || !canSend || !scheduling) return
+        TimePick.pick(this, "Send at") { at ->
+            // Cleared at once, so that a second tap cannot schedule it twice.
+            if (input.text.toString() != text) return@pick
+            input.text.clear()
+            showError(null)
+            val to = target ?: key
+            Engine.call(this, { api -> sendSource(api, to).scheduler().schedule(to.id, text, at) }) { result ->
+                result.fold({
+                    android.widget.Toast.makeText(this, "Scheduled", android.widget.Toast.LENGTH_SHORT).show()
+                }, { Drafts.failed(slot, Drafts.Draft(text, null, null, it)) })
             }
-            true
         }
     }
 
@@ -1193,6 +1197,7 @@ private class MessageAdapter(
             visibility = if (message.chat != null) View.VISIBLE else View.GONE
         }
         view.setOnLongClickListener { menu(message); true }
+        Ui.longPressAction(view, "React, reply, copy and more") { menu(message) }
         view.findViewById<TextView>(R.id.quote).apply {
             val quote = message.replyTo.takeIf { !message.unsent }
             visibility = if (quote != null) View.VISIBLE else View.GONE

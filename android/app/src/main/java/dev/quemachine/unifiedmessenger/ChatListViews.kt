@@ -142,6 +142,9 @@ internal class MarksDrawable(private val context: Context, private val marks: Li
 internal class PersonRowAdapter(private val context: Context) : BaseAdapter() {
     var labels = emptyMap<String, String>()
     var look: ListLook = ListLook.of(context)
+
+    /** What a long press on a row does; it is also an action a screen reader can pick by name. */
+    var more: (PersonRow) -> Unit = {}
     private var items = emptyList<ListItem>()
 
     fun show(list: List<ListItem>) {
@@ -183,6 +186,7 @@ internal class PersonRowAdapter(private val context: Context) : BaseAdapter() {
             ChatRows.networkText(row, labels), ChatRows.marks(row, labels, look.palette, look.networkColours), ChatRows.badges(row),
         )
         Pictures.show(context, view.findViewById(R.id.picture), row.picture)
+        Ui.longPressAction(view, "Pin, snooze, folders and more") { more(row) }
         return view
     }
 }

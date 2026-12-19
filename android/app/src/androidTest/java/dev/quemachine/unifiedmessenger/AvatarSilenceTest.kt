@@ -20,3 +20,39 @@ class AvatarSilenceTest {
         }
     }
 }
+
+/** A long press is told to a screen reader by name: it is an action of the row (and of Send) it can pick. */
+class LongPressNamedTest {
+    @get:org.junit.Rule val permission = notifications()
+
+    private val fake = FakeEngineApi().apply {
+        addChat("c1", "Bob Example")
+        add("c1", "m1", "hello there", 1000)
+    }
+
+    @org.junit.Before fun start() { useFake(fake) }
+    @org.junit.After fun stop() { Engine.reset() }
+
+    private fun labels(view: View) = view.createAccessibilityNodeInfo().actionList.map { it.label?.toString() }
+
+    @Test
+    fun aChatRowAMessageAndSendNameWhatALongPressDoes() {
+        androidx.test.core.app.ActivityScenario.launch(ChatListActivity::class.java).use { screen ->
+            shows("Bob Example")
+            var row: View? = null
+            screen.onActivity { row = it.findViewById<android.widget.ListView>(R.id.chats).getChildAt(0) }
+            org.junit.Assert.assertTrue(labels(row!!).toString(), "Pin, snooze, folders and more" in labels(row!!))
+        }
+        androidx.test.core.app.ActivityScenario.launch<ThreadActivity>(ThreadActivity.intent(context, ChatKey("messenger", "c1"), "Bob Example")).use { screen ->
+            shows("hello there")
+            var message: View? = null
+            var send: View? = null
+            screen.onActivity {
+                message = it.findViewById<android.widget.ListView>(R.id.messages).getChildAt(0)
+                send = it.findViewById(R.id.send)
+            }
+            org.junit.Assert.assertTrue(labels(message!!).toString(), "React, reply, copy and more" in labels(message!!))
+            org.junit.Assert.assertTrue(labels(send!!).toString(), "Send at a chosen time" in labels(send!!))
+        }
+    }
+}
