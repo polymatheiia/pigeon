@@ -120,6 +120,69 @@ class FolderEditorTest {
     }
 
     @Test
+    fun aFolderCountsPeopleNotChats() {
+        fake.addChat("c2", "Dan Example")
+        val one = fake.createFolder("One", "", FolderRules())
+        fake.addChatToFolder(one, "messenger", "c1")
+        val two = fake.createFolder("Two", "", FolderRules())
+        fake.addChatToFolder(two, "messenger", "c1")
+        fake.addChatToFolder(two, "messenger", "c2")
+        fake.createFolder("None", "", FolderRules())
+        editor().use {
+            shows("1 person")
+            shows("2 people")
+            shows("Nobody in it")
+        }
+    }
+
+    @Test
+    fun theFolderDialogForAChatIsTitledForWhatItDoes() {
+        fake.createFolder("Work", "", FolderRules())
+        launch<ChatListActivity>().use {
+            shows("Bob Example")
+            onView(withText("Bob Example")).perform(androidx.test.espresso.action.ViewActions.longClick())
+            onView(withText("Add to folder")).perform(click())
+            shows("Folders for Bob Example")
+        }
+    }
+
+    @Test
+    fun aNewFolderCanTakeRulesThatPutPeopleInByThemselves() {
+        editor().use {
+            onView(withId(R.id.folder_new)).perform(click())
+            onView(withId(R.id.folder_name)).perform(replaceText("Urgent"))
+            shows("Put people in automatically")
+            for (id in listOf(R.id.folder_rule_groups, R.id.folder_rule_unread, R.id.folder_rule_muted)) {
+                onView(withId(id)).perform(androidx.test.espresso.action.ViewActions.scrollTo(), click())
+            }
+            onView(withText("Messenger")).perform(androidx.test.espresso.action.ViewActions.scrollTo(), click())
+            onView(withText("Save")).perform(click())
+            eventually { assertEquals(listOf("Urgent"), order()) }
+            assertEquals(
+                FolderRules(networks = listOf("messenger"), groupsOnly = true, unreadOnly = true, requests = false, excludeMuted = true),
+                parseFolders(fake.folders()).single().rules,
+            )
+        }
+    }
+
+    @Test
+    fun editingAFolderShowsItsRulesAndSavesTheChangedOnesBack() {
+        val id = fake.createFolder("Work", "", FolderRules(networks = listOf("messenger"), requests = true))
+        editor().use {
+            shows("Work")
+            onView(withContentDescription("Edit Work")).perform(click())
+            onView(withId(R.id.folder_rule_requests)).perform(androidx.test.espresso.action.ViewActions.scrollTo())
+                .check(matches(androidx.test.espresso.matcher.ViewMatchers.isChecked()))
+            onView(withId(R.id.folder_rule_groups)).perform(androidx.test.espresso.action.ViewActions.scrollTo())
+                .check(matches(androidx.test.espresso.matcher.ViewMatchers.isNotChecked()))
+            onView(withId(R.id.folder_rule_requests)).perform(click())
+            onView(withId(R.id.folder_rule_unread)).perform(androidx.test.espresso.action.ViewActions.scrollTo(), click())
+            onView(withText("Save")).perform(click())
+            eventually { assertEquals(FolderRules(networks = listOf("messenger"), unreadOnly = true), parseFolders(fake.folders()).single { it.id == id }.rules) }
+        }
+    }
+
+    @Test
     fun theEngineRefusingANameIsSaidInTheFormToo() {
         editor().use {
             onView(withId(R.id.folder_new)).perform(click())
