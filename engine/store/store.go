@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"slices"
+	"sync/atomic"
 
 	"go.mau.fi/util/dbutil"
 )
@@ -86,8 +87,14 @@ var upgradeFiles embed.FS
 var upgrades = dbutil.BuildUpgradeTable().WithFS(upgradeFiles).Finish()
 
 type Store struct {
-	db *dbutil.Database
+	db        *dbutil.Database
+	overLimit atomic.Int64 // bytes the media cache was over its limit after the last EvictMedia
 }
+
+// CacheOverLimit is how far over its limit the media cache stayed after the last
+// EvictMedia: what is left cannot be evicted (files of unsent or failed messages,
+// and files with no network reference, which hold the only copy).
+func (s *Store) CacheOverLimit() int64 { return s.overLimit.Load() }
 
 // Open creates or upgrades the um_ tables. They have their own version table
 // because bridgev2 replaces the upgrade table on the shared handle.
@@ -215,6 +222,20 @@ func (s *Store) NewestIncomingID(ctx context.Context, chatID string) (id string,
 		return "", nil
 	}
 	return id, err
+}
+
+// UnseenFloorMS is the time of the oldest incoming message that the owner can
+// not have seen yet in an unread chat: the oldest one that came after the
+// newest message of the owner's own, leaving out the message skipID. ok is false
+// when there is none.
+func (s *Store) UnseenFloorMS(ctx context.Context, chatID, skipID string) (ms int64, ok bool, err error) {
+	var floor sql.NullInt64
+	err = s.db.QueryRow(ctx, `
+		SELECT MIN(timestamp_ms) FROM um_message
+		WHERE chat_id = $1 AND NOT from_me AND timestamp_ms > COALESCE(
+			(SELECT MAX(timestamp_ms) FROM um_message WHERE chat_id = $1 AND from_me AND id <> $2), 0)`,
+		chatID, skipID).Scan(&floor)
+	return floor.Int64, floor.Valid, err
 }
 
 // MarkReadUpTo clears unread only if no incoming message is newer than
@@ -645,6 +666,7 @@ func (s *Store) EvictMedia(ctx context.Context, limit int64) (paths []string, er
 		for _, f := range files {
 			total += f.size
 		}
+		defer func() { s.overLimit.Store(max(total-limit, 0)) }()
 		for _, f := range files {
 			if total <= limit {
 				break

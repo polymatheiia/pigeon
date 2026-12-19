@@ -45,8 +45,7 @@ func TestExportMessagesInOrderWithMediaReactionsAndMarks(t *testing.T) {
 	insert(t, s, Message{ID: "p", ChatID: "c1", TimestampMS: 3, Media: &Media{Kind: "photo", Name: "P.jpg", MIME: "image/jpeg",
 		Size: 9, Path: "/m/p", MediaInfo: MediaInfo{Width: 4, Height: 3, DurationMS: 7}}})
 	require.NoError(t, s.SetReplyTo(ctx, "a", "p"))
-	require.NoError(t, s.EditMessage(ctx, "z", "edited"))
-	require.NoError(t, s.MarkEdited(ctx, "z"))
+	require.NoError(t, s.EditMessageMarked(ctx, "z", "edited"))
 	_, err := s.SetReaction(ctx, Reaction{EventID: "r2", MessageID: "p", SenderID: "me", SenderName: "Me", Emoji: "x", FromMe: true, TimestampMS: 9})
 	require.NoError(t, err)
 	_, err = s.SetReaction(ctx, Reaction{EventID: "r1", MessageID: "p", SenderID: "u", SenderName: "U", Emoji: "y", TimestampMS: 9})

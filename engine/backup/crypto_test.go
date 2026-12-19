@@ -120,6 +120,8 @@ func TestHeaderWithHostileCostSettingsIsRefusedBeforeAnyKeyWork(t *testing.T) {
 		"1 GiB of memory": func(h *Header) { h.MemoryKiB = 1 << 20 },
 		"time 100":        func(h *Header) { h.Time = 100 },
 		"200 lanes":       func(h *Header) { h.Lanes = 200 },
+		"time 0":          func(h *Header) { h.Time = 0 },
+		"a short salt":    func(h *Header) { h.Salt = h.Salt[:4] },
 	} {
 		bad := h
 		change(&bad)

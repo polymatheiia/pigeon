@@ -7,6 +7,7 @@ import (
 	stdlog "log"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/rs/zerolog"
@@ -19,24 +20,49 @@ import (
 // here when found; "message" is not one, it is the field of every line's own words.
 var payloadFields = []string{"response", "data", "step_data", "block_data", "body", "response_body", "text", "content", "msg", "caption", "preview", "snippet"}
 
-// dropPayloads returns the line without those fields. A line that cannot be
-// read is dropped whole.
+// maxErrorLen is the longest error text a line keeps: library errors sometimes
+// echo the payload they could not read.
+const maxErrorLen = 300
+
+// dropPayloads returns the line without those fields, at any depth, and with a
+// long error cut short. A line that cannot be read is dropped whole.
 func dropPayloads(p []byte) []byte {
-	if !slices.ContainsFunc(payloadFields, func(name string) bool { return bytes.Contains(p, []byte(`"`+name+`":`)) }) {
+	hasPayload := slices.ContainsFunc(payloadFields, func(name string) bool { return bytes.Contains(p, []byte(`"`+name+`":`)) })
+	if !hasPayload && !(len(p) > maxErrorLen && bytes.Contains(p, []byte(`"error":`))) {
 		return p
 	}
-	var line map[string]json.RawMessage
-	if json.Unmarshal(p, &line) != nil {
+	dec := json.NewDecoder(bytes.NewReader(p))
+	dec.UseNumber()
+	var line map[string]any
+	if dec.Decode(&line) != nil {
 		return nil
 	}
-	for _, name := range payloadFields {
-		delete(line, name)
+	scrub(line)
+	if msg, ok := line["error"].(string); ok && len(msg) > maxErrorLen {
+		line["error"] = strings.ToValidUTF8(msg[:maxErrorLen], "") + "..."
 	}
 	out, err := json.Marshal(line)
 	if err != nil {
 		return nil
 	}
 	return append(out, '\n')
+}
+
+// scrub removes the payload fields from a decoded value, however deep.
+func scrub(v any) {
+	switch v := v.(type) {
+	case map[string]any:
+		for _, name := range payloadFields {
+			delete(v, name)
+		}
+		for _, inner := range v {
+			scrub(inner)
+		}
+	case []any:
+		for _, inner := range v {
+			scrub(inner)
+		}
+	}
 }
 
 // logFile drops what is written after Close. lumberjack would reopen the file,

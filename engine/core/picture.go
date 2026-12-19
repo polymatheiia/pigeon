@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"maunium.net/go/mautrix/bridgev2"
 )
 
 const (
@@ -54,6 +56,12 @@ func (e *Engine) ProfilePicture(ctx context.Context, chatID string) (string, err
 	if path, ok, err := e.cachedPicture(ctx, chatID); err != nil || ok {
 		return path, err
 	}
+	// A stopped or still connecting engine, or a chat that is gone, is no failure of the picture: it takes no
+	// token and is not remembered.
+	portal, err := e.portal(ctx, chatID)
+	if err != nil {
+		return "", err
+	}
 	if e.pictures.recentlyFailed(chatID, e.now()) {
 		return "", ErrPictureFailed
 	}
@@ -61,7 +69,7 @@ func (e *Engine) ProfilePicture(ctx context.Context, chatID string) (string, err
 		// Not remembered as a failure: the app asks again when the picture is on screen again.
 		return "", fmt.Errorf("%w: %w", ErrPictureFailed, ErrPictureRate)
 	}
-	path, err := e.fetchPicture(ctx, chatID)
+	path, err := e.fetchPicture(ctx, portal, chatID)
 	if errors.Is(err, errNoInfo) {
 		// Not remembered as "no picture": the network only did not say, and is asked again after the short wait.
 		e.pictures.fail(chatID, e.now())
@@ -160,11 +168,7 @@ func (e *Engine) cachedPicture(ctx context.Context, chatID string) (path string,
 	return pic.Path, true, e.st.TouchPicture(ctx, chatID, e.now().UnixMilli())
 }
 
-func (e *Engine) fetchPicture(ctx context.Context, chatID string) (string, error) {
-	portal, err := e.portal(ctx, chatID)
-	if err != nil {
-		return "", err
-	}
+func (e *Engine) fetchPicture(ctx context.Context, portal *bridgev2.Portal, chatID string) (string, error) {
 	// A group has no one person to show.
 	if portal.OtherUserID == "" {
 		return "", nil
@@ -202,26 +206,22 @@ func (e *Engine) keepPicture(ctx context.Context, chatID string, data []byte) (s
 	sum := sha256.Sum256([]byte(chatID))
 	dir := filepath.Join(e.cfg.DataDir, mediaDir, pictureDir)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", fmt.Errorf("keep the picture: %w", errors.Unwrap(err))
+		return "", fmt.Errorf("keep the picture: %w", withoutPath(err))
 	}
 	path := filepath.Join(dir, hex.EncodeToString(sum[:]))
 	e.mediaFiles.Lock()
 	defer e.mediaFiles.Unlock()
 	if err := os.WriteFile(path+tempSuffix, data, 0o600); err != nil {
-		return "", fmt.Errorf("keep the picture: %w", errors.Unwrap(err))
+		return "", fmt.Errorf("keep the picture: %w", withoutPath(err))
 	}
 	if err := os.Rename(path+tempSuffix, path); err != nil {
-		return "", fmt.Errorf("keep the picture: %w", errors.Unwrap(err))
+		return "", fmt.Errorf("keep the picture: %w", withoutPath(err))
 	}
 	if err := e.st.SetPicture(ctx, chatID, path, int64(len(data)), e.now().UnixMilli()); err != nil {
 		e.removeFiles([]string{path})
 		return "", err
 	}
-	evicted, err := e.st.EvictMedia(ctx, e.mediaLimit)
-	if err != nil {
-		e.log.Err(err).Msg("Failed to trim the media cache")
-	}
-	e.removeFiles(evicted)
+	evicted := e.evictMedia(ctx)
 	for _, gone := range evicted {
 		if gone == path {
 			return "", nil

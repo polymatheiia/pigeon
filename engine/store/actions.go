@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"unicode/utf8"
 
@@ -110,10 +111,18 @@ func (s *Store) SetReplyTo(ctx context.Context, messageID, targetID string) erro
 	return err
 }
 
-// MarkEdited makes the message show as edited.
-func (s *Store) MarkEdited(ctx context.Context, messageID string) error {
-	_, err := s.db.Exec(ctx, "UPDATE um_message SET edited = true WHERE id = $1 AND NOT unsent", messageID)
-	return err
+// UpsertReply stores a message together with the message it answers: both or
+// neither.
+func (s *Store) UpsertReply(ctx context.Context, m Message, targetID string) error {
+	return s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
+		if _, err := s.UpsertMessage(ctx, m); err != nil {
+			return fmt.Errorf("store message: %w", err)
+		}
+		if err := s.SetReplyTo(ctx, m.ID, targetID); err != nil {
+			return fmt.Errorf("store reply: %w", err)
+		}
+		return nil
+	})
 }
 
 // MarkUnsent erases a message's text, file and reactions and keeps the line

@@ -358,3 +358,20 @@ func TestARecordedConnectCountsWhenTheWindowWasFull(t *testing.T) {
 	require.False(t, retry.IsZero(), "the recorded connect still takes a place")
 	require.WithinDuration(t, t0.Add(90*time.Minute), retry, time.Second)
 }
+
+// A record is replaced whole: a write that fails on the way leaves the old one, never an empty file.
+func TestWriteDurablyReplacesWholeOrNotAtAll(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, writeDurably(dir, "rec", []byte("old")))
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "rec"+recordTemp), 0o700)) // the temporary file cannot be made
+	require.Error(t, writeDurably(dir, "rec", []byte("new")))
+	got, err := os.ReadFile(filepath.Join(dir, "rec"))
+	require.NoError(t, err)
+	require.Equal(t, "old", string(got))
+	require.NoError(t, os.Remove(filepath.Join(dir, "rec"+recordTemp)))
+	require.NoError(t, writeDurably(dir, "rec", []byte("new")))
+	got, err = os.ReadFile(filepath.Join(dir, "rec"))
+	require.NoError(t, err)
+	require.Equal(t, "new", string(got))
+	require.NoFileExists(t, filepath.Join(dir, "rec"+recordTemp))
+}

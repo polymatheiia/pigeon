@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"slices"
 	"sync/atomic"
-	"time"
 
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/bridgev2"
@@ -136,7 +135,7 @@ func (e *Engine) CancelMedia(messageID string) {
 func (e *Engine) TouchMedia(ctx context.Context, messageIDs []string) error {
 	e.mediaFiles.Lock()
 	defer e.mediaFiles.Unlock()
-	return e.st.TouchMedia(ctx, messageIDs, time.Now().UnixMilli())
+	return e.st.TouchMedia(ctx, messageIDs, e.now().UnixMilli())
 }
 
 // cachedMedia returns the message's file record. Its Path is set only if the
@@ -158,9 +157,9 @@ func (e *Engine) cachedMedia(ctx context.Context, messageID string) (store.Media
 	case errors.Is(err, fs.ErrNotExist):
 		media.Path = "" // forgotten below
 	case err != nil:
-		return store.Media{}, fmt.Errorf("find the cached file: %w", errors.Unwrap(err))
+		return store.Media{}, fmt.Errorf("find the cached file: %w", withoutPath(err))
 	default:
-		size, usedMS = info.Size(), time.Now().UnixMilli()
+		size, usedMS = info.Size(), e.now().UnixMilli()
 	}
 	found, err = e.st.SetMediaPath(ctx, messageID, media.Path, size, usedMS)
 	if err != nil {
@@ -346,7 +345,7 @@ func (e *Engine) keepFile(ctx context.Context, messageID, temp string, size int6
 	if err := os.Rename(temp, path); err != nil {
 		return "", fmt.Errorf("keep the file: %w", err)
 	}
-	found, err := e.st.SetMediaPath(ctx, messageID, path, size, time.Now().UnixMilli())
+	found, err := e.st.SetMediaPath(ctx, messageID, path, size, e.now().UnixMilli())
 	if err != nil {
 		e.removeFiles([]string{path})
 		return "", fmt.Errorf("record the file: %w", err)
@@ -355,15 +354,28 @@ func (e *Engine) keepFile(ctx context.Context, messageID, temp string, size int6
 		e.removeFiles([]string{path})
 		return "", ErrMediaGone
 	}
+	evicted := e.evictMedia(ctx)
+	if slices.Contains(evicted, path) {
+		return "", errors.New("no room for the file")
+	}
+	return path, nil
+}
+
+// evictMedia trims the media cache to its limit and removes the files it let go.
+// It says once when the cache stays over the limit because what is left cannot
+// be evicted, and again after it was back under.
+func (e *Engine) evictMedia(ctx context.Context) []string {
 	evicted, err := e.st.EvictMedia(ctx, e.mediaLimit)
 	if err != nil {
 		e.log.Err(err).Msg("Failed to trim the media cache")
 	}
 	e.removeFiles(evicted)
-	if slices.Contains(evicted, path) {
-		return "", errors.New("no room for the file")
+	if over := e.st.CacheOverLimit(); over > 0 && e.overLogged.CompareAndSwap(false, true) {
+		e.log.Warn().Int64("over_bytes", over).Msg("The media cache is over its limit and holds nothing that can be evicted")
+	} else if over == 0 {
+		e.overLogged.Store(false)
 	}
-	return path, nil
+	return evicted
 }
 
 func (e *Engine) removeFiles(paths []string) {

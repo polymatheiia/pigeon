@@ -50,13 +50,15 @@ func (e *Engine) SendFile(ctx context.Context, chatID, sourcePath, kind, mime, n
 	if err != nil {
 		return "", err
 	}
-	if err = e.takeSend(); err != nil {
+	give, err := e.takeSend()
+	if err != nil {
 		return "", err
 	}
 	messageID := newMessageID()
 	path := e.mediaPath(messageID)
 	size, err := copyFile(sourcePath, path, limit)
 	if err != nil {
+		give()
 		return "", err
 	}
 	name = sentName(name, kind, mime)
@@ -67,6 +69,7 @@ func (e *Engine) SendFile(ctx context.Context, chatID, sourcePath, kind, mime, n
 		err = e.send(ctx, portal, m)
 	}
 	if err != nil {
+		give()
 		e.removeFiles([]string{path})
 		return "", err
 	}
@@ -148,7 +151,7 @@ func copyFile(source, path string, limit int64) (int64, error) {
 	info, err := os.Stat(source)
 	switch {
 	case err != nil:
-		return 0, fmt.Errorf("read the file: %w", errors.Unwrap(err))
+		return 0, fmt.Errorf("read the file: %w", withoutPath(err))
 	case !info.Mode().IsRegular():
 		return 0, errors.New("not a file")
 	case info.Size() > limit:
@@ -156,7 +159,7 @@ func copyFile(source, path string, limit int64) (int64, error) {
 	}
 	in, err := os.Open(source)
 	if err != nil {
-		return 0, fmt.Errorf("read the file: %w", errors.Unwrap(err))
+		return 0, fmt.Errorf("read the file: %w", withoutPath(err))
 	}
 	defer in.Close()
 	dir := filepath.Dir(path)

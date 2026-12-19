@@ -43,6 +43,9 @@ type Session struct {
 	fetch func(ctx context.Context, messageID string, progress func(done, total int64)) (string, error)
 	// now is the clock of the progress pacing, where tests put another.
 	now func() time.Time
+	// backupCancel stops the backup call that runs, if one does.
+	backupMu     sync.Mutex
+	backupCancel context.CancelFunc
 }
 
 // progressEvery is the least time between two progress events of a download.

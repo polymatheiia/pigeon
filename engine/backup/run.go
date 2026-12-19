@@ -404,6 +404,10 @@ func (r *runner) run(ctx context.Context, extra map[string]string) (res Result, 
 	mediaPath := map[string]string{}
 
 	for _, l := range pieces {
+		// A stop from the app ends the run between two pieces, whatever the piece needs from the store.
+		if err = ctx.Err(); err != nil {
+			return res, err
+		}
 		chat, month := splitMonth(l)
 		var dbPart []dbMsg
 		if cm, ok := inStore[l]; ok {

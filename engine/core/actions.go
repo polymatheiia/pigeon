@@ -138,6 +138,9 @@ func (e *Engine) act(ctx context.Context, portal *bridgev2.Portal, evt *event.Ev
 	if err != nil || br != portal.Bridge {
 		return errors.New("not connected")
 	}
+	if _, err = e.takeIn(&e.actions, actionsPerMinute); err != nil {
+		return err
+	}
 	wait := e.matrix().Expect(string(evt.ID))
 	portal.Bridge.QueueMatrixEvent(ctx, evt)
 	ctx, cancel := context.WithTimeout(ctx, actionWait)
@@ -217,16 +220,15 @@ func (e *Engine) Reply(ctx context.Context, messageID, text string) (string, err
 	if err = e.checkLength(ctx, t.portal, text); err != nil {
 		return "", err
 	}
-	if err = e.takeSend(); err != nil {
+	give, err := e.takeSend()
+	if err != nil {
 		return "", err
 	}
 	m := outgoing(newMessageID(), t.msg.ChatID, text)
 	m.ReplyTo = &store.Quote{MessageID: messageID}
-	if _, err = e.st.UpsertMessage(ctx, m); err != nil {
-		return "", fmt.Errorf("store message: %w", err)
-	}
-	if err = e.st.SetReplyTo(ctx, m.ID, messageID); err != nil {
-		return "", fmt.Errorf("store reply: %w", err)
+	if err = e.st.UpsertReply(ctx, m, messageID); err != nil {
+		give()
+		return "", err
 	}
 	e.queue(ctx, t.portal, m)
 	return m.ID, nil
