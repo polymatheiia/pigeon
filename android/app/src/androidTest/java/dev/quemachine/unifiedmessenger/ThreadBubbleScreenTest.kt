@@ -133,7 +133,9 @@ class ThreadBubbleScreenTest {
             assertTrue(day.text.toString() in listOf("Today", "Yesterday"))
             assertEquals(View.GONE, screen.rowOf("second from bob").findViewById<View>(R.id.day_separator).visibility)
             val time = first.findViewById<TextView>(R.id.time)
-            assertTrue(time.text.matches(Regex("\\d\\d:\\d\\d")))
+            // As the phone writes the clock: two digits on 24 hours, an AM or PM on 12.
+            val shape = if (Times.hour24(context)) "\\d\\d:\\d\\d" else "\\d{1,2}:\\d\\d\\s[AP]M"
+            assertTrue(time.text.toString(), time.text.toString().replace('\u202f', ' ').matches(Regex(shape)))
             assertTrue(time.fontFeatureSettings.orEmpty().contains("tnum"))
         }
     }
