@@ -20,7 +20,9 @@ type Registry struct {
 	// local gives the chats of the networks this engine keeps in its own store.
 	local func(context.Context) ([]Member, error)
 
-	mu     sync.Mutex
+	mu sync.Mutex
+	// linked is per process: after a restart a chat the owner unlinked is given a person of its own
+	// again by the next NetworkChanged. Kept this way until the owner says it should persist.
 	told   map[string][]Member
 	linked map[store.ChatRef]bool
 }
