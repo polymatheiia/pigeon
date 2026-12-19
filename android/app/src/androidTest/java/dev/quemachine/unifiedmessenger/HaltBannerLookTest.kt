@@ -69,7 +69,7 @@ class HaltBannerLookTest {
                     assertTrue(PaletteGenerator.contrast(connection.currentTextColor, fillOf(connection)) >= PaletteGenerator.TEXT)
                     val reconnect = activity.findViewById<Button>(R.id.reconnect)
                     assertTrue(reconnect.isShown)
-                    assertEquals(palette().accent, ScreenRules.fillOf(reconnect))
+                    assertEquals("tonal: the chat list's one filled action is New chat", palette().accentContainer, ScreenRules.fillOf(reconnect))
                     ScreenRules.check(activity.window.decorView)
                 }
             }
