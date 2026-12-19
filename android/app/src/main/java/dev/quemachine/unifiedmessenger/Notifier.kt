@@ -181,7 +181,7 @@ class Notifier(context: Context) {
         val text = if (state.reconnectable) {
             "${source.label} stopped, tap to reconnect"
         } else {
-            "${source.label} stopped: ${state.stopped}. Check the account."
+            Halts.headline(state.stopped, source.label)
         }
         // Said once: repeating it would only make noise.
         if (shown?.notification?.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString() == text) return
