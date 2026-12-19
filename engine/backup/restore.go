@@ -262,6 +262,10 @@ const (
 // restoreFile decrypts the file with this hash into dir and checks the hash.
 // state says whether it is there, missing or damaged.
 func (r *runner) restoreFile(hash, dir string) (path string, state int, err error) {
+	// The hash names a file: only a SHA-256 in hex is used as one.
+	if len(hash) != 64 || strings.Trim(hash, "0123456789abcdef") != "" {
+		return "", fileDamaged, nil
+	}
 	name := r.name(logicalMedia(hash))
 	if !r.names[name] {
 		return "", fileMissing, nil

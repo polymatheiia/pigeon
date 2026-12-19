@@ -412,3 +412,21 @@ func TestRestoredFileIsFoundBySearchAndAnUnsentMessageIsNotThePreview(t *testing
 		t.Fatalf("preview %q, the live store shows %q", chat.Preview, live.Preview)
 	}
 }
+
+// A hash that is not 64 hex digits (a piece from a hostile or damaged folder) is damage, not a panic or a path.
+func TestRestoreFileRefusesAHashThatIsNotHex(t *testing.T) {
+	e := newEnv(t)
+	for _, hash := range []string{"short", strings.Repeat("a", 31), "../../../etc/passwd" + strings.Repeat("a", 50), strings.Repeat("g", 64)} {
+		r := &runner{folder: e.folder, keys: e.keys(), tmp: e.tmp, names: map[string]bool{}}
+		r.names[r.name(logicalMedia(hash))] = true
+		dir := t.TempDir()
+		path, state, err := r.restoreFile(hash, dir)
+		if err != nil || state != fileDamaged || path != "" {
+			t.Errorf("%q: %q %d %v", hash, path, state, err)
+		}
+		entries, _ := os.ReadDir(dir)
+		if len(entries) != 0 {
+			t.Errorf("%q: wrote %v", hash, entries)
+		}
+	}
+}
