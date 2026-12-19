@@ -217,12 +217,14 @@ func (e *Engine) Reply(ctx context.Context, messageID, text string) (string, err
 	if err = e.checkLength(ctx, t.portal, text); err != nil {
 		return "", err
 	}
-	if err = e.takeSend(); err != nil {
+	give, err := e.takeSend()
+	if err != nil {
 		return "", err
 	}
 	m := outgoing(newMessageID(), t.msg.ChatID, text)
 	m.ReplyTo = &store.Quote{MessageID: messageID}
 	if err = e.st.UpsertReply(ctx, m, messageID); err != nil {
+		give()
 		return "", err
 	}
 	e.queue(ctx, t.portal, m)

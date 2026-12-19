@@ -291,3 +291,16 @@ func TestMarkReadRefusedWhileHaltedStillSendsItsReceiptLater(t *testing.T) {
 	require.NoError(t, e.MarkRead(ctx, chat))
 	require.Equal(t, []string{"m1"}, net.ReadReceipts(), "the first open could not tell the network: the next one does, once")
 }
+
+// A send that cannot happen costs no place in the minute.
+func TestRefusedSendsDoNotSpendTheSendValve(t *testing.T) {
+	e, net, _, _, _ := loggedInClock(t)
+	chatID := scheduledChat(t, e, net, "c1")
+	for range 2 * sendsPerMinute {
+		_, err := e.SendFile(ctx, chatID, "/nonexistent", "file", "text/plain", "a.txt", store.MediaInfo{})
+		require.Error(t, err)
+		require.NotErrorIs(t, err, ErrSendRate)
+	}
+	_, err := e.Send(ctx, chatID, "fine")
+	require.NoError(t, err)
+}
