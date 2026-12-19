@@ -132,8 +132,8 @@ class FolderEditorActivity : Screen<EditorData>() {
                 })
                 addView(FlowRow(context).apply {
                     setPadding(0, px(R.dimen.space_xs), 0, 0)
-                    addView(small("Move up", "Move ${folder.name} up", index > 0) { move(folder, true) })
-                    addView(small("Move down", "Move ${folder.name} down", index < data.size - 1) { move(folder, false) })
+                    if (index > 0) addView(small("Move up", "Move ${folder.name} up", true) { move(folder, true) })
+                    if (index < data.size - 1) addView(small("Move down", "Move ${folder.name} down", true) { move(folder, false) })
                     addView(small("Edit", "Edit ${folder.name}", true) { form(folder) })
                     addView(small("Delete", "Delete ${folder.name}", true) { confirmDelete(folder) })
                 })
