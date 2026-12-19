@@ -142,7 +142,7 @@ class TelegramSourceTest {
         )
         eventually { assertEquals(2, w.td.requests("loadChats").size) }
         w.listed(1)
-        Thread.sleep(300)
+        w.source.idle()
         // An archived chat is kept, marked, so that a person's thread still has its messages; lists skip it.
         assertEquals(listOf("1"), w.source.chats().filter { !it.archived }.map { it.key.id })
         assertEquals(listOf(basicGroupChatID(6).toString()), w.source.chats().filter { it.archived }.map { it.key.id })
@@ -156,7 +156,7 @@ class TelegramSourceTest {
             people + supergroup(8, channel = true),
         )
         w.listed(1)
-        Thread.sleep(300)
+        w.source.idle()
         assertEquals(listOf("1"), w.source.chats().map { it.key.id })
     }
 
@@ -294,7 +294,7 @@ class TelegramSourceTest {
         assertEquals(2L, probe.getLong("chat_id"))
         assertTrue(probe.getBoolean("only_local"))
         assertEquals(100, probe.getInt("limit"))
-        Thread.sleep(200)
+        w.source.idle()
         assertTrue(w.chat(2).request)
     }
 
@@ -303,7 +303,7 @@ class TelegramSourceTest {
         val w = start(listOf(aliceChat()))
         w.listed(1)
         assertFalse(w.chat(1).request)
-        Thread.sleep(300)
+        w.source.idle()
         assertEquals(0, w.td.requests("getChatHistory").size)
     }
 
@@ -321,7 +321,7 @@ class TelegramSourceTest {
         val w = start(listOf(chat(me, privateType(me), "Me", last = said(me, outgoing = false))))
         w.listed(1)
         assertFalse(w.chat(me).request)
-        Thread.sleep(300)
+        w.source.idle()
         assertEquals(0, w.td.requests("getChatHistory").size)
     }
 
@@ -330,7 +330,7 @@ class TelegramSourceTest {
         val w = start(listOf(bobChat(last = said(2, "me again", outgoing = true))))
         w.listed(1)
         assertFalse(w.chat(2).request)
-        Thread.sleep(300)
+        w.source.idle()
         assertEquals(0, w.td.requests("getChatHistory").size)
         // Still known after they answer.
         w.td.update(obj("updateChatLastMessage", "chat_id" to 2, "last_message" to said(2, "their reply"), "positions" to listOf(position())))
@@ -348,7 +348,7 @@ class TelegramSourceTest {
         // The answer is remembered: new messages do not ask again.
         w.td.update(obj("updateChatLastMessage", "chat_id" to 2, "last_message" to said(2, "again"), "positions" to listOf(position())))
         eventually { assertEquals("again", w.chats().getValue("2").preview) }
-        Thread.sleep(200)
+        w.source.idle()
         assertEquals(1, w.td.requests("getChatHistory").size)
     }
 
@@ -412,7 +412,7 @@ class TelegramSourceTest {
         w.listed(1)
         assertTrue(w.chat(2).request)
         w.source.markRead("2")
-        Thread.sleep(200)
+        w.source.idle()
         assertEquals(0, w.td.requests("viewMessages").size)
         assertEquals(0, w.td.requests("openChat").size)
         assertTrue(w.chat(2).request)
@@ -471,7 +471,7 @@ class TelegramSourceTest {
         w.td.update(obj("updateNewChat", "chat" to aliceChat(unread = 1)))
         w.td.update(obj("updateChatLastMessage", "chat_id" to 1, "last_message" to said(1, "more"), "positions" to listOf(position())))
         eventually { assertEquals("more", w.chats().getValue("1").preview) }
-        Thread.sleep(200)
+        w.source.idle()
         assertEquals(2, links.size)
     }
 
@@ -501,7 +501,7 @@ class TelegramSourceTest {
             assertEquals("chatListMain", request.getJSONObject("chat_list").getString("@type"))
             assertEquals(100, request.getInt("limit"))
         }
-        Thread.sleep(300)
+        w.source.idle()
         assertEquals(4, w.td.requests("loadChats").size)
         assertEquals(250, events.map(::parseEvent).filter { it.type == "chat" }.map { it.key.id }.toSet().size)
     }
@@ -514,7 +514,7 @@ class TelegramSourceTest {
         eventually { assertEquals(TgAuth.PHONE, w.session.auth.auth) }
         assertEquals(emptyList<Chat>(), w.source.chats())
         assertEquals(SourceState(), w.source.state())
-        Thread.sleep(300)
+        w.source.idle()
         assertEquals(0, w.td.requests("loadChats").size)
         assertEquals(0, w.td.requests("getScopeNotificationSettings").size)
     }

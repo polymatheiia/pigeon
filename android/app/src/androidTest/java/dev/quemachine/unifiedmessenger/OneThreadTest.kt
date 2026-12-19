@@ -54,7 +54,7 @@ class OneThreadTest {
     @Before
     fun clear() {
         manager.cancelAll()
-        SystemClock.sleep(500)
+        eventually { assertEquals(0, posted().size) }
     }
 
     private fun start() {
@@ -361,8 +361,7 @@ class OneThreadTest {
         thread().use {
             onView(withId(R.id.more)).perform(click())
             onView(withText("Unlink Anna (Fake)")).inRoot(isDialog()).perform(click())
-            SystemClock.sleep(1000)
-            onView(withText("Unlink")).inRoot(isDialog()).perform(click())
+            eventually { onView(withText("Unlink")).inRoot(isDialog()).perform(click()) }
             eventually { assertEquals(listOf("f1"), fake.splitCalls) }
         }
         launch<ChatListActivity>().use {
@@ -441,7 +440,7 @@ class OneThreadTest {
         link()
         openEngine()
         manager.cancelAll()
-        SystemClock.sleep(500)
+        eventually { assertEquals(0, posted().size) }
         other.deliver("f1", "f-m2", "hello from Fake", 4000)
         eventually { assertEquals(listOf("um://chat/person/${person()}"), posted().map { it.tag }) }
         fake.deliver("c1", "m2", "hello from Messenger", 5000)
@@ -457,7 +456,7 @@ class OneThreadTest {
         link()
         openEngine()
         manager.cancelAll()
-        SystemClock.sleep(500)
+        eventually { assertEquals(0, posted().size) }
         other.deliver("f1", "f-m2", "hello from Fake", 4000)
         eventually { assertEquals(1, posted().size) }
         assertEquals("Reply on Fake", posted().single().notification.actions.single().title.toString())
@@ -478,7 +477,7 @@ class OneThreadTest {
         link()
         openEngine()
         manager.cancelAll()
-        SystemClock.sleep(500)
+        eventually { assertEquals(0, posted().size) }
         other.deliver("f1", "f-m2", "hello from Fake", 4000)
         fake.deliver("c1", "m2", "hello from Messenger", 5000)
         eventually { assertEquals(2, posted().single().notification.extras.getParcelableArray(Notification.EXTRA_MESSAGES)!!.size) }
@@ -498,7 +497,7 @@ class OneThreadTest {
         link()
         openEngine()
         manager.cancelAll()
-        SystemClock.sleep(500)
+        eventually { assertEquals(0, posted().size) }
         other.deliver("f1", "f-m2", "hello from Fake", 4000)
         eventually { assertEquals(listOf("um://chat/person/${person()}"), posted().map { it.tag }.map { it.substringBefore('?') }) }
 
@@ -516,7 +515,7 @@ class OneThreadTest {
         fake.add("c1", "mine", "see you", 1500, fromMe = true, status = "sent")
         openEngine()
         manager.cancelAll()
-        SystemClock.sleep(500)
+        eventually { assertEquals(0, posted().size) }
         fake.deliverReaction("c1", "mine", "❤️", "Anna")
         eventually { assertEquals(1, posted().size) }
         assertTrue(posted().single().tag.startsWith("um://chat/person/"))
@@ -541,7 +540,7 @@ class OneThreadTest {
         link()
         openEngine()
         manager.cancelAll()
-        SystemClock.sleep(500)
+        eventually { assertEquals(0, posted().size) }
         other.deliver("f1", "f-m2", "quiet one", 4000)
         fake.deliver("c1", "m2", "loud one", 5000)
         eventually { assertEquals(1, posted().size) }
@@ -557,7 +556,7 @@ class OneThreadTest {
         link()
         openEngine()
         manager.cancelAll()
-        SystemClock.sleep(500)
+        eventually { assertEquals(0, posted().size) }
         other.deliver("f1", "f-m2", "hello from Fake", 4000)
         fake.deliver("c1", "m2", "hello from Messenger", 5000)
         eventually { assertEquals(1, posted().size) }
