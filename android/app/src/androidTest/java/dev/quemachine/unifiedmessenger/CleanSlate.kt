@@ -12,16 +12,18 @@ import org.junit.runner.notification.RunListener
  * Registered through the runner's `listener` argument in build.gradle.kts.
  */
 class CleanSlate : RunListener() {
+    override fun testRunStarted(description: Description) {
+        TestHooks.capture()
+    }
+
     override fun testStarted(description: Description) {
         val dirty = mutableListOf<String>()
+        TestHooks.resetAll().let { if (it.isNotEmpty()) dirty += "hooks $it" }
         val prefs = context.getSharedPreferences(AppSettings.FILE, android.content.Context.MODE_PRIVATE)
         if (prefs.all.isNotEmpty()) dirty += "look settings ${prefs.all.keys}"
         if (BackgroundPicture.exists(context)) dirty += "background picture"
         if (AppIcons.enabled(context) != listOf(AppIcon.BLUE)) dirty += "icon ${AppIcons.enabled(context)}"
-        for ((namespace, key, normal) in SYSTEM) {
-            val now = runCatching { shell("settings get $namespace $key").trim() }.getOrDefault("?")
-            if (now.toFloatOrNull() != normal.toFloat() && !(now == "null" && normal == "0")) dirty += "$key=$now"
-        }
+        dirty += dirtySystem().map { (key, now) -> "$key=$now" }
         if (dirty.isEmpty()) return
         Log.w(TAG, "before ${description.className.substringAfterLast('.')}.${description.methodName} found: $dirty")
         AppSettings(context).clear()
@@ -32,9 +34,26 @@ class CleanSlate : RunListener() {
         }
     }
 
-    private companion object {
-        const val TAG = "CleanSlate"
-        val SYSTEM = listOf(
+    companion object {
+        private const val TAG = "CleanSlate"
+
+        /**
+         * The system settings that are not as a fresh install has them, as key to value now. Read in-process: a setting
+         * that was never written reads as its default (which is the normal value), and no shell is started per test.
+         */
+        fun dirtySystem(): List<Pair<String, String>> {
+            val resolver = context.contentResolver
+            return SYSTEM.mapNotNull { (namespace, key, normal) ->
+                val now = when (namespace) {
+                    "system" -> android.provider.Settings.System.getFloat(resolver, key, normal.toFloat())
+                    "global" -> android.provider.Settings.Global.getFloat(resolver, key, normal.toFloat())
+                    else -> android.provider.Settings.Secure.getFloat(resolver, key, normal.toFloat())
+                }
+                if (now != normal.toFloat()) key to now.toString() else null
+            }
+        }
+
+        private val SYSTEM = listOf(
             Triple("system", "font_scale", "1.0"),
             Triple("global", "animator_duration_scale", "1.0"),
             Triple("global", "transition_animation_scale", "1.0"),
