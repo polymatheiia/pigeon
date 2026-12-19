@@ -87,6 +87,7 @@ func TestUpgradeKeepsTombstonesAndStateTheBackupMadeItself(t *testing.T) {
 	s := openAt(t, path)
 	for _, q := range []string{
 		"DROP TABLE um_backup_tomb", "DROP TABLE um_backup_state", "DROP TABLE um_pin_person", "DROP TABLE um_snooze_person", "DROP TABLE um_folder_chat", "DROP TABLE um_folder_person", "DROP TABLE um_folder",
+		"ALTER TABLE um_scheduled ADD COLUMN reply_to TEXT NOT NULL DEFAULT ''", // what version 15 still has
 		"UPDATE um_version SET version = 12",
 		`CREATE TABLE um_backup_tomb (kind TEXT NOT NULL, id TEXT NOT NULL, chat_id TEXT NOT NULL, ts BIGINT NOT NULL)`,
 		`CREATE TABLE um_backup_state (folder_id TEXT NOT NULL, logical TEXT NOT NULL, digest TEXT NOT NULL, PRIMARY KEY (folder_id, logical))`,
