@@ -6,7 +6,6 @@ import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Context
-import android.graphics.Bitmap
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -22,14 +21,12 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.AbsListView
 import android.widget.ArrayAdapter
-import android.widget.ImageView
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
 import androidx.core.content.FileProvider
-import androidx.core.graphics.ColorUtils
 import org.json.JSONObject
 import java.io.File
 
@@ -77,6 +74,7 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
     private var rowMembers = emptyList<Chat>()
     private lateinit var messages: MessageAdapter
     private lateinit var threadLook: ThreadLook
+    private val background = ThreadBackgroundController(this)
     private lateinit var list: ListView
     internal lateinit var media: MediaRows
         private set
@@ -277,40 +275,9 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
     }
 
     /** Paints what is behind the messages and the bars of this screen. The text over a picture stays inside bubbles and pills. */
-    private var pictureAsk = 0
-
     private fun applyLook() {
         val p = threadLook.palette
-        val area = findViewById<View>(R.id.thread_area)
-        val picture = findViewById<ImageView>(R.id.thread_background)
-        val cover = findViewById<View>(R.id.thread_cover)
-        val plan = threadLook.background
-        if (plan is ThreadBackground.Picture) {
-            // The picture is read and decoded off the main thread; until it is there the plain surface shows.
-            area.setBackgroundColor(p.surface)
-            cover.setBackgroundColor(ColorUtils.setAlphaComponent(p.surface, Math.round(plan.cover * 255 / 100f)))
-            fun put(bitmap: Bitmap?) {
-                if (bitmap == null) {
-                    picture.setImageDrawable(null); picture.visibility = View.GONE; cover.visibility = View.GONE
-                } else {
-                    picture.setImageBitmap(bitmap); picture.visibility = View.VISIBLE; cover.visibility = View.VISIBLE
-                }
-            }
-            val now = BackgroundPicture.cached(this, PICTURE_EDGE)
-            if (now != null) {
-                put(now)
-            } else {
-                put(null)
-                val asked = ++pictureAsk
-                BackgroundPicture.loadAsync(this, PICTURE_EDGE) { bitmap -> if (!isDestroyed && asked == pictureAsk) put(bitmap) }
-            }
-        } else {
-            pictureAsk++
-            area.setBackgroundColor((plan as? ThreadBackground.Plain)?.colour ?: p.surface)
-            picture.setImageDrawable(null)
-            picture.visibility = View.GONE
-            cover.visibility = View.GONE
-        }
+        background.apply(threadLook)
         findViewById<View>(R.id.action_bar).setBackgroundColor(p.surfaceContainer)
         findViewById<View>(R.id.action_strip).setBackgroundColor(p.accent)
         findViewById<TextView>(R.id.action_text).setTextColor(p.onSurface)
@@ -1143,8 +1110,6 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
         private const val TARGET_NETWORK = "targetNetwork"
         private const val TARGET_ID = "targetID"
         private const val CHOSEN = "chosen"
-        /** The longest edge of the background picture as it is drawn behind the messages. */
-        private const val PICTURE_EDGE = 1200
         private const val REQUEST_GALLERY = 4101
         private const val REQUEST_FILE = 4102
         private const val REQUEST_CAMERA = 4103
