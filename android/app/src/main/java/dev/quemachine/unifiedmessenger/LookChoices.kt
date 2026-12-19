@@ -53,6 +53,19 @@ object LookChoices {
 
     /** The palette as drawn: the accent's, with the networks' own colours if they are switched on and pass the check. */
     fun resolved(settings: AppSettings, dark: Boolean): Palette {
+        // Rows ask for it on every scroll: the same settings give the same palette, so it is made once.
+        val key = listOf(settings.accent, dark, settings.networkColours) + AppSettings.NETWORKS.map { settings.networkColour(it) }
+        synchronized(memo) { if (memo.first == key) return memo.second!! }
+        return compute(settings, dark).also { made -> synchronized(memo) { memo = key to made } }
+    }
+
+    private var memo: Pair<List<Any?>, Palette?> = emptyList<Any?>() to null
+
+    /** How many palettes were made; a test counts them. */
+    internal val computations = java.util.concurrent.atomic.AtomicInteger()
+
+    private fun compute(settings: AppSettings, dark: Boolean): Palette {
+        computations.incrementAndGet()
         val base = palette(settings, dark)
         if (!settings.networkColours) return base
         fun mine(network: String, generated: Int): Int {
