@@ -63,6 +63,33 @@ class BackupRealEngineTest {
     }
 
     @Test
+    fun anAccountRestoredLaterNeedsTheKeyNotThePassphrase() {
+        val docs = MemoryDocuments()
+        val folder = SafFolder(docs)
+        val (dirA, a) = engine("d")
+        val (dirB, b) = engine("e")
+        try {
+            val backupKey = a.backupSetup(folder, "pass phrase one")
+            a.backupRun(folder, backupKey, """{"pins":"[\"y\"]"}""", "whatsapp1")
+            try {
+                b.backupRestoreWithKey(folder, ByteArray(32), "whatsapp1", true)
+                fail("expected a refusal")
+            } catch (e: Exception) {
+                assertTrue(e.message!!.startsWith(BackupWrongPassphrase))
+            }
+            val restored = JSONObject(b.backupRestoreWithKey(folder, backupKey, "whatsapp1", true))
+            assertEquals("""["y"]""", restored.getJSONObject("extra").getString("pins"))
+            // Another scope of the same folder holds nothing for this account.
+            assertEquals(0, JSONObject(b.backupRestoreWithKey(folder, backupKey, "instagram", true)).getJSONObject("extra").length())
+        } finally {
+            a.close()
+            b.close()
+            dirA.deleteRecursively()
+            dirB.deleteRecursively()
+        }
+    }
+
+    @Test
     fun aFolderWithOtherFilesIsNeverMadeABackupFolder() {
         val docs = MemoryDocuments()
         val folder = SafFolder(docs)
