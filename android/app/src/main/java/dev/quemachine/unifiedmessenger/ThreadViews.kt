@@ -128,7 +128,7 @@ internal object Bubbles {
         }
         buttons(row.findViewById(R.id.bubble))
 
-        row.findViewById<TextView>(R.id.sender).setTextColor(ThreadRows.senderColour(message.senderName, p, ground, look.ground.takeIf { !unsent }))
+        row.findViewById<TextView>(R.id.sender).setTextColor(ThreadRows.senderColour(message.senderName, p, ground, look.ground.takeIf { !unsent }, look.networkColours))
 
         row.findViewById<TextView>(R.id.quote).apply {
             setTextColor(on)

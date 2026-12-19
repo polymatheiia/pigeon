@@ -113,11 +113,19 @@ object ThreadRows {
     }
 
     /** The colour for a sender's name: one of the accent and network colours that reads on the bubble and the background. */
-    fun senderColour(name: String, palette: Palette, bubble: Int, background: Int?): Int {
-        val candidates = listOf(palette.accent, palette.networkMessenger, palette.networkTelegram, palette.networkInstagram, palette.networkWhatsapp)
-            .filter { c -> PaletteGenerator.contrast(c, bubble) >= PaletteGenerator.TEXT && (background == null || PaletteGenerator.contrast(c, background) >= PaletteGenerator.TEXT) }
-        if (candidates.isEmpty()) return palette.onBubbleIn
-        return candidates[Math.floorMod(name.hashCode(), candidates.size)]
+    fun senderColour(name: String, palette: Palette, bubble: Int, background: Int?, networkColours: Boolean = true): Int {
+        // Without network colours a sender is not coloured as a network: the accent and the two quiet text colours.
+        val all = if (networkColours) {
+            listOf(palette.accent, palette.networkMessenger, palette.networkTelegram, palette.networkInstagram, palette.networkWhatsapp)
+        } else {
+            listOf(palette.accent, palette.muted, palette.onSurface)
+        }
+        fun fits(c: Int) = PaletteGenerator.contrast(c, bubble) >= PaletteGenerator.TEXT && (background == null || PaletteGenerator.contrast(c, background) >= PaletteGenerator.TEXT)
+        // A name starts at its own place in the whole set and takes the next colour that fits: what a background rules out
+        // moves only the names that landed on it, and the colour of the others stays.
+        val start = Math.floorMod(name.hashCode(), all.size)
+        for (step in all.indices) all[(start + step) % all.size].let { if (fits(it)) return it }
+        return palette.onBubbleIn
     }
 
     /** Time, status and network line on a bubble: the muted colour if it reads on the bubble, else the plain text colour. */
