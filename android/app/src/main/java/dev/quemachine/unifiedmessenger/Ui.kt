@@ -17,7 +17,7 @@ import android.widget.TextView
 
 /**
  * What the Kotlin-built screens use instead of pixels and fixed colours: sizes in dp and sp, the owner's resolved
- * palette, and buttons and dialogs painted on it. Layouts in XML get the same from the tokens; this is the code's way in.
+ * palette, and the painters a screen's Look uses for buttons. Layouts in XML get the same from the tokens; this is the code's way in.
  */
 internal object Ui {
     fun dp(context: Context, value: Float): Int = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, context.resources.displayMetrics).toInt()
@@ -150,67 +150,7 @@ internal object Ui {
     }
 
     fun withAlpha(colour: Int, alpha: Int) = (colour and 0xFFFFFF) or (alpha shl 24)
-
-    /** Paints an open dialog on the palette: its surface, its text, its buttons. */
-    fun dialog(dialog: AlertDialog, p: Palette = Look.of(dialog.context).palette) {
-        val window = dialog.window ?: return
-        val context = dialog.context
-        window.setBackgroundDrawable(GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = context.resources.getDimension(R.dimen.radius_l)
-            setColor(p.surfaceContainerHigh)
-        })
-        paintDialogViews(window.decorView, p)
-        // A list makes its rows as it scrolls, long after the first paint: each new row is painted when it is added.
-        dialog.listView?.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
-            override fun onChildViewAdded(parent: View, child: View) = paintDialogViews(child, p)
-            override fun onChildViewRemoved(parent: View, child: View) {}
-        })
-    }
-
-    private fun paintDialogViews(root: View, p: Palette) {
-        val context = root.context
-        fun paint(view: View) {
-            when {
-                view is Button -> {
-                    text(view, p, p.surfaceContainerHigh)
-                    view.minHeight = context.resources.getDimensionPixelSize(R.dimen.touch_min)
-                }
-                view is EditText -> {
-                    view.setTextColor(p.onSurface)
-                    view.setHintTextColor(p.muted)
-                }
-                view is TextView -> {
-                    view.setTextColor(p.onSurface)
-                    (view as? android.widget.CheckedTextView)?.checkMarkTintList = ColorStateList.valueOf(p.accent)
-                    if (view.parent is AbsListView) view.minimumHeight = context.resources.getDimensionPixelSize(R.dimen.touch_min)
-                }
-            }
-            if (view is ViewGroup) for (i in 0 until view.childCount) paint(view.getChildAt(i))
-        }
-        paint(root)
-    }
 }
 
-/** Shows the dialog on the owner's palette. A list shown by the dialog is painted when its rows exist, so it is painted again after a layout. */
-internal fun AlertDialog.Builder.showThemed(): AlertDialog {
-    val dialog = create()
-    dialog.setOnShowListener { shown ->
-        val alert = shown as AlertDialog
-        Ui.dialog(alert)
-        // Rows of a list are made as it is first laid out.
-        alert.window?.decorView?.viewTreeObserver?.addOnGlobalLayoutListener(object : android.view.ViewTreeObserver.OnGlobalLayoutListener {
-            private var done = false
-            override fun onGlobalLayout() {
-                if (done) return
-                done = true
-                alert.window?.decorView?.viewTreeObserver?.removeOnGlobalLayoutListener(this)
-                Ui.dialog(alert)
-            }
-        })
-    }
-    // A dialog left open when its screen goes would sit on a dead window.
-    Ui.activityOf(context)?.track(dialog)
-    dialog.show()
-    return dialog
-}
+/** Shows the dialog on the owner's palette, dismissed with its screen. The framework makes its views through the screen's inflater, so they are painted as made. */
+internal fun AlertDialog.Builder.showThemed(): AlertDialog = Look.of(context).show(create())

@@ -586,6 +586,7 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
             .setItems(names.toTypedArray()) { _, which -> setName(names[which]) }
             .setNeutralButton("Typed name") { _, _ ->
                 val input = EditText(this)
+                look.paintDialogContent(input)
                 AlertDialog.Builder(this)
                     .setView(input)
                     .setNegativeButton("Cancel", null)
@@ -758,8 +759,8 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
                 },
             )
         }
-        track(dialog)
-        dialog.show(); Ui.dialog(dialog)
+        look.paintDialogContent(box)
+        look.show(dialog)
     }
 
     /** One emoji to tap: sized by the type scale, at least a finger wide and high, and reachable with a keyboard. */
