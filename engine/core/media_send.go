@@ -50,6 +50,9 @@ func (e *Engine) SendFile(ctx context.Context, chatID, sourcePath, kind, mime, n
 	if err != nil {
 		return "", err
 	}
+	if err = e.takeSend(); err != nil {
+		return "", err
+	}
 	messageID := newMessageID()
 	path := e.mediaPath(messageID)
 	size, err := copyFile(sourcePath, path, limit)

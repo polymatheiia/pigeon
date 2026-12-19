@@ -245,3 +245,22 @@ func TestMarkReadFindsTheNewestIncomingBehindAPageOfMyOwnMessages(t *testing.T) 
 	require.NoError(t, e.MarkRead(ctx, onlyChat(t, e).ID))
 	require.Equal(t, []string{"in"}, net.ReadReceipts())
 }
+
+// Nothing the app or its contract does can push an unbounded stream of messages at a network.
+func TestSendsAreCappedPerMinuteAcrossChats(t *testing.T) {
+	e, net, _, c, _ := loggedInClock(t)
+	chatID := scheduledChat(t, e, net, "c1")
+	for i := range sendsPerMinute {
+		_, err := e.Send(ctx, chatID, fmt.Sprintf("m%d", i))
+		require.NoError(t, err)
+	}
+	_, err := e.Send(ctx, chatID, "one too many")
+	require.ErrorIs(t, err, ErrSendRate)
+	_, err = e.Reply(ctx, messages(t, e, chatID)[0].ID, "also counted")
+	require.ErrorIs(t, err, ErrSendRate)
+	_, err = e.SendFile(ctx, chatID, "/nonexistent", "file", "text/plain", "a.txt", store.MediaInfo{})
+	require.ErrorIs(t, err, ErrSendRate)
+	c.Advance(time.Minute + time.Second)
+	_, err = e.Send(ctx, chatID, "later")
+	require.NoError(t, err)
+}
