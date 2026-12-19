@@ -410,3 +410,18 @@ func TestReplyThatFailsToStoreTheLinkLeavesNoMessage(t *testing.T) {
 	require.Len(t, messages(t, e, chat), 1, "no half-stored reply")
 	require.Empty(t, net.Sent())
 }
+
+// Reactions, edits and takings back go to the network too: a loop in the app cannot send them without end.
+func TestActionsAreCappedPerMinute(t *testing.T) {
+	e, net, _, c, _ := loggedInClock(t)
+	chatID := scheduledChat(t, e, net, "c1")
+	m := messages(t, e, chatID)[0]
+	for i := range actionsPerMinute {
+		require.NoError(t, e.React(ctx, m.ID, []string{"👍", "❤️"}[i%2]), "action %d", i)
+	}
+	err := e.React(ctx, m.ID, "👍")
+	require.ErrorIs(t, err, ErrSendRate)
+	require.Len(t, net.Actions(), actionsPerMinute)
+	c.Advance(time.Minute + time.Second)
+	require.NoError(t, e.React(ctx, m.ID, "👍"))
+}

@@ -20,6 +20,26 @@ const (
 // try again.
 var ErrLookupLimit = errors.New("too many number lookups: try again later")
 
+// A user search reaches the network just as a lookup does, and has no limiter in the library either.
+const (
+	userSearchesFile = "searches"
+	userSearchLimit  = 10
+	userSearchWindow = time.Hour
+	userSearchGap    = 2 * time.Second
+)
+
+// ErrSearchLimit means users were searched for too often. The error says when to
+// try again.
+var ErrSearchLimit = errors.New("too many searches: try again later")
+
+func (e *Engine) reserveSearch() error {
+	retry, err := reserveSlot(e.cfg.DataDir, userSearchesFile, userSearchWindow, userSearchLimit, userSearchGap, e.now())
+	if err != nil {
+		return err
+	}
+	return limitError(ErrSearchLimit, retry)
+}
+
 func (e *Engine) reserveLookup() error {
 	retry, err := reserveSlot(e.cfg.DataDir, lookupsFile, lookupWindow, lookupLimit, lookupGap, e.now())
 	if err != nil {

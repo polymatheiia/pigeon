@@ -91,6 +91,7 @@ type Engine struct {
 	creating   sync.Mutex // held while a chat or group is created
 	sendsMu    sync.Mutex
 	sends      []time.Time // guarded by sendsMu: when the sends of the last minute were made
+	actions    []time.Time // guarded by sendsMu: the same for reactions, edits and unsends
 	receiptsMu sync.Mutex
 	receipted  map[string]string // guarded by receiptsMu: the message a read receipt was last sent for, by chat
 	owed       map[string]bool   // guarded by receiptsMu: chats read here that the network was not yet told about
@@ -367,6 +368,10 @@ func (e *Engine) portal(ctx context.Context, chatID string) (*bridgev2.Portal, e
 // becoming a flood the network takes for a bot.
 const sendsPerMinute = 30
 
+// actionsPerMinute is the same for what is not a new message: reactions,
+// takings back, edits and unsends, across all chats.
+const actionsPerMinute = 60
+
 // The codes the app reads in an error's text across the gomobile boundary, which drops everything but the text. A code
 // leads the text it belongs to; the app parses it in one place (EngineFault).
 const (
@@ -381,19 +386,25 @@ var ErrSendRate = errors.New(CodeSendRate + ": sending too fast: wait a moment")
 // takes the count back for a send that turned out not to happen, such as an
 // unreadable file: only what leaves counts.
 func (e *Engine) takeSend() (give func(), err error) {
+	return e.takeIn(&e.sends, sendsPerMinute)
+}
+
+// takeIn counts one more in a list of the last minute's times, or refuses it
+// when the list holds limit.
+func (e *Engine) takeIn(list *[]time.Time, limit int) (give func(), err error) {
 	e.sendsMu.Lock()
 	defer e.sendsMu.Unlock()
 	now := e.now()
-	e.sends = slices.DeleteFunc(e.sends, func(t time.Time) bool { return now.Sub(t) >= time.Minute })
-	if len(e.sends) >= sendsPerMinute {
+	*list = slices.DeleteFunc(*list, func(t time.Time) bool { return now.Sub(t) >= time.Minute })
+	if len(*list) >= limit {
 		return nil, ErrSendRate
 	}
-	e.sends = append(e.sends, now)
+	*list = append(*list, now)
 	return sync.OnceFunc(func() {
 		e.sendsMu.Lock()
 		defer e.sendsMu.Unlock()
-		if i := slices.Index(e.sends, now); i >= 0 {
-			e.sends = slices.Delete(e.sends, i, i+1)
+		if i := slices.Index(*list, now); i >= 0 {
+			*list = slices.Delete(*list, i, i+1)
 		}
 	}), nil
 }

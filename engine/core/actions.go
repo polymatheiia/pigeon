@@ -138,6 +138,9 @@ func (e *Engine) act(ctx context.Context, portal *bridgev2.Portal, evt *event.Ev
 	if err != nil || br != portal.Bridge {
 		return errors.New("not connected")
 	}
+	if _, err = e.takeIn(&e.actions, actionsPerMinute); err != nil {
+		return err
+	}
 	wait := e.matrix().Expect(string(evt.ID))
 	portal.Bridge.QueueMatrixEvent(ctx, evt)
 	ctx, cancel := context.WithTimeout(ctx, actionWait)
