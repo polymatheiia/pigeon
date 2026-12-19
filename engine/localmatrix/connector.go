@@ -43,6 +43,11 @@ const (
 	// outgoingURIPrefix starts the URI of a file we are sending: what follows is
 	// its name in MediaDir.
 	outgoingURIPrefix = "mxc://" + serverName + "/f"
+	// avatarURIPrefix starts the URI of the picture of a person that the network gave: what follows is
+	// the SHA-256 of the picture. It names a row of um_mx_avatar.
+	avatarURIPrefix = "mxc://" + serverName + "/a"
+	// maxAvatarBytes is the largest picture of a person that is kept.
+	maxAvatarBytes = 8 << 20
 	// sharePartPrefix starts the part ID that mautrix-meta gives a shared post
 	// or link. Its media ID does not tell it from an attachment.
 	sharePartPrefix = "xma_attachment_"
@@ -432,6 +437,20 @@ func (c *Connector) profileName(ctx context.Context, userID id.UserID) (name str
 		err = nil
 	}
 	return
+}
+
+// Avatar returns the picture the network gave the person when it met them, and whether there is one.
+func (c *Connector) Avatar(ctx context.Context, userID networkid.UserID) (data []byte, found bool, err error) {
+	if c.db == nil {
+		return nil, false, nil
+	}
+	err = c.db.QueryRow(ctx, `
+		SELECT a.data FROM um_mx_profile p JOIN um_mx_avatar a ON a.uri = p.avatar_uri WHERE p.user_id = $1
+	`, c.FormatGhostMXID(userID)).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, false, nil
+	}
+	return data, err == nil, err
 }
 
 func (c *Connector) putState(ctx context.Context, roomID id.RoomID, eventType event.Type, stateKey string, content *event.Content) error {
