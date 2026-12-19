@@ -1,0 +1,169 @@
+package dev.quemachine.unifiedmessenger
+
+import android.app.AlertDialog
+import android.content.Context
+import android.content.res.ColorStateList
+import android.content.res.Configuration
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.util.TypedValue
+import android.view.View
+import android.view.ViewGroup
+import android.widget.AbsListView
+import android.widget.Button
+import android.widget.EditText
+import android.widget.TextView
+
+/**
+ * What the Kotlin-built screens use instead of pixels and fixed colours: sizes in dp and sp, the owner's resolved
+ * palette, and buttons and dialogs painted on it. Layouts in XML get the same from the tokens; this is the code's way in.
+ */
+internal object Ui {
+    /** What a button is: filled with the accent, text only, outlined, or left alone because its screen paints it. */
+    enum class Kind { FILLED, TEXT, KEEP }
+
+    fun dark(context: Context) =
+        context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+
+    /** The owner's palette as drawn in this context's theme. */
+    fun palette(context: Context): Palette = LookChoices.resolved(AppSettings(context), dark(context))
+
+    fun dp(context: Context, value: Float): Int = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, context.resources.displayMetrics).toInt()
+    fun dp(context: Context, value: Int): Int = dp(context, value.toFloat())
+
+    /** The size of [value] sp in px at the font size now in force (not linear on Android 14). */
+    fun sp(context: Context, value: Float): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, value, context.resources.displayMetrics)
+
+    fun space(context: Context, id: Int) = context.resources.getDimensionPixelSize(id)
+
+    fun kindOf(button: Button): Kind {
+        (button.getTag(R.id.look_kind) as? Kind)?.let { return it }
+        return when (button.tag) {
+            "text" -> Kind.TEXT
+            "keep" -> Kind.KEEP
+            else -> Kind.FILLED
+        }
+    }
+
+    fun keep(button: Button) = button.setTag(R.id.look_kind, Kind.KEEP)
+
+    private fun shape(context: Context, fill: Int, stroke: Int? = null) = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = context.resources.getDimension(R.dimen.radius_m)
+        setColor(fill)
+        if (stroke != null) setStroke(Math.max(1, context.resources.getDimensionPixelSize(R.dimen.outline_width)), stroke)
+    }
+
+    /**
+     * A filled button on the accent. A disabled one is flat and outlined and its text is the muted colour, so the
+     * state is not told by colour alone: it is also not pressable and the screen reader says "disabled".
+     */
+    fun filled(button: Button, p: Palette) {
+        val context = button.context
+        button.setTag(R.id.look_kind, Kind.FILLED)
+        val enabled = shape(context, p.accent)
+        val disabled = shape(context, p.surfaceContainerHigh, p.outline)
+        val states = android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(-android.R.attr.state_enabled), disabled)
+            addState(intArrayOf(), enabled)
+        }
+        button.background = RippleDrawable(ColorStateList.valueOf(withAlpha(p.onAccent, 0x40)), states, null)
+        button.setTextColor(ColorStateList(
+            arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+            intArrayOf(p.muted, p.onAccent),
+        ))
+        floor(button)
+    }
+
+    /** Text only, in the accent where that reads on [ground], else in the body text colour. */
+    fun text(button: Button, p: Palette, ground: Int = p.surface) {
+        button.setTag(R.id.look_kind, Kind.TEXT)
+        button.background = RippleDrawable(ColorStateList.valueOf(withAlpha(p.accent, 0x30)), null, ColorDrawable(0xFF000000.toInt()))
+        button.setTextColor(ColorStateList(
+            arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+            intArrayOf(p.muted, textOn(p, ground)),
+        ))
+        floor(button)
+    }
+
+    /** The accent as text on [ground] if it has 4.5 to 1 there, else the plain text colour. */
+    fun textOn(p: Palette, ground: Int): Int =
+        if (PaletteGenerator.contrast(p.accent, ground) >= PaletteGenerator.TEXT) p.accent
+        else if (PaletteGenerator.contrast(p.onSurface, ground) >= PaletteGenerator.TEXT) p.onSurface
+        else if (PaletteGenerator.contrast(0xFF000000.toInt(), ground) >= PaletteGenerator.contrast(0xFFFFFFFF.toInt(), ground)) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
+
+    /** A button is at least 48 dp each way and its text at least 12 sp. */
+    private fun floor(button: Button) {
+        val touch = button.resources.getDimensionPixelSize(R.dimen.touch_min)
+        button.minHeight = Math.max(button.minHeight, touch)
+        button.minimumHeight = Math.max(button.minimumHeight, touch)
+        val floor = sp(button.context, 12f)
+        if (button.textSize < floor) button.setTextSize(TypedValue.COMPLEX_UNIT_PX, floor)
+    }
+
+    /** Puts every button under [root] on the palette, by what kind of button it is. */
+    fun restyle(root: View, p: Palette) {
+        if (root is Button) {
+            when (kindOf(root)) {
+                Kind.FILLED -> filled(root, p)
+                Kind.TEXT -> text(root, p)
+                Kind.KEEP -> {}
+            }
+        }
+        if (root is ViewGroup) for (i in 0 until root.childCount) restyle(root.getChildAt(i), p)
+    }
+
+    fun withAlpha(colour: Int, alpha: Int) = (colour and 0xFFFFFF) or (alpha shl 24)
+
+    /** Paints an open dialog on the palette: its surface, its text, its buttons. */
+    fun dialog(dialog: AlertDialog, p: Palette = palette(dialog.context)) {
+        val window = dialog.window ?: return
+        val context = dialog.context
+        window.setBackgroundDrawable(GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = context.resources.getDimension(R.dimen.radius_l)
+            setColor(p.surfaceContainerHigh)
+        })
+        fun paint(view: View) {
+            when {
+                view is Button -> {
+                    text(view, p, p.surfaceContainerHigh)
+                    view.minHeight = context.resources.getDimensionPixelSize(R.dimen.touch_min)
+                }
+                view is EditText -> {
+                    view.setTextColor(p.onSurface)
+                    view.setHintTextColor(p.muted)
+                }
+                view is TextView -> {
+                    view.setTextColor(p.onSurface)
+                    (view as? android.widget.CheckedTextView)?.checkMarkTintList = ColorStateList.valueOf(p.accent)
+                    if (view.parent is AbsListView) view.minimumHeight = context.resources.getDimensionPixelSize(R.dimen.touch_min)
+                }
+            }
+            if (view is ViewGroup) for (i in 0 until view.childCount) paint(view.getChildAt(i))
+        }
+        paint(window.decorView)
+    }
+}
+
+/** Shows the dialog on the owner's palette. A list shown by the dialog is painted when its rows exist, so it is painted again after a layout. */
+internal fun AlertDialog.Builder.showThemed(): AlertDialog {
+    val dialog = create()
+    dialog.setOnShowListener { shown ->
+        val alert = shown as AlertDialog
+        Ui.dialog(alert)
+        // Rows of a list are made as it is first laid out.
+        alert.window?.decorView?.viewTreeObserver?.addOnGlobalLayoutListener(object : android.view.ViewTreeObserver.OnGlobalLayoutListener {
+            private var done = false
+            override fun onGlobalLayout() {
+                if (done) return
+                done = true
+                alert.window?.decorView?.viewTreeObserver?.removeOnGlobalLayoutListener(this)
+                Ui.dialog(alert)
+            }
+        })
+    }
+    dialog.show()
+    return dialog
+}

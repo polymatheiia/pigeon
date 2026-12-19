@@ -153,6 +153,7 @@
             <Button
                 android:id="@+id/filter_all"
                 style="@style/App.Chip"
+                android:tag="keep"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="@dimen/space_xs"
@@ -161,6 +162,7 @@
             <Button
                 android:id="@+id/filter_unread"
                 style="@style/App.Chip"
+                android:tag="keep"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="@dimen/space_xs"
@@ -169,6 +171,7 @@
             <Button
                 android:id="@+id/filter_snoozed"
                 style="@style/App.Chip"
+                android:tag="keep"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="@dimen/space_xs"
@@ -177,6 +180,7 @@
             <Button
                 android:id="@+id/filter_requests"
                 style="@style/App.Chip"
+                android:tag="keep"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="@dimen/space_xs"
@@ -185,6 +189,7 @@
             <Button
                 android:id="@+id/filter_scheduled"
                 style="@style/App.Chip"
+                android:tag="keep"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="@dimen/space_xs"

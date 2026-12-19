@@ -272,6 +272,7 @@ class ChatListActivity : Screen<ChatListState>() {
             for (account in data.whatsApp.filter { !it.linked }) {
                 addView(
                     Button(context).apply {
+                        Ui.filled(this, Ui.palette(context))
                         text = "Link ${account.label}"
                         setOnClickListener { startActivity(WhatsAppLoginActivity.intent(context, account.slot)) }
                     },
@@ -300,15 +301,19 @@ class ChatListActivity : Screen<ChatListState>() {
             for (other in others) {
                 val state = other.state
                 if (state.stopped != "") {
-                    addView(TextView(context).apply { text = "Stopped: ${state.stopped}. Nothing more is sent to ${other.label}." })
+                    addView(TextView(context, null, 0, R.style.App_Banner_Danger).apply {
+                        text = "Stopped: ${state.stopped}. Nothing more is sent to ${other.label}."
+                        setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    })
                 }
                 if (state.waitingUntilMS > 0) {
                     val time = SimpleDateFormat("HH:mm", Locale.US).format(Date(state.waitingUntilMS))
-                    addView(TextView(context).apply { text = "${other.label} connects again at $time." })
+                    addView(TextView(context, null, 0, R.style.App_Banner).apply { text = "${other.label} connects again at $time." })
                 }
                 if (state.reconnectable) {
                     addView(
                         Button(context).apply {
+                            Ui.filled(this, Ui.palette(context))
                             text = "Reconnect ${other.label}"
                             setOnClickListener {
                                 showError(null)
@@ -345,7 +350,7 @@ class ChatListActivity : Screen<ChatListState>() {
                     "End snooze" -> change { inbox -> row.members.forEach { inbox.unsnooze(it.key) } }
                     else -> TimePick.pick(this, "Snooze until") { at -> change { inbox -> row.members.forEach { inbox.snooze(it.key, at) } } }
                 }
-            }.show()
+            }.showThemed()
     }
 
     /**
@@ -376,7 +381,7 @@ class ChatListActivity : Screen<ChatListState>() {
                     }
                 }
                 dialog.setNeutralButton("Edit folders") { _, _ -> startActivity(FolderEditorActivity.intent(this)) }
-                    .setPositiveButton("Done", null).show()
+                    .setPositiveButton("Done", null).showThemed()
             }, ::showError)
         }
     }

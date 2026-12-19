@@ -245,7 +245,7 @@ class BackupActivity : ThemedActivity() {
                 show()
             }
             .setNegativeButton("Cancel", null)
-            .show()
+            .showThemed()
     }
 
     private fun startRestore() {
@@ -287,7 +287,7 @@ class BackupActivity : ThemedActivity() {
                         )
                         .setPositiveButton("Merge") { _, _ -> restoreAll(uri, passphrase, confirm = true) }
                         .setNegativeButton("Cancel", null)
-                        .show()
+                        .showThemed()
                 } else {
                     fail(explain(e))
                 }

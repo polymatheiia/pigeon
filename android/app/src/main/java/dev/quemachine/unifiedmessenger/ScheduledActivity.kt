@@ -87,7 +87,7 @@ class ScheduledActivity : Screen<List<ScheduledRow>>() {
                 "Send now" -> act(row) { it.sendScheduledNow(row.message.id) }
                 "Delete" -> act(row) { it.cancelScheduled(row.message.id) }
             }
-        }.show()
+        }.showThemed()
     }
 
     private fun edit(row: ScheduledRow) {
@@ -96,7 +96,7 @@ class ScheduledActivity : Screen<List<ScheduledRow>>() {
             .setPositiveButton("Save") { _, _ ->
                 val text = input.text.toString()
                 act(row) { it.editScheduled(row.message.id, text) }
-            }.show()
+            }.showThemed()
     }
 
     /** One call to the network's source; the list is loaded again whether it worked or not. */

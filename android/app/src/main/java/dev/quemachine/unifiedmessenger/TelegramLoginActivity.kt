@@ -270,7 +270,7 @@ class TelegramLoginActivity : ThemedActivity() {
             .setMessage("Log out of Telegram?")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Log out") { _, _ -> session?.logOut() }
-            .show()
+            .showThemed()
     }
 
     private companion object {

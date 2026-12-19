@@ -29,4 +29,10 @@ open class ThemedActivity : Activity() {
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(Look.wrap(base))
     }
+
+    /** Whatever a layout or a screen puts up, its buttons are on the owner's accent. */
+    override fun onContentChanged() {
+        super.onContentChanged()
+        Ui.restyle(window.decorView, Ui.palette(this))
+    }
 }

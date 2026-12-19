@@ -24,7 +24,7 @@ internal fun confirmLink(context: Context, a: Chat, b: Chat, labels: Map<String,
         .setPositiveButton("Link") { _, _ ->
             Engine.call(context, { api -> api.linkChats(a.key.network, a.key.id, b.key.network, b.key.id) }, done)
         }
-        .show()
+        .showThemed()
 }
 
 /** The suggestions: both chats with their pictures and last messages, to link or to turn down for good. */

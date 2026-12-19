@@ -1,0 +1,145 @@
+package dev.quemachine.unifiedmessenger
+
+import android.app.AlertDialog
+import android.content.res.Configuration
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.TextView
+import androidx.test.core.app.ActivityScenario
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+
+/** Every Kotlin-built or platform-drawn control is on the owner's palette, not on the default blue. */
+class UiTest {
+    @get:Rule val permission = notifications()
+
+    private val teal = 0xFF0F766E.toInt()
+    private val fake = FakeEngineApi().apply { addChat("c1", "Bob Example"); add("c1", "m1", "hi", 1000) }
+
+    @Before fun start() {
+        AppSettings(context).clear()
+        useFake(fake)
+    }
+
+    @After fun stop() {
+        AppSettings(context).clear()
+        Engine.reset()
+    }
+
+    private val night get() = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+
+    /** The colour a filled button is drawn with when enabled. */
+    private fun fillOf(button: Button): Int {
+        val ripple = button.background as RippleDrawable
+        val states = ripple.getDrawable(0) as android.graphics.drawable.StateListDrawable
+        states.state = intArrayOf(android.R.attr.state_enabled)
+        return ((states.current) as GradientDrawable).color!!.defaultColor
+    }
+
+    fun views(view: View): List<View> = listOf(view) + if (view is ViewGroup) (0 until view.childCount).flatMap { views(view.getChildAt(it)) } else emptyList()
+
+    @Test
+    fun aFilledButtonIsOnTheChosenAccentNotTheDefaultOne() {
+        AppSettings(context).accent = teal
+        val p = LookChoices.resolved(AppSettings(context), night)
+        assertNotEquals(PaletteGenerator.DEFAULT_ACCENT, p.accent)
+        launch<ChatListActivity>().use { screen ->
+            screen.onActivity { activity ->
+                for (id in listOf(R.id.new_chat, R.id.backup_open, R.id.suggestions)) {
+                    val button = activity.findViewById<Button>(id)
+                    assertEquals("button $id", p.accent, fillOf(button))
+                    assertEquals(p.onAccent, button.textColors.getColorForState(intArrayOf(android.R.attr.state_enabled), 0))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun theChipsAreLeftToTheListToPaint() {
+        AppSettings(context).accent = teal
+        launch<ChatListActivity>().use { screen ->
+            screen.onActivity { activity ->
+                assertTrue(Ui.kindOf(activity.findViewById(R.id.filter_all)) == Ui.Kind.KEEP)
+            }
+        }
+    }
+
+    @Test
+    fun aDialogIsOnTheSurfaceAndItsButtonsOnTheAccent() {
+        AppSettings(context).accent = teal
+        val p = LookChoices.resolved(AppSettings(context), night)
+        launch<NewChatActivity>().use { screen ->
+            var dialog: AlertDialog? = null
+            screen.onActivity { activity ->
+                dialog = AlertDialog.Builder(activity).setTitle("Title").setMessage("Message")
+                    .setPositiveButton("Yes", null).setNegativeButton("No", null).showThemed()
+            }
+            eventually {
+                val d = dialog!!
+                val window = d.window!!.decorView
+                assertEquals(p.surfaceContainerHigh, (d.window!!.decorView.background as GradientDrawable).color!!.defaultColor)
+                for (which in listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE)) {
+                    val colour = d.getButton(which).textColors.defaultColor
+                    assertEquals(Ui.textOn(p, p.surfaceContainerHigh), colour)
+                    assertTrue(PaletteGenerator.contrast(colour, p.surfaceContainerHigh) >= PaletteGenerator.TEXT)
+                    assertTrue(d.getButton(which).height >= window.resources.getDimensionPixelSize(R.dimen.touch_min) - 1)
+                }
+                val message = d.findViewById<TextView>(android.R.id.message)
+                assertEquals(p.onSurface, message.currentTextColor)
+            }
+            screen.onActivity { dialog?.dismiss() }
+        }
+    }
+
+    @Test
+    fun textButtonsReadOnAnySurfaceAtTheExtremesOfAccent() {
+        val accents = ACCENT_PRESETS.map { it.second } + listOf<Int>(0xFF808080.toInt(), 0xFFFFFF00.toInt(), 0xFF00FFFF.toInt(), 0xFFFF00FF.toInt(), 0xFF123456.toInt(), 0xFFEEEEAA.toInt(), 0xFF010203.toInt())
+        var checked = 0
+        for (accent in accents) {
+            val ok = LookChoices.checkAccent(accent) as? AccentCheck.Ok ?: continue
+            for (p in listOf(ok.light, ok.dark)) {
+                checked++
+                for (ground in listOf(p.surface, p.surfaceContainerLow, p.surfaceContainer, p.surfaceContainerHigh, p.bubbleIn, p.bubbleOut)) {
+                    val colour = Ui.textOn(p, ground)
+                    assertTrue("accent ${colourText(accent)} on ${colourText(ground)}", PaletteGenerator.contrast(colour, ground) >= PaletteGenerator.TEXT)
+                }
+                assertTrue(PaletteGenerator.contrast(p.onAccent, p.accent) >= PaletteGenerator.TEXT)
+            }
+        }
+        assertTrue(checked >= 10)
+    }
+
+    @Test
+    fun theButtonsInABubbleReadOnTheBubble() {
+        AppSettings(context).accent = 0xFFB45309.toInt()
+        val p = LookChoices.resolved(AppSettings(context), night)
+        useFake(FakeEngineApi().apply {
+            addChat("c1", "Bob Example")
+            add("c1", "m1", "hello", 1000)
+        })
+        ActivityScenario.launch<ThreadActivity>(ThreadActivity.intent(context, ChatKey("messenger", "c1"), "Bob Example")).use { screen ->
+            shows("hello")
+            screen.onActivity { activity ->
+                var seen = 0
+                for (row in views(activity.window.decorView).filter { it.id == R.id.bubble }) {
+                    val ground = (row.background as GradientDrawable).color!!.defaultColor
+                    for (b in views(row).filterIsInstance<Button>()) {
+                        seen++
+                        val colour = b.textColors.getColorForState(intArrayOf(android.R.attr.state_enabled), 0)
+                        assertTrue("${b.text} ${colourText(colour)} on ${colourText(ground)} kind ${b.getTag(R.id.look_kind)} acc ${colourText(p.accent)}", PaletteGenerator.contrast(colour, ground) >= PaletteGenerator.TEXT)
+                    }
+                }
+                assertTrue("a bubble with media buttons exists", seen > 0)
+            }
+        }
+    }
+}
