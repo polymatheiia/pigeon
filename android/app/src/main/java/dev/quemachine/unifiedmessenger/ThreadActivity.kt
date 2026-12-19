@@ -76,19 +76,22 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
     private val personMenu by lazy {
         ThreadPersonMenu(this, key, { intent.getStringExtra(NAME).orEmpty() }, person, { rowMembers }, { labels }, ::showError, ::refresh, ::finish)
     }
+    private val paging by lazy {
+        ThreadPaging(
+            this, list, thread, media, { shown }, ::display, { halted }, { id -> owners[id] ?: key.network }, ::showError,
+            { rereadLoaded = true; refresh() },
+        )
+    }
     private val messageMenu by lazy { ThreadMessageMenu(this, key.network, ::sourceOf, ::showError, ::refresh, ::startReply, ::startEdit) }
     private lateinit var threadLook: ThreadLook
     private val background = ThreadBackgroundController(this)
     private lateinit var list: ListView
     internal lateinit var media: MediaRows
         private set
-    private var syncPosted = false
 
     /** Replaced whole on the main thread, and read by the loads in the background. */
     @Volatile private var shown = emptyList<Message>()
     private val replaced = mutableSetOf<String>()
-    private var loadingOlder = false
-    private var atStart = false
     private var markedRead: String? = null
     private var resumed = false
 
@@ -145,15 +148,13 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
         findViewById<Button>(R.id.delete_request).setOnClickListener { confirmDelete() }
 
         media = MediaRows(this, { id -> owners[id] ?: key.network }, ::showError, ::refresh, ::dropReplaced)
-        messages = MessageAdapter(this, media, ::openLink, ::scrollTo, messageMenu::show)
+        messages = MessageAdapter(this, media, ::openLink, { paging.scrollTo(it) }, { messageMenu.show(it) })
         list = findViewById(R.id.messages)
         threadLook = ThreadLook.of(this)
         messages.look = threadLook
         applyLook()
         list.adapter = messages
-        findViewById<View>(R.id.load_older).setOnClickListener { loadOlder() }
-        loadOlderOnPullAtTop()
-        syncMediaWithScreen()
+        paging.bind()
         recorder = Recorder(this)
         // What the camera was told to write must be kept before the old copies go.
         camera = state?.getString(CAMERA)?.let { Captures.hold(this, File(it)) }
@@ -285,11 +286,6 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
         findViewById<View>(R.id.action_bar).setBackgroundColor(p.surfaceContainer)
         findViewById<View>(R.id.action_strip).setBackgroundColor(p.accent)
         findViewById<TextView>(R.id.action_text).setTextColor(p.onSurface)
-    }
-
-    /** The button for older messages: there while there may be some, and not while they are loaded or the network is stopped. */
-    private fun updateOlder() {
-        findViewById<View>(R.id.load_older).visibility = if (!atStart && !loadingOlder && halted == "") View.VISIBLE else View.GONE
     }
 
     override fun onResume() {
@@ -484,7 +480,7 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
             intent.removeExtra(FOCUS_ID)
             intent.removeExtra(FOCUS_MS)
         }
-        updateOlder()
+        paging.updateOlder()
         val request = chat?.request == true
         // A person's thread obeys the stop of the network the reply goes to, not of the chat it was opened from.
         val stopped = if (person != 0L) stops[target?.network].orEmpty() else halted
@@ -495,7 +491,7 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
         findViewById<View>(R.id.request_box).visibility = if (halted == "" && request) View.VISIBLE else View.GONE
         updateControls()
         markRead()
-        if (media.automatic && !wasAutomatic) list.post { syncVisibleMedia() }
+        if (media.automatic && !wasAutomatic) list.post { paging.syncVisibleMedia() }
     }
 
     private fun networksOf(row: PersonRow, labels: Map<String, String>) =
@@ -558,11 +554,6 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
             target != null -> "Replying to ${target.senderName.ifEmpty { "yourself" }}: ${target.body}"
             else -> ""
         }
-    }
-
-    private fun scrollTo(id: String) {
-        val index = shown.indexOfFirst { it.id == id }
-        if (index >= 0) Motion.scrollTo(list, index)
     }
 
     /** An action goes to the network of the message it is on. */
@@ -840,101 +831,6 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
                 markedRead = null
                 showError(it)
             }
-        }
-    }
-
-    /** What is on screen, once the list has settled: only that is asked for, and what scrolled away is let go. */
-    private fun syncMediaWithScreen() {
-        list.setOnScrollListener(object : AbsListView.OnScrollListener {
-            override fun onScrollStateChanged(view: AbsListView, state: Int) {}
-
-            override fun onScroll(view: AbsListView, first: Int, count: Int, total: Int) {
-                // Not while the list is laying out: the rows change their own size.
-                if (syncPosted) return
-                syncPosted = true
-                view.post {
-                    syncPosted = false
-                    syncVisibleMedia()
-                }
-            }
-        })
-    }
-
-    private val touchedFiles = HashSet<String>()
-
-    private fun syncVisibleMedia() {
-        val from = list.firstVisiblePosition.coerceIn(0, shown.size)
-        val visible = shown.subList(from, (from + list.childCount).coerceAtMost(shown.size))
-        media.sync(visible)
-        touchSeenFiles(visible)
-    }
-
-    /** Files on screen count as used, so the cache evicts what nobody looks at first. Once per message per screen. */
-    private fun touchSeenFiles(visible: List<Message>) {
-        val seen = visible.filter { it.media != null && media.path(it).isNotEmpty() && touchedFiles.add(it.id) }.map { it.id }
-        if (seen.isEmpty()) return
-        // Best effort: a failed touch only means a file may be evicted a little early.
-        Engine.call(this, { api ->
-            val inbox = Engine.inbox(api)
-            seen.groupBy { owners[it] ?: key.network }.forEach { (network, ids) -> inbox.source(network).touch(ids) }
-        }) { }
-    }
-
-    /** Only a pull by the owner loads more: never the layout or a new message. */
-    private fun loadOlderOnPullAtTop() {
-        val slop = ViewConfiguration.get(this).scaledTouchSlop
-        var downY = 0f
-        list.setOnTouchListener { view, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> downY = event.y
-                MotionEvent.ACTION_UP -> if (event.y - downY > slop && !view.canScrollVertically(-1)) loadOlder()
-            }
-            false
-        }
-    }
-
-    /** Stored messages come first; the network is asked only past them. */
-    private fun loadOlder() {
-        if (loadingOlder || atStart || halted != "") return
-        loadingOlder = true
-        updateOlder()
-        showError(null)
-        showHistoryState("Loading older messages…")
-        val snapshot = shown.toList()
-        Engine.call(this, { api -> thread.loadOlder(Engine.inbox(api), snapshot) }) { result ->
-            loadingOlder = false
-            result.fold({ older ->
-                atStart = older.atStartOfAll
-                prepend(older.messages)
-                showHistoryState(if (atStart) "Beginning of history" else null)
-                updateOlder()
-                // The whole shown range is merged again, so that nothing a network just loaded is left out of it.
-                if (older.asked) {
-                    rereadLoaded = true
-                    refresh()
-                }
-            }, {
-                showHistoryState(null)
-                updateOlder()
-                showError(it)
-            })
-        }
-    }
-
-    private fun prepend(page: List<Message>) {
-        val known = shown.map { it.id }.toSet()
-        val added = page.filter { it.id !in known }
-        if (added.isEmpty()) return
-        val position = list.firstVisiblePosition
-        val top = list.getChildAt(0)?.top ?: 0
-        display(added + shown)
-        list.setSelectionFromTop(position + added.size, top)
-    }
-
-    private fun showHistoryState(state: String?) {
-        findViewById<TextView>(R.id.history_state).apply {
-            text = state
-            visibility = if (state == null) View.GONE else View.VISIBLE
         }
     }
 
