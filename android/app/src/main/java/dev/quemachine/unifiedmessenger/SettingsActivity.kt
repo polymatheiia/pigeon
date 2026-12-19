@@ -219,6 +219,8 @@ class SettingsActivity : ThemedActivity() {
                 findViewById<EditText>(R.id.settings_accent_hex).setText(colourText(colour))
                 showAccentNote(if (check.adjusted) "Saved. It is lightened or darkened a little in one theme to stay readable." else "Saved.")
                 showAccent(colour)
+                // The buttons on this screen take the new accent at once.
+                Ui.restyle(window.decorView, Ui.palette(this))
                 refreshNetworks()
                 showBackground()
             }
