@@ -75,7 +75,7 @@ class InstagramInboxTest {
         ig.currentState = SourceState(stopped = "checkpoint")
         useFake(messenger, ig)
         launch<ChatListActivity>().use {
-            shows("Stopped: checkpoint. Nothing more is sent to Instagram.")
+            shows(Halts.banner("checkpoint", "Instagram").toString())
             shows("Bob Messenger")
             shows("Ines Gram")
         }

@@ -88,7 +88,7 @@ abstract class Screen<T> : ThemedActivity() {
         result.fold({ (code, label, data) ->
             halted = code
             findViewById<TextView?>(R.id.halt)?.run {
-                text = "Stopped: $code. Nothing more is sent to $label."
+                text = Halts.banner(code, label)
                 visibility = if (code == "") View.GONE else View.VISIBLE
             }
             show(data)
@@ -101,7 +101,7 @@ abstract class Screen<T> : ThemedActivity() {
 
     protected fun showError(error: Throwable?) {
         findViewById<TextView?>(R.id.error)?.run {
-            text = error?.let { it.message ?: it.toString() } ?: ""
+            text = error?.let(Halts::error) ?: ""
             visibility = if (error == null) View.GONE else View.VISIBLE
         }
     }

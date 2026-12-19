@@ -1,0 +1,40 @@
+package dev.quemachine.unifiedmessenger
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** A stop or a failure is said in words, with the next step, and the engine's own word only as a detail. */
+class HaltsTest {
+    @Test
+    fun everyCodeTheEngineCanSendHasASentenceWithAStep() {
+        for (code in listOf("checkpoint", "challenge", "consent", "suspended", "logged-out", "rate-limited", "send-rejected", "something-new")) {
+            val text = Halts.banner(code, "Messenger").toString()
+            val sentence = text.substringBefore('\n')
+            assertTrue(text, sentence.startsWith("Messenger "))
+            assertTrue(text, sentence.contains("Nothing more is sent"))
+            assertFalse("the code is a detail, not the sentence: $sentence", sentence.contains("Details") || sentence.contains("$code."))
+            assertTrue(text, text.endsWith("\nDetails: $code"))
+        }
+        assertTrue(Halts.headline("checkpoint", "Instagram").contains("log in again"))
+        assertTrue(Halts.headline("rate-limited", "Instagram").contains("Reconnect"))
+        assertTrue(Halts.headline("Telegram ended the session", "Telegram").startsWith("Telegram ended"))
+    }
+
+    @Test
+    fun anErrorIsASentenceAndTheOriginalIsADetail() {
+        assertEquals(
+            "This network stopped after an account warning. Check the account, then log in again.\nDetails: stopped after an account warning",
+            Halts.error(IllegalStateException("stopped after an account warning")).toString(),
+        )
+        val chain = Halts.error(RuntimeException("core: send: rpc error: code = Unavailable desc = EOF")).toString()
+        assertTrue(chain, chain.startsWith("Something went wrong. Try again, or open Log for details.\n"))
+        assertTrue(chain, chain.endsWith("EOF"))
+        assertTrue(Halts.error(java.net.UnknownHostException("x")).toString().startsWith("No connection."))
+        // The app's own sentence is not wrapped.
+        assertEquals("The group may already have created.", Halts.error(IllegalStateException("The group may already have created.")).toString())
+        // A class name is not shown as the whole error.
+        assertTrue(Halts.error(java.io.FileNotFoundException()).toString().startsWith("Something went wrong."))
+    }
+}

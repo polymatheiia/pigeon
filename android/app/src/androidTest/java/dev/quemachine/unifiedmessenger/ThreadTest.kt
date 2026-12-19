@@ -159,7 +159,7 @@ class ThreadTest {
         fake.haltedCode = "checkpoint"
         openThread().use {
             shows("hello there")
-            shows("Stopped: checkpoint. Nothing more is sent to Messenger.")
+            shows(Halts.banner("checkpoint", "Messenger").toString())
             onView(withId(R.id.send_box)).check(matches(withEffectiveVisibility(Visibility.GONE)))
             onView(withId(R.id.messages)).perform(swipeDown())
             assertEquals(0, fake.olderRequests)

@@ -300,7 +300,7 @@ class FolderEditorActivity : Screen<List<Folder>>() {
                     refresh()
                 }, { error ->
                     // The engine may know of a folder that this screen does not yet.
-                    refuse(error.message?.takeIf { "exists" in it }?.let { "Another folder has that name." } ?: (error.message ?: error.toString()))
+                    refuse(error.message?.takeIf { "exists" in it }?.let { "Another folder has that name." } ?: Halts.error(error).toString())
                     refresh()
                 })
             }

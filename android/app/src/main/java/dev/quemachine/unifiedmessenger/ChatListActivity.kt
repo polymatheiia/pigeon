@@ -302,7 +302,7 @@ class ChatListActivity : Screen<ChatListState>() {
                 val state = other.state
                 if (state.stopped != "") {
                     addView(TextView(context, null, 0, R.style.App_Banner_Danger).apply {
-                        text = "Stopped: ${state.stopped}. Nothing more is sent to ${other.label}."
+                        text = Halts.banner(state.stopped, other.label)
                         setTypeface(typeface, android.graphics.Typeface.BOLD)
                     })
                 }

@@ -105,7 +105,7 @@ class ChatListTest {
         launch<ChatListActivity>().use {
             shows("hello there")
             fake.halt("checkpoint")
-            shows("Stopped: checkpoint. Nothing more is sent to Messenger.")
+            shows(Halts.banner("checkpoint", "Messenger").toString())
             onView(withId(R.id.log_in)).check(gone)
         }
     }
@@ -175,7 +175,7 @@ class ChatListTest {
         useFake(fake)
         launch<ChatListActivity>().use {
             fake.halt("checkpoint")
-            shows("Stopped: checkpoint. Nothing more is sent to Messenger.")
+            shows(Halts.banner("checkpoint", "Messenger").toString())
             onView(withId(R.id.reconnect)).check(gone)
             onView(withId(R.id.connection)).check(gone)
 
