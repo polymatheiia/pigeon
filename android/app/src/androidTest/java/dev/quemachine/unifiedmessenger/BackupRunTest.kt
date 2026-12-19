@@ -76,6 +76,17 @@ class BackupRunTest {
     }
 
     @Test
+    fun aFolderThatCannotBeOpenedIsAFailureNotACrash() {
+        configure()
+        Backup.folderFactory = { _, _ -> throw SecurityException("tree permission revoked for secret-folder") }
+        assertEquals("SecurityException", run())
+        assertEquals("SecurityException", settings.lastFailure)
+        Backup.folderFactory = { _, _ -> SafFolder(MemoryDocuments()) }
+        Backup.extras = { throw IllegalStateException("bad extra") }
+        assertEquals("IllegalStateException", run())
+    }
+
+    @Test
     fun withoutAKeyNothingRuns() {
         settings.configure("content://tree/backup", now)
         assertEquals("key missing", run())

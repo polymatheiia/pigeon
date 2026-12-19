@@ -279,7 +279,7 @@ class BackupActivity : ThemedActivity() {
     private fun backUpNow(app: android.content.Context) {
         BackupWork.begin("Backing up...")
         thread {
-            val note = Backup.runNow(app)
+            val note = try { Backup.runNow(app) } catch (t: Throwable) { t.javaClass.simpleName }
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 BackupWork.end(note?.let { "The backup did not finish: $it." })
             }
