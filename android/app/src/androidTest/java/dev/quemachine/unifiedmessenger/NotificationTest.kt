@@ -428,6 +428,20 @@ class NotificationTest {
         assertEquals(before + 1, fake.chatReads)
     }
 
+    @Test
+    fun aMessageWithOnlyAFileSaysWhatItCarriesNotNothing() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val notifier = Notifier(context)
+            fun line(body: String, media: Media?) = notifier.lineText(Message("m", "Bob", body, "sent", 1, false, media))
+            assertEquals("hello", line("hello", Media(MediaKind.PHOTO, "p.jpg", "image/jpeg", 1, "")))
+            assertEquals("Photo", line("", Media(MediaKind.PHOTO, "p.jpg", "image/jpeg", 1, "")))
+            assertEquals("Video", line("", Media(MediaKind.VIDEO, "c.mp4", "video/mp4", 1, "")))
+            assertEquals("Voice message", line("", Media(MediaKind.VOICE, "v.ogg", "audio/ogg", 1, "")))
+            assertEquals("notes.pdf", line("", Media(MediaKind.FILE, "notes.pdf", "application/pdf", 1, "")))
+            assertEquals("Message", line("", null))
+        }
+    }
+
     /** A post taken back must not leave its turn behind for the next one to jump. */
     @Test
     fun postsStayApartAfterOneIsTakenBack() {
