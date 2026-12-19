@@ -156,6 +156,7 @@ object Engine {
                     (whatsAppSources(context.applicationContext) + instagramSources(context.applicationContext))
                         .mapNotNull { runCatching { it(emit) }.getOrNull() }
                 others = made
+                made.forEach { restoreOwed(context.applicationContext, it) }
                 // A screen may have been shown before the networks were made.
                 if (synchronized(shown) { foreground }) made.forEach { source -> runCatching { source.foreground(true) } }
             }
@@ -173,7 +174,9 @@ object Engine {
         // The session first: a failure to open it stays.
         api(application)
         WhatsAppAccounts.add(application, slot)
-        if (others.none { it.network == slot }) others = others + whatsAppFactory(application, slot)(emit).also(::inForeground)
+        if (others.none { it.network == slot }) {
+            others = others + whatsAppFactory(application, slot)(emit).also { inForeground(it); restoreOwed(application, it) }
+        }
     }
 
     /** Adds the Instagram account and opens its engine now, as a start would. */
@@ -184,7 +187,21 @@ object Engine {
         api(application)
         InstagramAccount.add(application)
         if (others.none { it.network == InstagramAccount.NETWORK }) {
-            others = others + instagramFactory(application)(emit).also(::inForeground)
+            others = others + instagramFactory(application)(emit).also { inForeground(it); restoreOwed(application, it) }
+        }
+    }
+
+    /**
+     * A source's backup scope belongs to its account: when its engine is made, what a restore owed it is restored, off
+     * the caller's thread, and the screens are told the account's chats changed.
+     */
+    private fun restoreOwed(application: Context, source: Source) {
+        val engine = source.engine ?: return
+        if (source.network !in BackupSettings(application).owed) return
+        calls.execute {
+            if (runCatching { Backup.restoreOwed(application, source.network, engine) }.getOrDefault(false)) {
+                emit(org.json.JSONObject().put("type", "state").put("network", source.network).put("chatID", "").toString())
+            }
         }
     }
 

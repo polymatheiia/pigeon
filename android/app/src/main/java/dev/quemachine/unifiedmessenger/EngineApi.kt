@@ -111,6 +111,10 @@ interface EngineBackup {
     /** Adds the backup to what is here; with chats here it fails with [BackupNeedsConfirm] unless confirmed. Returns JSON. */
     fun backupRestore(folder: BackupFolder, passphrase: String, scope: String, confirm: Boolean): String =
         throw UnsupportedOperationException()
+
+    /** The same with the key [backupSetup] returned, for an account added after the restore: no passphrase is kept to ask with. */
+    fun backupRestoreWithKey(folder: BackupFolder, key: ByteArray, scope: String, confirm: Boolean): String =
+        throw UnsupportedOperationException()
 }
 
 /**
@@ -268,6 +272,8 @@ class RealEngine(private val session: Session) : EngineApi {
         session.backupRun(folder, key, extra, scope)
     override fun backupRestore(folder: BackupFolder, passphrase: String, scope: String, confirm: Boolean): String =
         session.backupRestore(folder, passphrase, scope, confirm)
+    override fun backupRestoreWithKey(folder: BackupFolder, key: ByteArray, scope: String, confirm: Boolean): String =
+        session.backupRestoreWithKey(folder, key, scope, confirm)
     override fun searchAll(query: String): String = session.searchAll(query)
     override fun pin(network: String, chatID: String, pinned: Boolean) = session.pin(network, chatID, pinned)
     override fun snooze(network: String, chatID: String, untilMS: Long) = session.snooze(network, chatID, untilMS)
