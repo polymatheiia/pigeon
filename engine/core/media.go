@@ -157,7 +157,7 @@ func (e *Engine) cachedMedia(ctx context.Context, messageID string) (store.Media
 	case errors.Is(err, fs.ErrNotExist):
 		media.Path = "" // forgotten below
 	case err != nil:
-		return store.Media{}, fmt.Errorf("find the cached file: %w", errors.Unwrap(err))
+		return store.Media{}, fmt.Errorf("find the cached file: %w", withoutPath(err))
 	default:
 		size, usedMS = info.Size(), e.now().UnixMilli()
 	}

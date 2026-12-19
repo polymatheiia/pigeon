@@ -206,16 +206,16 @@ func (e *Engine) keepPicture(ctx context.Context, chatID string, data []byte) (s
 	sum := sha256.Sum256([]byte(chatID))
 	dir := filepath.Join(e.cfg.DataDir, mediaDir, pictureDir)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", fmt.Errorf("keep the picture: %w", errors.Unwrap(err))
+		return "", fmt.Errorf("keep the picture: %w", withoutPath(err))
 	}
 	path := filepath.Join(dir, hex.EncodeToString(sum[:]))
 	e.mediaFiles.Lock()
 	defer e.mediaFiles.Unlock()
 	if err := os.WriteFile(path+tempSuffix, data, 0o600); err != nil {
-		return "", fmt.Errorf("keep the picture: %w", errors.Unwrap(err))
+		return "", fmt.Errorf("keep the picture: %w", withoutPath(err))
 	}
 	if err := os.Rename(path+tempSuffix, path); err != nil {
-		return "", fmt.Errorf("keep the picture: %w", errors.Unwrap(err))
+		return "", fmt.Errorf("keep the picture: %w", withoutPath(err))
 	}
 	if err := e.st.SetPicture(ctx, chatID, path, int64(len(data)), e.now().UnixMilli()); err != nil {
 		e.removeFiles([]string{path})
