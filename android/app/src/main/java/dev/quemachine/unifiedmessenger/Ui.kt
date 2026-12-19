@@ -129,6 +129,35 @@ internal object Ui {
         if (root is ViewGroup) for (i in 0 until root.childCount) restyle(root.getChildAt(i), p)
     }
 
+    /** A line of words in the type scale. */
+    fun label(context: Context, text: CharSequence, appearance: Int = R.style.TextAppearance_App_Body) = TextView(context).apply {
+        setTextAppearance(appearance)
+        this.text = text
+    }
+
+    /** A code to be typed on another device: large, selectable, wrapping. */
+    fun code(context: Context, id: Int, text: CharSequence) = label(context, text, R.style.TextAppearance_App_Code).apply {
+        this.id = id
+        setTextIsSelectable(true)
+        // A long code on a large font goes onto a second line, where a single line would be cut.
+        setHorizontallyScrolling(false)
+    }
+
+    /** The views one under the other with room between them, buttons across the width, all on the owner's palette. */
+    fun form(context: Context, views: List<View>): android.widget.LinearLayout {
+        val p = palette(context)
+        val gap = space(context, R.dimen.space_m)
+        return android.widget.LinearLayout(context).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            val side = space(context, R.dimen.space_l)
+            setPadding(side, side, side, side)
+            for (view in views) {
+                addView(view, android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = gap })
+            }
+            restyle(this, p)
+        }
+    }
+
     fun withAlpha(colour: Int, alpha: Int) = (colour and 0xFFFFFF) or (alpha shl 24)
 
     /** Paints an open dialog on the palette: its surface, its text, its buttons. */

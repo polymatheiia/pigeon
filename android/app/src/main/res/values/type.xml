@@ -22,6 +22,11 @@
         <item name="android:textSize">@dimen/text_title</item>
         <item name="android:textStyle">bold</item>
     </style>
+    <style name="TextAppearance.App.Code">
+        <item name="android:textSize">@dimen/text_code</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:typeface">monospace</item>
+    </style>
     <style name="TextAppearance.App.Mono">
         <item name="android:textSize">@dimen/text_caption</item>
         <item name="android:typeface">monospace</item>

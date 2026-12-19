@@ -139,14 +139,10 @@ class LoginActivity : Screen<Unit>() {
         computerStep = step
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         show(
-            TextView(this).apply { text = "On the computer, run $sender and type this code:" },
-            TextView(this).apply {
-                id = R.id.login_code
-                text = login.code
-                textSize = 40f
-            },
+            Ui.label(this, "On the computer, run $sender and type this code:"),
+            Ui.code(this, R.id.login_code, login.code),
             // The engine halts on a login it cannot try, until the app restarts.
-            TextView(this).apply { text = "The phone must be online, or the login stops the app." },
+            Ui.label(this, "The phone must be online, or the login stops the app."),
             button("Cancel") { showChoice(step) },
         )
     }
@@ -177,13 +173,7 @@ class LoginActivity : Screen<Unit>() {
 
     private fun show(vararg views: View) {
         container.removeAllViews()
-        container.addView(
-            LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(32, 32, 32, 32)
-                views.forEach(::addView)
-            },
-        )
+        container.addView(Ui.form(this, views.toList()))
     }
 
     private fun button(label: String, onClick: () -> Unit) = Button(this).apply {
