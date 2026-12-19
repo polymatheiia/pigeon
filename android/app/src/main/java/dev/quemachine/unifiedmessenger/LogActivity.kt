@@ -35,7 +35,7 @@ class LogActivity : Screen<Unit>() {
 
     private fun tail(file: File): String = LogTail.read(file, TAIL_BYTES)
 
-    override fun load(api: EngineApi, halted: String) {}
+    override fun load(inbox: Inbox, halted: String) {}
 
     override fun show(data: Unit) {}
 }

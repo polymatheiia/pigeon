@@ -185,7 +185,12 @@ fun Source.scheduler(): Schedulable = schedules ?: throw UnsupportedOperationExc
  * All networks as one list. [registry] is the engine that keeps what the owner pinned and snoozed, for every
  * network: Messenger's. Without it nothing is pinned or snoozed.
  */
-class Inbox(val sources: List<Source>, internal val registry: EngineRegistry? = null, private val snapshot: Snapshot = Snapshot.NONE) {
+class Inbox(
+    val sources: List<Source>,
+    internal val registry: EngineRegistry? = null,
+    private val snapshot: Snapshot = Snapshot.NONE,
+    private val folderBook: EngineFolders? = registry as? EngineFolders,
+) {
     fun source(network: String): Source =
         sources.firstOrNull { it.network == network } ?: throw NoSuchElementException("No account for the network \"$network\".")
 
@@ -268,6 +273,15 @@ class Inbox(val sources: List<Source>, internal val registry: EngineRegistry? = 
 
     private fun <T> newestFirst(items: List<T>, woken: (T) -> Boolean, pinned: (T) -> Boolean, activity: (T) -> Long): List<T> =
         items.sortedWith(compareByDescending(woken).thenByDescending(pinned).thenByDescending(activity))
+
+    // What a screen asks of the inbox it is given: the engine behind it is the inbox's own, not passed in again.
+    fun rows(): Pair<List<PersonRow>, List<String>> = rows(registryOrThrow())
+    fun suggestions(): List<Suggestion> = suggestions(registryOrThrow())
+    fun replyTargets(personID: Long): ReplyTargets = replyTargets(registryOrThrow(), personID)
+    fun folderRows(folderID: Long): List<PersonRow> = folderRows(folderBook ?: throw IllegalStateException("This inbox has no folders."), folderID)
+    fun folders(): List<Folder> = parseFolders((folderBook ?: throw IllegalStateException("This inbox has no folders.")).folders())
+
+    private fun registryOrThrow() = registry ?: throw IllegalStateException("This inbox has no registry.")
 
     fun suggestions(api: EngineRegistry): List<Suggestion> {
         outside(api)
