@@ -56,6 +56,11 @@ object FolderTabs {
 
 /** True when the owner turned system animations off: nothing here should then move to get its point across. */
 object Motion {
+    /** Brings a row into view: a jump when animations are off, a smooth scroll otherwise. */
+    fun scrollTo(list: android.widget.ListView, index: Int) {
+        if (reduced(list.context)) list.setSelection(index) else list.smoothScrollToPosition(index)
+    }
+
     fun reduced(context: Context): Boolean = runCatching {
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     }.getOrDefault(false)
