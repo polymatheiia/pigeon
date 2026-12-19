@@ -16,9 +16,9 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
-import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 class ChatListState(
     val rows: List<PersonRow>,
@@ -567,7 +567,7 @@ internal class ChatAdapter(context: Context) : ArrayAdapter<Chat>(context, R.lay
             typeface = weight
         }
         view.findViewById<TextView>(R.id.network).text = labels[chat.key.network].orEmpty() + when {
-            chat.snoozed -> ", snoozed until " + SimpleDateFormat("EEE HH:mm", Locale.getDefault()).format(Date(chat.snoozedUntilMS))
+            chat.snoozed -> ", snoozed until " + Times.weekdayClock(chat.snoozedUntilMS, TimeZone.getDefault(), Locale.getDefault(), Times.hour24(context))
             chat.woken -> ", reminder"
             chat.pinned -> ", pinned"
             else -> ""
@@ -586,7 +586,7 @@ internal class HitAdapter(context: Context) : ArrayAdapter<SearchHit>(context, R
         val hit = getItem(position)!!
         RowPainter(context, look).paint(
             view, hit.chatName.ifEmpty { UNNAMED }, false, hit.text,
-            ChatRows.time(hit.timestampMS, System.currentTimeMillis()),
+            ChatRows.time(hit.timestampMS, System.currentTimeMillis(), hour24 = Times.hour24(context)),
             labels[hit.key.network] ?: networkLabel(hit.key.network),
             ChatRows.hitMarks(hit, labels, look.palette, look.networkColours), ChatRows.hitBadges(hit),
         )

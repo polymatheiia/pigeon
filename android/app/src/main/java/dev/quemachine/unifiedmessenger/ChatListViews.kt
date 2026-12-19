@@ -181,8 +181,8 @@ internal class PersonRowAdapter(private val context: Context) : BaseAdapter() {
         val view = convertView ?: View.inflate(context, R.layout.chat_row, null)
         RowPainter(context, look).paint(
             view, row.name.ifEmpty { UNNAMED }, row.unread, row.preview,
-            ChatRows.time(row.lastActivityMS, System.currentTimeMillis()),
-            ChatRows.networkText(row, labels), ChatRows.marks(row, labels, look.palette, look.networkColours), ChatRows.badges(row),
+            ChatRows.time(row.lastActivityMS, System.currentTimeMillis(), hour24 = Times.hour24(context)),
+            ChatRows.networkText(row, labels, hour24 = Times.hour24(context)), ChatRows.marks(row, labels, look.palette, look.networkColours), ChatRows.badges(row),
         )
         Pictures.show(context, view.findViewById(R.id.picture), row.picture)
         Ui.longPressAction(view, "Pin, snooze, folders and more") { more(row) }

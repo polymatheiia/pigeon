@@ -1,8 +1,5 @@
 package dev.quemachine.unifiedmessenger
 
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
@@ -35,15 +32,7 @@ object ThreadRows {
     const val JOINED_DP = 4f
     const val TAIL_DP = 2f
 
-    private fun dayStart(t: Long, zone: TimeZone) = Calendar.getInstance(zone).apply {
-        timeInMillis = t
-        set(Calendar.HOUR_OF_DAY, 0)
-        set(Calendar.MINUTE, 0)
-        set(Calendar.SECOND, 0)
-        set(Calendar.MILLISECOND, 0)
-    }
-
-    fun sameDay(a: Long, b: Long, zone: TimeZone = TimeZone.getDefault()) = dayStart(a, zone).timeInMillis == dayStart(b, zone).timeInMillis
+    fun sameDay(a: Long, b: Long, zone: TimeZone = TimeZone.getDefault()) = Times.sameDay(a, b, zone)
 
     /** Messages that belong to one run: the same side, the same sender, the same chat, the same day and not far apart. */
     private fun joins(a: Message, b: Message, zone: TimeZone) =
@@ -65,22 +54,17 @@ object ThreadRows {
         }
 
     /** "Today", "Yesterday", the weekday for the last six days, then the date (with the year if it is another one). */
-    fun dayLabel(ms: Long, now: Long, zone: TimeZone = TimeZone.getDefault(), locale: Locale = Locale.getDefault()): String {
-        val then = dayStart(ms, zone)
-        val today = dayStart(now, zone)
-        val days = Math.round((today.timeInMillis - then.timeInMillis) / 86_400_000.0)
-        val pattern = when {
-            days == 0L -> return "Today"
-            days == 1L -> return "Yesterday"
-            days in 2..6 -> "EEEE"
-            then.get(Calendar.YEAR) == today.get(Calendar.YEAR) -> "d MMMM"
-            else -> "d MMMM yyyy"
+    fun dayLabel(ms: Long, now: Long, zone: TimeZone = TimeZone.getDefault(), locale: Locale = Locale.getDefault()): String =
+        when (Times.daysAgo(ms, now, zone)) {
+            0L -> "Today"
+            1L -> "Yesterday"
+            in 2..6 -> Times.weekday(ms, zone, locale, full = true)
+            else -> Times.date(ms, now, zone, locale, full = true)
         }
-        return SimpleDateFormat(pattern, locale).apply { timeZone = zone }.format(Date(ms))
-    }
 
-    fun clock(ms: Long, zone: TimeZone = TimeZone.getDefault(), locale: Locale = Locale.getDefault()): String =
-        SimpleDateFormat("HH:mm", locale).apply { timeZone = zone }.format(Date(ms))
+    /** The time of a message, as the phone writes the clock. */
+    fun clock(ms: Long, zone: TimeZone = TimeZone.getDefault(), locale: Locale = Locale.getDefault(), hour24: Boolean = true): String =
+        Times.clock(ms, zone, locale, hour24)
 
     /** What a message's status says in words, and the icon that goes with the word. Incoming messages have none. */
     fun delivery(status: String): Delivery = when (status) {

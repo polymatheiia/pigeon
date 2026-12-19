@@ -157,7 +157,7 @@ internal object Bubbles {
             (layoutParams as LinearLayout.LayoutParams).topMargin = resources.getDimensionPixelSize(R.dimen.space_xs)
         }
 
-        row.findViewById<TextView>(R.id.time).text = ThreadRows.clock(message.timestampMS)
+        row.findViewById<TextView>(R.id.time).text = ThreadRows.clock(message.timestampMS, hour24 = Times.hour24(context))
 
         // The word stays; the icon only helps. Both take the meta colour, which reads on the bubble.
         row.findViewById<TextView>(R.id.status).apply {
@@ -171,11 +171,7 @@ internal object Bubbles {
 
         row.findViewById<TextView>(R.id.network_label).apply {
             val chat = message.chat
-            val mark = chat?.let {
-                val label = labels[it.network] ?: networkLabel(it.network)
-                val letter = LookChoices.markLetter(it.network, label)
-                NetworkMark(it.network, label, letter, if (look.networkColours) ChatRows.colourOf(it.network, p) else null)
-            }
+            val mark = chat?.let { ChatRows.mark(it.network, labels, p, look.networkColours) }
             val drawable = mark?.let { MarksDrawable(context, listOf(it), ListLook(p, look.networkColours, look.density)) }
             drawable?.setBounds(0, 0, drawable.intrinsicWidth, drawable.intrinsicHeight)
             setCompoundDrawablesRelative(drawable, null, null, null)

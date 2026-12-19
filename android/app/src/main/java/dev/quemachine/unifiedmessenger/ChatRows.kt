@@ -1,8 +1,5 @@
 package dev.quemachine.unifiedmessenger
 
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
@@ -32,10 +29,10 @@ object ChatRows {
     /** The networks of the row, each once, in the order of its chats. */
     private fun networks(row: PersonRow) = row.shown.map { it.key.network }.distinct()
 
-    fun networkText(row: PersonRow, labels: Map<String, String>, locale: Locale = Locale.getDefault(), zone: TimeZone = TimeZone.getDefault()): String {
+    fun networkText(row: PersonRow, labels: Map<String, String>, locale: Locale = Locale.getDefault(), zone: TimeZone = TimeZone.getDefault(), hour24: Boolean = true): String {
         val until = row.members.filter { it.snoozed }.maxOfOrNull { it.snoozedUntilMS } ?: 0L
         return networks(row).joinToString(", ") { labels[it] ?: networkLabel(it) } + when {
-            row.snoozed -> ", snoozed until " + SimpleDateFormat("EEE HH:mm", locale).apply { timeZone = zone }.format(Date(until))
+            row.snoozed -> ", snoozed until " + Times.weekdayClock(until, zone, locale, hour24)
             row.woken -> ", reminder"
             row.pinned -> ", pinned"
             else -> ""
@@ -56,34 +53,27 @@ object ChatRows {
         if (!hit.isChat && hit.fromMe) add(Badge(BadgeKind.INFO, "From you"))
     }
 
-    fun hitMarks(hit: SearchHit, labels: Map<String, String>, palette: Palette, coloursOn: Boolean): List<NetworkMark> {
-        val network = hit.key.network
+    /** One network as a mark: its letter and name, in its colour only when the owner switched network colours on. */
+    fun mark(network: String, labels: Map<String, String>, palette: Palette, coloursOn: Boolean): NetworkMark {
         val label = labels[network] ?: networkLabel(network)
-        val letter = LookChoices.markLetter(network, label)
-        return listOf(NetworkMark(network, label, letter, if (coloursOn) colourOf(network, palette) else null))
+        return NetworkMark(network, label, LookChoices.markLetter(network, label), if (coloursOn) colourOf(network, palette) else null)
     }
 
+    fun hitMarks(hit: SearchHit, labels: Map<String, String>, palette: Palette, coloursOn: Boolean): List<NetworkMark> =
+        listOf(mark(hit.key.network, labels, palette, coloursOn))
+
     fun marks(row: PersonRow, labels: Map<String, String>, palette: Palette, coloursOn: Boolean): List<NetworkMark> =
-        networks(row).map { network ->
-            val label = labels[network] ?: networkLabel(network)
-            val letter = LookChoices.markLetter(network, label)
-            NetworkMark(network, label, letter, if (coloursOn) colourOf(network, palette) else null)
-        }
+        networks(row).map { mark(it, labels, palette, coloursOn) }
 
     /** The clock for today, the weekday for the last six days, the date before that (with the year if it is another one). */
-    fun time(ms: Long, now: Long, locale: Locale = Locale.getDefault(), zone: TimeZone = TimeZone.getDefault()): String {
+    fun time(ms: Long, now: Long, locale: Locale = Locale.getDefault(), zone: TimeZone = TimeZone.getDefault(), hour24: Boolean = true): String {
         if (ms <= 0) return ""
-        fun day(t: Long) = Calendar.getInstance(zone).apply { timeInMillis = t; set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }
-        val then = day(ms)
-        val today = day(now)
-        val days = Math.round((today.timeInMillis - then.timeInMillis) / 86_400_000.0)
-        val pattern = when {
-            days <= 0 -> "HH:mm"
-            days < 7 -> "EEE"
-            then.get(Calendar.YEAR) == today.get(Calendar.YEAR) -> "d MMM"
-            else -> "d MMM yyyy"
+        val days = Times.daysAgo(ms, now, zone)
+        return when {
+            days <= 0 -> Times.clock(ms, zone, locale, hour24)
+            days < 7 -> Times.weekday(ms, zone, locale, full = false)
+            else -> Times.date(ms, now, zone, locale, full = false)
         }
-        return SimpleDateFormat(pattern, locale).apply { timeZone = zone }.format(Date(ms))
     }
 
     /**
