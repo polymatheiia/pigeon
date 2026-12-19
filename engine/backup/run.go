@@ -310,6 +310,9 @@ func run(ctx context.Context, st *store.Store, f Folder, master []byte, extra ma
 	return r.run(ctx, extra)
 }
 
+// heldHook is for tests: it is told how many messages a run holds at once.
+var heldHook = func(int) {}
+
 type dbMsg struct {
 	chat string
 	pmsg
@@ -327,11 +330,8 @@ func (r *runner) run(ctx context.Context, extra map[string]string) (res Result, 
 		return res, err
 	}
 	chats, links := wireChats(rows.Chats), wireLinks(rows.Links)
-	var msgs []dbMsg
-	if err = st.ExportMessages(ctx, func(m store.MessageRow) error {
-		msgs = append(msgs, wireMessage(m))
-		return nil
-	}); err != nil {
+	months, err := st.ExportMonths(ctx)
+	if err != nil {
 		return res, err
 	}
 
@@ -359,13 +359,13 @@ func (r *runner) run(ctx context.Context, extra map[string]string) (res Result, 
 	}
 
 	// Pieces by chat and month, from the store.
-	byPiece := map[string][]dbMsg{}
-	for _, m := range msgs {
-		l := logicalMonth(m.chat, monthOf(m.TS))
-		byPiece[l] = append(byPiece[l], m)
+	// Their messages are read one piece at a time.
+	inStore := map[string]store.ChatMonth{}
+	for _, cm := range months {
+		inStore[logicalMonth(cm.ChatID, cm.Month)] = cm
 	}
 	// A chat that was deleted and has come back starts over: its old pieces are not merged.
-	pieces := slices.Sorted(mapKeys(byPiece))
+	pieces := slices.Sorted(mapKeys(inStore))
 	for l := range dirty {
 		if !slices.Contains(pieces, l) {
 			pieces = append(pieces, l)
@@ -393,7 +393,16 @@ func (r *runner) run(ctx context.Context, extra map[string]string) (res Result, 
 
 	for _, l := range pieces {
 		chat, month := splitMonth(l)
-		dbPart := byPiece[l]
+		var dbPart []dbMsg
+		if cm, ok := inStore[l]; ok {
+			if err = st.ExportMonth(ctx, cm, func(m store.MessageRow) error {
+				dbPart = append(dbPart, wireMessage(m))
+				return nil
+			}); err != nil {
+				return res, err
+			}
+		}
+		heldHook(len(dbPart))
 		digest := dbDigest(dbPart)
 		if !indexDamaged && !dirty[l] && !deletedChat[chat] && state[l] == digest && r.names[r.name(l)] {
 			continue

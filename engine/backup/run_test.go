@@ -522,3 +522,25 @@ func TestPendingDeleteSparesAFileTheRunWritesAgain(t *testing.T) {
 		t.Fatalf("%+v", p)
 	}
 }
+
+// A run holds one piece's messages at a time, not the whole history.
+func TestRunHoldsOnePiecesMessagesAtATime(t *testing.T) {
+	e := newEnv(t)
+	peak := 0
+	heldHook = func(n int) { peak = max(peak, n) }
+	t.Cleanup(func() { heldHook = func(int) {} })
+	for _, c := range []string{"c1", "c2", "c3"} {
+		e.chat(c, c)
+		for i := 0; i < 30; i++ {
+			e.msg(fmt.Sprintf("%s-a%d", c, i), c, "text", dec2026+int64(i))
+			e.msg(fmt.Sprintf("%s-b%d", c, i), c, "text", jan2026+int64(i))
+		}
+	}
+	e.run(nil)
+	if peak == 0 || peak > 30 {
+		t.Fatalf("a run held %d messages at once; a month has 30", peak)
+	}
+	if p, _ := e.readMonth("c2", jan2026); len(p.Messages) != 30 {
+		t.Fatalf("%d", len(p.Messages))
+	}
+}
