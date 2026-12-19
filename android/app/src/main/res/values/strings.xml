@@ -163,4 +163,39 @@
     <string name="backup_pieces_were_missing_or_damaged">%1$s %2$s pieces were missing or damaged; the rest was restored.</string>
     <string name="backup_no_backup_for_3_days">No backup for 3 days</string>
     <string name="backup_open_the_backup_settings_to">Open the backup settings to see why.</string>
+
+    <!-- Folders and the chat list -->
+    <string name="folders_a_folder_is_a_tab">A folder is a tab above the chat list. Long press a chat to put it in a folder.</string>
+    <string name="folders_new_folder">New folder</string>
+    <string name="folders_all">All</string>
+    <string name="folders_first_tab_always_there">First tab, always there.</string>
+    <string name="folders_no_folders_yet">No folders yet.</string>
+    <string name="folders_nobody_in_it">Nobody in it</string>
+    <string name="folders_move_up">Move up</string>
+    <string name="folders_move_up2">Move %1$s up</string>
+    <string name="folders_move_down">Move down</string>
+    <string name="folders_move_down2">Move %1$s down</string>
+    <string name="folders_edit">Edit</string>
+    <string name="folders_edit2">Edit %1$s</string>
+    <string name="folders_delete">Delete %1$s</string>
+    <string name="folders_delete_folder">Delete folder</string>
+    <string name="folders_delete_the_folder_the_chats">Delete the folder %1$s? The chats stay where they are.</string>
+    <string name="folders_name">Name</string>
+    <string name="folders_folder_name">Folder name</string>
+    <string name="folders_icon">Icon</string>
+    <string name="folders_no_icon">No icon</string>
+    <string name="folders_put_people_in_automatically">Put people in automatically</string>
+    <string name="folders_nothing_ticked_only_the_chats">Nothing ticked: only the chats you add by hand. Everything ticked has to hold.</string>
+    <string name="folders_only_groups">Only groups</string>
+    <string name="folders_only_people_with_something_unread">Only people with something unread</string>
+    <string name="folders_message_requests">Message requests</string>
+    <string name="folders_leave_out_muted_chats">Leave out muted chats</string>
+    <string name="folders_on_these_networks">On these networks</string>
+    <string name="folders_edit_folder">Edit folder</string>
+    <string name="folders_selected">Selected</string>
+    <string name="folders_tab">Tab</string>
+    <string name="folders_less">Less</string>
+    <string name="folders_backup_log_folders_and_settings">Backup, Log, Folders and Settings are shown</string>
+    <string name="folders_backup_log_folders_and_settings2">Backup, Log, Folders and Settings are hidden</string>
+    <string name="folders_continue_login_to_instagram">Continue login to Instagram</string>
 </resources>
