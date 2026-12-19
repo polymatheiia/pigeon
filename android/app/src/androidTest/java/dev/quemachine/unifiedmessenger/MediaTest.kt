@@ -481,7 +481,9 @@ class MediaTest {
             eventually { onView(allOf(withId(R.id.media_action), isDisplayed())).check(matches(withText("Stop"))) }
             eventually { scenario.onActivity { assertEquals("v1", it.media.playing) } }
 
-            scenario.onActivity { it.findViewById<ListView>(R.id.messages).setSelection(60) }
+            // Scrolled so that the voice row is out of the window, whatever the height of the screen and the font.
+            scenario.onActivity { it.findViewById<ListView>(R.id.messages).setSelectionFromTop(60, 0) }
+            eventually { scenario.onActivity { assertTrue("the voice row is still on screen", it.findViewById<ListView>(R.id.messages).firstVisiblePosition > 0) } }
             eventually { scenario.onActivity { assertEquals(null, it.media.playing) } }
             scenario.onActivity { it.findViewById<ListView>(R.id.messages).setSelection(0) }
             eventually { onView(allOf(withId(R.id.media_action), isDisplayed())).check(matches(withText("Play"))) }
@@ -653,7 +655,8 @@ class MediaTest {
             shows("report.pdf")
             val deadline = SystemClock.uptimeMillis() + 5000
             while (synchronized(source) { source.touched.isEmpty() } && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(50)
-            SystemClock.sleep(300) // a second touch would have come by now
+            // A barrier, not a wait: what the engine and the main thread were given has run, so a second touch would be in.
+            engineIdle()
             assertEquals(listOf("f1"), synchronized(source) { source.touched.toList() })
             assertTrue(synchronized(source) { source.fetched.isEmpty() })
         }
