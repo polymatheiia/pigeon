@@ -51,7 +51,6 @@ internal class SettingsKit(val screen: ThemedActivity) {
         EditText(screen).also {
             it.id = id
             it.hint = hint
-            it.contentDescription = hint
             it.setText(value)
             it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             it.setSingleLine()
