@@ -342,11 +342,11 @@ class ChatListActivity : Screen<ChatListState>() {
     /** A filter chip: the chosen one is filled with the accent, in bold; the others are outlined. Not colour alone. */
     private fun chip(button: Button, chosen: Boolean, palette: Palette) {
         val dp = resources.displayMetrics.density
-        button.background = android.graphics.drawable.GradientDrawable().apply {
+        button.background = Ui.ripple(android.graphics.drawable.GradientDrawable().apply {
             cornerRadius = resources.getDimension(R.dimen.radius_l)
             setColor(if (chosen) palette.accent else palette.surface)
             setStroke(Math.max(1, dp.toInt()), if (chosen) palette.accent else palette.outline)
-        }
+        }, if (chosen) palette.copy(accent = palette.onAccent) else palette)
         button.setTextColor(if (chosen) palette.onAccent else palette.onSurface)
         button.typeface = if (chosen) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         button.isSelected = chosen

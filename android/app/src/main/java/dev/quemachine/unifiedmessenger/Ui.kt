@@ -83,6 +83,13 @@ internal object Ui {
         else if (PaletteGenerator.contrast(p.onSurface, ground) >= PaletteGenerator.TEXT) p.onSurface
         else if (PaletteGenerator.contrast(0xFF000000.toInt(), ground) >= PaletteGenerator.contrast(0xFFFFFFFF.toInt(), ground)) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
 
+    /**
+     * [content] under a touch ripple in the accent: the press shows on it and a focused view (keyboard, switch access)
+     * shows a visible highlight, which the platform default does not give on every surface. A null [content] gets a bounded ripple.
+     */
+    fun ripple(content: android.graphics.drawable.Drawable?, p: Palette): RippleDrawable =
+        RippleDrawable(ColorStateList.valueOf(withAlpha(p.accent, 0x40)), content, if (content == null) ColorDrawable(0xFF000000.toInt()) else null)
+
     /** A button that is one of a few choices: the chosen one filled and bold, the others outlined, and the state said in words too. */
     fun choice(button: Button, chosen: Boolean, p: Palette) {
         if (chosen) {

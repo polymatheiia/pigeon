@@ -74,6 +74,17 @@ object Motion {
 class FolderTabBar @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : HorizontalScrollView(context, attrs) {
     private val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
     private var count = 0
+    private var shown: Long? = null
+    private var touching = false
+
+    /** Whether a finger is down on the bar: it is then not moved under it. */
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> touching = true
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> touching = false
+        }
+        return super.dispatchTouchEvent(ev)
+    }
 
     init {
         isHorizontalScrollBarEnabled = false
@@ -131,10 +142,10 @@ class FolderTabBar @JvmOverloads constructor(context: Context, attrs: AttributeS
                     compoundDrawablePadding = px(R.dimen.space_xs)
                 }
                 // A bar under the chosen tab; the others have none, so colour is not the only difference.
-                background = LayerDrawable(arrayOf(ColorDrawable(Color.TRANSPARENT), ColorDrawable(if (chosen) palette.accent else Color.TRANSPARENT))).apply {
+                background = Ui.ripple(LayerDrawable(arrayOf(ColorDrawable(Color.TRANSPARENT), ColorDrawable(if (chosen) palette.accent else Color.TRANSPARENT))).apply {
                     setLayerGravity(1, Gravity.BOTTOM)
                     setLayerHeight(1, Math.round(3 * resources.displayMetrics.density))
-                }
+                }, palette)
                 setOnClickListener { pick(tab.folderID) }
                 ViewCompat.setAccessibilityDelegate(this, object : androidx.core.view.AccessibilityDelegateCompat() {
                     override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
@@ -150,8 +161,12 @@ class FolderTabBar @JvmOverloads constructor(context: Context, attrs: AttributeS
             row.addView(view)
             if (chosen) selectedView = view
         }
-        selectedView?.let { chosen ->
+        // The bar follows the selection when it changes, not on every rebuild, and never while a finger is on it.
+        val changed = shown != selected
+        shown = selected
+        selectedView?.takeIf { changed && !touching }?.let { chosen ->
             post {
+                if (touching) return@post
                 val x = chosen.left - (width - chosen.width) / 2
                 if (Motion.reduced(context)) scrollTo(maxOf(0, x), 0) else smoothScrollTo(maxOf(0, x), 0)
             }
