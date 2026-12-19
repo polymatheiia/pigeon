@@ -5,7 +5,6 @@ import android.app.AlarmManager
 import android.app.AlertDialog
 import android.app.DatePickerDialog
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.TimePickerDialog
@@ -189,17 +188,21 @@ const val SCHEDULED_ACTION = "scheduled_action"
 class OrganiseNotifier(private val context: Context) {
     private val manager = context.getSystemService(NotificationManager::class.java)
 
+    private val reminders = LockScreen.Spec(REMINDERS, "Reminders", NotificationManager.IMPORTANCE_HIGH)
+    private val scheduled = LockScreen.Spec(SCHEDULED, "Scheduled messages", NotificationManager.IMPORTANCE_HIGH)
+
     init {
-        manager.createNotificationChannel(NotificationChannel(REMINDERS, "Reminders", NotificationManager.IMPORTANCE_HIGH))
-        manager.createNotificationChannel(NotificationChannel(SCHEDULED, "Scheduled messages", NotificationManager.IMPORTANCE_HIGH))
+        LockScreen.channel(context, manager, reminders, mayShowText = false)
+        LockScreen.channel(context, manager, scheduled, mayShowText = false)
     }
 
     /** The snooze is over: once, and even for a muted chat, because it was asked for. */
     fun reminder(key: ChatKey, name: String) {
         val title = name.ifEmpty { UNNAMED }
+        val channel = LockScreen.channel(context, manager, reminders)
         manager.notify(
             chatUri(key).toString(), REMINDER_NOTIFICATION,
-            Notification.Builder(context, REMINDERS)
+            LockScreen.protect(context, Notification.Builder(context, channel), channel, "Reminder")
                 .setSmallIcon(android.R.drawable.stat_notify_chat)
                 .setContentTitle(title)
                 .setContentText("You asked to be reminded")
@@ -223,7 +226,8 @@ class OrganiseNotifier(private val context: Context) {
             else -> "Not sent: ${message.detail.ifEmpty { "too late" }}"
         }
         val resendable = message.state == ScheduleState.LATE || message.state == ScheduleState.FAILED
-        val builder = Notification.Builder(context, SCHEDULED)
+        val channel = LockScreen.channel(context, manager, scheduled)
+        val builder = LockScreen.protect(context, Notification.Builder(context, channel), channel, "A scheduled message was not sent")
             .setSmallIcon(android.R.drawable.stat_notify_error)
             .setContentTitle("Scheduled message to ${chatName.ifEmpty { UNNAMED }} on $label")
             .setContentText(text)

@@ -1,7 +1,6 @@
 package dev.quemachine.unifiedmessenger
 
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Person
@@ -16,6 +15,13 @@ import android.os.SystemClock
 
 private const val CHANNEL = "messages"
 private const val REACTIONS = "reactions"
+private val MESSAGES_SPEC = LockScreen.Spec(CHANNEL, "Messages", NotificationManager.IMPORTANCE_HIGH)
+
+// A reaction does not make a sound or a vibration, whichever way it is posted.
+private val REACTIONS_SPEC = LockScreen.Spec(REACTIONS, "Reactions", NotificationManager.IMPORTANCE_LOW) { setSound(null, null); enableVibration(false) }
+
+// No popup: it would cover the list's own Reconnect button.
+private val STOPPED_SPEC = LockScreen.Spec("stopped", "Stopped connection", NotificationManager.IMPORTANCE_DEFAULT)
 private const val GROUP = "chats"
 private const val STOPPED = "stopped"
 private const val MAX_LINES = 25
@@ -125,20 +131,8 @@ class Notifier(context: Context) {
     }
 
     init {
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Messages", NotificationManager.IMPORTANCE_HIGH),
-        )
-        manager.createNotificationChannel(
-            // A reaction does not make a sound or a vibration, whichever way it is posted.
-            NotificationChannel(REACTIONS, "Reactions", NotificationManager.IMPORTANCE_LOW).apply {
-                setSound(null, null)
-                enableVibration(false)
-            },
-        )
-        manager.createNotificationChannel(
-            // No popup: it would cover the list's own Reconnect button.
-            NotificationChannel(STOPPED, "Stopped connection", NotificationManager.IMPORTANCE_DEFAULT),
-        )
+        for (spec in listOf(MESSAGES_SPEC, REACTIONS_SPEC)) LockScreen.channel(context, manager, spec, mayShowText = false)
+        LockScreen.channel(context, manager, STOPPED_SPEC, mayShowText = false)
     }
 
     fun onEvent(event: SourceEvent) {
@@ -197,7 +191,7 @@ class Notifier(context: Context) {
         manager.notify(
             source.network,
             STATE_NOTIFICATION,
-            Notification.Builder(context, STOPPED)
+            LockScreen.protect(context, Notification.Builder(context, STOPPED), STOPPED, "Connection stopped")
                 .setSmallIcon(android.R.drawable.stat_notify_error)
                 .setContentTitle("Unified messenger")
                 .setContentText(text)
@@ -542,12 +536,18 @@ class Notifier(context: Context) {
         val title = if (label != null) "Reply on $label" else "Reply"
         return Notification.Action.Builder(Icon.createWithResource(context, android.R.drawable.ic_menu_send), title, send)
             .addRemoteInput(RemoteInput.Builder(REPLY).setLabel(title).build())
+            // Typing into a notification on a locked phone would be a way in: it asks for the unlock first.
+            .apply { if (android.os.Build.VERSION.SDK_INT >= 31) setAuthenticationRequired(true) }
             .build()
     }
 
-    private fun builder(channel: String = CHANNEL) = Notification.Builder(context, channel)
-        .setSmallIcon(android.R.drawable.stat_notify_chat)
-        .setGroup(GROUP)
+    /** [channel] is the base channel; the owner's lock-screen choice picks which of its two is posted to. */
+    private fun builder(channel: String = CHANNEL): Notification.Builder {
+        val id = LockScreen.channel(context, manager, if (channel == REACTIONS) REACTIONS_SPEC else MESSAGES_SPEC)
+        return LockScreen.protect(context, Notification.Builder(context, id), id)
+            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setGroup(GROUP)
+    }
 
     companion object {
         const val REACTION_QUOTE = 60

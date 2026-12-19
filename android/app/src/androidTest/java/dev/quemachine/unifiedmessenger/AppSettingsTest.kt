@@ -24,6 +24,20 @@ class AppSettingsTest {
         assertEquals(Density.COMFORTABLE, settings.density)
         assertEquals(BackgroundKind.NONE, settings.backgroundKind)
         assertEquals(AppIcon.BLUE, settings.icon)
+        assertFalse(settings.lockScreenText)
+    }
+
+    @Test
+    fun theLockScreenChoiceIsBackedUpAsABoolean() {
+        settings.lockScreenText = true
+        val exported = settings.export()
+        settings.clear()
+        settings.import(exported)
+        assertEquals(true, settings.lockScreenText)
+        settings.clear()
+        settings.import(mapOf(AppSettings.BACKUP_KEY to """{"lockScreenText":"true"}"""))
+        assertFalse(settings.lockScreenText)
+        assertEquals(emptyMap<String, String>(), settings.export())
     }
 
     @Test
