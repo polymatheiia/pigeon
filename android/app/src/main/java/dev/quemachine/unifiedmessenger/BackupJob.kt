@@ -51,6 +51,33 @@ object Backup {
         listOf<Pair<String, EngineBackup>>("messenger" to api) +
             Engine.inbox(api).sources.filter { it.engine != null && it.network != "messenger" }.map { it.network to it.engine!! }
 
+    /** The scopes of the accounts that can be added later; Messenger's is always there. */
+    val accountScopes: List<String> = WhatsAppAccounts.slots + InstagramAccount.NETWORK
+
+    /** After a restore: the scopes it did not reach for want of an engine are owed, and restored when theirs is made. */
+    fun oweScopesWithoutEngine(context: Context, restored: Collection<String>) {
+        BackupSettings(context).owe(accountScopes.filter { it !in restored }.toSet())
+    }
+
+    /**
+     * Restores an account's scope if it is owed, with the key this phone holds. Blocks; for a thread of the engine.
+     * Returns true when something was restored. A failure leaves the scope owed, for the next time its engine is made.
+     */
+    fun restoreOwed(context: Context, network: String, engine: EngineBackup): Boolean {
+        val app = context.applicationContext
+        val settings = BackupSettings(app)
+        if (network !in settings.owed) return false
+        val uri = settings.folder ?: return false
+        val key = keyStore(app).load() ?: return false
+        val result = runCatching {
+            JSONObject(engine.backupRestoreWithKey(folderFactory(app, Uri.parse(uri)), key, network, true))
+        }
+        key.fill(0)
+        if (result.isFailure) return false
+        settings.paid(network)
+        return result.getOrThrow().optInt("messages") > 0
+    }
+
     private val lock = Any()
 
     fun keyStore(context: Context) = BackupKey(File(context.applicationContext.filesDir, "backup.key"))

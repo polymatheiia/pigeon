@@ -50,7 +50,23 @@ func (e *StoppedError) Unwrap() error { return e.Err }
 // Restore adds what the backup holds to the store, files to mediaDir. It only
 // adds: what the store already has, a live edit or link, stays. It touches no
 // login, and no message it restores is ever sent. A store with chats needs confirm.
-func Restore(ctx context.Context, st *store.Store, f Folder, passphrase, mediaDir, tmpRoot, scope string, confirm bool) (res Restored, err error) {
+func Restore(ctx context.Context, st *store.Store, f Folder, passphrase, mediaDir, tmpRoot, scope string, confirm bool) (Restored, error) {
+	return restore(ctx, st, f, func(raw []byte) (*Keys, error) {
+		_, keys, err := OpenHeader(raw, passphrase)
+		return keys, err
+	}, mediaDir, tmpRoot, scope, confirm)
+}
+
+// RestoreWithKey is Restore for a phone that already holds the backup's key (from its setup or an earlier
+// restore): an account added later is restored without the passphrase being typed again.
+func RestoreWithKey(ctx context.Context, st *store.Store, f Folder, master []byte, mediaDir, tmpRoot, scope string, confirm bool) (Restored, error) {
+	return restore(ctx, st, f, func(raw []byte) (*Keys, error) {
+		_, keys, err := OpenHeaderWithMaster(raw, master)
+		return keys, err
+	}, mediaDir, tmpRoot, scope, confirm)
+}
+
+func restore(ctx context.Context, st *store.Store, f Folder, open func(raw []byte) (*Keys, error), mediaDir, tmpRoot, scope string, confirm bool) (res Restored, err error) {
 	res.Extra = map[string]string{}
 	if err = os.MkdirAll(tmpRoot, 0o700); err != nil {
 		return res, err
@@ -74,7 +90,7 @@ func Restore(ctx context.Context, st *store.Store, f Folder, passphrase, mediaDi
 	if err != nil {
 		return res, err
 	}
-	_, keys, err := OpenHeader(raw, passphrase)
+	keys, err := open(raw)
 	if err != nil {
 		return res, err
 	}

@@ -611,6 +611,12 @@ class FakeEngineApi : EngineApi {
         return restoreResult
     }
 
+    override fun backupRestoreWithKey(folder: dev.quemachine.unifiedmessenger.mobile.BackupFolder, key: ByteArray, scope: String, confirm: Boolean): String {
+        backupCalls += "restoreKey:$scope:$confirm"
+        backupFailure?.let { throw IllegalStateException(it) }
+        return restoreResult
+    }
+
     // Search, pin, snooze and scheduled messages
 
     /** What the engine's clock says, for snoozes and scheduled sends. */

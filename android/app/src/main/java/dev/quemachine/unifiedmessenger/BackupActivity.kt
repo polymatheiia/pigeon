@@ -329,6 +329,7 @@ class BackupActivity : ThemedActivity() {
             val engines = Backup.engines(api)
             val results = engines.map { (scope, engine) -> JSONObject(engine.backupRestore(folder, passphrase, scope, confirm)) }
             val key = api.backupSetup(folder, passphrase)
+            Backup.oweScopesWithoutEngine(app, engines.map { it.first })
             Pair(results, key)
         }) { result ->
             // What the restore did is kept whether or not a screen is there to see it.

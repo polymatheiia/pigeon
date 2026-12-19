@@ -78,3 +78,17 @@ func (s *Session) BackupRestore(folder BackupFolder, passphrase, scope string, c
 	})
 	return out, err
 }
+
+// BackupRestoreWithKey is BackupRestore with the key BackupSetup returned in place of the passphrase: for an
+// account whose engine is made after the owner restored, so that its own scope is restored then.
+func (s *Session) BackupRestoreWithKey(folder BackupFolder, key []byte, scope string, confirm bool) (out string, err error) {
+	ctx := context.Background()
+	err = s.engine.BackupExclusive(func() error {
+		if err := s.engine.BackupStore().EnableTombstones(ctx); err != nil {
+			return err
+		}
+		out, err = toJSON(backup.RestoreWithKey(ctx, s.engine.BackupStore(), folder, key, s.engine.BackupMediaDir(), s.engine.BackupTempDir(), scope, confirm))
+		return err
+	})
+	return out, err
+}

@@ -140,3 +140,26 @@ func TestBackupRunsOfOneSessionDoNotOverlap(t *testing.T) {
 	wg.Wait()
 	require.EqualValues(t, 1, f.most.Load(), "folder calls of two runs interleaved")
 }
+
+// A backup scope belongs to the account: an account added after a restore is restored with the key the phone
+// already holds, not with a passphrase nobody typed again.
+func TestBackupRestoreWithTheKeyNeedsNoPassphrase(t *testing.T) {
+	s, _, _, chatID := loggedInWithChat(t)
+	f := folder{backup.DirFolder{Dir: t.TempDir()}}
+	key, err := s.BackupSetup(f, "a long passphrase")
+	require.NoError(t, err)
+	_, err = s.BackupRun(f, key, "", "messenger")
+	require.NoError(t, err)
+
+	fresh, _, _ := openFake(t)
+	_, err = fresh.BackupRestoreWithKey(f, []byte("not the key, and not 32 bytes"), "messenger", false)
+	require.Error(t, err)
+	out, err := fresh.BackupRestoreWithKey(f, key, "messenger", false)
+	require.NoError(t, err)
+	require.Contains(t, out, `"messages":1`)
+	require.Len(t, messages(t, fresh, chatID), 1)
+	// a scope that was never backed up restores nothing
+	out, err = fresh.BackupRestoreWithKey(f, key, "instagram", true)
+	require.NoError(t, err)
+	require.Contains(t, out, `"messages":0`)
+}
