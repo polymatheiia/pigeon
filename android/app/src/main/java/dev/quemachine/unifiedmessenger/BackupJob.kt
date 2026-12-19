@@ -179,7 +179,7 @@ object Backup {
             manager.cancel(STALE_NOTICE)
             return
         }
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Backup", NotificationManager.IMPORTANCE_DEFAULT))
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, app.getString(R.string.backup_open), NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(
             app,
             0,
@@ -190,8 +190,8 @@ object Backup {
             STALE_NOTICE,
             android.app.Notification.Builder(app, CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_notify_error)
-                .setContentTitle("No backup for 3 days")
-                .setContentText("Open the backup settings to see why.")
+                .setContentTitle(app.getString(R.string.backup_no_backup_for_3_days))
+                .setContentText(app.getString(R.string.backup_open_the_backup_settings_to))
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .build(),
