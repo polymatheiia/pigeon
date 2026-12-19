@@ -163,6 +163,7 @@ class TelegramSource(
         session.unlisten(onAuth)
         loader.shutdownNow()
         helper.shutdownNow()
+        lookups.shutdownNow()
     }
 
     /** True when the chat is a forum supergroup: readable here, but replies go to the official app. */
@@ -951,16 +952,40 @@ class TelegramSource(
         val user = tgSenderUser(message)
         if (user != 0L) {
             locked { users[user] }?.let { return it.name }
-            return try {
-                val found = session.td.call(obj("getUser", "user_id" to user))
-                locked { handle(obj("updateUser", "user" to found)) }
-                tgUser(found).name
-            } catch (e: Exception) {
-                ""
-            }
+            return askForUser(user, message.optLong("chat_id"))
         }
         val chat = tgSenderChat(message)
         return if (chat != 0L) locked { chats[chat]?.title }.orEmpty() else ""
+    }
+
+    /** Users being asked for, so that two messages of one stranger make one request. */
+    private val asking = java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.Future<String>>()
+    private val lookups = Executors.newCachedThreadPool { task -> Thread(task, "telegram-source-user").apply { isDaemon = true } }
+
+    /**
+     * A user this app has not heard of is asked for once. A reader waits for the name only briefly: a slow network must
+     * not hold up the reads that notifications, banners and every screen share. The ask goes on, and the thread is told
+     * when the name is known.
+     */
+    private fun askForUser(user: Long, chat: Long): String {
+        val future = asking.computeIfAbsent(user) {
+            lookups.submit<String> {
+                try {
+                    val found = session.td.call(obj("getUser", "user_id" to user))
+                    locked { handle(obj("updateUser", "user" to found)) }
+                    tgUser(found).name.also { announce("chat", chat.toString(), "") }
+                } catch (e: Exception) {
+                    ""
+                } finally {
+                    asking.remove(user)
+                }
+            }
+        }
+        return try {
+            future.get(NAME_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+        } catch (e: Exception) {
+            ""
+        }
     }
 
     private fun mayWriteTo(chat: Long) {
@@ -1227,6 +1252,9 @@ class TelegramSource(
         const val MAX_GONE = 100
         const val MAX_GONE_KEPT = 2000
         const val SEARCH_LIMIT = 20
+
+        /** How long a read waits for an unknown sender's name. */
+        const val NAME_WAIT_MS = 1000L
 
         const val OUTBOX = "outbox"
         const val OUTBOX_DAYS = 7L

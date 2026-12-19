@@ -425,8 +425,9 @@ class ChatListActivity : Screen<ChatListState>() {
         showSearch(typed.isNotEmpty())
         if (typed.isEmpty()) return
         searchHandler.postDelayed({
-            Engine.read(this, { api -> Engine.inbox(api).search(typed) }) { result ->
-                if (seq != searchSeq || isDestroyed) return@read
+            // Not on the reading thread: a network that is slow to search must not hold up the screens and the notifier.
+            Engine.call(this, { api -> Engine.inbox(api).search(typed) }) { result ->
+                if (seq != searchSeq || isDestroyed) return@call
                 result.fold({ (hits, failures) ->
                     results.labels = labels
                     results.setNotifyOnChange(false)
