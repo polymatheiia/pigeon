@@ -14,7 +14,7 @@ import (
 // those carry message text.
 func TestPayloadsAreNotLogged(t *testing.T) {
 	e, _, dir := loggedIn(t)
-	for _, field := range []string{"response", "data", "step_data", "block_data", "body", "response_body"} {
+	for _, field := range []string{"response", "data", "step_data", "block_data", "body", "response_body", "text", "content", "msg", "caption", "preview", "snippet"} {
 		e.br.Log.Warn().Any(field, map[string]string{"text": "private words in " + field}).Msg("Odd " + field)
 	}
 	e.br.Log.Warn().Err(errors.New("plain failure")).Bytes("data", []byte("private bytes")).Int("status_code", 418).Msg("Last")
