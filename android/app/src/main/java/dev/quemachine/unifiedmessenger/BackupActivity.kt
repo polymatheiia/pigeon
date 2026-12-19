@@ -243,7 +243,7 @@ class BackupActivity : ThemedActivity() {
         now.isEnabled = enabled
     }
 
-    private fun format(ms: Long) = DateFormat.format("d MMM yyyy HH:mm", ms).toString()
+    private fun format(ms: Long) = Times.dayClock(ms, java.util.TimeZone.getDefault(), java.util.Locale.getDefault(), Times.hour24(this), year = true)
 
     private fun fail(message: String) = BackupWork.end(message)
 

@@ -18,6 +18,14 @@ class TimesTest {
     private val now = at(2026, Calendar.DECEMBER, 19, 12)
 
     @Test
+    fun theScheduledAndBackupTimesFollowThePhonesHours() {
+        val nine = at(2026, Calendar.DECEMBER, 19, 21, 5)
+        assertEquals("Sat 19 Dec 21:05", Times.dayClock(nine, zone, Locale.US, hour24 = true))
+        assertEquals("Sat 19 Dec 9:05 PM", plain(Times.dayClock(nine, zone, Locale.US, hour24 = false)))
+        assertEquals("19 Dec 2026 9:05 PM", plain(Times.dayClock(nine, zone, Locale.US, hour24 = false, year = true)))
+    }
+
+    @Test
     fun theThreadClockFollowsThePhonesHours() {
         val nine = at(2026, Calendar.DECEMBER, 19, 21, 5)
         assertEquals("21:05", ThreadRows.clock(nine, zone, Locale.US, hour24 = true))

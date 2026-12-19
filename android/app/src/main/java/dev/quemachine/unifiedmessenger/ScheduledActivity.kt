@@ -47,7 +47,7 @@ class ScheduledActivity : Screen<List<ScheduledRow>>() {
     }
 
     private fun describe(row: ScheduledRow): CharSequence {
-        val time = SimpleDateFormat("EEE d MMM HH:mm", Locale.getDefault()).format(Date(row.message.sendAtMS))
+        val time = Times.dayClock(row.message.sendAtMS, java.util.TimeZone.getDefault(), Locale.getDefault(), Times.hour24(this))
         val state = when (row.message.state) {
             ScheduleState.SCHEDULED -> time
             ScheduleState.SENDING -> "sending"
