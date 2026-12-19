@@ -37,6 +37,7 @@ class BackupScreenTest {
 
     @After
     fun tearDown() {
+        Backup.folderFactory = Backup.defaultFolderFactory
         fake.restoreGate?.countDown()
         BackupWork.reset()
         settings.clear()

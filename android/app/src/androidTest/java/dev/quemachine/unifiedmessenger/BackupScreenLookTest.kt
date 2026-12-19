@@ -30,6 +30,7 @@ class BackupScreenLookTest {
     }
 
     @After fun stop() {
+        Backup.folderFactory = Backup.defaultFolderFactory
         BackupWork.reset()
         BackupSettings(context).clear()
         Backup.keyStore(context).delete()

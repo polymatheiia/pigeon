@@ -19,6 +19,7 @@ class BackupLookTest {
 
     @Before
     fun setUp() {
+        Backup.folderFactory = Backup.defaultFolderFactory
         AppSettings(context).clear()
         backup.clear()
         Backup.keyStore(context).delete()

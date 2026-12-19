@@ -401,7 +401,8 @@ class ThreadActivity : Screen<ThreadState>() {
 
     companion object {
         /** Starts a link's screen. Tests put a hook here, so that nothing is launched. */
-        var startLink: (Context, Intent) -> Unit = { context, intent -> context.startActivity(intent) }
+        val defaultStartLink: (Context, Intent) -> Unit = { context, intent -> context.startActivity(intent) }
+        var startLink: (Context, Intent) -> Unit = defaultStartLink
 
         private const val NETWORK = "network"
         private const val CHAT_ID = "chatID"
