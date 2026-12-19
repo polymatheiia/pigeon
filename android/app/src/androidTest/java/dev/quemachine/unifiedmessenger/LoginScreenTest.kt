@@ -288,6 +288,6 @@ class LoginScreenTest {
             shows(Halts.banner("checkpoint", "Messenger").toString())
             onView(withId(R.id.pin)).check(doesNotExist())
         }
-        assertNull(Engine.pendingStep)
+        assertNull(LoginProgress.pendingStep)
     }
 }

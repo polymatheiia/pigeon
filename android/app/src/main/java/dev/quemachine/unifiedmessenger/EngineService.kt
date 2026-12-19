@@ -36,20 +36,6 @@ object Engine {
     /** Tests put a fake here. */
     var open: (Context, (String) -> Unit) -> EngineApi = ::openFromStorage
 
-    /** The step each network's login is at ("messenger" for Messenger's), for when its screen was left. */
-    private val pendingSteps = java.util.concurrent.ConcurrentHashMap<String, Step>()
-
-    /** Messenger's. */
-    var pendingStep: Step?
-        get() = pendingSteps["messenger"]
-        set(step) = pendingStepFor("messenger", step)
-
-    fun pendingStepFor(network: String): Step? = pendingSteps[network]
-
-    fun pendingStepFor(network: String, step: Step?) {
-        if (step == null) pendingSteps.remove(network) else pendingSteps[network] = step
-    }
-
     /** Networks beside Messenger, each made from the function it reports changes to. */
     var extraSources: List<((String) -> Unit) -> Source> = emptyList()
 
@@ -62,12 +48,6 @@ object Engine {
     var instagramFactory: (Context) -> (((String) -> Unit) -> Source) = { context ->
         { emit -> instagramSource(openInstagramEngine(context, emit)) }
     }
-
-    /** The display_and_wait step each WhatsApp account's login is at, so that a screen left can be opened again. */
-    private val pendingWhatsApp = java.util.concurrent.ConcurrentHashMap<String, Step>()
-
-    /** The accounts whose engine is waiting for the code to be entered. Only one such wait runs at a time. */
-    private val waitingWhatsApp: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     /** The chat whose thread is being looked at. */
     var onScreen: ChatKey? = null
@@ -216,21 +196,14 @@ object Engine {
      * Only one wait runs for an account; a second call does nothing.
      */
     fun waitWhatsApp(context: Context, slot: String, done: (Result<Step>) -> Unit) {
-        if (!waitingWhatsApp.add(slot)) return
+        if (!LoginProgress.startWaiting(slot)) return
         call(context, { api -> parseStep(engineOf(inbox(api), slot).waitLogin()) }) { result ->
-            waitingWhatsApp.remove(slot)
             // The code is spent, entered or not.
-            pendingWhatsApp.remove(slot)
+            LoginProgress.endWaiting(slot)
             done(result)
             emit(org.json.JSONObject().put("type", "state").put("network", slot).put("chatID", "").toString())
         }
     }
-
-    /** The code of a WhatsApp link that was asked for and not yet entered, kept for a screen that comes back. */
-    fun pendingStep(slot: String): Step? = pendingWhatsApp[slot]
-    fun keepPendingStep(slot: String, step: Step) { pendingWhatsApp[slot] = step }
-    fun dropPendingStep(slot: String) { pendingWhatsApp.remove(slot) }
-    fun waitingForCode(slot: String): Boolean = slot in waitingWhatsApp
 
     /** The engine of a network that has one; the error names the network that has none. */
     internal fun engineOf(inbox: Inbox, network: String): EngineNetwork =
@@ -281,9 +254,7 @@ object Engine {
         onScreen = null
         onScreenPerson = emptySet()
         snapshot.reset()
-        pendingSteps.clear()
-        pendingWhatsApp.clear()
-        waitingWhatsApp.clear()
+        LoginProgress.reset()
         whatsAppFactory = { context, slot -> { emit -> whatsAppSource(slot, openWhatsAppEngine(context, slot, emit)) } }
         instagramFactory = { context -> { emit -> instagramSource(openInstagramEngine(context, emit)) } }
         listeners.clear()

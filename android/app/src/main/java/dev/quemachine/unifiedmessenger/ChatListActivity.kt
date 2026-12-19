@@ -78,7 +78,7 @@ class ChatListActivity : Screen<ChatListState>() {
         actions = ChatListActions(this, ::showError, ::refresh)
         search = ChatListSearch(this, ::showError)
         // A login that was killed midway must not leave its cookies behind.
-        if (Engine.pendingStep == null && Engine.pendingStepFor("instagram") == null) LoginWeb.wipe(null)
+        if (LoginProgress.pendingStep == null && LoginProgress.pendingStepFor("instagram") == null) LoginWeb.wipe(null)
 
         chats = PersonRowAdapter(this).also { it.more = actions::organise }
         Pictures.listen(this) { chats.notifyDataSetChanged() }
@@ -222,7 +222,7 @@ class ChatListActivity : Screen<ChatListState>() {
         }
         val ready = inbox.sources.filterIsInstance<TelegramSource>().any { it.session.auth.auth == TgAuth.READY }
         val instagram = inbox.sources.filterIsInstance<EngineSource>().firstOrNull { it.network == InstagramAccount.NETWORK }?.let { source ->
-            val unfinished = Engine.pendingStepFor(source.network) != null
+            val unfinished = LoginProgress.pendingStepFor(source.network) != null
             when {
                 source.state().stopped != "" -> null
                 unfinished -> "Continue login to Instagram"
@@ -248,7 +248,7 @@ class ChatListActivity : Screen<ChatListState>() {
         chats.labels = data.labels
         search.labels = data.labels
         showFiltered()
-        val chrome = ChatListChrome.of(data, halted, Engine.pendingStep != null, getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName))
+        val chrome = ChatListChrome.of(data, halted, LoginProgress.pendingStep != null, getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName))
         showChrome(chrome)
         freeSlot = data.freeSlot
         showOthers(data.others)

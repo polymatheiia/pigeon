@@ -164,7 +164,7 @@ class InstagramLoginTest {
             eventually { assertEquals(Lifecycle.State.DESTROYED, screen.state) }
         }
         assertTrue(instagram.loggedIn())
-        assertNull(Engine.pendingStepFor("instagram"))
+        assertNull(LoginProgress.pendingStepFor("instagram"))
     }
 
     @Test
@@ -301,7 +301,7 @@ class InstagramLoginTest {
     fun anUnfinishedLoginOffersToContinue() {
         useInstagram(messenger, instagram)
         val step = Step("user_input", "", "", "", "", emptyList(), emptyList())
-        Engine.pendingStepFor("instagram", step)
+        LoginProgress.pendingStepFor("instagram", step)
         launch<ChatListActivity>().use {
             shows("Continue login to Instagram")
         }
