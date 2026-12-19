@@ -103,7 +103,7 @@ class SettingsScreenTest {
     @Test
     fun theChatListOpensTheSettings() {
         ActivityScenario.launch(ChatListActivity::class.java).use {
-            onView(withId(R.id.settings_open)).perform(click())
+            onView(withId(R.id.settings_open)).perform(androidx.test.espresso.action.ViewActions.scrollTo(), click())
             shows("Settings")
             onView(withId(R.id.settings_theme)).check(matches(androidx.test.espresso.matcher.ViewMatchers.isDisplayed()))
         }
