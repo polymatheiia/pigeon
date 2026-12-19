@@ -263,6 +263,20 @@ class TelegramMessagesTest {
         assertEquals(1, w.td.requests("getUser").size)
     }
 
+    /** Reads share one thread: after one wait for a name has run out, the next unknown sender is not waited for again. */
+    @Test
+    fun twoSlowLookupsCostOneWaitNotTwo() {
+        val w = start()
+        w.history(team, said(team, 2, "from unknown", from = 78), said(team, 1, "from unknown", from = 77))
+        val release = java.util.concurrent.CountDownLatch(1)
+        w.td.onAsync("getUser") { _, reply -> Thread { release.await(); reply(user(77, "Late", "Comer")) }.start() }
+        val began = System.nanoTime()
+        w.source.messages(team.toString(), 0)
+        val took = (System.nanoTime() - began) / 1_000_000
+        release.countDown()
+        assertTrue("two unknown senders took $took ms", took < 1_700)
+    }
+
     @Test
     fun senderNameOfAChatWhenNoUserWroteIt() {
         val w = start()
