@@ -11,6 +11,9 @@ import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.widget.ArrayAdapter
+import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -213,5 +216,82 @@ internal object ThreadMotion {
         if (reduced) return
         view.alpha = CHIP_FROM
         view.animate().alpha(1f).setDuration(CHIP_MS).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+    }
+}
+
+/** The rows of a thread: the bubble, its sender, quote, reactions and status, and the media of the message. */
+internal class MessageAdapter(
+    context: Context,
+    private val media: MediaRows,
+    private val open: (String) -> Unit,
+    private val goTo: (String) -> Unit = {},
+    private val menu: (Message) -> Unit = {},
+) :
+    ArrayAdapter<Message>(context, R.layout.message) {
+    /** What each position says about its neighbours, in the order of the messages. */
+    var rows = emptyList<MessageRow>()
+
+    /** Whether the chat is on a network whose shared posts are links to its own site. */
+    var shares = false
+
+    /** What each network is called; the thread of a person says which network each message came on. */
+    var labels = emptyMap<String, String>()
+
+    /** The look the rows are painted on; the screen sets it before it shows anything. */
+    var look: ThreadLook = ThreadLook.of(context)
+
+    /** Messages that arrived while the screen was open: each one moves in once, when its row is first drawn. */
+    var fresh = emptySet<String>()
+
+    override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+        val view = (convertView ?: View.inflate(context, R.layout.message, null)) as LinearLayout
+        val message = getItem(position)!!
+        val item = rows.getOrNull(position)?.takeIf { it.message === message } ?: MessageRow(message, false, false, null, !message.fromMe)
+        view.findViewById<TextView>(R.id.network_label).apply {
+            text = message.chat?.let { labels[it.network] ?: networkLabel(it.network) }.orEmpty()
+            visibility = if (message.chat != null) View.VISIBLE else View.GONE
+        }
+        view.setOnLongClickListener { menu(message); true }
+        Ui.longPressAction(view, "React, reply, copy and more") { menu(message) }
+        view.findViewById<TextView>(R.id.quote).apply {
+            val quote = message.replyTo.takeIf { !message.unsent }
+            visibility = if (quote != null) View.VISIBLE else View.GONE
+            text = quote?.let(MessageActions::quoteText).orEmpty()
+            setOnClickListener { quote?.takeIf { !it.unsent && !it.missing }?.let { goTo(it.messageID) } }
+        }
+        view.findViewById<TextView>(R.id.reactions).apply {
+            val shown = if (message.unsent) emptyList() else message.reactions
+            visibility = if (shown.isEmpty()) View.GONE else View.VISIBLE
+            text = MessageActions.summary(shown)
+            contentDescription = shown.joinToString(", ") { r -> "${r.emoji} ${r.count}" + if (r.mine) " (yours)" else "" }
+        }
+        view.findViewById<TextView>(R.id.sender).apply {
+            text = message.senderName
+            visibility = if (item.showSender) View.VISIBLE else View.GONE
+        }
+        view.findViewById<TextView>(R.id.body).apply {
+            text = if (message.unsent) "Message unsent" else message.body
+            setTypeface(null, if (message.unsent) android.graphics.Typeface.ITALIC else android.graphics.Typeface.NORMAL)
+            // A file's name is already shown with the file.
+            visibility = if (!message.unsent && message.media != null && (message.body.isEmpty() || message.body == message.media.name)) View.GONE else View.VISIBLE
+        }
+        view.findViewById<Button>(R.id.open_in_instagram).apply {
+            val link = if (shares || message.chat?.network == InstagramAccount.NETWORK) instagramLink(message.body) else null
+            visibility = if (link != null) View.VISIBLE else View.GONE
+            setOnClickListener { link?.let(open) }
+        }
+        view.findViewById<TextView>(R.id.status).apply {
+            text = ThreadRows.statusLine(message)
+            visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+        }
+        media.bind(view, message)
+        Bubbles.style(view, item, look, labels)
+        if (message.id in fresh) {
+            fresh = fresh - message.id
+            ThreadMotion.arrive(view, Motion.reduced(context))
+        } else {
+            ThreadMotion.rest(view)
+        }
+        return view
     }
 }
