@@ -98,6 +98,7 @@ class SettingsScreenTest {
     @Test
     fun theChatListOpensTheSettings() {
         ActivityScenario.launch(ChatListActivity::class.java).use {
+            onView(withId(R.id.more_open)).perform(androidx.test.espresso.action.ViewActions.scrollTo(), click())
             onView(withId(R.id.settings_open)).perform(androidx.test.espresso.action.ViewActions.scrollTo(), click())
             shows("Settings")
             onView(withId(R.id.settings_theme)).check(matches(androidx.test.espresso.matcher.ViewMatchers.isDisplayed()))
@@ -155,6 +156,21 @@ class SettingsScreenTest {
     @Test
     fun everyAccentPresetPassesTheCheckInBothThemes() {
         for ((name, colour) in ACCENT_PRESETS) assertTrue(name, LookChoices.checkAccent(colour) is AccentCheck.Ok)
+    }
+
+    @Test
+    fun theLockScreenShowsNoTextUntilTheOwnerSwitchesItOn() {
+        open().use { scenario ->
+            onView(withId(R.id.settings_lock_text)).perform(reveal()).check(matches(androidx.test.espresso.matcher.ViewMatchers.isNotChecked()))
+            onView(withText("Show message text on the lock screen")).check(matches(androidx.test.espresso.matcher.ViewMatchers.isDisplayed()))
+            assertFalse(settings.lockScreenText)
+            click(R.id.settings_lock_text)
+            assertTrue(settings.lockScreenText)
+            scenario.recreate()
+            onView(withId(R.id.settings_lock_text)).perform(reveal()).check(matches(androidx.test.espresso.matcher.ViewMatchers.isChecked()))
+            click(R.id.settings_lock_text)
+            assertFalse(settings.lockScreenText)
+        }
     }
 
     @Test

@@ -22,7 +22,7 @@
             android:layout_width="@dimen/avatar_size"
             android:layout_height="@dimen/avatar_size"
             android:layout_marginEnd="@dimen/space_s"
-            android:contentDescription="Profile picture"
+            android:importantForAccessibility="no"
             android:scaleType="centerCrop"
             android:visibility="gone" />
 
@@ -45,7 +45,7 @@
             android:layout_width="@dimen/avatar_size"
             android:layout_height="@dimen/avatar_size"
             android:layout_marginEnd="@dimen/space_s"
-            android:contentDescription="Profile picture"
+            android:importantForAccessibility="no"
             android:scaleType="centerCrop"
             android:visibility="gone" />
 

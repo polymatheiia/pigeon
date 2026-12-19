@@ -232,6 +232,7 @@ class ShareActivity : Screen<ShareState>() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, back)
         content(R.layout.share)
         chats = ChatAdapter(this)
         findViewById<ListView>(R.id.chats).apply {
@@ -295,6 +296,7 @@ class ShareActivity : Screen<ShareState>() {
     }
 
     override fun onDestroy() {
+        onBackInvokedDispatcher.unregisterOnBackInvokedCallback(back)
         confirming?.dismiss()
         share?.let {
             it.listener = null
@@ -304,11 +306,9 @@ class ShareActivity : Screen<ShareState>() {
         super.onDestroy()
     }
 
-    /** The result would have nowhere to go. */
-    @Suppress("DEPRECATION")
-    override fun onBackPressed() {
-        if (share?.phase == Share.Phase.SENDING) return
-        super.onBackPressed()
+    /** Back does nothing while the upload runs: the result would have nowhere to go. (The old onBackPressed is not called at this target.) */
+    private val back = android.window.OnBackInvokedCallback {
+        if (share?.phase != Share.Phase.SENDING) finish()
     }
 
     private fun render() {
@@ -383,7 +383,7 @@ class ShareActivity : Screen<ShareState>() {
         val code = data?.stopped?.get(chat.key.network).orEmpty()
         if (code == "") return false
         failuresShown = false
-        showError(IllegalStateException("Stopped: $code. Nothing is sent to ${data?.labels?.get(chat.key.network)}."))
+        showError(IllegalStateException(Halts.headline(code, data?.labels?.get(chat.key.network) ?: networkLabel(chat.key.network))))
         return true
     }
 

@@ -27,6 +27,8 @@ private fun flowOf(network: String) = when (network) {
  * giving up on a login step halts the engine.
  */
 class LoginActivity : Screen<Unit>() {
+    override val secure get() = true
+
     companion object {
         /** Who may send a login from a computer. Tests stand in for adb. */
         var allowSender: (Int) -> Boolean = ::isAdb

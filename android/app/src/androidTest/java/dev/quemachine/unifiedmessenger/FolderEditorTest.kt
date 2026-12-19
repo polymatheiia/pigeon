@@ -83,13 +83,15 @@ class FolderEditorTest {
         fake.createFolder("Misc", "", FolderRules())
         editor().use {
             shows("Family")
-            onView(withContentDescription("Move Work up")).check(matches(not(isEnabled())))
-            onView(withContentDescription("Move Misc down")).check(matches(not(isEnabled())))
+            // At either end the button is not there, rather than dimmed: nothing is offered that does nothing.
+            onView(withContentDescription("Move Work up")).check(doesNotExist())
+            onView(withContentDescription("Move Misc down")).check(doesNotExist())
+            onView(withContentDescription("Move Work down")).check(matches(isDisplayed()))
             onView(withContentDescription("Move Family up")).perform(click())
             eventually { assertEquals(listOf("Family", "Work", "Misc"), order()) }
             onView(withContentDescription("Move Work down")).perform(click())
             eventually { assertEquals(listOf("Family", "Misc", "Work"), order()) }
-            eventually { onView(withContentDescription("Move Work down")).check(matches(not(isEnabled()))) }
+            eventually { onView(withContentDescription("Move Work down")).check(doesNotExist()) }
         }
     }
 
@@ -116,6 +118,69 @@ class FolderEditorTest {
             eventually { assertEquals(listOf("Work", "Friends"), order()) }
             assertEquals("star", parseFolders(fake.folders()).last().icon)
             shows("Friends")
+        }
+    }
+
+    @Test
+    fun aFolderCountsPeopleNotChats() {
+        fake.addChat("c2", "Dan Example")
+        val one = fake.createFolder("One", "", FolderRules())
+        fake.addChatToFolder(one, "messenger", "c1")
+        val two = fake.createFolder("Two", "", FolderRules())
+        fake.addChatToFolder(two, "messenger", "c1")
+        fake.addChatToFolder(two, "messenger", "c2")
+        fake.createFolder("None", "", FolderRules())
+        editor().use {
+            shows("1 person")
+            shows("2 people")
+            shows("Nobody in it")
+        }
+    }
+
+    @Test
+    fun theFolderDialogForAChatIsTitledForWhatItDoes() {
+        fake.createFolder("Work", "", FolderRules())
+        launch<ChatListActivity>().use {
+            shows("Bob Example")
+            onView(withText("Bob Example")).perform(androidx.test.espresso.action.ViewActions.longClick())
+            onView(withText("Add to folder")).perform(click())
+            shows("Folders for Bob Example")
+        }
+    }
+
+    @Test
+    fun aNewFolderCanTakeRulesThatPutPeopleInByThemselves() {
+        editor().use {
+            onView(withId(R.id.folder_new)).perform(click())
+            onView(withId(R.id.folder_name)).perform(replaceText("Urgent"))
+            shows("Put people in automatically")
+            for (id in listOf(R.id.folder_rule_groups, R.id.folder_rule_unread, R.id.folder_rule_muted)) {
+                onView(withId(id)).perform(androidx.test.espresso.action.ViewActions.scrollTo(), click())
+            }
+            onView(withText("Messenger")).perform(androidx.test.espresso.action.ViewActions.scrollTo(), click())
+            onView(withText("Save")).perform(click())
+            eventually { assertEquals(listOf("Urgent"), order()) }
+            assertEquals(
+                FolderRules(networks = listOf("messenger"), groupsOnly = true, unreadOnly = true, requests = false, excludeMuted = true),
+                parseFolders(fake.folders()).single().rules,
+            )
+        }
+    }
+
+    @Test
+    fun editingAFolderShowsItsRulesAndSavesTheChangedOnesBack() {
+        val id = fake.createFolder("Work", "", FolderRules(networks = listOf("messenger"), requests = true))
+        editor().use {
+            shows("Work")
+            onView(withContentDescription("Edit Work")).perform(click())
+            onView(withId(R.id.folder_rule_requests)).perform(androidx.test.espresso.action.ViewActions.scrollTo())
+                .check(matches(androidx.test.espresso.matcher.ViewMatchers.isChecked()))
+            onView(withId(R.id.folder_rule_groups)).perform(androidx.test.espresso.action.ViewActions.scrollTo())
+                .check(matches(androidx.test.espresso.matcher.ViewMatchers.isNotChecked()))
+            onView(withId(R.id.folder_rule_requests)).perform(click())
+            onView(withId(R.id.folder_rule_unread)).perform(androidx.test.espresso.action.ViewActions.scrollTo(), click())
+            onView(withText("Save")).perform(click())
+            eventually { assertEquals(FolderRules(networks = listOf("messenger"), unreadOnly = true), parseFolders(fake.folders()).single { it.id == id }.rules) }
         }
     }
 
@@ -172,7 +237,8 @@ class FolderEditorTest {
                 val dp = activity.resources.displayMetrics.density
                 val root = activity.findViewById<View>(android.R.id.content)
                 val buttons = views(root).filterIsInstance<Button>().filter { it.visibility == View.VISIBLE }
-                assertTrue(buttons.size >= 9)
+                // New folder, and per folder Edit and Delete and the one move that is possible (none at the ends where it would do nothing).
+                assertTrue(buttons.size >= 7)
                 for (b in buttons) {
                     assertTrue("${b.text} ${b.height}", b.height >= 48 * dp - 1)
                     assertTrue("${b.text} ${b.width}", b.width >= 48 * dp - 1)

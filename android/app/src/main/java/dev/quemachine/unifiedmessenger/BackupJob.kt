@@ -49,7 +49,7 @@ object Backup {
     /** Every engine with its own store (Messenger's is the api itself, and is listed once), with the name its pieces carry in the folder. */
     fun engines(api: EngineApi): List<Pair<String, EngineBackup>> =
         listOf<Pair<String, EngineBackup>>("messenger" to api) +
-            Engine.inbox(api).sources.filter { it is EngineSource && it.network != "messenger" }.map { it.network to (it as EngineSource).api }
+            Engine.inbox(api).sources.filter { it.engine != null && it.network != "messenger" }.map { it.network to it.engine!! }
 
     private val lock = Any()
 
@@ -65,8 +65,12 @@ object Backup {
         val settings = BackupSettings(app)
         val uri = settings.folder ?: return@synchronized "not set up"
         val key = keyStore(app).load() ?: return@synchronized "key missing".also { settings.failed(it) }
-        val folder = folderFactory(app, Uri.parse(uri))
-        val extra = JSONObject(extras(app)).toString()
+        // Both can throw (a revoked folder permission, a bad extra): that is a failed run, not a dead process.
+        val (folder, extra) = try {
+            folderFactory(app, Uri.parse(uri)) to JSONObject(extras(app)).toString()
+        } catch (t: Throwable) {
+            return@synchronized describe(t).also { settings.failed(it) }
+        }
         val done = CountDownLatch(1)
         var note: String? = "did not finish"
         Engine.call(app, { api ->
@@ -151,9 +155,15 @@ object Backup {
 class BackupJobService : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         thread {
-            if (params.jobId == RUN_JOB) Backup.runNow(this)
-            Backup.checkStale(this)
-            jobFinished(params, false)
+            try {
+                if (params.jobId == RUN_JOB) Backup.runNow(this)
+                Backup.checkStale(this)
+            } catch (t: Throwable) {
+                // Only the kind: what failed may name a file.
+                android.util.Log.w("Backup", "A backup job failed: ${t.javaClass.name}")
+            } finally {
+                jobFinished(params, false)
+            }
         }
         return true
     }

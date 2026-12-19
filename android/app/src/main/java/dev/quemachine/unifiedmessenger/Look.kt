@@ -26,8 +26,30 @@ object Look {
 
 /** Every screen of the app, so that each one starts with the look the owner chose. */
 open class ThemedActivity : Activity() {
+    /** True for a screen that shows a code, a passphrase or the log: it stays out of screenshots and the recent-apps card. */
+    protected open val secure: Boolean get() = false
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        if (secure) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        super.onCreate(savedInstanceState)
+    }
+
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(Look.wrap(base))
+    }
+
+    private val dialogs = mutableListOf<android.app.Dialog>()
+
+    /** A dialog of this screen: dismissed when the screen is destroyed, so none is left on a dead window. */
+    fun track(dialog: android.app.Dialog) {
+        dialogs.removeAll { !it.isShowing }
+        dialogs.add(dialog)
+    }
+
+    override fun onDestroy() {
+        for (dialog in dialogs.toList()) runCatching { dialog.dismiss() }
+        dialogs.clear()
+        super.onDestroy()
     }
 
     /** Whatever a layout or a screen puts up, its buttons are on the owner's accent. */

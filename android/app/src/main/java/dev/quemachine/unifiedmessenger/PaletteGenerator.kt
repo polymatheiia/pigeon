@@ -98,11 +98,12 @@ object PaletteGenerator {
         val toward = dark.not() // true: darker is the way to more contrast against the surfaces
 
         val onSurface = solve(h, tint, if (dark) 0.93 else 0.10, toward, surfaces, TEXT_AIM)?.first ?: return fail("text")
-        val muted = solve(h, tint * 2, if (dark) 0.68 else 0.40, toward, surfaces, TEXT_AIM)?.first ?: return fail("muted text")
-        val outline = solve(h, tint * 2, if (dark) 0.45 else 0.60, toward, surfaces, CONTROL_AIM)?.first ?: return fail("outline")
-
         val containerS = min(s, 0.6)
         val accentContainer = fromHsl(h, containerS, if (dark) 0.26 else 0.88)
+        // Muted text also sits on the accent container: it is the outgoing bubble, and a time or a hint is on it.
+        val muted = solve(h, tint * 2, if (dark) 0.68 else 0.40, toward, surfaces + accentContainer, TEXT_AIM)?.first ?: return fail("muted text")
+        val outline = solve(h, tint * 2, if (dark) 0.45 else 0.60, toward, surfaces, CONTROL_AIM)?.first ?: return fail("outline")
+
         val onAccentContainer = solve(h, containerS, if (dark) 0.90 else 0.12, toward, listOf(accentContainer), TEXT_AIM)?.first
             ?: return fail("text on the accent container")
 

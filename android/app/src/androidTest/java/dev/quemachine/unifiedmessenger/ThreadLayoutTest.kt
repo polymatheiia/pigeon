@@ -72,7 +72,8 @@ class ThreadLayoutTest {
     fun withNoChoiceTheMessagesSitOnTheSurface() {
         open().use { screen ->
             shows("four")
-            assertEquals(palette().surface, screen.read { colourOf(it.findViewById(R.id.thread_area)) })
+            // Literal colours of the default accent (colors.xml), not what the screen's own code computes: a wrong palette must fail.
+            assertEquals(if (night) 0xFF14161A.toInt() else 0xFFFBFBFC.toInt(), screen.read { colourOf(it.findViewById(R.id.thread_area)) })
             assertEquals(View.GONE, screen.read { it.findViewById<View>(R.id.thread_background).visibility })
         }
     }
@@ -143,6 +144,38 @@ class ThreadLayoutTest {
     }
 
     @Test
+    fun theComposerStacksItsButtonsUnderTheBoxAtLargeTextAndNamesThemByTheirWords() {
+        val before = android.provider.Settings.System.getFloat(context.contentResolver, android.provider.Settings.System.FONT_SCALE, 1f)
+        try {
+            open().use { screen ->
+                shows("four")
+                eventually {
+                    val (box, send, row) = screen.read { Triple(it.findViewById<View>(R.id.text), it.findViewById<View>(R.id.send), it.findViewById<View>(R.id.composer_row)) }
+                    assertTrue("one row at the normal size", send.top < box.bottom && box.width >= 120 * row.resources.displayMetrics.density)
+                }
+                assertEquals("Attach", screen.read { it.findViewById<TextView>(R.id.attach).text.toString() })
+                assertEquals(null, screen.read { it.findViewById<View>(R.id.attach).contentDescription })
+                assertEquals(null, screen.read { it.findViewById<View>(R.id.mic).contentDescription })
+                assertEquals("Voice", screen.read { it.findViewById<TextView>(R.id.mic).text.toString() })
+                assertEquals(2, screen.read { it.findViewById<TextView>(R.id.title).maxLines })
+            }
+            putSetting("system", "font_scale", "2.0")
+            open().use { screen ->
+                shows("four")
+                eventually {
+                    val (box, send, mic, row) = screen.read { listOf(it.findViewById<View>(R.id.text), it.findViewById<View>(R.id.send), it.findViewById<View>(R.id.mic), it.findViewById<View>(R.id.composer_row)) }
+                    assertTrue("the box is the whole width: ${box.width} of ${row.width}", box.width >= row.width * 0.9)
+                    fun top(v: View) = IntArray(2).also { v.getLocationInWindow(it) }[1]
+                    assertTrue("the buttons are under the box", top(send) >= top(box) + box.height - 1 && top(mic) >= top(box) + box.height - 1)
+                    assertTrue(send.right <= row.width + 1)
+                }
+            }
+        } finally {
+            putSetting("system", "font_scale", before.toString())
+        }
+    }
+
+    @Test
     fun theComposerKeepsItsBoxAtTwoHundredPercentText() {
         val before = android.provider.Settings.System.getFloat(context.contentResolver, android.provider.Settings.System.FONT_SCALE, 1f)
         try {
@@ -209,7 +242,7 @@ class ThreadLayoutTest {
             shows("four")
             for (id in listOf(R.id.attach, R.id.mic)) {
                 val view = screen.read { it.findViewById<TextView>(id) }
-                assertTrue("${view.text} in ${view.contentDescription}", view.contentDescription.toString().contains(view.text.toString(), ignoreCase = true))
+                assertTrue("${view.text} in ${view.contentDescription}", (view.contentDescription ?: view.text).toString().contains(view.text.toString(), ignoreCase = true))
                 assertTrue(view.height >= context.resources.getDimension(R.dimen.touch_min) - 1)
             }
         }

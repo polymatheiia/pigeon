@@ -23,9 +23,24 @@ internal class ListLook(val palette: Palette, val networkColours: Boolean, val d
     companion object {
         fun of(context: Context): ListLook {
             val settings = AppSettings(context)
-            val dark = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+            val dark = Ui.dark(context)
             return ListLook(LookChoices.resolved(settings, dark), settings.networkColours, settings.density)
         }
+    }
+}
+
+/**
+ * A scroll view that takes at most 35% (MAX_SHARE) of the screen's height: what is above the chat list scrolls inside it
+ * instead of pushing the list off the screen.
+ */
+internal class HeaderScrollView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : android.widget.ScrollView(context, attrs) {
+    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+        val cap = (resources.displayMetrics.heightPixels * MAX_SHARE).toInt()
+        super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST))
+    }
+
+    companion object {
+        const val MAX_SHARE = 0.35f
     }
 }
 
@@ -34,7 +49,7 @@ internal class FlowRow @JvmOverloads constructor(context: Context, attrs: Attrib
     private val gap = resources.getDimensionPixelSize(R.dimen.space_xs)
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
-        val limit = MeasureSpec.getSize(widthSpec) - paddingLeft - paddingRight
+        val limit = MeasureSpec.getSize(widthSpec) - paddingStart - paddingEnd
         var x = 0
         var y = 0
         var line = 0
@@ -53,13 +68,13 @@ internal class FlowRow @JvmOverloads constructor(context: Context, attrs: Attrib
             widest = maxOf(widest, x - gap)
         }
         setMeasuredDimension(
-            resolveSize(widest + paddingLeft + paddingRight, widthSpec),
+            resolveSize(widest + paddingStart + paddingEnd, widthSpec),
             resolveSize(y + line + paddingTop + paddingBottom, heightSpec),
         )
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        val limit = r - l - paddingLeft - paddingRight
+        val limit = r - l - paddingStart - paddingEnd
         var x = 0
         var y = 0
         var line = 0
@@ -71,7 +86,7 @@ internal class FlowRow @JvmOverloads constructor(context: Context, attrs: Attrib
                 x = 0
                 line = 0
             }
-            val left = if (layoutDirection == LAYOUT_DIRECTION_RTL) r - l - paddingRight - x - child.measuredWidth else paddingLeft + x
+            val left = if (layoutDirection == LAYOUT_DIRECTION_RTL) r - l - paddingStart - x - child.measuredWidth else paddingStart + x
             child.layout(left, paddingTop + y, left + child.measuredWidth, paddingTop + y + child.measuredHeight)
             x += child.measuredWidth + gap
             line = maxOf(line, child.measuredHeight)
@@ -127,6 +142,9 @@ internal class MarksDrawable(private val context: Context, private val marks: Li
 internal class PersonRowAdapter(private val context: Context) : BaseAdapter() {
     var labels = emptyMap<String, String>()
     var look: ListLook = ListLook.of(context)
+
+    /** What a long press on a row does; it is also an action a screen reader can pick by name. */
+    var more: (PersonRow) -> Unit = {}
     private var items = emptyList<ListItem>()
 
     fun show(list: List<ListItem>) {
@@ -168,6 +186,7 @@ internal class PersonRowAdapter(private val context: Context) : BaseAdapter() {
             ChatRows.networkText(row, labels), ChatRows.marks(row, labels, look.palette, look.networkColours), ChatRows.badges(row),
         )
         Pictures.show(context, view.findViewById(R.id.picture), row.picture)
+        Ui.longPressAction(view, "Pin, snooze, folders and more") { more(row) }
         return view
     }
 }

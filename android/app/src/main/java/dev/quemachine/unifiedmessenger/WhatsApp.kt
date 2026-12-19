@@ -34,19 +34,23 @@ val WHATSAPP = EngineConfig("", 100_000_000L, VoiceFormat.OGG_OPUS)
  * One WhatsApp account, which has an engine of its own. Linking it stays on the engine, as Messenger's does. The label is
  * "WhatsApp 1", and the number once the account is linked.
  */
-fun whatsAppSource(slot: String, api: EngineNetwork, labelOf: (() -> String)? = null) = EngineSource(
-    api, slot,
-    {
-        labelOf?.invoke() ?: WhatsAppAccounts.name(slot).let { name ->
-            val number = runCatching { api.accountName() }.getOrDefault("")
-            if (number.isEmpty()) name else "$name $number"
-        }
-    },
-    WHATSAPP,
-)
+fun whatsAppSource(slot: String, api: EngineNetwork, labelOf: (() -> String)? = null): EngineSource {
+    // The number is asked of the engine until it is known, and then kept: a label is read for every row and banner.
+    var number = ""
+    return EngineSource(
+        api, slot,
+        {
+            labelOf?.invoke() ?: WhatsAppAccounts.name(slot).let { name ->
+                if (number.isEmpty()) number = runCatching { api.accountName() }.getOrDefault("")
+                if (number.isEmpty()) name else "$name $number"
+            }
+        },
+        WHATSAPP,
+    )
+}
 
 /** The WhatsApp accounts of an inbox. */
-fun Inbox.whatsAppSources(): List<EngineSource> = sources.filterIsInstance<EngineSource>().filter { it.network in WhatsAppAccounts.slots }
+fun Inbox.whatsAppSources(): List<Source> = sources.filter { it.engine != null && it.network in WhatsAppAccounts.slots }
 
 /** One engine per account, each with its own directory and database key. */
 fun openWhatsAppEngine(context: Context, slot: String, listener: (String) -> Unit): EngineApi {

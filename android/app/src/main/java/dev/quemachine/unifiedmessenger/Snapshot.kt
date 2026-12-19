@@ -49,14 +49,18 @@ class Snapshot(private val maxAgeMS: Long = REFRESH_MS, private val clock: () ->
     fun chats(source: Source, to: Any? = null, tell: (List<Chat>) -> Unit = {}): List<Chat> {
         val of = of(source.network)
         synchronized(of.reading) {
+            var current: Kept? = null
             val version = synchronized(of.state) {
-                of.kept?.takeIf { clock() - it.at < maxAgeMS }?.let { kept ->
-                    if (to != null && kept.toldTo !== to) {
-                        runCatching { tell(kept.chats) }.onSuccess { kept.toldTo = to }
-                    }
-                    return kept.chats
-                }
+                current = of.kept?.takeIf { clock() - it.at < maxAgeMS }
                 of.version
+            }
+            current?.let { kept ->
+                // Outside [state]: what a tell does is not for an event to wait for. [reading] is still held, so
+                // nothing else tells this copy meanwhile.
+                if (to != null && kept.toldTo !== to) {
+                    runCatching { tell(kept.chats) }.onSuccess { kept.toldTo = to }
+                }
+                return kept.chats
             }
             val chats = try {
                 source.chats()

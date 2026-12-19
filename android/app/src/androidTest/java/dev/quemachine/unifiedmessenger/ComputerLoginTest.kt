@@ -91,4 +91,14 @@ class ComputerLoginTest {
         assertThrows(IOException::class.java) { connectLogin(login.code) }
         assertNull(results.poll(1, TimeUnit.SECONDS))
     }
+
+    private fun timerThreads() = Thread.getAllStackTraces().keys.count { it.name == "um-login" && it.isAlive }
+
+    @Test
+    fun aLoginThatWasNeverStartedLeavesNoTimerThreadBehind() {
+        val before = timerThreads()
+        repeat(5) { ComputerLogin(listOf("c_user"), { true }, 1000) {}.close() }
+        // The thread of a cancelled timer ends by itself a moment later.
+        eventually { assertEquals(before, timerThreads()) }
+    }
 }

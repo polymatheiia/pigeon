@@ -75,7 +75,7 @@ class ScheduledLookTest {
             eventually {
                 screen.onActivity { activity ->
                     val halt = activity.findViewById<TextView>(R.id.halt)
-                    assertTrue(halt.text.toString(), halt.text.startsWith("Stopped: meta-block."))
+                    assertTrue(halt.text.toString(), halt.text.endsWith("Details: meta-block"))
                     assertTrue(halt.isShown)
                 }
             }

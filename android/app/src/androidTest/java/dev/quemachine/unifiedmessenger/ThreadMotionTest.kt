@@ -55,17 +55,14 @@ class ThreadMotionTest {
 
     private fun onMain(block: () -> Unit) = InstrumentationRegistry.getInstrumentation().runOnMainSync(block)
 
+    /** That a new message moves in is the unit test below; this one is only about the rows a thread opens with. */
     @Test
-    fun aMessageThatArrivesMovesInAndAnOpeningThreadDoesNot() {
+    fun theRowsAThreadOpensWithAreAtRest() {
         scale("1")
         open().use { screen ->
             val first = rowOf(screen, "hello there")
             assertEquals(1f, first.alpha, 0f)
             assertEquals(0f, first.translationY, 0f)
-            fake.deliver("c1", "m2", "still there?", 2000)
-            val arrived = rowOf(screen, "still there?")
-            // It ends at rest, whatever it did on the way.
-            eventually { assertEquals(1f, arrived.alpha, 0f); assertEquals(0f, arrived.translationY, 0f) }
         }
     }
 
@@ -117,5 +114,27 @@ class ThreadMotionTest {
         onMain { ThreadMotion.arrive(view, reduced = false); ThreadMotion.rest(view) }
         assertEquals(1f, view.alpha, 0f)
         assertEquals(0f, view.translationY, 0f)
+    }
+
+    @Test
+    fun aScrollToAQuotedMessageJumpsWhenTheOwnerTurnedAnimationsOff() {
+        val before = shell("settings get global animator_duration_scale").trim().toFloatOrNull() ?: 1f
+        try {
+            putSetting("global", "animator_duration_scale", "0")
+            val list = android.widget.ListView(context)
+            list.adapter = android.widget.ArrayAdapter(context, android.R.layout.simple_list_item_1, List(40) { "row $it" })
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val exactly = { n: Int -> View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY) }
+                list.measure(exactly(400), exactly(400))
+                list.layout(0, 0, 400, 400)
+                Motion.scrollTo(list, 30)
+                list.measure(exactly(400), exactly(400))
+                list.layout(0, 0, 400, 400)
+                // A jump has moved by the next layout; a smooth scroll starts on the next frame.
+                assertTrue("first visible ${list.firstVisiblePosition}", list.firstVisiblePosition >= 25)
+            }
+        } finally {
+            putSetting("global", "animator_duration_scale", before.toString())
+        }
     }
 }

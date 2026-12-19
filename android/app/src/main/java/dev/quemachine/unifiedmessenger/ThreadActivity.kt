@@ -6,6 +6,7 @@ import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Context
+import android.graphics.Bitmap
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -17,6 +18,7 @@ import android.provider.MediaStore
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.AbsListView
 import android.widget.ArrayAdapter
@@ -31,8 +33,7 @@ import androidx.core.graphics.ColorUtils
 import org.json.JSONObject
 import java.io.File
 
-/** chat is null once it is gone. */
-/** [complete] means [messages] reaches back over everything the screen has loaded, so nothing older is kept. */
+/** What a thread screen shows: [chat] is null once it is gone. [complete] means [messages] reaches back over everything the screen has loaded, so nothing older is kept. */
 class ThreadState(
     val chat: Chat?,
     val label: String,
@@ -51,7 +52,7 @@ class ThreadState(
     val stops: Map<String, String> = emptyMap(),
 )
 
-class ThreadActivity : Screen<ThreadState>() {
+class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
     private lateinit var key: ChatKey
 
     /** The person whose merged thread this is, 0 for the thread of one chat. */
@@ -122,7 +123,8 @@ class ThreadActivity : Screen<ThreadState>() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         content(R.layout.thread)
-        key = ChatKey(intent.getStringExtra(NETWORK)!!, intent.getStringExtra(CHAT_ID)!!)
+        key = ChatKey(intent.getStringExtra(NETWORK) ?: return finish(), intent.getStringExtra(CHAT_ID) ?: return finish())
+        fitComposer()
         person = intent.getLongExtra(PERSON, 0)
         thread = if (person != 0L) ChatThread(emptyList()) else ChatThread(listOf(key), stamped = false)
         findViewById<TextView>(R.id.title).text = intent.getStringExtra(NAME).orEmpty().ifEmpty { UNNAMED }
@@ -177,6 +179,7 @@ class ThreadActivity : Screen<ThreadState>() {
         }
 
         val input = findViewById<EditText>(R.id.text)
+        Drafts.attach(slot, this)
         // Read now: opening the thread reads the chat, which takes the notification away.
         Notifier.unsentText(this, if (person != 0L) Slot.Person(person) else Slot.Chat(key))?.let(input::append)
         findViewById<Button>(R.id.send).setOnClickListener {
@@ -201,42 +204,65 @@ class ThreadActivity : Screen<ThreadState>() {
                     else -> sendSource(api, to).send(to.id, text).also { Engine.inbox(api).sent(to) }
                 }
             }) { result ->
-                result.onFailure {
-                    if (input.text.isEmpty()) input.setText(text)
-                    this.replyTo = replying
-                    this.editing = editing
-                    showAction()
-                    showError(it)
-                }
+                // The answer may come after this screen is gone: the draft goes to whichever shows the chat now.
+                result.onFailure { Drafts.failed(slot, Drafts.Draft(text, replying, editing, it)) }
                 // Sent, the draft is gone: the next message may move the chip again.
                 if (result.isSuccess && input.text.isEmpty()) chosen = false
-                refresh()
+                if (!isDestroyed) refresh()
             }
         }
-        // A long press on Send picks the time: the message goes to this chat, on this network, then.
-        findViewById<Button>(R.id.send).setOnLongClickListener {
-            val text = input.text.toString()
-            if (text.isBlank() || !canSend || !scheduling) return@setOnLongClickListener true
-            TimePick.pick(this, "Send at") { at ->
-                // Cleared at once, so that a second tap cannot schedule it twice.
-                if (input.text.toString() != text) return@pick
-                input.text.clear()
-                showError(null)
-                val to = target ?: key
-                Engine.call(this, { api -> sendSource(api, to).scheduler().schedule(to.id, text, at) }) { result ->
-                    result.fold({
-                        android.widget.Toast.makeText(this, "Scheduled", android.widget.Toast.LENGTH_SHORT).show()
-                    }, {
-                        if (input.text.isEmpty()) input.setText(text)
-                        showError(it)
-                    })
-                }
+        // A long press on Send is not seen by a screen reader: it is named as an action of the button.
+        Ui.longPressAction(findViewById<Button>(R.id.send), "Send at a chosen time") { scheduleFromSend() }
+        findViewById<Button>(R.id.send).setOnLongClickListener { scheduleFromSend(); true }
+    }
+
+    /** A long press on Send picks the time: the message goes to this chat, on this network, then. */
+    private fun scheduleFromSend() {
+        val input = findViewById<EditText>(R.id.text)
+        val text = input.text.toString()
+        if (text.isBlank() || !canSend || !scheduling) return
+        TimePick.pick(this, "Send at") { at ->
+            // Cleared at once, so that a second tap cannot schedule it twice.
+            if (input.text.toString() != text) return@pick
+            input.text.clear()
+            showError(null)
+            val to = target ?: key
+            Engine.call(this, { api -> sendSource(api, to).scheduler().schedule(to.id, text, at) }) { result ->
+                result.fold({
+                    android.widget.Toast.makeText(this, "Scheduled", android.widget.Toast.LENGTH_SHORT).show()
+                }, { Drafts.failed(slot, Drafts.Draft(text, null, null, it)) })
             }
-            true
         }
     }
 
     override val network get() = key.network
+
+    /** At a large font the three buttons would leave the box no room: they go under it, and the box takes the width. */
+    private fun fitComposer() {
+        if (resources.configuration.fontScale < 1.3f) return
+        val row = findViewById<LinearLayout>(R.id.composer_row)
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        for (id in listOf(R.id.attach, R.id.mic, R.id.send)) {
+            val button = findViewById<View>(id)
+            row.removeView(button)
+            if (id == R.id.mic) buttons.addView(android.widget.Space(this), LinearLayout.LayoutParams(0, 0, 1f))
+            buttons.addView(button)
+        }
+        row.orientation = LinearLayout.VERTICAL
+        findViewById<View>(R.id.text).layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        row.addView(buttons, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+
+    private val slot get() = if (person != 0L) Slot.Person(person) else Slot.Chat(key)
+
+    override fun giveBack(draft: Drafts.Draft) {
+        val input = findViewById<EditText>(R.id.text)
+        if (input.text.isEmpty()) input.setText(draft.text)
+        this.replyTo = draft.replyTo
+        this.editing = draft.editing
+        showAction()
+        showError(draft.error)
+    }
 
     /** The owner may have changed the look on the settings screen since this one was left. */
     private fun refreshLook() {
@@ -251,20 +277,35 @@ class ThreadActivity : Screen<ThreadState>() {
     }
 
     /** Paints what is behind the messages and the bars of this screen. The text over a picture stays inside bubbles and pills. */
+    private var pictureAsk = 0
+
     private fun applyLook() {
         val p = look.palette
         val area = findViewById<View>(R.id.thread_area)
         val picture = findViewById<ImageView>(R.id.thread_background)
         val cover = findViewById<View>(R.id.thread_cover)
         val plan = look.background
-        val bitmap = if (plan is ThreadBackground.Picture) BackgroundPicture.load(this, PICTURE_EDGE) else null
-        if (plan is ThreadBackground.Picture && bitmap != null) {
+        if (plan is ThreadBackground.Picture) {
+            // The picture is read and decoded off the main thread; until it is there the plain surface shows.
             area.setBackgroundColor(p.surface)
-            picture.setImageBitmap(bitmap)
-            picture.visibility = View.VISIBLE
             cover.setBackgroundColor(ColorUtils.setAlphaComponent(p.surface, Math.round(plan.cover * 255 / 100f)))
-            cover.visibility = View.VISIBLE
+            fun put(bitmap: Bitmap?) {
+                if (bitmap == null) {
+                    picture.setImageDrawable(null); picture.visibility = View.GONE; cover.visibility = View.GONE
+                } else {
+                    picture.setImageBitmap(bitmap); picture.visibility = View.VISIBLE; cover.visibility = View.VISIBLE
+                }
+            }
+            val now = BackgroundPicture.cached(this, PICTURE_EDGE)
+            if (now != null) {
+                put(now)
+            } else {
+                put(null)
+                val asked = ++pictureAsk
+                BackgroundPicture.loadAsync(this, PICTURE_EDGE) { bitmap -> if (!isDestroyed && asked == pictureAsk) put(bitmap) }
+            }
         } else {
+            pictureAsk++
             area.setBackgroundColor((plan as? ThreadBackground.Plain)?.colour ?: p.surface)
             picture.setImageDrawable(null)
             picture.visibility = View.GONE
@@ -329,6 +370,7 @@ class ThreadActivity : Screen<ThreadState>() {
     }
 
     override fun onDestroy() {
+        Drafts.detach(slot, this)
         discardRecording()
         media.close()
         super.onDestroy()
@@ -602,7 +644,7 @@ class ThreadActivity : Screen<ThreadState>() {
 
     private fun scrollTo(id: String) {
         val index = shown.indexOfFirst { it.id == id }
-        if (index >= 0) list.smoothScrollToPosition(index)
+        if (index >= 0) Motion.scrollTo(list, index)
     }
 
     /** An action goes to the network of the message it is on. */
@@ -716,6 +758,7 @@ class ThreadActivity : Screen<ThreadState>() {
                 },
             )
         }
+        track(dialog)
         dialog.show(); Ui.dialog(dialog)
     }
 
@@ -1153,6 +1196,7 @@ private class MessageAdapter(
             visibility = if (message.chat != null) View.VISIBLE else View.GONE
         }
         view.setOnLongClickListener { menu(message); true }
+        Ui.longPressAction(view, "React, reply, copy and more") { menu(message) }
         view.findViewById<TextView>(R.id.quote).apply {
             val quote = message.replyTo.takeIf { !message.unsent }
             visibility = if (quote != null) View.VISIBLE else View.GONE

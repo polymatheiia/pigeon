@@ -32,7 +32,7 @@ class BackupLookTest {
         AppSettings(context).clear()
         backup.clear()
         Backup.keyStore(context).delete()
-        Backup.extras = Backup.defaultExtras
+        TestHooks.resetAll()
         Backup.unschedule(context)
         Engine.reset()
     }

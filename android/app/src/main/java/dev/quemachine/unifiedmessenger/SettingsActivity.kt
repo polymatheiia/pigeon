@@ -33,7 +33,7 @@ private const val PICK_PICTURE = 72
  */
 class SettingsActivity : ThemedActivity() {
     private lateinit var settings: AppSettings
-    private val dark get() = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    private val dark get() = Ui.dark(this)
     private val palette get() = LookChoices.resolved(settings, dark)
 
     private lateinit var accentPreview: TextView
@@ -91,6 +91,18 @@ class SettingsActivity : ThemedActivity() {
 
         section(column, "Chat background")
         buildBackground(column)
+
+        section(column, "Notifications")
+        text(column, "Off: while the phone is locked, a notification says only that a message came. On: it shows the sender and the text.", R.style.TextAppearance_App_Secondary)
+        Switch(this).also {
+            it.id = R.id.settings_lock_text
+            it.text = "Show message text on the lock screen"
+            it.setTextAppearance(R.style.TextAppearance_App_Body)
+            it.minHeight = px(R.dimen.touch_min)
+            it.isChecked = settings.lockScreenText
+            it.setOnCheckedChangeListener { _, on -> settings.lockScreenText = on }
+            column.addView(it)
+        }
 
         section(column, "App icon")
         text(column, "Changes the launcher icon. Some launchers take a moment to show it.", R.style.TextAppearance_App_Secondary)
@@ -191,7 +203,13 @@ class SettingsActivity : ThemedActivity() {
     private fun buildAccent(column: LinearLayout) {
         text(column, "One colour drives the rest. It is checked in the light and the dark theme; a colour that cannot be read in both is not used.", R.style.TextAppearance_App_Secondary)
         val presets = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val scroll = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(presets) }
+        val scroll = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            // The preset that is cut by the edge says there are more.
+            isHorizontalFadingEdgeEnabled = true
+            setFadingEdgeLength(px(R.dimen.space_xl))
+            addView(presets)
+        }
         for ((name, colour) in ACCENT_PRESETS) {
             button(presets, name, description = "Use $name as the accent colour") { tryAccent(colour, fromField = false) }
         }
@@ -422,6 +440,8 @@ class SettingsActivity : ThemedActivity() {
         column.addView(backgroundPreview, LinearLayout.LayoutParams(-1, px(R.dimen.preview_height)))
     }
 
+    private var previewAsk = 0
+
     private fun showBackground() {
         if (!::colourGroup.isInitialized) return
         val p = palette
@@ -455,7 +475,14 @@ class SettingsActivity : ThemedActivity() {
             ""
         }
         val pictureShown = kind == BackgroundKind.PICTURE && !solid && BackgroundPicture.exists(this)
-        previewPicture.setImageBitmap(if (pictureShown) BackgroundPicture.load(this) else null)
+        previewAsk++
+        if (!pictureShown) {
+            previewPicture.setImageBitmap(null)
+        } else {
+            val asked = previewAsk
+            val now = BackgroundPicture.cached(this)
+            if (now != null) previewPicture.setImageBitmap(now) else BackgroundPicture.loadAsync(this) { if (!isDestroyed && asked == previewAsk) previewPicture.setImageBitmap(it) }
+        }
         val base = when {
             kind == BackgroundKind.COLOUR -> offered.firstOrNull { it.first == settings.backgroundColour }?.second ?: p.surface
             else -> p.surface

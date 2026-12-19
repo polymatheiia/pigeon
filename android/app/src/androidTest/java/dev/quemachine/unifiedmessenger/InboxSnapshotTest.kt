@@ -104,6 +104,38 @@ class InboxSnapshotTest {
         }
     }
 
+    @Test
+    fun aProgressEventLeavesTheCopyAlone() {
+        val fake = FakeEngineApi().apply { addChat("m1", "Mia") }
+        useFake(fake, a)
+        openEngine()
+        Engine.inbox(fake).chats()
+        val calls = a.chatsCalls.get()
+        a.emit(JSONObject().put("type", "progress").put("network", "alpha").put("chatID", "a1").toString())
+        // The snapshot is told in the emitting call, so nothing is left to wait for.
+        Engine.inbox(fake).chats()
+        assertEquals("progress is not a change to the chats", calls, a.chatsCalls.get())
+    }
+
+    @Test
+    fun aSlowTellDoesNotHoldUpAnEventBeingNoted() {
+        val snap = Snapshot()
+        snap.chats(a, to = "first")
+        val inTell = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val slow = Thread { snap.chats(a, to = "second") { inTell.countDown(); release.await(10, java.util.concurrent.TimeUnit.SECONDS) } }
+        slow.start()
+        try {
+            assertTrue(inTell.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            val noted = java.util.concurrent.CountDownLatch(1)
+            Thread { snap.changed("alpha"); noted.countDown() }.start()
+            assertTrue("an event is noted while a tell is running", noted.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        } finally {
+            release.countDown()
+            slow.join()
+        }
+    }
+
     // What the engine is told
 
     private val api = FakeEngineApi()

@@ -127,6 +127,23 @@ class ShareTest {
     }
 
     @Test
+    fun backDoesNothingWhileTheUploadRuns() {
+        val gate = CountDownLatch(1)
+        source.sendGate = gate
+        open(sharing(shared("notes.txt", "some notes".toByteArray()))).use { scenario ->
+            choose("Carol Example")
+            confirm()
+            eventually { assertEquals(1, source.sentFiles.size) }
+            androidx.test.espresso.Espresso.pressBackUnconditionally()
+            settles()
+            assertTrue("the screen stays: the result would have nowhere to go", scenario.state != androidx.lifecycle.Lifecycle.State.DESTROYED)
+            assertEquals(1, captures().size)
+            gate.countDown()
+            eventually { assertEquals(emptyList<File>(), captures()) }
+        }
+    }
+
+    @Test
     fun recreateDoesNotSendAgain() {
         val gate = CountDownLatch(1)
         source.sendGate = gate
@@ -447,9 +464,9 @@ class ShareTest {
         engine.addChat("m1", "Bob Messenger")
         engine.haltedCode = "checkpoint"
         open(sharing(shared("notes.txt", "some notes".toByteArray()))).use { scenario ->
-            shows("Stopped: checkpoint. Nothing more is sent to Messenger.")
+            shows(Halts.banner("checkpoint", "Messenger").toString())
             choose("Bob Messenger")
-            eventually { assertTrue(shownError(scenario).contains("checkpoint")) }
+            eventually { assertTrue(shownError(scenario).contains("confirm it is you")) }
             settles()
             onView(withText("Send to Bob Messenger?")).check(doesNotExist())
             assertEquals(emptyList<String>(), engine.sent)

@@ -40,6 +40,10 @@ class PaletteGeneratorTest {
         text += Triple("onAccent", p.onAccent, p.accent)
         text += Triple("onAccentContainer", p.onAccentContainer, p.accentContainer)
         text += Triple("accent on its container", p.accent, p.accentContainer)
+        // The outgoing bubble is the accent container: a hint or a time in muted text sits on it.
+        text += Triple("muted on its container", p.muted, p.accentContainer)
+        text += Triple("muted on the outgoing bubble", p.muted, p.bubbleOut)
+        text += Triple("telegram on the outgoing bubble", p.networkTelegram, p.bubbleOut)
         text += Triple("onDangerContainer", p.onDangerContainer, p.dangerContainer)
         text += Triple("danger on its container", p.danger, p.dangerContainer)
         text += Triple("onBubbleIn", p.onBubbleIn, p.bubbleIn)
@@ -66,6 +70,11 @@ class PaletteGeneratorTest {
         "white" to 0xFFFFFFFF.toInt(),
         "black" to 0xFF000000.toInt(),
         "yellow" to 0xFFFFFF00.toInt(),
+        "green" to 0xFF00FF00.toInt(),
+        "cyan" to 0xFF00FFFF.toInt(),
+        "lime" to 0xFF80FF00.toInt(),
+        "magenta" to 0xFFFF00FF.toInt(),
+        "orange" to 0xFFFF8000.toInt(),
         "blue" to 0xFF0000FF.toInt(),
         "grey" to 0xFF808080.toInt(),
         "default" to PaletteGenerator.DEFAULT_ACCENT,

@@ -246,6 +246,24 @@ class TelegramMessagesTest {
     }
 
     @Test
+    fun aSlowUserLookupDoesNotHoldTheMessagesBackAndTheNameComesWithAnEvent() {
+        val w = start()
+        w.history(team, said(team, 1, "from unknown", from = 77))
+        val release = java.util.concurrent.CountDownLatch(1)
+        w.td.onAsync("getUser") { _, reply -> Thread { release.await(); reply(user(77, "Late", "Comer")) }.start() }
+        val began = System.nanoTime()
+        val page = w.source.messages(team.toString(), 0)
+        assertTrue("messages() waited ${(System.nanoTime() - began) / 1_000_000} ms", System.nanoTime() - began < 3_000_000_000L)
+        assertEquals(listOf(""), page.map { it.senderName })
+        // The lookup goes on, and the screen is told when it has the name.
+        events.clear()
+        release.countDown()
+        eventually { assertTrue(events("chat").any { it.key.id == team.toString() }) }
+        assertEquals(listOf("Late Comer"), w.source.messages(team.toString(), 0).map { it.senderName })
+        assertEquals(1, w.td.requests("getUser").size)
+    }
+
+    @Test
     fun senderNameOfAChatWhenNoUserWroteIt() {
         val w = start()
         val anonymous = said(team, 1).put("sender_id", obj("messageSenderChat", "chat_id" to team))
