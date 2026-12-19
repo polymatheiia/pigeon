@@ -62,7 +62,9 @@ object Backup {
 
     /**
      * Restores an account's scope if it is owed, with the key this phone holds. Blocks; for a thread of the engine.
-     * Returns true when something was restored. A failure leaves the scope owed, for the next time its engine is made.
+     * Returns true when the restore ran. It asks the engine without confirm: an account that already holds chats is
+     * not overwritten (the engine refuses), and the debt is paid after this one attempt either way, so a failed
+     * restore is not repeated at every start over live data; the owner is told on the Backup screen instead.
      */
     fun restoreOwed(context: Context, network: String, engine: EngineBackup): Boolean {
         val app = context.applicationContext
@@ -71,12 +73,15 @@ object Backup {
         val uri = settings.folder ?: return false
         val key = keyStore(app).load() ?: return false
         val result = runCatching {
-            JSONObject(engine.backupRestoreWithKey(folderFactory(app, Uri.parse(uri)), key, network, true))
+            JSONObject(engine.backupRestoreWithKey(folderFactory(app, Uri.parse(uri)), key, network, false))
         }
         key.fill(0)
-        if (result.isFailure) return false
         settings.paid(network)
-        return result.getOrThrow().optInt("messages") > 0
+        if (result.isFailure) {
+            settings.failed("The $network backup was not restored: open Backup and restore again")
+            return false
+        }
+        return true
     }
 
     private val lock = Any()
