@@ -11,6 +11,8 @@ private const val TAIL_BYTES = 100_000L
 
 /** engine.log, so that a release build can be checked without adb. */
 class LogActivity : Screen<Unit>() {
+    override val secure get() = true
+
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         content(R.layout.log)

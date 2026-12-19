@@ -21,6 +21,8 @@ private const val AWAIT_CLEAR = "await_clear"
  * the state changes or an error comes back. It never reads the code from SMS or the clipboard: the owner types it.
  */
 class TelegramLoginActivity : ThemedActivity() {
+    override val secure get() = true
+
     private var source: TelegramSource? = null
     private var session: TelegramSession? = null
     private var state: TgAuthState? = null

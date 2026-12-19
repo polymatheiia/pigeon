@@ -19,6 +19,8 @@ private const val FLOW = "phone"
  * here asks for a code by itself, and no call has a timeout of its own: the engine paces and ends them.
  */
 class WhatsAppLoginActivity : Screen<Boolean>() {
+    override val secure get() = true
+
     companion object {
         fun intent(context: Context, slot: String): Intent =
             Intent(context, WhatsAppLoginActivity::class.java).putExtra(SLOT, slot)

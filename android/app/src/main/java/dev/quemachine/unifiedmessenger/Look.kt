@@ -26,6 +26,14 @@ object Look {
 
 /** Every screen of the app, so that each one starts with the look the owner chose. */
 open class ThemedActivity : Activity() {
+    /** True for a screen that shows a code, a passphrase or the log: it stays out of screenshots and the recent-apps card. */
+    protected open val secure: Boolean get() = false
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        if (secure) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        super.onCreate(savedInstanceState)
+    }
+
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(Look.wrap(base))
     }
