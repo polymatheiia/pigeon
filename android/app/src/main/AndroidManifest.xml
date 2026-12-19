@@ -17,12 +17,14 @@
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
+        android:icon="@mipmap/ic_launcher_blue"
+        android:supportsRtl="true"
         android:label="Unified messenger"
         android:theme="@style/App">
 
         <activity
             android:name=".ChatListActivity"
-            android:exported="true" />
+            android:exported="false" />
         <!-- The launcher icon is whichever of these is enabled (Settings > App icon); exactly one is. -->
         <activity-alias
             android:name=".IconBlue"
