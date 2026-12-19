@@ -44,7 +44,8 @@ internal object Pictures {
     fun show(context: Context, view: ImageView, key: ChatKey) {
         val bitmap = bitmaps.get(key)
         view.setImageBitmap(bitmap)
-        view.visibility = if (bitmap != null) View.VISIBLE else View.GONE
+        // Kept, empty, when there is none: the picture arrives later and must not move the name beside it.
+        view.visibility = if (bitmap != null) View.VISIBLE else View.INVISIBLE
         if (bitmap != null || !asked.add(key)) return
         requests += key
         Engine.call(context, { api ->
