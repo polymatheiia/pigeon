@@ -23,7 +23,7 @@ internal class ListLook(val palette: Palette, val networkColours: Boolean, val d
     companion object {
         fun of(context: Context): ListLook {
             val settings = AppSettings(context)
-            val dark = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+            val dark = Ui.dark(context)
             return ListLook(LookChoices.resolved(settings, dark), settings.networkColours, settings.density)
         }
     }

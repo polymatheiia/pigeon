@@ -33,7 +33,7 @@ private const val PICK_PICTURE = 72
  */
 class SettingsActivity : ThemedActivity() {
     private lateinit var settings: AppSettings
-    private val dark get() = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    private val dark get() = Ui.dark(this)
     private val palette get() = LookChoices.resolved(settings, dark)
 
     private lateinit var accentPreview: TextView
