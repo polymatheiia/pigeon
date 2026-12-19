@@ -223,11 +223,11 @@ func (e *Engine) restart(temporary bool) error {
 	stop := e.stopBridge
 	e.mu.Unlock()
 	stop()
-	br, err := e.newBridge(context.Background())
+	br, matrix, err := e.newBridge(context.Background())
 	if err != nil {
 		return err
 	}
-	if err = e.clearHalt(br, temporary); err != nil {
+	if err = e.clearHalt(br, matrix, temporary); err != nil {
 		return err
 	}
 	if err = e.start(); err != nil && !errors.Is(err, ErrHalted) {
@@ -239,7 +239,7 @@ func (e *Engine) restart(temporary bool) error {
 
 // clearHalt installs br and lifts the halt, in one step so that no warning is
 // lost in between.
-func (e *Engine) clearHalt(br *bridgev2.Bridge, temporary bool) error {
+func (e *Engine) clearHalt(br *bridgev2.Bridge, matrix *localmatrix.Connector, temporary bool) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	// A recorded warning replaced the temporary halt while the bridge stopped.
@@ -252,7 +252,7 @@ func (e *Engine) clearHalt(br *bridgev2.Bridge, temporary bool) error {
 			return fmt.Errorf("remove halt record: %w", err)
 		}
 	}
-	e.br, e.haltCode, e.haltInMemory, e.haltUnwritten = br, "", false, false
+	e.br, e.mx, e.haltCode, e.haltInMemory, e.haltUnwritten = br, matrix, "", false, false
 	return nil
 }
 
