@@ -10,6 +10,7 @@ import androidx.test.espresso.matcher.ViewMatchers.Visibility
 import androidx.test.espresso.matcher.ViewMatchers.withEffectiveVisibility
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.espresso.matcher.ViewMatchers.withText
+import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -44,6 +45,13 @@ class BackupScreenTest {
         Backup.keyStore(context).delete()
         Backup.unschedule(context)
         Engine.reset()
+    }
+
+    @Test
+    fun theScreenSaysTelegramIsNotInTheBackup() {
+        open().use {
+            eventually { onView(withText(org.hamcrest.Matchers.containsString("Telegram: its chats stay on Telegram's servers"))).check(matches(isDisplayed())) }
+        }
     }
 
     private fun open() = ActivityScenario.launch<BackupActivity>(BackupActivity.intent(context, folder))

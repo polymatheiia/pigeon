@@ -111,7 +111,7 @@ class BackupActivity : ThemedActivity() {
                 setTextAppearance(R.style.TextAppearance_App_Secondary)
                 setPadding(0, gap, 0, gap)
                 text = "Backups are encrypted with a passphrase. A lost passphrase cannot be recovered, and neither can " +
-                    "the backup. Logins are never part of a backup."
+                    "the backup. Logins are never part of a backup, and neither is Telegram: its chats stay on Telegram's servers."
             })
             add(look.button().apply {
                 id = R.id.backup_choose
