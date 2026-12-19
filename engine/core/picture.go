@@ -20,6 +20,10 @@ const (
 	pictureTTL = 7 * 24 * time.Hour
 	// pictureRetry is how long a failed fetch is not tried again.
 	pictureRetry = 10 * time.Minute
+	// pictureBurst pictures may be fetched at once; after that one in each pictureGap.
+	// A fast scroll over hundreds of chats must not be hundreds of requests to the network.
+	pictureBurst = 5
+	pictureGap   = 3 * time.Second
 	// maxPictureBytes is the largest picture kept.
 	maxPictureBytes = 8 << 20
 )
@@ -50,6 +54,10 @@ func (e *Engine) ProfilePicture(ctx context.Context, chatID string) (string, err
 	if e.pictures.recentlyFailed(chatID, e.now()) {
 		return "", ErrPictureFailed
 	}
+	if !e.pictures.take(e.now()) {
+		// Not remembered as a failure: the app asks again when the picture is on screen again.
+		return "", fmt.Errorf("%w: asked too fast, try later", ErrPictureFailed)
+	}
 	path, err := e.fetchPicture(ctx, chatID)
 	if errors.Is(err, errNoInfo) {
 		// Not remembered as "no picture": the network only did not say, and is asked again after the short wait.
@@ -69,6 +77,25 @@ type pictureFetcher struct {
 	mu     sync.Mutex // guards locks and failed
 	locks  map[string]*pictureLock
 	failed map[string]time.Time
+	tokens float64   // guarded by mu: fetches left in the burst
+	refill time.Time // guarded by mu: when tokens was last brought up to date
+}
+
+// take reserves one fetch, or says there is no room for one now.
+func (p *pictureFetcher) take(now time.Time) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.refill.IsZero() {
+		p.tokens = pictureBurst
+	} else if now.After(p.refill) {
+		p.tokens = min(pictureBurst, p.tokens+float64(now.Sub(p.refill))/float64(pictureGap))
+	}
+	p.refill = now
+	if p.tokens < 1 {
+		return false
+	}
+	p.tokens--
+	return true
 }
 
 // lock returns the lock of one chat's picture and counts the caller as one who
