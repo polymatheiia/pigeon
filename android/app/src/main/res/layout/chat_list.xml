@@ -126,52 +126,65 @@
         android:inputType="text"
         android:maxLines="1" />
 
-    <LinearLayout
-        android:id="@+id/filters"
+    <dev.quemachine.unifiedmessenger.FolderTabBar
+        android:id="@+id/folder_tabs"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal">
+        android:visibility="gone" />
 
-        <Button
-            android:id="@+id/filter_all"
-            style="@style/App.Button.Compact"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:text="All" />
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="@dimen/space_s"
+        android:scrollbars="none">
 
-        <Button
-            android:id="@+id/filter_unread"
-            style="@style/App.Button.Compact"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:text="Unread" />
+        <LinearLayout
+            android:id="@+id/filters"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
 
-        <Button
-            android:id="@+id/filter_snoozed"
-            style="@style/App.Button.Compact"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:text="Snoozed" />
+            <Button
+                android:id="@+id/filter_all"
+                style="@style/App.Chip"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="@dimen/space_xs"
+                android:text="All" />
 
-        <Button
-            android:id="@+id/filter_requests"
-            style="@style/App.Button.Compact"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:text="Requests" />
+            <Button
+                android:id="@+id/filter_unread"
+                style="@style/App.Chip"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="@dimen/space_xs"
+                android:text="Unread" />
 
-        <Button
-            android:id="@+id/filter_scheduled"
-            style="@style/App.Button.Compact"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:text="Scheduled" />
-    </LinearLayout>
+            <Button
+                android:id="@+id/filter_snoozed"
+                style="@style/App.Chip"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="@dimen/space_xs"
+                android:text="Snoozed" />
+
+            <Button
+                android:id="@+id/filter_requests"
+                style="@style/App.Chip"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="@dimen/space_xs"
+                android:text="Requests" />
+
+            <Button
+                android:id="@+id/filter_scheduled"
+                style="@style/App.Chip"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="@dimen/space_xs"
+                android:text="Scheduled" />
+        </LinearLayout>
+    </HorizontalScrollView>
 
     <TextView
         android:id="@+id/search_note"

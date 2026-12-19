@@ -40,6 +40,10 @@ class ChatListState(
     /** Whether the Instagram account was added, and what its login button says, or null when it is not shown. */
     val instagramAdded: Boolean = false,
     val instagramLogin: String? = null,
+    /** The folders in order, and the rows of the one that is chosen (null for All). */
+    val folders: List<Folder> = emptyList(),
+    val selectedFolder: Long = 0,
+    val folderRows: List<PersonRow>? = null,
 )
 
 class OtherState(val network: String, val label: String, val state: SourceState)
@@ -55,12 +59,18 @@ private enum class Filter(val button: Int, val title: String, val shows: (Person
 }
 
 private const val FILTER = "filter"
+private const val FOLDER = "folder"
 private const val SEARCH_PAUSE_MS = 250L
 
 class ChatListActivity : Screen<ChatListState>() {
     private lateinit var chats: PersonRowAdapter
     private var filter = Filter.ALL
     private var all = emptyList<PersonRow>()
+    private var everyone = emptyList<PersonRow>()
+    private var folders = emptyList<Folder>()
+
+    /** The folder tab that is chosen; 0 is All. Read by the load, which runs on another thread. */
+    @Volatile private var folderId = 0L
     private var freeSlot: String? = null
 
     override fun onDestroy() {
@@ -100,6 +110,7 @@ class ChatListActivity : Screen<ChatListState>() {
             startActivity(Intent(this, ScheduledActivity::class.java))
         }
         filter = state?.getString(FILTER)?.let(Filter::valueOf) ?: Filter.ALL
+        folderId = state?.getLong(FOLDER) ?: 0L
         for (choice in Filter.entries) {
             findViewById<Button>(choice.button).setOnClickListener {
                 filter = choice
@@ -178,6 +189,7 @@ class ChatListActivity : Screen<ChatListState>() {
     override fun onSaveInstanceState(state: Bundle) {
         super.onSaveInstanceState(state)
         state.putString(FILTER, filter.name)
+        state.putLong(FOLDER, folderId)
     }
 
     override fun load(api: EngineApi, halted: String): ChatListState {
@@ -213,16 +225,25 @@ class ChatListActivity : Screen<ChatListState>() {
                 else -> null
             }
         }
+        val folders = runCatching { parseFolders(api.folders()) }.getOrDefault(emptyList())
+        // A folder that was deleted meanwhile is the same as All.
+        val chosen = folderId.takeIf { id -> folders.any { it.id == id } } ?: 0L
+        val inFolder = if (chosen == 0L) null else runCatching { inbox.folderRows(api, chosen) }.getOrNull()
         return ChatListState(
             rows, labels, failures, inbox.source(network).state(), loggedIn, noHistory, accounts, free, others,
             telegramLogin = telegram, telegramReady = ready,
             instagramAdded = InstagramAccount.added(applicationContext), instagramLogin = instagram,
+            folders = folders, selectedFolder = if (inFolder == null) 0L else chosen, folderRows = inFolder,
         )
     }
 
     override fun show(data: ChatListState) {
         showError(data.failures.takeIf { it.isNotEmpty() }?.let { Exception(it.joinToString("\n")) })
-        all = data.rows
+        everyone = data.rows
+        folders = data.folders
+        // A folder that is gone is All. A load that began before a tab was chosen shows the old rows until the next one.
+        if (folderId != 0L && folders.none { it.id == folderId }) folderId = 0L
+        all = data.folderRows.takeIf { data.selectedFolder == folderId } ?: data.rows
         chats.labels = data.labels
         labels = data.labels
         showFiltered()
@@ -394,17 +415,52 @@ class ChatListActivity : Screen<ChatListState>() {
     }
 
     private fun showFiltered() {
+        val look = ListLook.of(this)
+        val palette = look.palette
+        findViewById<View>(android.R.id.content).setBackgroundColor(palette.surface)
+        val requests = all.count { it.request }
         for (choice in Filter.entries) {
             findViewById<Button>(choice.button).apply {
-                val requests = all.count { it.request }
                 text = if (choice == Filter.REQUESTS && requests > 0) "${choice.title} ($requests)" else choice.title
-                isSelected = choice == filter
-                alpha = if (choice == filter) 1f else 0.5f
+                chip(this, choice == filter, palette)
             }
         }
-        chats.look = ListLook.of(this)
-        findViewById<View>(android.R.id.content).setBackgroundColor(chats.look.palette.surface)
+        findViewById<Button>(R.id.filter_scheduled).let { chip(it, false, palette) }
+        showFolderTabs(palette)
+        chats.look = look
         chats.show(ChatRows.sections(all.filter(filter.shows), requests = filter == Filter.REQUESTS))
+    }
+
+    /** A filter chip: the chosen one is filled with the accent, in bold; the others are outlined. Not colour alone. */
+    private fun chip(button: Button, chosen: Boolean, palette: Palette) {
+        val dp = resources.displayMetrics.density
+        button.background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = resources.getDimension(R.dimen.radius_l)
+            setColor(if (chosen) palette.accent else palette.surface)
+            setStroke(Math.max(1, dp.toInt()), if (chosen) palette.accent else palette.outline)
+        }
+        button.setTextColor(if (chosen) palette.onAccent else palette.onSurface)
+        button.typeface = if (chosen) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        button.isSelected = chosen
+        androidx.core.view.ViewCompat.setStateDescription(button, if (chosen) "Selected" else null)
+    }
+
+    private fun showFolderTabs(palette: Palette) {
+        val bar = findViewById<FolderTabBar>(R.id.folder_tabs)
+        if (folders.isEmpty()) {
+            bar.visibility = View.GONE
+            return
+        }
+        bar.visibility = View.VISIBLE
+        fun counted(row: PersonRow) = row.unread && !row.request && !row.snoozed
+        val allUnread = everyone.count { counted(it) && !it.muted }
+        val allMuted = everyone.count { counted(it) && it.muted }
+        bar.show(FolderTabs.model(folders, allUnread, allMuted), folderId, palette) { id ->
+            if (id != folderId) {
+                folderId = id
+                refresh()
+            }
+        }
     }
 }
 
