@@ -14,7 +14,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
-import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -900,6 +899,7 @@ class ThreadActivity : Screen<ThreadState>() {
         shown.forEach { message -> message.chat?.let { owners[message.id] = it.network } }
         messages.setNotifyOnChange(false)
         messages.clear()
+        messages.rows = ThreadRows.build(shown, System.currentTimeMillis())
         messages.addAll(shown)
         messages.notifyDataSetChanged()
     }
@@ -1060,17 +1060,22 @@ private class MessageAdapter(
     private val menu: (Message) -> Unit = {},
 ) :
     ArrayAdapter<Message>(context, R.layout.message) {
+    /** What each position says about its neighbours, in the order of the messages. */
+    var rows = emptyList<MessageRow>()
+
     /** Whether the chat is on a network whose shared posts are links to its own site. */
     var shares = false
 
     /** What each network is called; the thread of a person says which network each message came on. */
     var labels = emptyMap<String, String>()
 
+    /** The look the rows are painted on; the screen sets it before it shows anything. */
+    var look: ThreadLook = ThreadLook.of(context)
 
     override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
         val view = (convertView ?: View.inflate(context, R.layout.message, null)) as LinearLayout
         val message = getItem(position)!!
-        view.gravity = if (message.fromMe) Gravity.END else Gravity.START
+        val item = rows.getOrNull(position)?.takeIf { it.message === message } ?: MessageRow(message, false, false, null, !message.fromMe)
         view.findViewById<TextView>(R.id.network_label).apply {
             text = message.chat?.let { labels[it.network] ?: networkLabel(it.network) }.orEmpty()
             visibility = if (message.chat != null) View.VISIBLE else View.GONE
@@ -1090,7 +1095,7 @@ private class MessageAdapter(
         }
         view.findViewById<TextView>(R.id.sender).apply {
             text = message.senderName
-            visibility = if (message.fromMe) View.GONE else View.VISIBLE
+            visibility = if (item.showSender) View.VISIBLE else View.GONE
         }
         view.findViewById<TextView>(R.id.body).apply {
             text = if (message.unsent) "Message unsent" else message.body
@@ -1104,10 +1109,11 @@ private class MessageAdapter(
             setOnClickListener { link?.let(open) }
         }
         view.findViewById<TextView>(R.id.status).apply {
-            text = listOf(message.status, if (message.edited && !message.unsent) "edited" else "").filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
+            text = ThreadRows.statusLine(message)
             visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
         }
         media.bind(view, message)
+        Bubbles.style(view, item, look, labels)
         return view
     }
 }
