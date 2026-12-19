@@ -87,3 +87,40 @@ Branch `ui-build`, commits `b186046`, `0803cbf`, `92c6570`, `9a80cc5` (+ this no
 - Reduced motion: the code path exists (`Motion.reduced`) but no test sets the animation scale to 0.
 - The dialogs (Add to folder, folder form, delete) use the platform AlertDialog and its colours, not the resolved palette.
 - Search results still use the old simple rows (no badges, time or marks).
+
+# UI build, stage 4 (thread screen): open questions
+
+Branch `ui-build`, commits `cb7efbf`, `a0ff4e1`, `19d0607`, `0791655`, `ed6d517` (+ this note). Not pushed.
+
+## What exists
+- `ThreadRows` (plain data, tested): runs by sender (same side, same sender, same chat, same day, within 5 minutes), day headings (Today, Yesterday, weekday, date), delivery word plus icon, status line ("sent · edited" as before), logical corners, sender and meta colours checked at 4.5 to 1, `ThreadBackground.of` (plain colour / picture with cover / solid).
+- Bubbles (`message.xml`, `BubbleLayout`, `Bubbles.style`): in and out colours and their text colours from `LookChoices.resolved`, corner radius from `AppSettings.bubbleRadiusDp`. Joined sides keep a 4 dp corner, the last bubble of a run a 2 dp tail corner (both capped by the radius; radius 0 is square). Corners are logical (start/end), mirrored in a right-to-left layout. Max width 85 percent of the row. Day heading is a pill and an accessibility heading. Sender name only on the first bubble of a run of someone else's, coloured from accent and network colours that read on the bubble and the background (else the plain text colour). Network chip in a merged thread keeps its exact text and gets the ring-and-letter mark. Quote: a start bar (accent if 3:1 on the bubble, else the text colour) and the old texts. Reactions: a pill (outline, thicker and bold if one is yours), the old spoken text. Unsent: outline, no fill, italic. Time in its own view with tabular figures (`time`), delivery as `status` with a drawn icon (sent, sending, failed, unknown) and the word; the word is also what the old tests read.
+- Chat background: `thread_area` holds the colour; a picture is an `ImageView` plus a cover in the surface colour (never below `Backgrounds.minimumCover`); no file, or high contrast text, is the plain surface. Reread on resume, so a change in Settings shows when you come back.
+- Composer: the Reply on chip now sits on its own line above the box (a large font could squeeze the box to nothing on one line); Attach, Mic, Send use the compact button style; at system font 200 percent the box keeps at least a quarter of the row (tested).
+- Accessibility: `load_older` ("Load older messages", 48 dp, shown while there may be older ones and the network runs) calls the same `loadOlder` as the pull; the chip's description is "Reply on <network>" and follows the chip; "Attach, +" and "Mic, record a voice message" contain the visible label.
+- Reaction picker (Kotlin-built): wrapping `FlowRow`, 48 dp cells, emoji size is the new `text_emoji` token (26 sp), focusable, padding from the spacing tokens.
+- Motion: a new message that arrives while the thread is open rises 8 dp and fades in (180 ms, decelerate); the chip fades in when it changes network (150 ms). Nothing on first display, paging back, scrolling, keyboard or the menu. `Motion.reduced` (system animation scale 0) makes both instant.
+
+## Decisions for the owner
+1. A sender name is now shown only on the first bubble of a run (it was on every incoming message). Joined bubbles are 5 minutes apart at most, an arbitrary number.
+2. The delivery word "pending" is shown as "sending". "sent", "failed", "unknown" are unchanged; any other word the source sends is shown as it is with the question-mark icon.
+3. Day headings are English words ("Today", "Yesterday"), like the rest of the strings (no translation layer exists).
+4. The Reply on chip moved to its own row above the composer; say if you prefer the old one-row layout at normal font sizes.
+5. Attach and Mic keep their visible words but their spoken names are "Attach, +" and "Mic, record a voice message" (label in name); changing the visible "+" to a word would need space at 200 percent.
+6. Cover over a picture is the owner's dimming but at least the minimum for worst-case pixels; a dark picture in a light theme is covered more than it needs to be. Same rule as the settings preview.
+
+## Not done
+- "Sheets": the long-press menu and the Reply on list are platform `AlertDialog`s with the platform's own animation and window colours; they are not on the resolved palette and carry no motion of mine. Rebuilding them as bottom sheets was not asked for and would be a new component.
+- Unsend/edit of a message does not animate (it is not a new message).
+- Swipe to reply is still not built.
+- `loadOlderOnPullAtTop` is kept as the touch way; no scroll-listener auto load.
+
+## Unverified
+- By eye: no screenshot of the thread (the emulator has no logged-in account; the tests use the fakes). Colours, corner shapes, spacing and the picture over cover are checked by numbers and view properties only.
+- Right-to-left: the corner mirroring is tested as a function (`Bubbles.radii`), not on a screen run in an RTL locale.
+- High contrast text (`high_text_contrast_enabled`) is tested through `ThreadBackground.of(solid = true)`; the secure setting itself was not switched on in a test (needs a system permission).
+- The reduced-motion screen test sets the system animation scale to 0 by shell; with the scale at 0 the platform's animator would end at once anyway, so that test alone does not prove `Motion.reduced` is consulted. The pure tests (`arrive(reduced = true)`) cover the branch.
+- TalkBack was not run; the heading, descriptions and focusable button are checked as properties.
+- 200 percent system font: composer and picker are exercised; the bubble rows at 200 percent were not.
+- Instagram "Open in Instagram", the media buttons and the retry button inside a bubble keep the platform button styles on the bubble colour; their contrast on the in and out bubbles was not measured.
+- The old `quote_background.xml` drawable is deleted; nothing else used it.
