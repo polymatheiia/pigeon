@@ -30,7 +30,6 @@ type Scheduled struct {
 	Network   string `json:"network"`
 	ChatID    string `json:"chatID"`
 	Body      string `json:"body"`
-	ReplyTo   string `json:"replyTo"`
 	SendAtMS  int64  `json:"sendAtMS"`
 	State     string `json:"state"`
 	Detail    string `json:"detail"`
@@ -38,18 +37,18 @@ type Scheduled struct {
 	CreatedMS int64  `json:"createdMS"`
 }
 
-const scheduledColumns = "id, network, chat_id, body, reply_to, send_at_ms, state, detail, notified, created_ms"
+const scheduledColumns = "id, network, chat_id, body, send_at_ms, state, detail, notified, created_ms"
 
 func scanScheduled(row dbutil.Scannable) (m Scheduled, err error) {
-	err = row.Scan(&m.ID, &m.Network, &m.ChatID, &m.Body, &m.ReplyTo, &m.SendAtMS, &m.State, &m.Detail, &m.Notified, &m.CreatedMS)
+	err = row.Scan(&m.ID, &m.Network, &m.ChatID, &m.Body, &m.SendAtMS, &m.State, &m.Detail, &m.Notified, &m.CreatedMS)
 	return
 }
 
 // AddScheduled stores a message to send at SendAtMS. Its state is scheduled.
 func (s *Store) AddScheduled(ctx context.Context, m Scheduled) error {
 	_, err := s.db.Exec(ctx, `
-		INSERT INTO um_scheduled (`+scheduledColumns+`) VALUES ($1, $2, $3, $4, $5, $6, 'scheduled', '', false, $7)
-	`, m.ID, m.Network, m.ChatID, m.Body, m.ReplyTo, m.SendAtMS, m.CreatedMS)
+		INSERT INTO um_scheduled (`+scheduledColumns+`) VALUES ($1, $2, $3, $4, $5, 'scheduled', '', false, $6)
+	`, m.ID, m.Network, m.ChatID, m.Body, m.SendAtMS, m.CreatedMS)
 	return err
 }
 

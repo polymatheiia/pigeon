@@ -78,8 +78,8 @@ func (s *Store) ImportApp(ctx context.Context, app ImportApp) (res ImportResult,
 				state, detail, notified = StateLate, "restored: check before sending", false
 			}
 			if _, err := s.db.Exec(ctx, `INSERT INTO um_scheduled (`+scheduledColumns+`)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT DO NOTHING`,
-				m.ID, m.Network, m.ChatID, m.Body, m.ReplyTo, m.SendAtMS, state, detail, notified, m.CreatedMS); err != nil {
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT DO NOTHING`,
+				m.ID, m.Network, m.ChatID, m.Body, m.SendAtMS, state, detail, notified, m.CreatedMS); err != nil {
 				return err
 			}
 		}

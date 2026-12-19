@@ -24,7 +24,6 @@ type pscheduled struct {
 	Network   string `json:"network"`
 	ChatID    string `json:"chatID"`
 	Body      string `json:"body"`
-	ReplyTo   string `json:"replyTo,omitempty"`
 	SendAtMS  int64  `json:"sendAtMS"`
 	State     string `json:"state"`
 	Detail    string `json:"detail,omitempty"`

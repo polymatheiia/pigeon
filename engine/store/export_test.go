@@ -110,7 +110,7 @@ func TestExportAppHasChatsLinksAndOrganising(t *testing.T) {
 	require.NoError(t, s.SetPersonPicture(ctx, anna, ChatRef{Network: "telegram", ChatID: "tg9"}))
 	require.NoError(t, s.Pin(ctx, ChatRef{Network: NetworkMessenger, ChatID: "c1"}, true))
 	require.NoError(t, s.Snooze(ctx, ChatRef{Network: NetworkMessenger, ChatID: "c1"}, 77))
-	require.NoError(t, s.AddScheduled(ctx, Scheduled{ID: "s1", Network: NetworkMessenger, ChatID: "c1", Body: "b", ReplyTo: "m", SendAtMS: 5, CreatedMS: 4}))
+	require.NoError(t, s.AddScheduled(ctx, Scheduled{ID: "s1", Network: NetworkMessenger, ChatID: "c1", Body: "b", SendAtMS: 5, CreatedMS: 4}))
 
 	app, err := s.ExportApp(ctx)
 	require.NoError(t, err)
@@ -126,7 +126,6 @@ func TestExportAppHasChatsLinksAndOrganising(t *testing.T) {
 	require.Len(t, app.Snoozes, 2)
 	require.Equal(t, SnoozeRow{Network: NetworkMessenger, ChatID: "c1", UntilMS: 77}, app.Snoozes[0])
 	require.Len(t, app.Scheduled, 1)
-	require.Equal(t, "m", app.Scheduled[0].ReplyTo)
 }
 
 func TestExportAppOfAnEmptyStore(t *testing.T) {

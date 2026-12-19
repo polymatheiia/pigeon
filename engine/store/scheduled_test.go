@@ -1,6 +1,7 @@
 package store
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -162,4 +163,23 @@ func TestScheduledTextIsNotSearchable(t *testing.T) {
 	s := open(t)
 	require.NoError(t, s.AddScheduled(ctx, sched("a", 100)))
 	require.Empty(t, hits(t, s, "hello"))
+}
+
+func TestUpgradingFromVersion15DropsTheUnusedReplyColumnAndKeepsTheMessages(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "um.db")
+	db := openOld(t, path, "testdata/v15")
+	_, err := db.Exec(ctx, `INSERT INTO um_scheduled (id, network, chat_id, body, reply_to, send_at_ms, state, created_ms)
+		VALUES ('s1', 'messenger', 'c1', 'later', 'm1', 99, 'scheduled', 5)`)
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+	s := openAt(t, path)
+	require.Equal(t, schema(t, open(t)), schema(t, s))
+	m, found, err := s.ScheduledByID(ctx, "s1")
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, "later", m.Body)
+	require.Equal(t, int64(99), m.SendAtMS)
+	var columns int
+	require.NoError(t, s.DB().QueryRow(ctx, "SELECT COUNT(*) FROM pragma_table_info('um_scheduled') WHERE name = 'reply_to'").Scan(&columns))
+	require.Zero(t, columns)
 }
