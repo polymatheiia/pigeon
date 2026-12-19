@@ -88,6 +88,7 @@ internal class ThreadMessageMenu(
         contentDescription = description
         this.tag = tag
         isFocusable = true
+        background = Ui.ripple(null, screen.look.palette)
         setOnClickListener { onClick() }
     }
 
