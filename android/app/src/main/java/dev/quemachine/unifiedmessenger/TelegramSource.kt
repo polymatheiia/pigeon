@@ -159,6 +159,18 @@ class TelegramSource(
     private val restarting = Any()
     // restart: end
 
+    /**
+     * A barrier for tests: returns when everything the source's two work threads were given before the call has run, and
+     * what that work gave them in turn (the loader hands to the helper and back). Not for production.
+     */
+    internal fun idle() {
+        repeat(2) {
+            for (executor in listOf(loader, helper)) {
+                runCatching { executor.submit {}.get(10, TimeUnit.SECONDS) }
+            }
+        }
+    }
+
     /** Stops its threads and listening; the session is the owner's. */
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
