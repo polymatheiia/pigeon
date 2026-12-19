@@ -90,9 +90,18 @@ class ScheduledActivity : Screen<List<ScheduledRow>>() {
                 "Edit" -> edit(row)
                 "Move" -> TimePick.pick(this, "Send at") { at -> act(row) { it.moveScheduled(row.message.id, at) } }
                 "Send now" -> act(row) { it.sendScheduledNow(row.message.id) }
-                "Delete" -> act(row) { it.cancelScheduled(row.message.id) }
+                "Delete" -> confirmDelete(row)
             }
         }.showThemed()
+    }
+
+    /** Deleting cannot be undone: it is asked once, with the words of what is lost. */
+    private fun confirmDelete(row: ScheduledRow) {
+        AlertDialog.Builder(this)
+            .setMessage("Delete this scheduled message? It will not be sent.")
+            .setNegativeButton("Keep", null)
+            .setPositiveButton("Delete") { _, _ -> act(row) { it.cancelScheduled(row.message.id) } }
+            .showThemed()
     }
 
     private fun edit(row: ScheduledRow) {
