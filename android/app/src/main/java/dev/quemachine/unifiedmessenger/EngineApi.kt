@@ -51,7 +51,7 @@ interface EngineChats {
     fun profilePicture(chatID: String): String
 
     /** Chats by name and messages by text, as JSON. A network the engine does not run is kept here too. */
-    fun searchAll(query: String): String = "[]"
+    fun searchAll(query: String): String
 }
 
 /** Sending, and what can be done to a sent or received message. */
@@ -86,14 +86,14 @@ interface EngineMedia {
 /** Messages written now to be sent later. */
 interface EngineScheduling {
     fun schedule(chatID: String, text: String, atMS: Long): String = throw UnsupportedOperationException("no scheduling")
-    fun scheduledMessages(): String = "[]"
-    fun editScheduled(id: String, text: String) {}
-    fun moveScheduled(id: String, atMS: Long) {}
-    fun cancelScheduled(id: String) {}
+    fun scheduledMessages(): String
+    fun editScheduled(id: String, text: String)
+    fun moveScheduled(id: String, atMS: Long)
+    fun cancelScheduled(id: String)
     fun sendScheduledNow(id: String): String = throw UnsupportedOperationException("no scheduling")
-    fun runDue() {}
-    fun scheduledNotices(): String = "[]"
-    fun scheduledNoticed(id: String) {}
+    fun runDue()
+    fun scheduledNotices(): String
+    fun scheduledNoticed(id: String)
 
     /** When the next snooze ends or scheduled message is due, in unix milliseconds, or 0. */
     fun nextDueMS(): Long = 0
@@ -127,13 +127,13 @@ interface EngineNetwork : EngineLogin, EngineChats, EngineMessaging, EngineMedia
  */
 interface EngineRegistry {
     /** Records that a chat of a network the engine does not run (Telegram) is a person here. Groups have none. */
-    fun linkChat(network: String, chatID: String, isGroup: Boolean) {}
+    fun linkChat(network: String, chatID: String, isGroup: Boolean)
 
     /**
      * Tells the engine what a network's chats are now (a JSON array of chats), replacing what it knew of them. The engine
      * gives each one-to-one chat it did not know a person. Messenger's are the engine's own and are not told.
      */
-    fun networkChanged(network: String, chats: String) {}
+    fun networkChanged(network: String, chats: String)
 
     /** The inbox as JSON, one row per person, from the chats the networks last told. */
     fun people(): String
@@ -158,14 +158,14 @@ interface EngineRegistry {
     fun setPersonPicture(personID: Long, network: String, chatID: String)
 
     // Pins and snoozes are by (network, chat), and Messenger's engine is where they live.
-    fun pin(network: String, chatID: String, pinned: Boolean) {}
-    fun snooze(network: String, chatID: String, untilMS: Long) {}
-    fun unsnooze(network: String, chatID: String) {}
-    fun organiseState(): String = """{"pinned":[],"snoozed":[]}"""
+    fun pin(network: String, chatID: String, pinned: Boolean)
+    fun snooze(network: String, chatID: String, untilMS: Long)
+    fun unsnooze(network: String, chatID: String)
+    fun organiseState(): String
 
     /** The chats whose snooze ended and whose reminder was not shown, as JSON. */
-    fun dueReminders(): String = "[]"
-    fun reminded(network: String, chatID: String) {}
+    fun dueReminders(): String
+    fun reminded(network: String, chatID: String)
 }
 
 /** Folders: named groups of people, kept by the engine. A person is in a folder by hand or by its rules. */
