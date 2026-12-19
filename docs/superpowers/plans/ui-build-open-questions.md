@@ -51,3 +51,39 @@ Branch `ui-build`, commits `d284980`..`36df311` (+ this note). Not pushed.
 - Launcher icon change was checked through PackageManager (one enabled, one LAUNCHER entry), not on a real launcher; the adaptive icons were not looked at.
 - Theme override for activities declaring `configChanges` uiMode (the logins): they pick it up at creation only.
 - Contrast in the settings preview boxes is by the palette numbers, not measured on screen.
+
+# UI build, stage 3 (chat list and folders): open questions
+
+Branch `ui-build`, commits `b186046`, `0803cbf`, `92c6570`, `9a80cc5` (+ this note). Not pushed.
+
+## What exists
+- `ChatRows` (plain data, tested): badges in words (Unread, Muted, Pinned, Snoozed, Request), network marks (letter and name always, colour only if network colours are on), time (clock today, weekday for 6 days, date, year if another year), sections (Reminders, Pinned, Chats; "Message requests" in the Requests filter; a heading only where there is more than one section), density scaling (compact row 51 dp, so still above 48).
+- Row: picture, name, network line (the exact text the old tests read: "Messenger, pinned") with a drawn ring-and-letter mark beside it per network, preview, badges (a wrapping `FlowRow`, no clipping at large font), time at the right with tabular digits. Unread badge is filled with the accent, the others are outlined, so the fill is not the only sign. Pinned and snoozed badges are hidden from screen readers because the network line already says it.
+- The chat list screen is painted from `LookChoices.resolved(settings, dark)`: window background, row texts, ripple, badges, chips, tabs, headings, marks. Density is `Density.percent`. Network colours show on the marks only if switched on.
+- Folder tab bar (`FolderTabBar`, `folder_tabs`): hidden while there are no folders; All first (folder 0, never a real folder, no buttons), then the folders; "Work (3)" visible and "Work, 3 unread, 2 more unread in muted chats" spoken; role "Tab", selected, item i of n, container is a single-selection collection named "Folders". Scrolls sideways, one line per tab, 48 dp, long names cut at 280 dp (the spoken name is whole). A bar under the chosen tab and bold type as well as the accent.
+- The five filter buttons keep their ids and texts and are now chips in a sideways scroll (chosen: accent fill and bold; others: outline). The old `alpha = 0.5` for the unchosen is gone (it lowered contrast). The filters apply inside the chosen folder.
+- Long press: "Add to folder" lists the folders as checkboxes (ticked if any chat of the person is in it), each tick is one call (`addChatToFolder` / `removeChatFromFolder` by the row's first chat, so groups work as chats). "Edit folders" in the same dialog.
+- `FolderEditorActivity` (button "Folders" on the chat list, `folders_open`): All shown first as fixed; per folder Move up, Move down (disabled at the ends), Edit, Delete (asks first); New folder; name refused if blank, "All" or taken, said in the form (the engine's refusal is said there too); icon from the fixed set of 8 (star, heart, home, people, briefcase, book, bell, chat) or none.
+
+## Decisions for the owner
+1. Folder tabs show only when at least one folder exists (an "All" tab alone has nothing to choose). Say if you want it always shown.
+2. Within a folder the Unread/Snoozed/Requests chips filter that folder's rows, and the "Requests (n)" count is that folder's. A hand-made folder never lists requests (the engine's rule); a folder with the Requests rule does.
+3. Row layout is four lines when a row has badges (name, network, preview, badges), three when not. The network line is text because the old tests and screen readers read it; the ring-and-letter mark is drawn beside it. If you prefer the marks on the picture corner, it is a change in `MarksDrawable` and the row layout only.
+4. Tab names show the unread count as "Work (3)" like "Requests (1)"; muted-only unread is not in the visible count (spoken only), as the engine counts it apart.
+5. Drag to reorder: NOT built. Move up and down are the way (the plan said drag is optional).
+6. Rules are not editable in the folder editor: the engine has `setFolderRules`, and the contract covers it, but the form has only name and icon. Folders made here are by-hand folders; a folder with rules (made by something else, such as a restored backup) keeps its rules when renamed. Say if the editor should offer the four rules, and the networks.
+7. Buttons elsewhere on the chat list (Log in, New chat, Backup...) still use the static `button_filled` accent, so with a changed accent they stay on the default blue. Only the parts built in code are on the resolved palette. Fix is the same mechanism for all screens (decision 1 of stage 2).
+8. The filter chips, tabs and the editor read `Settings.Global.ANIMATOR_DURATION_SCALE` through `Motion.reduced`: with animations off the tab bar jumps instead of scrolling smoothly. Nothing else on this screen moves.
+
+## Missing in EngineFolders (listed, Go not changed)
+- A folder's people for the current list in one call with their unread flags is fine, but "which folders is this chat in" has no call: the Add to folder dialog asks `folderPeople` once per folder and compares chats. Fine for a few folders; a `foldersOfChat(network, chatID)` would be one call.
+- Drag reordering would want `moveFolderTo(id, position)`; with only up/down a long drag is many calls.
+- Nothing returns a folder's people count excluding requests/archived separately; `people` is enough for the editor's "n chats".
+
+## Unverified
+- No screenshot by eye of the chat list, tabs, chips, the Add to folder dialog or the editor (the emulator has no logged-in account; the fakes are used by tests only). Layout is checked by view tests: heights at least 48 dp, text at least 12 sp (compared with `TypedValue.applyDimension`, since Android 14 scales large fonts non-linearly and `scaledDensity` is wrong for that), one line per tab and chip at 150 percent.
+- Real TalkBack was not run. The tab list is checked through `AccessibilityNodeInfo` (role description "Tab", selected, collection item and collection info, spoken name with counts), not by what TalkBack says.
+- 200 percent system font on this screen not exercised (150 percent via the setting is).
+- Reduced motion: the code path exists (`Motion.reduced`) but no test sets the animation scale to 0.
+- The dialogs (Add to folder, folder form, delete) use the platform AlertDialog and its colours, not the resolved palette.
+- Search results still use the old simple rows (no badges, time or marks).
