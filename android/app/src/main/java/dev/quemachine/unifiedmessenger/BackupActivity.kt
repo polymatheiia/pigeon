@@ -127,7 +127,9 @@ class BackupActivity : ThemedActivity() {
             add(folderView)
             pass = password(R.id.backup_pass, "Passphrase")
             pass2 = password(R.id.backup_pass2, "Passphrase again")
+            add(fieldLabel("Passphrase", R.id.backup_pass))
             add(pass)
+            add(fieldLabel("Passphrase again", R.id.backup_pass2))
             add(pass2)
             setup = Button(this).apply {
                 id = R.id.backup_setup
@@ -170,6 +172,13 @@ class BackupActivity : ThemedActivity() {
             }
         })
         show()
+    }
+
+    /** The name of a field, which stays when its hint is gone. */
+    private fun fieldLabel(text: String, field: Int) = TextView(this).apply {
+        this.text = text
+        labelFor = field
+        setTextAppearance(R.style.TextAppearance_App_Caption)
     }
 
     private fun password(viewId: Int, label: String) = EditText(this).apply {

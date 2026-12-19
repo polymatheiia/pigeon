@@ -203,6 +203,9 @@ class TelegramLoginActivity : ThemedActivity() {
             visibility = if (status.isEmpty()) View.GONE else View.VISIBLE
         }
         for (view in listOf(phone, code, password)) view.visibility = if (view === field) View.VISIBLE else View.GONE
+        for ((view, label) in listOf(phone to R.id.tg_phone_label, code to R.id.tg_code_label, password to R.id.tg_password_label)) {
+            findViewById<View>(label).visibility = view.visibility
+        }
         submit.apply {
             text = action
             isEnabled = enabled
