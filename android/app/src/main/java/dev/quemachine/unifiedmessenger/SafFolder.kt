@@ -39,14 +39,16 @@ class SafFolder(private val documents: Documents) : BackupFolder {
 
     override fun put(name: String, src: String) {
         require(name.isNotEmpty() && '/' !in name && !name.endsWith(PART)) { "bad file name" }
-        documents.children()[name + PART]?.let { documents.delete(it) }
+        // One listing for the whole put: a listing is a query to the provider, and nothing else writes here meanwhile.
+        val before = documents.children()
+        before[name + PART]?.let { documents.delete(it) }
         val part = documents.create(name + PART)
         try {
             documents.output(part).use { out ->
                 File(src).inputStream().use { it.copyTo(out) }
                 out.flush()
             }
-            documents.children()[name]?.let { documents.delete(it) }
+            before[name]?.let { documents.delete(it) }
             documents.rename(part, name)
         } catch (e: Exception) {
             runCatching { documents.delete(part) }
