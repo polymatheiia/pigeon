@@ -705,6 +705,7 @@ class FakeEngineApi : EngineApi {
 
     @Synchronized
     override fun dueReminders(): String {
+        hang?.await(30, java.util.concurrent.TimeUnit.SECONDS)
         snoozes.values.filter { !it.woken && it.untilMS <= nowMS }.forEach { it.woken = true }
         return JSONArray(
             snoozes.filterValues { it.woken && !it.reminded }.keys
@@ -774,8 +775,16 @@ class FakeEngineApi : EngineApi {
     /** When set, sending a scheduled message now fails with this. */
     @Volatile var sendNowError: String? = null
 
-    @Synchronized
+    /** When set, the engine calls that wait for the network ([sendScheduledNow], [dueReminders]) wait for this first. */
+    @Volatile var hang: java.util.concurrent.CountDownLatch? = null
+
     override fun sendScheduledNow(id: String): String {
+        hang?.await(30, java.util.concurrent.TimeUnit.SECONDS)
+        return sendNow(id)
+    }
+
+    @Synchronized
+    private fun sendNow(id: String): String {
         sendNowError?.let { error(it) }
         val row = row(id)
         val messageID = deliverScheduled(row)

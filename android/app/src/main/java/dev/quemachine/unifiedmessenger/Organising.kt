@@ -172,9 +172,11 @@ object DueWork {
 /** Wakes the app at the next reminder or scheduled send. */
 class DueAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val pending = goAsync()
-        context.startForegroundService(Intent(context, EngineService::class.java))
-        DueWork.run(context) { pending.finish() }
+        async { finish ->
+            // From the background this can be refused (API 31 and later); the due work runs all the same.
+            runCatching { context.startForegroundService(Intent(context, EngineService::class.java)) }
+            DueWork.run(context) { finish() }
+        }
     }
 }
 
@@ -269,7 +271,10 @@ class ScheduledActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val data = intent.data?.takeIf { it.scheme == "um" && it.authority == "scheduled" } ?: return
         val (network, id, what) = data.pathSegments.takeIf { it.size == 3 } ?: return
-        val pending = goAsync()
+        async { finish -> act(context, network, id, what, finish) }
+    }
+
+    private fun act(context: Context, network: String, id: String, what: String, finish: () -> Unit) {
         Engine.call(context, { api ->
             val source = Engine.inbox(api).source(network)
             when (what) {
@@ -289,7 +294,7 @@ class ScheduledActionReceiver : BroadcastReceiver() {
                     )
                 }
             })
-            pending.finish()
+            finish()
         }
     }
 }
