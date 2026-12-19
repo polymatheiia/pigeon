@@ -430,3 +430,15 @@ func TestRestoreFileRefusesAHashThatIsNotHex(t *testing.T) {
 		}
 	}
 }
+
+func TestGetBytesUpToRefusesALargeFileWithoutReadingIt(t *testing.T) {
+	e := newEnv(t)
+	must(t, os.WriteFile(filepath.Join(e.dir, "big.um"), make([]byte, 1000), 0o600))
+	must(t, os.WriteFile(filepath.Join(e.dir, "small.um"), make([]byte, 10), 0o600))
+	if _, err := getBytesUpTo(e.folder, "big.um", e.tmp, 100); !errors.Is(err, errTooLarge) {
+		t.Fatalf("%v", err)
+	}
+	if b, err := getBytesUpTo(e.folder, "small.um", e.tmp, 100); err != nil || len(b) != 10 {
+		t.Fatalf("%d %v", len(b), err)
+	}
+}

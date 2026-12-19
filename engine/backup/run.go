@@ -176,7 +176,14 @@ func setup(f Folder, passphrase, tmp string, p kdf) ([]byte, error) {
 	return keys.Master(), nil
 }
 
-func getBytes(f Folder, name, tmp string) ([]byte, error) {
+func getBytes(f Folder, name, tmp string) ([]byte, error) { return getBytesUpTo(f, name, tmp, -1) }
+
+// errTooLarge means a file is larger than the caller will read.
+var errTooLarge = errors.New("file too large")
+
+// getBytesUpTo is getBytes, but a file larger than max (when max is not negative)
+// is not read into memory.
+func getBytesUpTo(f Folder, name, tmp string, max int64) ([]byte, error) {
 	dst, err := os.CreateTemp(tmp, "get-*")
 	if err != nil {
 		return nil, err
@@ -185,6 +192,11 @@ func getBytes(f Folder, name, tmp string) ([]byte, error) {
 	defer os.Remove(dst.Name())
 	if err = f.Get(name, dst.Name()); err != nil {
 		return nil, err
+	}
+	if info, err := os.Stat(dst.Name()); err != nil {
+		return nil, err
+	} else if max >= 0 && info.Size() > max {
+		return nil, errTooLarge
 	}
 	return os.ReadFile(dst.Name())
 }
