@@ -79,5 +79,8 @@ fun stepForm(context: Context, step: Step, submit: (Map<String, String>) -> Unit
         }
         else -> place(Ui.label(context, "This step is not supported."))
     }
-    return form
+    return android.widget.ScrollView(context).apply {
+        isFillViewport = true
+        addView(form, android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
 }

@@ -6,6 +6,17 @@
 
     <include layout="@layout/banner" />
 
+    <!-- The form above the results scrolls and is capped, so that the results keep their room at a large font. -->
+    <dev.quemachine.unifiedmessenger.HeaderScrollView
+        android:id="@+id/search_box_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
     <!-- Only when more than one account can start chats. -->
     <Spinner
         android:id="@+id/account"
@@ -107,6 +118,9 @@
         android:layout_height="wrap_content"
         android:textAppearance="@style/TextAppearance.App.Secondary"
         android:padding="@dimen/space_m" />
+
+    </LinearLayout>
+    </dev.quemachine.unifiedmessenger.HeaderScrollView>
 
     <ListView
         android:id="@+id/results"
