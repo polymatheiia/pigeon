@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -200,4 +201,42 @@ func TestBackupCancelStopsARunAndIsHarmlessWhenNothingRuns(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 	_, err = s.BackupRun(f, key, "", "messenger") // the next run is not cancelled
 	require.NoError(t, err)
+}
+
+// The restore of an account's scope may come while that account is syncing for the first time: both write the
+// same store. What each wrote is there afterwards, and the restore takes the backup lock like every other.
+func TestARestoreWhileTheAccountSyncsKeepsWhatBothWrote(t *testing.T) {
+	s, _, _, _ := loggedInWithChat(t)
+	f := folder{backup.DirFolder{Dir: t.TempDir()}}
+	key, err := s.BackupSetup(f, "a long passphrase")
+	require.NoError(t, err)
+	_, err = s.BackupRun(f, key, "", "messenger")
+	require.NoError(t, err)
+
+	fresh, net, _ := openFake(t)
+	require.NoError(t, net.AddLogin(t.Context()))
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 20; i++ {
+			net.Deliver("c2", "n"+strconv.Itoa(i), "carol", "synced "+strconv.Itoa(i))
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		_, err := fresh.BackupRestoreWithKey(f, key, "messenger", true)
+		require.NoError(t, err)
+	}()
+	wg.Wait()
+	require.Eventually(t, func() bool {
+		payload, err := fresh.Chats()
+		return len(decode[[]object](t, payload, err)) == 2
+	}, 5*time.Second, 10*time.Millisecond)
+	payload, err := fresh.Chats()
+	var total int
+	for _, c := range decode[[]object](t, payload, err) {
+		total += len(messages(t, fresh, c["id"].(string)))
+	}
+	require.Equal(t, 21, total, "the restored message and every synced one")
 }
