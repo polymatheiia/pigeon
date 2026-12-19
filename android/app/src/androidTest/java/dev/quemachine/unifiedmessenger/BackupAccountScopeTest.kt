@@ -28,6 +28,7 @@ class BackupAccountScopeTest {
 
     @After
     fun tearDown() {
+        Backup.folderFactory = Backup.defaultFolderFactory
         Engine.reset()
         settings.clear()
         Backup.keyStore(context).delete()

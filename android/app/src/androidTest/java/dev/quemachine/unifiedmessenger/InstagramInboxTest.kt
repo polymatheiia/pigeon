@@ -50,7 +50,7 @@ class InstagramInboxTest {
 
     @After
     fun clean() {
-        ThreadActivity.startLink = { context, intent -> context.startActivity(intent) }
+        ThreadActivity.startLink = ThreadActivity.defaultStartLink
         NewChat.reset()
         manager.cancelAll()
     }

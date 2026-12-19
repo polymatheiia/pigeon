@@ -28,9 +28,10 @@ private const val DAY_MS = 24 * 60 * 60 * 1000L
 /** The backup as the rest of the app sees it: one run over every engine, and the notice when runs stop finishing. */
 object Backup {
     /** Tests put a folder of their own here. */
-    var folderFactory: (Context, Uri) -> BackupFolder = { context, uri ->
+    val defaultFolderFactory: (Context, Uri) -> BackupFolder = { context, uri ->
         SafFolder(TreeDocuments(context.contentResolver, uri))
     }
+    var folderFactory: (Context, Uri) -> BackupFolder = defaultFolderFactory
 
     var clock: () -> Long = System::currentTimeMillis
 
