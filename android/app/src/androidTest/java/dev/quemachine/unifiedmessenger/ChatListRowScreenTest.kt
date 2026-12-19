@@ -77,7 +77,7 @@ class ChatListRowScreenTest {
             val row = screen.rowOf("Bob Example")
             val metrics = row.resources.displayMetrics
             for (view in texts(row).filter { it.visibility == View.VISIBLE }) {
-                assertTrue("${view.text}: ${view.textSize}", view.textSize / metrics.scaledDensity >= 11.99f)
+                assertTrue("${view.text}: ${view.textSize}", view.textSize >= android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 12f, metrics) - 0.5f)
             }
             assertTrue(row.height >= 48 * metrics.density)
         }

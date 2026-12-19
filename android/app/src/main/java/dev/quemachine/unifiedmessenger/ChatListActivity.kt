@@ -170,6 +170,9 @@ class ChatListActivity : Screen<ChatListState>() {
             startActivity(Intent(this, BackupActivity::class.java))
         }
         Backup.schedule(this)
+        findViewById<Button>(R.id.folders_open).setOnClickListener {
+            startActivity(FolderEditorActivity.intent(this))
+        }
         findViewById<Button>(R.id.settings_open).setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
@@ -331,16 +334,51 @@ class ChatListActivity : Screen<ChatListState>() {
             add(if (row.pinned) "Unpin" else "Pin")
             add(if (snoozed) "Change snooze" else "Snooze")
             if (snoozed) add("End snooze")
+            add("Add to folder")
         }
         android.app.AlertDialog.Builder(this).setTitle(row.name.ifEmpty { chat.name }.ifEmpty { UNNAMED })
             .setItems(items.toTypedArray()) { _, which ->
                 // A person's chats are put off together.
                 when (items[which]) {
                     "Pin", "Unpin" -> change { inbox -> row.members.forEach { inbox.pin(it.key, !row.pinned) } }
+                    "Add to folder" -> chooseFolders(row)
                     "End snooze" -> change { inbox -> row.members.forEach { inbox.unsnooze(it.key) } }
                     else -> TimePick.pick(this, "Snooze until") { at -> change { inbox -> row.members.forEach { inbox.snooze(it.key, at) } } }
                 }
             }.show()
+    }
+
+    /**
+     * The folders as checkboxes: ticking puts the chat's person (or the group, which is a chat) in the folder, unticking
+     * takes it out. Each tick is made at once. In a folder with rules, unticking keeps the person out of it.
+     */
+    private fun chooseFolders(row: PersonRow) {
+        Engine.read(this, { api ->
+            val inbox = Engine.inbox(api)
+            parseFolders(api.folders()).map { it to FolderMembership.contains(inbox.folderRows(api, it.id), row) }
+        }) { result ->
+            result.fold({ list ->
+                val title = row.name.ifEmpty { row.primary.name }.ifEmpty { UNNAMED }
+                val dialog = android.app.AlertDialog.Builder(this).setTitle("Add $title to a folder")
+                if (list.isEmpty()) {
+                    dialog.setMessage("No folders yet.")
+                } else {
+                    dialog.setMultiChoiceItems(list.map { it.first.name }.toTypedArray(), list.map { it.second }.toBooleanArray()) { _, which, checked ->
+                        val folder = list[which].first
+                        val key = row.primary.key
+                        showError(null)
+                        Engine.call(this, { api ->
+                            if (checked) api.addChatToFolder(folder.id, key.network, key.id) else api.removeChatFromFolder(folder.id, key.network, key.id)
+                        }) { done ->
+                            done.onFailure(::showError)
+                            refresh()
+                        }
+                    }
+                }
+                dialog.setNeutralButton("Edit folders") { _, _ -> startActivity(FolderEditorActivity.intent(this)) }
+                    .setPositiveButton("Done", null).show()
+            }, ::showError)
+        }
     }
 
     private fun change(call: (Inbox) -> Unit) {

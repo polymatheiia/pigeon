@@ -73,6 +73,7 @@
             </intent-filter>
         </activity-alias>
         <activity android:name=".SettingsActivity" android:exported="false" />
+        <activity android:name=".FolderEditorActivity" android:exported="false" />
         <activity
             android:name=".ThreadActivity"
             android:windowSoftInputMode="adjustResize" />

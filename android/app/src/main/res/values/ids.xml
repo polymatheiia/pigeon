@@ -55,4 +55,8 @@
     <item name="settings_net_set_whatsapp" type="id" />
     <item name="settings_net_reset_whatsapp" type="id" />
     <item name="settings_net_note_whatsapp" type="id" />
+    <item name="folders_open" type="id" />
+    <item name="folder_new" type="id" />
+    <item name="folder_name" type="id" />
+    <item name="folder_form_error" type="id" />
 </resources>
