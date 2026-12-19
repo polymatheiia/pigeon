@@ -51,37 +51,18 @@ class OtherState(val network: String, val label: String, val state: SourceState)
 /** An added WhatsApp account, and whether it is linked yet. */
 class WhatsAppView(val slot: String, val label: String, val linked: Boolean)
 
-private enum class Filter(val button: Int, val title: String, val shows: (PersonRow) -> Boolean) {
-    ALL(R.id.filter_all, "Everything", { !it.request && !it.snoozed }),
-    UNREAD(R.id.filter_unread, "Unread", { it.unread && !it.request && !it.snoozed }),
-    SNOOZED(R.id.filter_snoozed, "Snoozed", { it.snoozed && !it.request }),
-    REQUESTS(R.id.filter_requests, "Requests", { it.request }),
-}
-
-private const val FILTER = "filter"
-private const val FOLDER = "folder"
-private const val MORE = "more"
-private const val SEARCH_PAUSE_MS = 250L
-
 class ChatListActivity : Screen<ChatListState>() {
     private lateinit var chats: PersonRowAdapter
-    private var filter = Filter.ALL
-    private var all = emptyList<PersonRow>()
-    private var everyone = emptyList<PersonRow>()
-    private var folders = emptyList<Folder>()
-
-    /** The folder tab that is chosen; 0 is All. Read by the load, which runs on another thread. */
-    @Volatile private var folderId = 0L
+    private lateinit var model: ChatListController
+    private lateinit var search: ChatListSearch
+    private lateinit var actions: ChatListActions
     private var freeSlot: String? = null
 
-    /** Whether the less used actions (Backup, Log, Folders, Settings) are shown. */
-    private var more = false
-
     private fun showMore() {
-        findViewById<View>(R.id.more_panel).visibility = if (more) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.more_panel).visibility = if (model.more) View.VISIBLE else View.GONE
         findViewById<Button>(R.id.more_open).apply {
-            text = if (more) "Less" else "More"
-            androidx.core.view.ViewCompat.setStateDescription(this, if (more) "Backup, Log, Folders and Settings are shown" else "Backup, Log, Folders and Settings are hidden")
+            text = if (model.more) "Less" else "More"
+            androidx.core.view.ViewCompat.setStateDescription(this, if (model.more) "Backup, Log, Folders and Settings are shown" else "Backup, Log, Folders and Settings are hidden")
         }
     }
 
@@ -93,10 +74,13 @@ class ChatListActivity : Screen<ChatListState>() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         content(R.layout.chat_list)
+        model = ChatListController(state)
+        actions = ChatListActions(this, ::showError, ::refresh)
+        search = ChatListSearch(this, ::showError)
         // A login that was killed midway must not leave its cookies behind.
         if (Engine.pendingStep == null && Engine.pendingStepFor("instagram") == null) LoginWeb.wipe(null)
 
-        chats = PersonRowAdapter(this).also { it.more = ::organise }
+        chats = PersonRowAdapter(this).also { it.more = actions::organise }
         Pictures.listen(this) { chats.notifyDataSetChanged() }
         findViewById<ListView>(R.id.chats).apply {
             emptyView = this@ChatListActivity.findViewById(R.id.empty)
@@ -114,21 +98,18 @@ class ChatListActivity : Screen<ChatListState>() {
             }
             setOnItemLongClickListener { _, _, position, _ ->
                 val row = (chats.getItem(position) as? ListItem.Row)?.row ?: return@setOnItemLongClickListener false
-                organise(row)
+                actions.organise(row)
                 true
             }
         }
-        setUpSearch()
+        search.bind()
         findViewById<Button>(R.id.filter_scheduled).setOnClickListener {
             startActivity(Intent(this, ScheduledActivity::class.java))
         }
-        more = state?.getBoolean(MORE) ?: false
         showMore()
-        filter = state?.getString(FILTER)?.let(Filter::valueOf) ?: Filter.ALL
-        folderId = state?.getLong(FOLDER) ?: 0L
-        for (choice in Filter.entries) {
+        for (choice in ChatFilter.entries) {
             findViewById<Button>(choice.button).setOnClickListener {
-                filter = choice
+                model.filter = choice
                 showFiltered()
             }
         }
@@ -182,7 +163,7 @@ class ChatListActivity : Screen<ChatListState>() {
             startActivity(Intent(this, SuggestionsActivity::class.java))
         }
         findViewById<Button>(R.id.more_open).setOnClickListener {
-            more = !more
+            model.more = !model.more
             showMore()
         }
         findViewById<Button>(R.id.backup_open).setOnClickListener {
@@ -213,9 +194,7 @@ class ChatListActivity : Screen<ChatListState>() {
 
     override fun onSaveInstanceState(state: Bundle) {
         super.onSaveInstanceState(state)
-        state.putString(FILTER, filter.name)
-        state.putLong(FOLDER, folderId)
-        state.putBoolean(MORE, more)
+        model.save(state)
     }
 
     override fun load(api: EngineApi, halted: String): ChatListState {
@@ -253,7 +232,7 @@ class ChatListActivity : Screen<ChatListState>() {
         }
         val folders = runCatching { parseFolders(api.folders()) }.getOrDefault(emptyList())
         // A folder that was deleted meanwhile is the same as All.
-        val chosen = folderId.takeIf { id -> folders.any { it.id == id } } ?: 0L
+        val chosen = model.folderId.takeIf { id -> folders.any { it.id == id } } ?: 0L
         val inFolder = if (chosen == 0L) null else runCatching { inbox.folderRows(api, chosen) }.getOrNull()
         return ChatListState(
             rows, labels, failures, inbox.source(network).state(), loggedIn, noHistory, accounts, free, others,
@@ -265,29 +244,14 @@ class ChatListActivity : Screen<ChatListState>() {
 
     override fun show(data: ChatListState) {
         showError(data.failures.takeIf { it.isNotEmpty() }?.let { Exception(it.joinToString("\n")) })
-        everyone = data.rows
-        folders = data.folders
-        // A folder that is gone is All. A load that began before a tab was chosen shows the old rows until the next one.
-        if (folderId != 0L && folders.none { it.id == folderId }) folderId = 0L
-        all = data.folderRows.takeIf { data.selectedFolder == folderId } ?: data.rows
+        model.load(data)
         chats.labels = data.labels
-        labels = data.labels
+        search.labels = data.labels
         showFiltered()
-        findViewById<TextView>(R.id.connection).apply {
-            val until = data.messenger.waitingUntilMS
-            text = "Messenger connects again at ${clock(until)}."
-            visibility = if (until > 0) View.VISIBLE else View.GONE
-        }
-        findViewById<View>(R.id.reconnect).visibility =
-            if (data.messenger.reconnectable) View.VISIBLE else View.GONE
-        val unfinished = Engine.pendingStep != null
-        findViewById<Button>(R.id.log_in).apply {
-            text = if (unfinished) "Continue login" else "Log in"
-            visibility = if (halted == "" && (!data.loggedIn || unfinished)) View.VISIBLE else View.GONE
-        }
+        val chrome = ChatListChrome.of(data, halted, Engine.pendingStep != null, getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName))
+        showChrome(chrome)
         freeSlot = data.freeSlot
         showOthers(data.others)
-        findViewById<Button>(R.id.add_whatsapp).visibility = if (data.freeSlot != null) View.VISIBLE else View.GONE
         findViewById<ViewGroup>(R.id.whatsapp_links).apply {
             removeAllViews()
             // An account that was added and not linked yet: the way back to its screen.
@@ -300,19 +264,25 @@ class ChatListActivity : Screen<ChatListState>() {
                 )
             }
         }
-        findViewById<Button>(R.id.add_instagram).visibility = if (data.instagramAdded) View.GONE else View.VISIBLE
-        findViewById<Button>(R.id.log_in_instagram).apply {
-            text = data.instagramLogin ?: "Log in to Instagram"
-            visibility = if (data.instagramLogin != null) View.VISIBLE else View.GONE
-        }
-        findViewById<Button>(R.id.log_in_telegram).apply {
-            text = data.telegramLogin ?: "Log in to Telegram"
-            visibility = if (data.telegramLogin != null) View.VISIBLE else View.GONE
-        }
-        findViewById<View>(R.id.new_chat_telegram).visibility = if (data.telegramReady) View.VISIBLE else View.GONE
-        val exempt = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
-        findViewById<View>(R.id.allow_background).visibility = if (exempt) View.GONE else View.VISIBLE
-        findViewById<TextView>(R.id.notice).visibility = if (data.noHistory) View.VISIBLE else View.GONE
+    }
+
+    /** The prompts and buttons of the header, as [ChatListChrome] says they are. */
+    private fun showChrome(chrome: ChatListChrome) {
+        fun show(id: Int, on: Boolean) { findViewById<View>(id).visibility = if (on) View.VISIBLE else View.GONE }
+        findViewById<TextView>(R.id.connection).text = "Messenger connects again at ${clock(chrome.messengerWaitingUntilMS)}."
+        show(R.id.connection, chrome.messengerWaitingUntilMS > 0)
+        show(R.id.reconnect, chrome.reconnect)
+        findViewById<Button>(R.id.log_in).text = chrome.logInText
+        show(R.id.log_in, chrome.logIn)
+        show(R.id.add_whatsapp, chrome.addWhatsApp)
+        show(R.id.add_instagram, chrome.addInstagram)
+        findViewById<Button>(R.id.log_in_instagram).text = chrome.logInInstagram ?: "Log in to Instagram"
+        show(R.id.log_in_instagram, chrome.logInInstagram != null)
+        findViewById<Button>(R.id.log_in_telegram).text = chrome.logInTelegram ?: "Log in to Telegram"
+        show(R.id.log_in_telegram, chrome.logInTelegram != null)
+        show(R.id.new_chat_telegram, chrome.newChatTelegram)
+        show(R.id.allow_background, chrome.allowBackground)
+        show(R.id.notice, chrome.notice)
     }
 
     /** A time of day as the owner's phone writes it: 12 or 24 hours, in their language. */
@@ -351,171 +321,22 @@ class ChatListActivity : Screen<ChatListState>() {
         }
     }
 
-    // Pin and snooze
-
-    /** What a long press on a row offers. Pin and snooze are the owner's, kept in this app only. */
-    private fun organise(row: PersonRow) {
-        val chat = row.primary
-        val snoozed = row.members.any { it.snoozedUntilMS > 0 }
-        val items = buildList {
-            add(if (row.pinned) "Unpin" else "Pin")
-            add(if (snoozed) "Change snooze" else "Snooze")
-            if (snoozed) add("End snooze")
-            add("Add to folder")
-        }
-        android.app.AlertDialog.Builder(this).setTitle(row.name.ifEmpty { chat.name }.ifEmpty { UNNAMED })
-            .setItems(items.toTypedArray()) { _, which ->
-                // A person's chats are put off together.
-                when (items[which]) {
-                    "Pin", "Unpin" -> change { inbox -> row.members.forEach { inbox.pin(it.key, !row.pinned) } }
-                    "Add to folder" -> chooseFolders(row)
-                    "End snooze" -> change { inbox -> row.members.forEach { inbox.unsnooze(it.key) } }
-                    else -> TimePick.pick(this, "Snooze until") { at -> change { inbox -> row.members.forEach { inbox.snooze(it.key, at) } } }
-                }
-            }.showThemed()
-    }
-
-    /**
-     * The folders as checkboxes: ticking puts the chat's person (or the group, which is a chat) in the folder, unticking
-     * takes it out. Each tick is made at once. In a folder with rules, unticking keeps the person out of it.
-     */
-    private fun chooseFolders(row: PersonRow) {
-        Engine.read(this, { api ->
-            val inbox = Engine.inbox(api)
-            parseFolders(api.folders()).map { it to FolderMembership.contains(inbox.folderRows(api, it.id), row) }
-        }) { result ->
-            result.fold({ list ->
-                val title = row.name.ifEmpty { row.primary.name }.ifEmpty { UNNAMED }
-                val dialog = android.app.AlertDialog.Builder(this).setTitle("Folders for $title")
-                if (list.isEmpty()) {
-                    dialog.setMessage("No folders yet.")
-                } else {
-                    dialog.setMultiChoiceItems(list.map { it.first.name }.toTypedArray(), list.map { it.second }.toBooleanArray()) { _, which, checked ->
-                        val folder = list[which].first
-                        val key = row.primary.key
-                        showError(null)
-                        Engine.call(this, { api ->
-                            if (checked) api.addChatToFolder(folder.id, key.network, key.id) else api.removeChatFromFolder(folder.id, key.network, key.id)
-                        }) { done ->
-                            done.onFailure(::showError)
-                            refresh()
-                        }
-                    }
-                }
-                dialog.setNeutralButton("Edit folders") { _, _ -> startActivity(FolderEditorActivity.intent(this)) }
-                    .setPositiveButton("Done", null).showThemed()
-            }, ::showError)
-        }
-    }
-
-    private fun change(call: (Inbox) -> Unit) {
-        showError(null)
-        Engine.call(this, { api -> call(Engine.inbox(api)) }) { result ->
-            result.onFailure(::showError)
-            refresh()
-            DueWork.run(this)
-        }
-    }
-
-    // Search
-
-    private var searchSeq = 0
-    private val searchHandler = android.os.Handler(android.os.Looper.getMainLooper())
-    private lateinit var results: HitAdapter
-
-    private fun setUpSearch() {
-        results = HitAdapter(this)
-        findViewById<ListView>(R.id.search_results).apply {
-            adapter = results
-            setOnItemClickListener { _, _, position, _ ->
-                val hit = results.getItem(position)!!
-                startActivity(ThreadActivity.intent(context, hit.key, hit.chatName, hit.messageID, hit.timestampMS))
-            }
-        }
-        findViewById<android.widget.EditText>(R.id.search).addTextChangedListener(object : android.text.TextWatcher {
-            override fun afterTextChanged(s: android.text.Editable) = search(s.toString())
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-        })
-    }
-
-    /** A pause after the last key; an answer that comes after a newer question is dropped. */
-    private fun search(query: String) {
-        val seq = ++searchSeq
-        searchHandler.removeCallbacksAndMessages(null)
-        val typed = query.trim()
-        showSearch(typed.isNotEmpty())
-        if (typed.isEmpty()) return
-        searchHandler.postDelayed({
-            // Not on the reading thread: a network that is slow to search must not hold up the screens and the notifier.
-            Engine.call(this, { api -> Engine.inbox(api).search(typed) }) { result ->
-                if (seq != searchSeq || isDestroyed) return@call
-                result.fold({ (hits, failures) ->
-                    results.labels = labels
-                    results.setNotifyOnChange(false)
-                    results.clear()
-                    results.addAll(hits)
-                    results.notifyDataSetChanged()
-                    findViewById<TextView>(R.id.search_note).apply {
-                        text = when {
-                            failures.isNotEmpty() -> "Not searched: ${failures.joinToString("; ")}"
-                            hits.isEmpty() -> "Nothing found"
-                            else -> ""
-                        }
-                        visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
-                    }
-                }, ::showError)
-            }
-        }, SEARCH_PAUSE_MS)
-    }
-
-    private var labels = emptyMap<String, String>()
-
-    private fun showSearch(on: Boolean) {
-        findViewById<View>(R.id.search_results).visibility = if (on) View.VISIBLE else View.GONE
-        // A list that is empty while it is searched is not what the owner is looking at.
-        findViewById<ListView>(R.id.chats).apply {
-            visibility = if (on) View.GONE else View.VISIBLE
-            // Last: it hides the list again when there is nothing to list.
-            emptyView = if (on) null else this@ChatListActivity.findViewById(R.id.empty)
-        }
-        if (on) findViewById<View>(R.id.empty).visibility = View.GONE
-        if (!on) findViewById<TextView>(R.id.search_note).apply {
-            text = ""
-            visibility = View.GONE
-        }
-    }
-
     private fun showFiltered() {
         val look = ListLook.of(this)
         val palette = look.palette
         findViewById<View>(android.R.id.content).setBackgroundColor(palette.surface)
-        val requests = all.count { it.request }
-        for (choice in Filter.entries) {
+        for (choice in ChatFilter.entries) {
             findViewById<Button>(choice.button).apply {
-                text = if (choice == Filter.REQUESTS && requests > 0) "${choice.title} ($requests)" else choice.title
-                chip(this, choice == filter, palette)
+                text = model.chipText(choice)
+                chip(this, choice == model.filter, palette)
             }
         }
         findViewById<Button>(R.id.filter_scheduled).let { chip(it, false, palette) }
         showFolderTabs(palette)
         chats.look = look
-        results.look = look
-        results.notifyDataSetChanged()
-        chats.show(ChatRows.sections(all.filter(filter.shows), requests = filter == Filter.REQUESTS))
-        showEmpty()
-    }
-
-    /** What an empty list says, and what to do about it: the list shows it in its place when it has no rows. */
-    private fun showEmpty() {
-        val folder = folders.firstOrNull { it.id == folderId }
-        findViewById<TextView>(R.id.empty).text = when {
-            filter == Filter.UNREAD -> "Nothing unread."
-            filter == Filter.SNOOZED -> "Nothing is snoozed."
-            filter == Filter.REQUESTS -> "No message requests."
-            folder != null -> "Nobody is in ${folder.name}. Long-press a chat and choose Add to folder."
-            else -> "No chats yet. Log in to a network above."
-        }
+        search.paint(look)
+        chats.show(model.items())
+        findViewById<TextView>(R.id.empty).text = model.emptyText()
     }
 
     /** A filter chip: the chosen one is filled with the accent, in bold; the others are outlined. Not colour alone. */
@@ -534,17 +355,14 @@ class ChatListActivity : Screen<ChatListState>() {
 
     private fun showFolderTabs(palette: Palette) {
         val bar = findViewById<FolderTabBar>(R.id.folder_tabs)
-        if (folders.isEmpty()) {
+        if (model.folders.isEmpty()) {
             bar.visibility = View.GONE
             return
         }
         bar.visibility = View.VISIBLE
-        fun counted(row: PersonRow) = row.unread && !row.request && !row.snoozed
-        val allUnread = everyone.count { counted(it) && !it.muted }
-        val allMuted = everyone.count { counted(it) && it.muted }
-        bar.show(FolderTabs.model(folders, allUnread, allMuted), folderId, palette) { id ->
-            if (id != folderId) {
-                folderId = id
+        bar.show(model.tabs(), model.folderId, palette) { id ->
+            if (id != model.folderId) {
+                model.folderId = id
                 refresh()
             }
         }
