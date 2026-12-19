@@ -16,6 +16,7 @@ class EngineSource(
     config: EngineConfig,
 ) : Source, Searchable, Schedulable {
     override val label: String get() = labelOf()
+    override val engine: EngineNetwork get() = api
     override val voice = config.voice
     override val groupNotice = config.groupNotice
     override val maxFileBytes = config.maxFileBytes
