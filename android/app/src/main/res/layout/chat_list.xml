@@ -36,6 +36,7 @@
 
             <Button
                 android:id="@+id/log_in"
+                style="@style/App.Button.Tonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Log in"
@@ -47,17 +48,20 @@
                 android:text="New chat" />
             <Button
                 android:id="@+id/new_chat_telegram"
+                style="@style/App.Button.Tonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="New Telegram chat"
                 android:visibility="gone" />
             <Button
                 android:id="@+id/suggestions"
+                style="@style/App.Button.Tonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Same person?" />
             <Button
                 android:id="@+id/more_open"
+                style="@style/App.Button.Tonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="More" />
@@ -73,21 +77,25 @@
 
             <Button
                 android:id="@+id/backup_open"
+                style="@style/App.Button.Tonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Backup" />
             <Button
                 android:id="@+id/show_log"
+                style="@style/App.Button.Tonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Log" />
             <Button
                 android:id="@+id/folders_open"
+                style="@style/App.Button.Tonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Folders" />
             <Button
                 android:id="@+id/settings_open"
+                style="@style/App.Button.Tonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Settings" />
@@ -102,30 +110,35 @@
 
             <Button
                 android:id="@+id/log_in_telegram"
+                style="@style/App.Button.Tonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Log in to Telegram"
                 android:visibility="gone" />
             <Button
                 android:id="@+id/add_instagram"
+                style="@style/App.Button.Tonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Add Instagram"
                 android:visibility="gone" />
             <Button
                 android:id="@+id/log_in_instagram"
+                style="@style/App.Button.Tonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Log in to Instagram"
                 android:visibility="gone" />
             <Button
                 android:id="@+id/add_whatsapp"
+                style="@style/App.Button.Tonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Add WhatsApp account"
                 android:visibility="gone" />
             <Button
                 android:id="@+id/allow_background"
+                style="@style/App.Button.Tonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Allow running in the background"

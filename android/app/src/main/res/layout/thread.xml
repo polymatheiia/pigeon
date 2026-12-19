@@ -25,7 +25,7 @@
 
         <Button
             android:id="@+id/more"
-            style="@style/App.Button.Compact"
+            style="@style/App.Button.CompactTonal"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginEnd="@dimen/space_m"
@@ -108,6 +108,7 @@
 
         <Button
             android:id="@+id/delete_request"
+            style="@style/App.Button.Tonal"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
@@ -157,7 +158,7 @@
 
         <Button
             android:id="@+id/target"
-            style="@style/App.Button.Compact"
+            style="@style/App.Button.CompactTonal"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="@dimen/space_m"
@@ -174,7 +175,7 @@
 
             <Button
                 android:id="@+id/attach"
-                style="@style/App.Button.Compact"
+                style="@style/App.Button.CompactTonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Attach" />
@@ -191,7 +192,7 @@
 
             <Button
                 android:id="@+id/mic"
-                style="@style/App.Button.Compact"
+                style="@style/App.Button.CompactTonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Voice" />
@@ -222,7 +223,7 @@
 
         <Button
             android:id="@+id/record_cancel"
-            style="@style/App.Button.Compact"
+            style="@style/App.Button.CompactTonal"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Discard" />
