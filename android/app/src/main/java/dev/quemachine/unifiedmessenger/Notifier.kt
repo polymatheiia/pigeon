@@ -96,6 +96,19 @@ class Notifier(context: Context) {
     /** New messages whose read has not answered yet. */
     private val arriving = mutableSetOf<Pair<ChatKey, String>>()
 
+    /** What a message says in a notification: its words, or what it carries when it has none (an empty line would show nothing). */
+    internal fun lineText(message: Message): String = message.body.ifEmpty {
+        val media = message.media
+        when (media?.kind) {
+            null -> "Message"
+            MediaKind.PHOTO -> "Photo"
+            MediaKind.VIDEO -> "Video"
+            MediaKind.VOICE -> "Voice message"
+            MediaKind.AUDIO -> "Audio"
+            MediaKind.FILE -> media.name.ifEmpty { "File" }
+        }
+    }
+
     /** One line of a notification: a message, or the saying that someone reacted to one. */
     private class Line(val message: Message, val reaction: Reacting? = null)
 
@@ -488,7 +501,7 @@ class Notifier(context: Context) {
         for (shownLine in lines.getValue(slot)) {
             val line = shownLine.message
             val sender = if (line.fromMe) null else person(line.senderName.ifEmpty { name.ifEmpty { "?" } })
-            style.addMessage(line.body, line.timestampMS, sender)
+            style.addMessage(lineText(line), line.timestampMS, sender)
         }
         val target = replyTo[slot]
         val notification = builder(channel)
