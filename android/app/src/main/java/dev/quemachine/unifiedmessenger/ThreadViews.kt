@@ -42,8 +42,9 @@ internal class ThreadLook(
     companion object {
         fun of(context: Context): ThreadLook {
             val settings = AppSettings(context)
-            val dark = Ui.dark(context)
-            val palette = LookChoices.resolved(settings, dark)
+            val look = Look.of(context)
+            val dark = look.dark
+            val palette = look.palette
             val plan = ThreadBackground.of(settings, palette, dark, Backgrounds.solid(context), BackgroundPicture.exists(context))
             return ThreadLook(palette, dark, settings.bubbleRadiusDp, plan, settings.networkColours, settings.density)
         }

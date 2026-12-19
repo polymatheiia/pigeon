@@ -76,7 +76,7 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
     /** The chats of the person, as the last load said. */
     private var rowMembers = emptyList<Chat>()
     private lateinit var messages: MessageAdapter
-    private lateinit var look: ThreadLook
+    private lateinit var threadLook: ThreadLook
     private lateinit var list: ListView
     internal lateinit var media: MediaRows
         private set
@@ -145,8 +145,8 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
         media = MediaRows(this, { id -> owners[id] ?: key.network }, ::showError, ::refresh, ::dropReplaced)
         messages = MessageAdapter(this, media, ::openLink, ::scrollTo, ::showMessageMenu)
         list = findViewById(R.id.messages)
-        look = ThreadLook.of(this)
-        messages.look = look
+        threadLook = ThreadLook.of(this)
+        messages.look = threadLook
         applyLook()
         list.adapter = messages
         findViewById<View>(R.id.load_older).setOnClickListener { loadOlder() }
@@ -267,10 +267,10 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
     /** The owner may have changed the look on the settings screen since this one was left. */
     private fun refreshLook() {
         val fresh = ThreadLook.of(this)
-        val changed = fresh.palette != look.palette || fresh.radiusDp != look.radiusDp || fresh.networkColours != look.networkColours
+        val changed = fresh.palette != threadLook.palette || fresh.radiusDp != threadLook.radiusDp || fresh.networkColours != threadLook.networkColours
         val picture = fresh.background is ThreadBackground.Picture
-        if (!changed && fresh.background == look.background && !picture) return
-        look = fresh
+        if (!changed && fresh.background == threadLook.background && !picture) return
+        threadLook = fresh
         messages.look = fresh
         applyLook()
         if (changed) messages.notifyDataSetChanged()
@@ -280,11 +280,11 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
     private var pictureAsk = 0
 
     private fun applyLook() {
-        val p = look.palette
+        val p = threadLook.palette
         val area = findViewById<View>(R.id.thread_area)
         val picture = findViewById<ImageView>(R.id.thread_background)
         val cover = findViewById<View>(R.id.thread_cover)
-        val plan = look.background
+        val plan = threadLook.background
         if (plan is ThreadBackground.Picture) {
             // The picture is read and decoded off the main thread; until it is there the plain surface shows.
             area.setBackgroundColor(p.surface)

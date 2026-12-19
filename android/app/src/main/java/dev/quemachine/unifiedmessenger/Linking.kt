@@ -92,7 +92,7 @@ private class SuggestionAdapter(
         Pictures.show(context, view.findViewById<ImageView>(R.id.picture_b), suggestion.b.key)
         view.findViewById<Button>(R.id.link).setOnClickListener { onLink(suggestion) }
         view.findViewById<Button>(R.id.dismiss).setOnClickListener { onDismiss(suggestion) }
-        Ui.restyle(view, Ui.palette(context))
+        Ui.restyle(view, Look.of(context).palette)
         return view
     }
 }
@@ -113,7 +113,7 @@ class LinkActivity : Screen<Pair<List<PersonRow>, Map<String, String>>>() {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val view = super.getView(position, convertView, parent)
                 val row = getItem(position)!!
-                val p = Ui.palette(context)
+                val p = Look.of(context).palette
                 view.minimumHeight = resources.getDimensionPixelSize(R.dimen.row_min_height)
                 view.setPaddingRelative(resources.getDimensionPixelSize(R.dimen.space_l), resources.getDimensionPixelSize(R.dimen.space_s), resources.getDimensionPixelSize(R.dimen.space_l), resources.getDimensionPixelSize(R.dimen.space_s))
                 view.findViewById<TextView>(android.R.id.text1).apply {

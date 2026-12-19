@@ -256,7 +256,7 @@ class NewChatActivity : Screen<NewChatState>() {
             override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View =
                 (super.getView(position, convertView, parent) as TextView).apply {
                     setTextAppearance(R.style.TextAppearance_App_Body)
-                    setTextColor(Ui.palette(context).onSurface)
+                    setTextColor(Look.of(context).palette.onSurface)
                     minHeight = resources.getDimensionPixelSize(R.dimen.row_min_height)
                     gravity = android.view.Gravity.CENTER_VERTICAL
                     setPaddingRelative(resources.getDimensionPixelSize(R.dimen.space_l), 0, resources.getDimensionPixelSize(R.dimen.space_l), 0)
@@ -388,7 +388,7 @@ class NewChatActivity : Screen<NewChatState>() {
     private fun render() {
         val chat = chat ?: return
         val group = chat.mode == NewChat.Mode.GROUP
-        val palette = Ui.palette(this)
+        val palette = look.palette
         for ((id, mode) in listOf(R.id.mode_person to NewChat.Mode.PERSON, R.id.mode_group to NewChat.Mode.GROUP)) {
             findViewById<Button>(id).apply {
                 isSelected = chat.mode == mode

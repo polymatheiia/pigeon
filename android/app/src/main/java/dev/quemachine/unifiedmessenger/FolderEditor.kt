@@ -55,13 +55,13 @@ class FolderEditorActivity : Screen<EditorData>() {
     private lateinit var column: LinearLayout
     private lateinit var list: LinearLayout
     private var folders = emptyList<Folder>()
-    private lateinit var look: ListLook
+    private lateinit var listLook: ListLook
 
     private fun px(dimen: Int) = resources.getDimensionPixelSize(dimen)
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        look = ListLook.of(this)
+        listLook = ListLook.of(this)
         column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             val pad = px(R.dimen.space_l)
@@ -75,7 +75,7 @@ class FolderEditorActivity : Screen<EditorData>() {
         column.addView(list)
         content(
             ScrollView(this).apply {
-                setBackgroundColor(look.palette.surface)
+                setBackgroundColor(listLook.palette.surface)
                 addView(column)
             },
         )
@@ -90,19 +90,19 @@ class FolderEditorActivity : Screen<EditorData>() {
         networks = loaded.networks
         val data = loaded.folders
         folders = data
-        look = ListLook.of(this)
+        listLook = ListLook.of(this)
         list.removeAllViews()
         card(list).apply {
             addView(TextView(context).apply {
                 text = "All"
                 setTextAppearance(R.style.TextAppearance_App_Body)
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(look.palette.onSurface)
+                setTextColor(listLook.palette.onSurface)
             })
             addView(TextView(context).apply {
                 text = "First tab, always there."
                 setTextAppearance(R.style.TextAppearance_App_Caption)
-                setTextColor(look.palette.muted)
+                setTextColor(listLook.palette.muted)
             })
         }
         if (data.isEmpty()) {
@@ -114,13 +114,13 @@ class FolderEditorActivity : Screen<EditorData>() {
                     text = folder.name
                     setTextAppearance(R.style.TextAppearance_App_Body)
                     typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(look.palette.onSurface)
+                    setTextColor(listLook.palette.onSurface)
                     val picture = FolderIcons.drawable(folder.icon)
                     if (picture != 0) {
                         val icon = context.getDrawable(picture)!!.mutate()
                         val size = Math.round(textSize * 1.2f)
                         icon.setBounds(0, 0, size, size)
-                        icon.setTint(look.palette.onSurface)
+                        icon.setTint(listLook.palette.onSurface)
                         setCompoundDrawablesRelative(icon, null, null, null)
                         compoundDrawablePadding = px(R.dimen.space_s)
                     }
@@ -128,7 +128,7 @@ class FolderEditorActivity : Screen<EditorData>() {
                 addView(TextView(context).apply {
                     text = if (folder.people == 0) "Nobody in it" else resources.getQuantityString(R.plurals.people_count, folder.people, folder.people)
                     setTextAppearance(R.style.TextAppearance_App_Caption)
-                    setTextColor(look.palette.muted)
+                    setTextColor(listLook.palette.muted)
                 })
                 addView(FlowRow(context).apply {
                     setPadding(0, px(R.dimen.space_xs), 0, 0)
@@ -144,7 +144,7 @@ class FolderEditorActivity : Screen<EditorData>() {
     private fun text(parent: ViewGroup, value: String, appearance: Int) = TextView(this).also {
         it.text = value
         it.setTextAppearance(appearance)
-        it.setTextColor(if (appearance == R.style.TextAppearance_App_Secondary) look.palette.muted else look.palette.onSurface)
+        it.setTextColor(if (appearance == R.style.TextAppearance_App_Secondary) listLook.palette.muted else listLook.palette.onSurface)
         it.setPadding(0, px(R.dimen.space_xs), 0, px(R.dimen.space_xs))
         parent.addView(it)
     }
@@ -155,7 +155,7 @@ class FolderEditorActivity : Screen<EditorData>() {
         setPadding(pad, pad, pad, pad)
         background = GradientDrawable().apply {
             cornerRadius = resources.getDimension(R.dimen.radius_m)
-            setColor(look.palette.surfaceContainerLow)
+            setColor(listLook.palette.surfaceContainerLow)
         }
         parent.addView(this, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = px(R.dimen.space_s)
@@ -181,7 +181,7 @@ class FolderEditorActivity : Screen<EditorData>() {
         button.setPadding(px(R.dimen.space_m), 0, px(R.dimen.space_m), 0)
         button.setTextAppearance(R.style.TextAppearance_App_Body)
         button.isEnabled = enabled
-        val p = look.palette
+        val p = listLook.palette
         button.background = GradientDrawable().apply {
             cornerRadius = resources.getDimension(R.dimen.radius_l)
             setColor(if (filled && enabled) p.accent else p.surface)
@@ -234,7 +234,7 @@ class FolderEditorActivity : Screen<EditorData>() {
             text = "Name"
             labelFor = R.id.folder_name
             setTextAppearance(R.style.TextAppearance_App_Caption)
-            setTextColor(look.palette.muted)
+            setTextColor(listLook.palette.muted)
         })
         val name = EditText(this).apply {
             id = R.id.folder_name
@@ -248,7 +248,7 @@ class FolderEditorActivity : Screen<EditorData>() {
         val problem = TextView(this).apply {
             id = R.id.folder_form_error
             setTextAppearance(R.style.TextAppearance_App_Body)
-            setTextColor(look.palette.danger)
+            setTextColor(listLook.palette.danger)
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             visibility = View.GONE
         }
@@ -256,7 +256,7 @@ class FolderEditorActivity : Screen<EditorData>() {
         view.addView(TextView(this).apply {
             text = "Icon"
             setTextAppearance(R.style.TextAppearance_App_Caption)
-            setTextColor(look.palette.muted)
+            setTextColor(listLook.palette.muted)
             setPadding(0, px(R.dimen.space_m), 0, px(R.dimen.space_xs))
         })
         val choices = FlowRow(this)
@@ -292,14 +292,14 @@ class FolderEditorActivity : Screen<EditorData>() {
             text = "Put people in automatically"
             setTextAppearance(R.style.TextAppearance_App_Body)
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(look.palette.onSurface)
+            setTextColor(listLook.palette.onSurface)
             isAccessibilityHeading = true
             setPadding(0, px(R.dimen.space_l), 0, 0)
         })
         view.addView(TextView(this).apply {
             text = "Nothing ticked: only the chats you add by hand. Everything ticked has to hold."
             setTextAppearance(R.style.TextAppearance_App_Caption)
-            setTextColor(look.palette.muted)
+            setTextColor(listLook.palette.muted)
         })
         fun tick(label: String, checked: Boolean, id: Int = View.NO_ID) = CheckBox(this).apply {
             this.id = id
@@ -316,7 +316,7 @@ class FolderEditorActivity : Screen<EditorData>() {
         view.addView(TextView(this).apply {
             text = "On these networks"
             setTextAppearance(R.style.TextAppearance_App_Caption)
-            setTextColor(look.palette.muted)
+            setTextColor(listLook.palette.muted)
             setPadding(0, px(R.dimen.space_s), 0, 0)
         })
         val onNetwork = networks.map { (network, label) -> network to tick(label, network in rules.networks) }
@@ -366,7 +366,7 @@ class FolderEditorActivity : Screen<EditorData>() {
 
     /** The chosen icon is filled with the accent; the others are outlined, and the choice is spoken as "Selected". */
     private fun paintChoice(view: View, chosen: Boolean) {
-        val p = look.palette
+        val p = listLook.palette
         view.background = GradientDrawable().apply {
             cornerRadius = resources.getDimension(R.dimen.radius_m)
             setColor(if (chosen) p.accent else p.surface)

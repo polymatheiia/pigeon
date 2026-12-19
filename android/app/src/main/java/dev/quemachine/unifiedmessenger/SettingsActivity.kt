@@ -33,8 +33,8 @@ private const val PICK_PICTURE = 72
  */
 class SettingsActivity : ThemedActivity() {
     private lateinit var settings: AppSettings
-    private val dark get() = Ui.dark(this)
-    private val palette get() = LookChoices.resolved(settings, dark)
+    private val dark get() = look.dark
+    private val palette get() = look.palette
 
     private lateinit var accentPreview: TextView
     private lateinit var accentNote: TextView
@@ -238,7 +238,7 @@ class SettingsActivity : ThemedActivity() {
                 showAccentNote(if (check.adjusted) "Saved. It is lightened or darkened a little in one theme to stay readable." else "Saved.")
                 showAccent(colour)
                 // The buttons on this screen take the new accent at once.
-                Ui.restyle(window.decorView, Ui.palette(this))
+                Ui.restyle(window.decorView, look.palette)
                 refreshNetworks()
                 showBackground()
             }
