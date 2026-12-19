@@ -97,7 +97,7 @@ type Engine struct {
 	receiptsMu sync.Mutex
 	receipted  map[string]string // guarded by receiptsMu: the message a read receipt was last sent for, by chat
 	overLogged atomic.Bool       // the media cache over its limit was already logged
-	owed       map[string]bool   // guarded by receiptsMu: chats read here that the network was not yet told about
+	owed       map[string]bool   // guarded by receiptsMu: chats read here that the network was not yet told about; the store keeps them across a restart
 	backupMu   sync.Mutex        // held for the whole of a backup setup, run or restore: two overlapping runs would lose a delete
 	numbersMu  sync.Mutex
 	numbers    numbers
@@ -581,10 +581,18 @@ func (e *Engine) notSent(ctx context.Context, m store.Message) {
 }
 
 // setOwed notes whether the network still has to be told that a chat was read
-// here. It is kept in memory: after a restart the chat is read and not told.
+// here. The store keeps it, so a restart does not lose it; the map answers when
+// the store could not be written.
 func (e *Engine) setOwed(chatID string, owed bool) {
 	e.receiptsMu.Lock()
 	defer e.receiptsMu.Unlock()
+	e.setOwedLocked(chatID, owed)
+}
+
+func (e *Engine) setOwedLocked(chatID string, owed bool) {
+	if err := e.st.SetReceiptOwed(context.Background(), chatID, owed); err != nil {
+		e.log.Err(err).Msg("Failed to store read receipt owed")
+	}
 	if !owed {
 		delete(e.owed, chatID)
 		return
@@ -598,7 +606,14 @@ func (e *Engine) setOwed(chatID string, owed bool) {
 func (e *Engine) isOwed(chatID string) bool {
 	e.receiptsMu.Lock()
 	defer e.receiptsMu.Unlock()
-	return e.owed[chatID]
+	if e.owed[chatID] {
+		return true
+	}
+	owed, err := e.st.ReceiptOwed(context.Background(), chatID)
+	if err != nil {
+		e.log.Err(err).Msg("Failed to read read receipt owed")
+	}
+	return owed
 }
 
 // MarkRead marks the chat read here and tells the network that it was read up to
@@ -642,7 +657,7 @@ func (e *Engine) MarkRead(ctx context.Context, chatID string) error {
 		return err
 	}
 	e.receiptsMu.Lock()
-	delete(e.owed, chatID)
+	e.setOwedLocked(chatID, false)
 	if e.receipted[chatID] == newest {
 		e.receiptsMu.Unlock()
 		return nil
