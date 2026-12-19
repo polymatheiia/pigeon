@@ -82,4 +82,10 @@ class SmallFixesTest {
         openEngine()
         Engine.reset()
     }
+
+    @Test
+    fun theSmallestTextThatCarriesMeaningIsThirteenSp() {
+        val size = context.resources.getDimension(R.dimen.text_caption)
+        assertTrue("$size", size >= Ui.sp(context, 13f) - 0.01f)
+    }
 }
