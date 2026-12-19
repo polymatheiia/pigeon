@@ -30,7 +30,7 @@
     <dimen name="text_emoji">26sp</dimen>
 
     <!-- Type scale, in sp so that it follows the font size the person chose. 12sp is the floor. -->
-    <dimen name="text_caption">12sp</dimen>
+    <dimen name="text_caption">13sp</dimen>
     <dimen name="text_secondary">14sp</dimen>
     <dimen name="text_body">16sp</dimen>
     <dimen name="text_heading">18sp</dimen>
