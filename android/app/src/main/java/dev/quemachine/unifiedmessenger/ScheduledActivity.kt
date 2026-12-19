@@ -51,7 +51,9 @@ class ScheduledActivity : Screen<List<ScheduledRow>>() {
         val state = when (row.message.state) {
             ScheduleState.SCHEDULED -> time
             ScheduleState.SENDING -> "sending"
-            ScheduleState.LATE -> "not sent, was due $time: ${row.message.detail}"
+            ScheduleState.LATE ->
+                if (row.message.restored) "restored, was due $time: ${row.message.detail.removePrefix(RESTORED)}"
+                else "not sent, was due $time: ${row.message.detail}"
             ScheduleState.FAILED -> "not sent: ${row.message.detail}"
             ScheduleState.UNKNOWN -> "may not have gone, due $time"
         }

@@ -37,4 +37,12 @@ class HaltsTest {
         // A class name is not shown as the whole error.
         assertTrue(Halts.error(java.io.FileNotFoundException()).toString().startsWith("Something went wrong."))
     }
+
+    @Test
+    fun theEnginesSendRateLimitIsAShortNoticeToWait() {
+        val text = Halts.error(IllegalStateException("sending too fast: wait a moment")).toString()
+        assertEquals("Sending too fast. Wait a moment, then send again.", text)
+        // The same words inside a wrapped chain are still found.
+        assertEquals(text, Halts.error(RuntimeException("core: send: sending too fast: wait a moment")).toString())
+    }
 }

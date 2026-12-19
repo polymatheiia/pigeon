@@ -380,7 +380,13 @@ data class ScheduledMessage(
     val state: ScheduleState,
     /** Why it waits, in the engine's words. */
     val detail: String = "",
-)
+) {
+    /** Put back from a backup: the engine holds it as late until the owner has looked at it. */
+    val restored get() = state == ScheduleState.LATE && detail.startsWith(RESTORED)
+}
+
+/** How the engine begins the detail of a scheduled message that came back from a backup. */
+const val RESTORED = "restored: "
 
 fun parseScheduled(json: String, network: String): List<ScheduledMessage> = JSONArray(json).objects {
     ScheduledMessage(

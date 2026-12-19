@@ -261,9 +261,13 @@ class FakeSource(override val network: String = "fake", override val label: Stri
     val pictures = mutableMapOf<String, String>()
     val pictureAsks = mutableListOf<String>()
 
+    /** When set, asking for a picture fails with this text, as the engine's does. */
+    @Volatile var pictureError: String? = null
+
     @Synchronized
     override fun profilePicture(chatID: String): String {
         pictureAsks.add(chatID)
+        pictureError?.let { error(it) }
         return pictures[chatID].orEmpty()
     }
 
