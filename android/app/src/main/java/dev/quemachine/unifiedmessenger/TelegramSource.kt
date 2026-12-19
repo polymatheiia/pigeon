@@ -165,6 +165,7 @@ class TelegramSource(
      */
     internal fun idle() {
         repeat(2) {
+            session.idle()
             for (executor in listOf(loader, helper)) {
                 runCatching { executor.submit {}.get(10, TimeUnit.SECONDS) }
             }

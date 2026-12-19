@@ -396,6 +396,11 @@ class FakeTd(script: FakeTd.() -> Unit = {}) : TdTransport {
         }
     }
 
+    /** A barrier: returns when everything queued before the call (answers and updates) has been delivered. */
+    fun idle() {
+        runCatching { queue.submit {}.get(10, TimeUnit.SECONDS) }
+    }
+
     /** Queues an update, behind everything queued before it. */
     fun update(json: JSONObject) {
         val copy = copy(json)

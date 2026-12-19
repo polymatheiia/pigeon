@@ -207,7 +207,7 @@ class TelegramMessagesTest {
         eventually { assertTrue(events("message").any { it.key.id == "1" && !it.notify }) }
         w.source.messages("1", 0)
         w.source.messages("1", 0)
-        Thread.sleep(200)
+        settle(w.td, w.source)
         assertEquals(1, w.td.requests("getChatHistory").count { !it.getBoolean("only_local") && it.getLong("chat_id") == 1L })
         assertEquals(1, w.td.requests("openChat").size)
     }
@@ -229,7 +229,7 @@ class TelegramMessagesTest {
         eventually { assertEquals(listOf(1L, team), w.td.requests("closeChat").map { it.getLong("chat_id") }) }
         // A read in the background (a notification looks at the chat) opens nothing.
         w.source.messages("1", 0)
-        Thread.sleep(100)
+        settle(w.td, w.source)
         assertEquals(2, w.td.requests("openChat").size)
     }
 
@@ -307,7 +307,7 @@ class TelegramMessagesTest {
         assertEquals("failed", shown.status)
         assertTrue(shown.fromMe)
         // A send is never retried on its own.
-        Thread.sleep(200)
+        settle(w.td, w.source)
         assertEquals(1, w.td.requests("sendMessage").size)
         assertEquals(0, w.td.requests("resendMessages").size)
 
@@ -439,7 +439,7 @@ class TelegramMessagesTest {
         w.history(1, said(1, 10))
         w.source.messages("1", 0)
         w.source.loadOlder("1")
-        Thread.sleep(300)
+        settle(w.td, w.source)
         assertEquals(0, w.td.requests("viewMessages").size)
         assertTrue(w.source.chats().single().unread)
     }
@@ -459,7 +459,7 @@ class TelegramMessagesTest {
     @Test
     fun onlineIsSetOnlyThroughForeground() {
         val w = start()
-        Thread.sleep(200)
+        settle(w.td, w.source)
         val before = w.td.requests("setOption").map { it.getJSONObject("value").getBoolean("value") }
         assertTrue(before.none { it })
         w.source.foreground(true)
