@@ -294,7 +294,7 @@ class ChatListActivity : Screen<ChatListState>() {
             for (account in data.whatsApp.filter { !it.linked }) {
                 addView(
                     Button(context).apply {
-                        Ui.filled(this, Ui.palette(context))
+                        Ui.filled(this, Look.of(context).palette)
                         text = "Link ${account.label}"
                         setOnClickListener { startActivity(WhatsAppLoginActivity.intent(context, account.slot)) }
                     },
@@ -337,7 +337,7 @@ class ChatListActivity : Screen<ChatListState>() {
                 if (state.reconnectable) {
                     addView(
                         Button(context).apply {
-                            Ui.filled(this, Ui.palette(context))
+                            Ui.filled(this, Look.of(context).palette)
                             text = "Reconnect ${other.label}"
                             setOnClickListener {
                                 showError(null)

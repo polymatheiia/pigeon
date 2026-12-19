@@ -26,7 +26,7 @@ class ScheduledActivity : Screen<List<ScheduledRow>>() {
         adapter = object : ArrayAdapter<ScheduledRow>(this, 0) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val row = getItem(position)!!
-                val p = Ui.palette(context)
+                val p = Look.of(context).palette
                 val view = convertView as? TextView ?: TextView(context).apply {
                     setTextAppearance(R.style.TextAppearance_App_Body)
                     minimumHeight = resources.getDimensionPixelSize(R.dimen.row_min_height)

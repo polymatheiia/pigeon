@@ -51,7 +51,7 @@ class SearchResultsLookTest {
             screen.onActivity { activity ->
                 val list = activity.findViewById<ListView>(R.id.search_results)
                 val row = (0 until list.childCount).map { list.getChildAt(it) }.first { it.findViewById<TextView>(R.id.preview).text == "lake day" }
-                val p = LookChoices.resolved(AppSettings(context), Ui.dark(activity))
+                val p = LookChoices.resolved(AppSettings(context), Look.of(activity).dark)
                 assertEquals(ChatRows.time(System.currentTimeMillis() - 60_000, System.currentTimeMillis()), row.findViewById<TextView>(R.id.time).text.toString())
                 assertEquals("Messenger", row.findViewById<TextView>(R.id.network).text.toString())
                 assertNotNull("the mark", row.findViewById<TextView>(R.id.network).compoundDrawablesRelative[0])
