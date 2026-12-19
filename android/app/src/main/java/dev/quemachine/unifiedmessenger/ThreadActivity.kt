@@ -17,6 +17,7 @@ import android.provider.MediaStore
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.AbsListView
 import android.widget.ArrayAdapter
@@ -122,7 +123,8 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         content(R.layout.thread)
-        key = ChatKey(intent.getStringExtra(NETWORK)!!, intent.getStringExtra(CHAT_ID)!!)
+        key = ChatKey(intent.getStringExtra(NETWORK) ?: return finish(), intent.getStringExtra(CHAT_ID) ?: return finish())
+        fitComposer()
         person = intent.getLongExtra(PERSON, 0)
         thread = if (person != 0L) ChatThread(emptyList()) else ChatThread(listOf(key), stamped = false)
         findViewById<TextView>(R.id.title).text = intent.getStringExtra(NAME).orEmpty().ifEmpty { UNNAMED }
@@ -230,6 +232,22 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
     }
 
     override val network get() = key.network
+
+    /** At a large font the three buttons would leave the box no room: they go under it, and the box takes the width. */
+    private fun fitComposer() {
+        if (resources.configuration.fontScale < 1.3f) return
+        val row = findViewById<LinearLayout>(R.id.composer_row)
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        for (id in listOf(R.id.attach, R.id.mic, R.id.send)) {
+            val button = findViewById<View>(id)
+            row.removeView(button)
+            if (id == R.id.mic) buttons.addView(android.widget.Space(this), LinearLayout.LayoutParams(0, 0, 1f))
+            buttons.addView(button)
+        }
+        row.orientation = LinearLayout.VERTICAL
+        findViewById<View>(R.id.text).layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        row.addView(buttons, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
 
     private val slot get() = if (person != 0L) Slot.Person(person) else Slot.Chat(key)
 
