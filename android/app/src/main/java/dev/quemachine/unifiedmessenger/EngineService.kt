@@ -166,7 +166,7 @@ object Engine {
         // The session first: a failure to open it stays.
         api(application)
         WhatsAppAccounts.add(application, slot)
-        if (others.none { it.network == slot }) others = others + whatsAppFactory(application, slot)(emit)
+        if (others.none { it.network == slot }) others = others + whatsAppFactory(application, slot)(emit).also(::inForeground)
     }
 
     /** Adds the Instagram account and opens its engine now, as a start would. */
@@ -177,8 +177,13 @@ object Engine {
         api(application)
         InstagramAccount.add(application)
         if (others.none { it.network == InstagramAccount.NETWORK }) {
-            others = others + instagramFactory(application)(emit)
+            others = others + instagramFactory(application)(emit).also(::inForeground)
         }
+    }
+
+    /** A source made while a screen is shown starts in the foreground, as the ones made at start do. */
+    private fun inForeground(source: Source) {
+        if (synchronized(shown) { foreground }) runCatching { source.foreground(true) }
     }
 
     /**

@@ -323,3 +323,57 @@ class InstagramLoginTest {
         assertEquals("instagram", intent.getStringExtra("network"))
     }
 }
+
+/** An account added while a screen is shown is told that the app is in the foreground, as the ones that opened at start are. */
+class AddedSourceForegroundTest {
+    private val messenger = FakeEngineApi().apply { addChat("c1", "Bob Example") }
+    private val seen = java.util.Collections.synchronizedList(mutableListOf<Pair<String, Boolean>>())
+
+    private fun watching(source: Source): Source = object : Source by source {
+        override fun foreground(on: Boolean) { seen += source.network to on }
+    }
+
+    @org.junit.Before fun start() { wipeInstagram(); useInstagram(messenger) }
+    @org.junit.After fun stop() { wipeInstagram(); Engine.reset() }
+
+    @Test
+    fun anInstagramAccountAddedOnAShownScreenIsToldItIsInTheForeground() {
+        val instagram = FakeEngineApi()
+        Engine.instagramFactory = { _ ->
+            { emit ->
+                instagram.listener = emit
+                instagram.network = InstagramAccount.NETWORK
+                watching(instagramSource(instagram))
+            }
+        }
+        val listener: (String) -> Unit = {}
+        Engine.listen(listener)
+        try {
+            Engine.addInstagram(context)
+            assertTrue(seen.toString(), InstagramAccount.NETWORK to true in seen)
+        } finally {
+            Engine.unlisten(listener)
+        }
+    }
+
+    @Test
+    fun aWhatsAppAccountAddedOnAShownScreenIsToldToo() {
+        val whatsapp = FakeEngineApi()
+        Engine.whatsAppFactory = { _, slot ->
+            { emit ->
+                whatsapp.listener = emit
+                whatsapp.network = slot
+                watching(whatsAppSource(slot, whatsapp))
+            }
+        }
+        val listener: (String) -> Unit = {}
+        Engine.listen(listener)
+        try {
+            Engine.addWhatsApp(context, "whatsapp1")
+            assertTrue(seen.toString(), "whatsapp1" to true in seen)
+        } finally {
+            Engine.unlisten(listener)
+            wipeWhatsApp()
+        }
+    }
+}
