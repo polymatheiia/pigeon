@@ -50,7 +50,7 @@ fun whatsAppSource(slot: String, api: EngineNetwork, labelOf: (() -> String)? = 
 }
 
 /** The WhatsApp accounts of an inbox. */
-fun Inbox.whatsAppSources(): List<EngineSource> = sources.filterIsInstance<EngineSource>().filter { it.network in WhatsAppAccounts.slots }
+fun Inbox.whatsAppSources(): List<Source> = sources.filter { it.engine != null && it.network in WhatsAppAccounts.slots }
 
 /** One engine per account, each with its own directory and database key. */
 fun openWhatsAppEngine(context: Context, slot: String, listener: (String) -> Unit): EngineApi {

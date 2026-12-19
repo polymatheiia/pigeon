@@ -226,7 +226,7 @@ class ChatListActivity : Screen<ChatListState>() {
         val (rows, failures) = inbox.rows(api)
         val labels = inbox.sources.associate { it.network to it.label }
         val accounts = inbox.whatsAppSources().map { source ->
-            WhatsAppView(source.network, source.label, runCatching { source.api.loggedIn() }.getOrDefault(true))
+            WhatsAppView(source.network, source.label, runCatching { source.engine!!.loggedIn() }.getOrDefault(true))
         }
         val added = WhatsAppAccounts.added(applicationContext)
         val free = WhatsAppAccounts.slots.firstOrNull { it !in added }

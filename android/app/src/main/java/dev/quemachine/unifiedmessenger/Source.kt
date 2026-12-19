@@ -50,6 +50,9 @@ interface Source {
     val network: String
     val label: String
 
+    /** The engine behind this network, for what only an engine does (linking, backup); null for a source that has none. */
+    val engine: EngineNetwork? get() = null
+
     /** The one voice format its chats take without conversion. */
     val voice: VoiceFormat get() = VoiceFormat.M4A
     fun chats(): List<Chat>

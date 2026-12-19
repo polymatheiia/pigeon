@@ -55,4 +55,18 @@ class SmallFixesTest {
         repeat(5) { source.label }
         assertEquals(3, api.accountNameCalls)
     }
+
+    @Test
+    fun aNetworkWithoutAnEngineIsRefusedByNameNotByACastFailure() {
+        val inbox = Inbox(listOf(FakeSource("plain")))
+        try {
+            Engine.engineOf(inbox, "plain")
+            fail("no engine")
+        } catch (e: IllegalStateException) {
+            assertTrue(e.message, e.message!!.contains("plain"))
+        }
+        val with = Inbox(listOf(whatsAppSource("whatsapp1", FakeEngineApi())))
+        assertTrue(with.source("whatsapp1").engine != null)
+        assertEquals(listOf("whatsapp1"), with.whatsAppSources().map { it.network })
+    }
 }

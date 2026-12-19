@@ -193,7 +193,7 @@ object Engine {
      */
     fun waitWhatsApp(context: Context, slot: String, done: (Result<Step>) -> Unit) {
         if (!waitingWhatsApp.add(slot)) return
-        call(context, { api -> parseStep((inbox(api).source(slot) as EngineSource).api.waitLogin()) }) { result ->
+        call(context, { api -> parseStep(engineOf(inbox(api), slot).waitLogin()) }) { result ->
             waitingWhatsApp.remove(slot)
             // The code is spent, entered or not.
             pendingWhatsApp.remove(slot)
@@ -207,6 +207,10 @@ object Engine {
     fun keepPendingStep(slot: String, step: Step) { pendingWhatsApp[slot] = step }
     fun dropPendingStep(slot: String) { pendingWhatsApp.remove(slot) }
     fun waitingForCode(slot: String): Boolean = slot in waitingWhatsApp
+
+    /** The engine of a network that has one; the error names the network that has none. */
+    internal fun engineOf(inbox: Inbox, network: String): EngineNetwork =
+        inbox.source(network).engine ?: throw IllegalStateException("The network \"$network\" has no engine of its own.")
 
     @Synchronized
     fun inbox(api: EngineApi) = Inbox(listOf(EngineSource.messenger(api)) + others, api, snapshot)
@@ -225,7 +229,7 @@ object Engine {
      */
     fun <T> callFor(context: Context, network: String, work: (EngineNetwork) -> T, done: (Result<T>) -> Unit) =
         call(context, { api ->
-            if (network == "messenger") work(api) else work((inbox(api).source(network) as EngineSource).api)
+            if (network == "messenger") work(api) else work(engineOf(inbox(api), network))
         }, done)
 
     /** Runs a read in the background and hands the result to the main thread. */

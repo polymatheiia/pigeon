@@ -48,7 +48,7 @@ class WhatsAppLoginActivity : Screen<Boolean>() {
     override fun load(api: EngineApi, halted: String): Boolean = account(api).loggedIn()
 
     /** The account's own engine; the one the screen is given is Messenger's. */
-    private fun account(api: EngineApi): EngineNetwork = (Engine.inbox(api).source(slot) as EngineSource).api
+    private fun account(api: EngineApi): EngineNetwork = Engine.engineOf(Engine.inbox(api), slot)
 
     override fun show(data: Boolean) {
         if (data) {
