@@ -9,7 +9,7 @@ Branch `quality-go` (from `quality` 3c3195c). Review: `docs/superpowers/reviews/
    The stopped call returns an error whose text says the context was canceled. Call it from the WorkManager
    stop callback (N5). Nothing breaks if the app does not call it.
 2. New error text from `Session.Search`: `core.ErrSearchLimit`, "too many searches: try again later after HH:MM"
-   (10 an hour, not two within 2 s; kept in the file `searches` in the data dir). It has no `um:` code, like
+   (10 an hour, not two within 2 s; kept in the file `searches` in the data dir). WhatsApp's search is answered from the shared contacts without a request, so `Profile.LocalSearch` leaves it unpaced; Messenger and Instagram are paced. It has no `um:` code, like
    `ErrLookupLimit`. The app should show it as it shows the lookup limit (M4).
 3. `um:send-rate` (`ErrSendRate`) is now also returned by `React`, `Unreact`, `Edit` and `Unsend` (60 a minute
    across chats, separate from the 30 a minute for new messages) (M4). The app already parses the code.
