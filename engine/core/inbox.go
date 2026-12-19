@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"time"
 
 	"go.mau.fi/util/dbutil"
 	"maunium.net/go/mautrix/event"
@@ -157,7 +156,7 @@ func (e *Engine) muted(ctx context.Context) (map[string]bool, error) {
 		JOIN portal ON portal.bridge_id = user_portal.bridge_id
 			AND portal.id = user_portal.portal_id AND portal.receiver = user_portal.portal_receiver
 		WHERE user_portal.muted_until > $1 AND portal.mxid IS NOT NULL
-	`, time.Now().UnixMilli())
+	`, e.now().UnixMilli())
 	ids, err := dbutil.NewRowIterWithError(rows, dbutil.ScanSingleColumn[string], err).AsList()
 	if err != nil {
 		return nil, fmt.Errorf("read muted chats: %w", err)
