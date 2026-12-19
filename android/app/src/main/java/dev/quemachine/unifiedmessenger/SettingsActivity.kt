@@ -440,6 +440,8 @@ class SettingsActivity : ThemedActivity() {
         column.addView(backgroundPreview, LinearLayout.LayoutParams(-1, px(R.dimen.preview_height)))
     }
 
+    private var previewAsk = 0
+
     private fun showBackground() {
         if (!::colourGroup.isInitialized) return
         val p = palette
@@ -473,7 +475,14 @@ class SettingsActivity : ThemedActivity() {
             ""
         }
         val pictureShown = kind == BackgroundKind.PICTURE && !solid && BackgroundPicture.exists(this)
-        previewPicture.setImageBitmap(if (pictureShown) BackgroundPicture.load(this) else null)
+        previewAsk++
+        if (!pictureShown) {
+            previewPicture.setImageBitmap(null)
+        } else {
+            val asked = previewAsk
+            val now = BackgroundPicture.cached(this)
+            if (now != null) previewPicture.setImageBitmap(now) else BackgroundPicture.loadAsync(this) { if (!isDestroyed && asked == previewAsk) previewPicture.setImageBitmap(it) }
+        }
         val base = when {
             kind == BackgroundKind.COLOUR -> offered.firstOrNull { it.first == settings.backgroundColour }?.second ?: p.surface
             else -> p.surface
