@@ -6,6 +6,7 @@ import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Context
+import android.graphics.Bitmap
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -273,20 +274,35 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
     }
 
     /** Paints what is behind the messages and the bars of this screen. The text over a picture stays inside bubbles and pills. */
+    private var pictureAsk = 0
+
     private fun applyLook() {
         val p = look.palette
         val area = findViewById<View>(R.id.thread_area)
         val picture = findViewById<ImageView>(R.id.thread_background)
         val cover = findViewById<View>(R.id.thread_cover)
         val plan = look.background
-        val bitmap = if (plan is ThreadBackground.Picture) BackgroundPicture.load(this, PICTURE_EDGE) else null
-        if (plan is ThreadBackground.Picture && bitmap != null) {
+        if (plan is ThreadBackground.Picture) {
+            // The picture is read and decoded off the main thread; until it is there the plain surface shows.
             area.setBackgroundColor(p.surface)
-            picture.setImageBitmap(bitmap)
-            picture.visibility = View.VISIBLE
             cover.setBackgroundColor(ColorUtils.setAlphaComponent(p.surface, Math.round(plan.cover * 255 / 100f)))
-            cover.visibility = View.VISIBLE
+            fun put(bitmap: Bitmap?) {
+                if (bitmap == null) {
+                    picture.setImageDrawable(null); picture.visibility = View.GONE; cover.visibility = View.GONE
+                } else {
+                    picture.setImageBitmap(bitmap); picture.visibility = View.VISIBLE; cover.visibility = View.VISIBLE
+                }
+            }
+            val now = BackgroundPicture.cached(this, PICTURE_EDGE)
+            if (now != null) {
+                put(now)
+            } else {
+                put(null)
+                val asked = ++pictureAsk
+                BackgroundPicture.loadAsync(this, PICTURE_EDGE) { bitmap -> if (!isDestroyed && asked == pictureAsk) put(bitmap) }
+            }
         } else {
+            pictureAsk++
             area.setBackgroundColor((plan as? ThreadBackground.Plain)?.colour ?: p.surface)
             picture.setImageDrawable(null)
             picture.visibility = View.GONE
