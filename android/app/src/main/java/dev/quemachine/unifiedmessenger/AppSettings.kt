@@ -123,6 +123,8 @@ class AppSettings(private val prefs: SharedPreferences) {
         val json = JSONObject()
         for ((key, value) in prefs.all) {
             if (key == BG_KIND.key && value == BackgroundKind.PICTURE.name) continue
+            // A privacy default is not restored: a new phone starts with no message text on the lock screen.
+            if (key == LOCK_TEXT.key) continue
             if (!known(key, value)) continue
             json.put(key, value)
         }
@@ -134,7 +136,7 @@ class AppSettings(private val prefs: SharedPreferences) {
         val json = runCatching { JSONObject(extras[BACKUP_KEY] ?: return) }.getOrNull() ?: return
         val edit = prefs.edit()
         for (key in json.keys()) {
-            if (prefs.contains(key)) continue
+            if (prefs.contains(key) || key == LOCK_TEXT.key) continue
             // Only a key of the schema, in its type and valid: anything else would be stored and then break every screen
             // at start.
             val value = json.opt(key)

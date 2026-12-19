@@ -28,14 +28,12 @@ class AppSettingsTest {
     }
 
     @Test
-    fun theLockScreenChoiceIsBackedUpAsABoolean() {
+    fun theLockScreenChoiceIsNeverBackedUpOrRestored() {
         settings.lockScreenText = true
-        val exported = settings.export()
+        assertEquals(emptyMap<String, String>(), settings.export())
         settings.clear()
-        settings.import(exported)
-        assertEquals(true, settings.lockScreenText)
-        settings.clear()
-        settings.import(mapOf(AppSettings.BACKUP_KEY to """{"lockScreenText":"true"}"""))
+        // Not even from a backup that has it (made by an older version).
+        settings.import(mapOf(AppSettings.BACKUP_KEY to """{"lockScreenText":true}"""))
         assertFalse(settings.lockScreenText)
         assertEquals(emptyMap<String, String>(), settings.export())
     }
