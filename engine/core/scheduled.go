@@ -210,6 +210,19 @@ func (e *Engine) SendScheduledNow(ctx context.Context, id string) (string, error
 	return e.deliver(ctx, id)
 }
 
+// settle moves a claimed message to state, with the reason as its detail (none
+// for one that goes again by itself), and returns cause with any failure to store it.
+func (e *Engine) settle(ctx context.Context, id, state string, cause error) error {
+	detail := cause.Error()
+	if state == store.StateScheduled {
+		detail = ""
+	}
+	if err := e.st.SetScheduledState(ctx, id, store.StateSending, state, detail); err != nil {
+		return errors.Join(cause, err)
+	}
+	return cause
+}
+
 // deliver claims a message and sends it. Only the claim's winner sends.
 func (e *Engine) deliver(ctx context.Context, id string) (string, error) {
 	m, found, err := e.st.ScheduledByID(ctx, id)
@@ -232,13 +245,12 @@ func (e *Engine) deliver(ctx context.Context, id string) (string, error) {
 		err = e.st.FinishScheduled(ctx, id)
 	case errors.Is(err, ErrHalted) || errors.Is(err, ErrStarting):
 		// Nothing left. It waits for the owner, who can send it again.
-		if setErr := e.st.SetScheduledState(ctx, id, store.StateSending, store.StateLate, err.Error()); setErr != nil {
-			err = errors.Join(err, setErr)
-		}
+		err = e.settle(ctx, id, store.StateLate, err)
+	case errors.Is(err, ErrSendRate):
+		// Nothing was sent and the valve opens again: it waits for the next run.
+		err = e.settle(ctx, id, store.StateScheduled, err)
 	default:
-		if setErr := e.st.SetScheduledState(ctx, id, store.StateSending, store.StateFailed, err.Error()); setErr != nil {
-			err = errors.Join(err, setErr)
-		}
+		err = e.settle(ctx, id, store.StateFailed, err)
 	}
 	e.scheduledChanged(m.ChatID)
 	return messageID, err

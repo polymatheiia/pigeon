@@ -105,19 +105,31 @@ func readSlots(dataDir, name string) (times []time.Time, readable bool) {
 	return times, len(times) > 0
 }
 
-// writeDurably replaces a file and returns once it is on disk.
+// recordTemp is the suffix of the file a record is written to before it replaces
+// the old one.
+const recordTemp = ".tmp"
+
+// writeDurably replaces a file and returns once it is on disk. The new content is
+// written to a file of its own and renamed over the old, so that a crash leaves
+// the old record or the new one, never an empty file.
 func writeDurably(dir, name string, data []byte) (err error) {
-	file, err := os.OpenFile(filepath.Join(dir, name), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	path := filepath.Join(dir, name)
+	file, err := os.OpenFile(path+recordTemp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}
 	_, err = file.Write(data)
-	err = errors.Join(err, file.Sync(), file.Close())
-	handle, dirErr := os.Open(dir)
-	if dirErr != nil {
-		return errors.Join(err, dirErr)
+	if err = errors.Join(err, file.Sync(), file.Close()); err != nil {
+		return errors.Join(err, os.Remove(path+recordTemp))
 	}
-	return errors.Join(err, handle.Sync(), handle.Close())
+	if err = os.Rename(path+recordTemp, path); err != nil {
+		return errors.Join(err, os.Remove(path+recordTemp))
+	}
+	handle, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	return errors.Join(handle.Sync(), handle.Close())
 }
 
 const clockStep = 30 * time.Second

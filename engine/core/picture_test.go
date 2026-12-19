@@ -313,3 +313,20 @@ func TestPictureFetchesArePacedAndTheRestWaitForTheirTurn(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, before+pictureBurst+1, net.AvatarFetches(), "one more per gap")
 }
+
+// A picture asked for while the engine cannot ask the network is not a failure of the picture.
+func TestPictureAskedForWhileStoppedIsNotRememberedAsFailedNorPaced(t *testing.T) {
+	e, net, chat := chatWithPicture(t, []byte("png-bytes"))
+	e.haltUntilRestart("test")
+	for range pictureBurst + 2 {
+		_, err := e.ProfilePicture(ctx, chat.ID)
+		require.ErrorIs(t, err, ErrStopped)
+		require.NotErrorIs(t, err, ErrPictureFailed)
+	}
+	require.NoError(t, e.Reconnect())
+	<-e.Started()
+	path, err := e.ProfilePicture(ctx, chat.ID)
+	require.NoError(t, err)
+	require.NotEmpty(t, path)
+	require.NotZero(t, net.AvatarFetches())
+}

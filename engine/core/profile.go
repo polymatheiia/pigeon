@@ -61,6 +61,9 @@ type Profile struct {
 	// request. Starting a chat with them asks the network, paced by the limits
 	// of lookups.
 	Lookup func(query string) (personID string, ok bool)
+	// LocalSearch says that the network's user search is answered without a
+	// request, so that it is not paced.
+	LocalSearch bool
 	// LoginUserAgent is what a cookies step asks the web login to send as when the
 	// network names none, so that the login looks like the requests that follow.
 	LoginUserAgent string
