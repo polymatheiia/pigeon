@@ -18,7 +18,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 
 /** A tab: "All" (folder 0, never a real folder) or a folder. [spoken] is the name a screen reader says, with the counts. */
-class FolderTab(val folderID: Long, val name: String, val icon: String, val text: String, val spoken: String) {
+class FolderTab(val folderID: Long, val name: String, val icon: String, val text: String, val spoken: String, val mutedBadge: String = "") {
     val isAll get() = folderID == 0L
 }
 
@@ -50,7 +50,7 @@ object FolderTabs {
             if (unread > 0) add("$unread unread")
             if (muted > 0) add(if (unread > 0) "$muted more unread in muted chats" else "$muted unread in muted chats")
         }.joinToString(", ")
-        return FolderTab(id, name, icon, if (unread > 0) "$name ($unread)" else name, spoken)
+        return FolderTab(id, name, icon, if (unread > 0) "$name ($unread)" else name, spoken, if (muted > 0) "+$muted" else "")
     }
 }
 
@@ -96,7 +96,12 @@ class FolderTabBar @JvmOverloads constructor(context: Context, attrs: AttributeS
         tabs.forEachIndexed { index, tab ->
             val chosen = tab.folderID == selected
             val view = TextView(context).apply {
-                text = tab.text
+                // The unread count is in the name; unread chats that are muted are drawn too, quieter, so that the sighted see what is spoken.
+                text = if (tab.mutedBadge.isEmpty()) tab.text else android.text.SpannableStringBuilder(tab.text).append(' ').apply {
+                    val from = length
+                    append(tab.mutedBadge)
+                    setSpan(android.text.style.ForegroundColorSpan(palette.muted), from, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
                 contentDescription = tab.spoken
                 setTextAppearance(R.style.TextAppearance_App_Body)
                 maxLines = 1

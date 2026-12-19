@@ -47,6 +47,12 @@ class FolderTabModelTest {
     }
 
     @Test
+    fun theMutedCountIsDrawnToo() {
+        val tabs = FolderTabs.model(listOf(folder(7, "Work", unread = 3, muted = 2), folder(8, "Quiet", muted = 4), folder(9, "Plain")), allUnread = 5, allMuted = 0)
+        assertEquals(listOf("", "+2", "+4", ""), tabs.map { it.mutedBadge })
+    }
+
+    @Test
     fun onlyMutedUnreadIsSaidInWordsAndNotCountedInTheBadge() {
         val tab = FolderTabs.model(listOf(folder(7, "Quiet", unread = 0, muted = 4)), 0, 0)[1]
         assertEquals("Quiet", tab.text)
@@ -189,6 +195,26 @@ class FolderTabsTest {
                     assertEquals("${view.text}", 1, view.maxLines)
                     assertTrue("${view.text} is ${view.height} px", view.height >= 48 * dp)
                     assertTrue("${view.text} is ${view.width} px", view.width >= 48 * dp)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aTabDrawsItsMutedCountInTheMutedColour() {
+        fake.createFolder("Work", "", FolderRules())
+        val id = parseFolders(fake.folders()).single().id
+        fake.addChat("c3", "Quiet Chat", muted = true)
+        fake.addChatToFolder(id, "messenger", "c3")
+        fake.deliver("c3", "m9", "quiet news", 5000)
+        launch<ChatListActivity>().use { screen ->
+            screen.onActivity { activity ->
+                val bar = activity.findViewById<FolderTabBar>(R.id.folder_tabs)
+                eventually {
+                    val tab = tabs(bar).first { it.text.startsWith("Work") }
+                    assertEquals("Work +1", tab.text.toString())
+                    val spans = (tab.text as android.text.Spanned).getSpans(0, tab.text.length, android.text.style.ForegroundColorSpan::class.java)
+                    assertEquals(LookChoices.resolved(AppSettings(context), context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES).muted, spans.single().foregroundColor)
                 }
             }
         }
