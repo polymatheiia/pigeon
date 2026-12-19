@@ -51,7 +51,7 @@ class ThreadState(
     val stops: Map<String, String> = emptyMap(),
 )
 
-class ThreadActivity : Screen<ThreadState>() {
+class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
     private lateinit var key: ChatKey
 
     /** The person whose merged thread this is, 0 for the thread of one chat. */
@@ -177,6 +177,7 @@ class ThreadActivity : Screen<ThreadState>() {
         }
 
         val input = findViewById<EditText>(R.id.text)
+        Drafts.attach(slot, this)
         // Read now: opening the thread reads the chat, which takes the notification away.
         Notifier.unsentText(this, if (person != 0L) Slot.Person(person) else Slot.Chat(key))?.let(input::append)
         findViewById<Button>(R.id.send).setOnClickListener {
@@ -201,16 +202,11 @@ class ThreadActivity : Screen<ThreadState>() {
                     else -> sendSource(api, to).send(to.id, text).also { Engine.inbox(api).sent(to) }
                 }
             }) { result ->
-                result.onFailure {
-                    if (input.text.isEmpty()) input.setText(text)
-                    this.replyTo = replying
-                    this.editing = editing
-                    showAction()
-                    showError(it)
-                }
+                // The answer may come after this screen is gone: the draft goes to whichever shows the chat now.
+                result.onFailure { Drafts.failed(slot, Drafts.Draft(text, replying, editing, it)) }
                 // Sent, the draft is gone: the next message may move the chip again.
                 if (result.isSuccess && input.text.isEmpty()) chosen = false
-                refresh()
+                if (!isDestroyed) refresh()
             }
         }
         // A long press on Send picks the time: the message goes to this chat, on this network, then.
@@ -226,10 +222,7 @@ class ThreadActivity : Screen<ThreadState>() {
                 Engine.call(this, { api -> sendSource(api, to).scheduler().schedule(to.id, text, at) }) { result ->
                     result.fold({
                         android.widget.Toast.makeText(this, "Scheduled", android.widget.Toast.LENGTH_SHORT).show()
-                    }, {
-                        if (input.text.isEmpty()) input.setText(text)
-                        showError(it)
-                    })
+                    }, { Drafts.failed(slot, Drafts.Draft(text, null, null, it)) })
                 }
             }
             true
@@ -237,6 +230,17 @@ class ThreadActivity : Screen<ThreadState>() {
     }
 
     override val network get() = key.network
+
+    private val slot get() = if (person != 0L) Slot.Person(person) else Slot.Chat(key)
+
+    override fun giveBack(draft: Drafts.Draft) {
+        val input = findViewById<EditText>(R.id.text)
+        if (input.text.isEmpty()) input.setText(draft.text)
+        this.replyTo = draft.replyTo
+        this.editing = draft.editing
+        showAction()
+        showError(draft.error)
+    }
 
     /** The owner may have changed the look on the settings screen since this one was left. */
     private fun refreshLook() {
@@ -329,6 +333,7 @@ class ThreadActivity : Screen<ThreadState>() {
     }
 
     override fun onDestroy() {
+        Drafts.detach(slot, this)
         discardRecording()
         media.close()
         super.onDestroy()
