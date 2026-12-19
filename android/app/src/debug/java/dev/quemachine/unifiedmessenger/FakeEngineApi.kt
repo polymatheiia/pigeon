@@ -20,6 +20,9 @@ class FakeEngineApi : EngineApi {
     var isLoggedIn = true
     var hasHistory = true
     var sendFailure: String? = null
+
+    /** When set, the engine calls that wait for the network ([send], [sendScheduledNow], [dueReminders]) wait for this first. */
+    @Volatile var hang: java.util.concurrent.CountDownLatch? = null
     var reconnectable = false
     var waitingUntil = 0L
     var reconnects = 0
@@ -405,6 +408,7 @@ class FakeEngineApi : EngineApi {
     ).toString()
 
     override fun send(chatID: String, text: String): String {
+        hang?.await(30, java.util.concurrent.TimeUnit.SECONDS)
         checkNotHalted()
         sendFailure?.let { error(it) }
         val id = synchronized(this) {
@@ -775,8 +779,6 @@ class FakeEngineApi : EngineApi {
     /** When set, sending a scheduled message now fails with this. */
     @Volatile var sendNowError: String? = null
 
-    /** When set, the engine calls that wait for the network ([sendScheduledNow], [dueReminders]) wait for this first. */
-    @Volatile var hang: java.util.concurrent.CountDownLatch? = null
 
     override fun sendScheduledNow(id: String): String {
         hang?.await(30, java.util.concurrent.TimeUnit.SECONDS)
