@@ -158,6 +158,21 @@ class SettingsScreenTest {
     }
 
     @Test
+    fun theLockScreenShowsNoTextUntilTheOwnerSwitchesItOn() {
+        open().use { scenario ->
+            onView(withId(R.id.settings_lock_text)).perform(reveal()).check(matches(androidx.test.espresso.matcher.ViewMatchers.isNotChecked()))
+            onView(withText("Show message text on the lock screen")).check(matches(androidx.test.espresso.matcher.ViewMatchers.isDisplayed()))
+            assertFalse(settings.lockScreenText)
+            click(R.id.settings_lock_text)
+            assertTrue(settings.lockScreenText)
+            scenario.recreate()
+            onView(withId(R.id.settings_lock_text)).perform(reveal()).check(matches(androidx.test.espresso.matcher.ViewMatchers.isChecked()))
+            click(R.id.settings_lock_text)
+            assertFalse(settings.lockScreenText)
+        }
+    }
+
+    @Test
     fun networkColoursAreOffByDefaultAndEachNetworkKeepsItsLetterAndName() {
         open().use {
             onView(withId(R.id.settings_network_colours)).perform(reveal()).check(matches(androidx.test.espresso.matcher.ViewMatchers.isNotChecked()))

@@ -92,6 +92,18 @@ class SettingsActivity : ThemedActivity() {
         section(column, "Chat background")
         buildBackground(column)
 
+        section(column, "Notifications")
+        text(column, "Off: while the phone is locked, a notification says only that a message came. On: it shows the sender and the text.", R.style.TextAppearance_App_Secondary)
+        Switch(this).also {
+            it.id = R.id.settings_lock_text
+            it.text = "Show message text on the lock screen"
+            it.setTextAppearance(R.style.TextAppearance_App_Body)
+            it.minHeight = px(R.dimen.touch_min)
+            it.isChecked = settings.lockScreenText
+            it.setOnCheckedChangeListener { _, on -> settings.lockScreenText = on }
+            column.addView(it)
+        }
+
         section(column, "App icon")
         text(column, "Changes the launcher icon. Some launchers take a moment to show it.", R.style.TextAppearance_App_Secondary)
         radios(column, AppIcon.entries.map { it.label }, settings.icon.ordinal) {
