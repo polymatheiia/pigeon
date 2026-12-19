@@ -2,6 +2,7 @@ package backup
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -108,5 +109,34 @@ func TestHeaderHoldsNoKey(t *testing.T) {
 	raw := h.Marshal()
 	if bytes.Contains(raw, keys.Master()) || bytes.Contains(raw, []byte("right")) || bytes.Contains(raw, []byte(checkText)) {
 		t.Fatal("header leaks")
+	}
+}
+
+// A header comes from a folder anyone may have written to: its cost settings are bounded before they are used.
+func TestHeaderWithHostileCostSettingsIsRefusedBeforeAnyKeyWork(t *testing.T) {
+	h, _, err := newHeader("correct horse", fast)
+	must(t, err)
+	for name, change := range map[string]func(*Header){
+		"1 GiB of memory": func(h *Header) { h.MemoryKiB = 1 << 20 },
+		"time 100":        func(h *Header) { h.Time = 100 },
+		"200 lanes":       func(h *Header) { h.Lanes = 200 },
+	} {
+		bad := h
+		change(&bad)
+		raw, err := json.Marshal(bad)
+		must(t, err)
+		if _, err := parseHeader(raw); !errors.Is(err, ErrWrongPassphrase) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	raw, _ := json.Marshal(h)
+	if _, err := parseHeader(raw); err != nil {
+		t.Fatal(err)
+	}
+	def := h
+	def.Time, def.MemoryKiB, def.Lanes = defaultKDF.Time, defaultKDF.MemoryKiB, defaultKDF.Lanes
+	raw, _ = json.Marshal(def)
+	if _, err := parseHeader(raw); err != nil {
+		t.Fatalf("the settings a real backup uses: %v", err)
 	}
 }
