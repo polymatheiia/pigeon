@@ -22,6 +22,44 @@ private const val CHOSEN = "chosen"
 private const val MIN_PASSPHRASE = 8
 
 /**
+ * What a backup action is doing, kept apart from the screen: a screen that is turned, or left, does not lose the
+ * action or forget that it is under way, and its end never needs a screen. Only the main thread touches it.
+ */
+internal object BackupWork {
+    var busy = false
+        private set
+
+    /** The line the last action left: "Restoring...", a failure, a summary. Shown by whichever screen is up, until the next action. */
+    var note: String? = null
+        private set
+
+    /** The screen that is up, if any. */
+    var screen: BackupActivity? = null
+
+    fun begin(message: String) {
+        busy = true
+        note = message
+        screen?.show()
+    }
+
+    fun end(message: String? = null) {
+        busy = false
+        note = message
+        screen?.show()
+    }
+
+    fun forgetNote() {
+        note = null
+    }
+
+    fun reset() {
+        busy = false
+        note = null
+        screen = null
+    }
+}
+
+/**
  * Backup settings: the folder, the passphrase, when the last backup finished, and the restore. The passphrase is
  * typed here only to set up or to restore, goes to the engine and is not kept; the key it makes is kept protected.
  */
@@ -38,28 +76,35 @@ class BackupActivity : ThemedActivity() {
     private lateinit var setup: Button
     private lateinit var restore: Button
     private lateinit var now: Button
-    private var busy = false
+    private var confirming: AlertDialog? = null
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         settings = BackupSettings(this)
         chosen = state?.getString(CHOSEN) ?: intent.getStringExtra(EXTRA_FOLDER)
+        BackupWork.screen = this
+        val side = resources.getDimensionPixelSize(R.dimen.space_l)
+        val gap = resources.getDimensionPixelSize(R.dimen.space_s)
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(16))
+            setPadding(side, side, side, side)
         }
-        fun text(value: String, id: Int = 0) = TextView(this).also {
+        fun text(value: String, id: Int = 0, appearance: Int = R.style.TextAppearance_App_Body) = TextView(this).also {
             it.text = value
             if (id != 0) it.id = id
-            it.setPadding(0, dp(8), 0, dp(8))
+            it.setTextAppearance(appearance)
+            it.setPadding(0, gap, 0, gap)
             column.addView(it)
         }
+        text("Backup", appearance = R.style.TextAppearance_App_Title).isAccessibilityHeading = true
         status = text("", R.id.backup_status)
 
         setupGroup = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also { group ->
             column.addView(group)
             fun add(view: View) = group.addView(view)
             add(TextView(this).apply {
+                setTextAppearance(R.style.TextAppearance_App_Secondary)
+                setPadding(0, gap, 0, gap)
                 text = "Backups are encrypted with a passphrase. A lost passphrase cannot be recovered, and neither can " +
                     "the backup. Logins are never part of a backup."
             })
@@ -76,7 +121,7 @@ class BackupActivity : ThemedActivity() {
                     )
                 }
             })
-            folderView = TextView(this).apply { id = R.id.backup_folder }
+            folderView = TextView(this).apply { id = R.id.backup_folder; setTextAppearance(R.style.TextAppearance_App_Body); setPadding(0, gap, 0, gap) }
             add(folderView)
             pass = password(R.id.backup_pass, "Passphrase")
             pass2 = password(R.id.backup_pass2, "Passphrase again")
@@ -107,16 +152,19 @@ class BackupActivity : ThemedActivity() {
             group.addView(Button(this).apply {
                 id = R.id.backup_stop
                 text = "Stop backing up"
+                tag = "text"
                 setOnClickListener { stop() }
             })
         }
 
         setContentView(ScrollView(this).apply {
             addView(column)
-            setOnApplyWindowInsetsListener { view, insets ->
-                val used = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
-                view.setPadding(used.left, used.top, used.right, used.bottom)
-                WindowInsets.CONSUMED
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                setOnApplyWindowInsetsListener { view, insets ->
+                    val used = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
+                    view.setPadding(used.left, used.top, used.right, used.bottom)
+                    WindowInsets.CONSUMED
+                }
             }
         })
         show()
@@ -140,6 +188,15 @@ class BackupActivity : ThemedActivity() {
         show()
     }
 
+    override fun onDestroy() {
+        confirming?.dismiss()
+        confirming = null
+        if (BackupWork.screen === this) BackupWork.screen = null
+        // Leaving for good ends the screen's say; a turn of the screen does not.
+        if (isFinishing && !BackupWork.busy) BackupWork.forgetNote()
+        super.onDestroy()
+    }
+
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
         val uri = data?.data
         if (request != PICK || result != RESULT_OK || uri == null) return
@@ -150,15 +207,16 @@ class BackupActivity : ThemedActivity() {
             )
         }
         chosen = uri.toString()
+        BackupWork.forgetNote()
         show()
     }
 
-    private fun show() {
+    internal fun show() {
         val configured = settings.configured
         setupGroup.visibility = if (configured) View.GONE else View.VISIBLE
         doneGroup.visibility = if (configured) View.VISIBLE else View.GONE
         folderView.text = chosen?.let { "Folder: " + (Uri.parse(it).lastPathSegment ?: "chosen") } ?: "No folder chosen"
-        status.text = when {
+        status.text = BackupWork.note ?: when {
             !configured -> "Backup is off."
             settings.lastFailure.isNotEmpty() && settings.lastOkMS == 0L -> "No backup has finished. Last problem: ${settings.lastFailure}."
             settings.lastOkMS == 0L -> "No backup has finished yet."
@@ -166,7 +224,7 @@ class BackupActivity : ThemedActivity() {
                 "Last backup finished ${format(settings.lastOkMS)}. The last run failed: ${settings.lastFailure}."
             else -> "Last backup finished ${format(settings.lastOkMS)}."
         }
-        val enabled = !busy
+        val enabled = !BackupWork.busy
         setup.isEnabled = enabled
         restore.isEnabled = enabled
         now.isEnabled = enabled
@@ -174,20 +232,7 @@ class BackupActivity : ThemedActivity() {
 
     private fun format(ms: Long) = DateFormat.format("d MMM yyyy HH:mm", ms).toString()
 
-    private fun busy(on: Boolean, message: String? = null) {
-        busy = on
-        message?.let { status.text = it }
-        if (!on) show() else {
-            setup.isEnabled = false
-            restore.isEnabled = false
-            now.isEnabled = false
-        }
-    }
-
-    private fun fail(message: String) {
-        busy(false)
-        status.text = message
-    }
+    private fun fail(message: String) = BackupWork.end(message)
 
     private fun explain(e: Throwable): String = when {
         e.message?.startsWith(BackupWrongPassphrase) == true -> "That passphrase does not open this folder."
@@ -207,29 +252,36 @@ class BackupActivity : ThemedActivity() {
             first.length < MIN_PASSPHRASE -> return fail("Use a passphrase of at least $MIN_PASSPHRASE characters.")
             first != pass2.text.toString() -> return fail("The two passphrases differ.")
         }
-        busy(true, "Setting up...")
-        val folder = Backup.folderFactory(this, Uri.parse(uri))
-        Engine.callFor(this, "messenger", { api -> api.backupSetup(folder, first) }) { result ->
-            pass.text.clear()
-            pass2.text.clear()
+        // From here the engine's answer needs no screen: it keeps the key and the settings by itself.
+        val app = applicationContext
+        BackupWork.begin("Setting up...")
+        val folder = Backup.folderFactory(app, Uri.parse(uri))
+        Engine.callFor(app, "messenger", { api -> api.backupSetup(folder, first) }) { result ->
+            BackupWork.screen?.clearPassphrases()
             result.fold({ key ->
-                Backup.keyStore(this).save(key)
+                Backup.keyStore(app).save(key)
                 key.fill(0)
-                settings.configure(uri, Backup.clock())
-                Backup.schedule(this)
-                busy(false)
-                backUpNow()
-            }, { fail(explain(it)) })
+                BackupSettings(app).configure(uri, Backup.clock())
+                Backup.schedule(app)
+                BackupWork.end()
+                backUpNow(app)
+            }, { BackupWork.end(explain(it)) })
         }
     }
 
-    private fun backUpNow() {
-        busy(true, "Backing up...")
+    private fun clearPassphrases() {
+        pass.text.clear()
+        pass2.text.clear()
+    }
+
+    private fun backUpNow() = backUpNow(applicationContext)
+
+    private fun backUpNow(app: android.content.Context) {
+        BackupWork.begin("Backing up...")
         thread {
-            val note = Backup.runNow(this)
-            runOnUiThread {
-                busy(false)
-                if (note != null) status.text = "The backup did not finish: $note."
+            val note = Backup.runNow(app)
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                BackupWork.end(note?.let { "The backup did not finish: $it." })
             }
         }
     }
@@ -242,6 +294,7 @@ class BackupActivity : ThemedActivity() {
                 Backup.unschedule(this)
                 Backup.keyStore(this).delete()
                 settings.clear()
+                BackupWork.forgetNote()
                 show()
             }
             .setNegativeButton("Cancel", null)
@@ -256,43 +309,54 @@ class BackupActivity : ThemedActivity() {
     }
 
     private fun restoreAll(uri: String, passphrase: String, confirm: Boolean) {
-        busy(true, "Restoring...")
-        val folder = Backup.folderFactory(this, Uri.parse(uri))
-        Engine.call(this, { api ->
+        val app = applicationContext
+        BackupWork.begin("Restoring...")
+        val folder = Backup.folderFactory(app, Uri.parse(uri))
+        Engine.call(app, { api ->
             val engines = Backup.engines(api)
             val results = engines.map { (scope, engine) -> JSONObject(engine.backupRestore(folder, passphrase, scope, confirm)) }
             val key = api.backupSetup(folder, passphrase)
             Pair(results, key)
         }) { result ->
+            // What the restore did is kept whether or not a screen is there to see it.
             result.fold({ (results, key) ->
-                pass.text.clear()
-                pass2.text.clear()
-                Backup.keyStore(this).save(key)
+                BackupWork.screen?.clearPassphrases()
+                Backup.keyStore(app).save(key)
                 key.fill(0)
-                settings.configure(uri, Backup.clock())
-                Backup.schedule(this)
+                BackupSettings(app).configure(uri, Backup.clock())
+                Backup.schedule(app)
                 val extra = results.first().optJSONObject("extra")
                 val map = extra?.keys()?.asSequence()?.associateWith { extra.getString(it) } ?: emptyMap()
-                Backup.restoreExtras(this, map)
-                busy(false)
-                status.text = summary(results)
+                Backup.restoreExtras(app, map)
+                BackupWork.end(summary(results))
             }, { e ->
                 if (e.message?.startsWith(BackupNeedsConfirm) == true) {
-                    busy(false)
-                    AlertDialog.Builder(this)
-                        .setTitle("Merge the backup into this phone's chats?")
-                        .setMessage(
-                            "This phone already has chats. The backup only adds what is missing: nothing here is " +
-                                "changed or deleted, logins stay as they are, and nothing is sent.",
-                        )
-                        .setPositiveButton("Merge") { _, _ -> restoreAll(uri, passphrase, confirm = true) }
-                        .setNegativeButton("Cancel", null)
-                        .showThemed()
+                    val screen = BackupWork.screen
+                    if (screen == null) {
+                        // Nobody is looking and the passphrase is not kept: the next screen says what to do.
+                        BackupWork.end("This phone already has chats. Open Backup and restore again to merge the backup in.")
+                    } else {
+                        BackupWork.end()
+                        screen.askToMerge(uri, passphrase)
+                    }
                 } else {
-                    fail(explain(e))
+                    BackupWork.end(explain(e))
                 }
             })
         }
+    }
+
+    private fun askToMerge(uri: String, passphrase: String) {
+        confirming?.dismiss()
+        confirming = AlertDialog.Builder(this)
+            .setTitle("Merge the backup into this phone's chats?")
+            .setMessage(
+                "This phone already has chats. The backup only adds what is missing: nothing here is " +
+                    "changed or deleted, logins stay as they are, and nothing is sent.",
+            )
+            .setPositiveButton("Merge") { _, _ -> restoreAll(uri, passphrase, confirm = true) }
+            .setNegativeButton("Cancel", null)
+            .showThemed()
     }
 
     /** Counts only: never a name or a line of text. */
@@ -304,8 +368,6 @@ class BackupActivity : ThemedActivity() {
         val base = "Restored $chats chats and $messages messages."
         return if (bad > 0) "$base $bad pieces were missing or damaged; the rest was restored." else base
     }
-
-    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     companion object {
         const val EXTRA_FOLDER = "folder"
