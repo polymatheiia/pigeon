@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -274,4 +275,38 @@ func TestPictureBookkeepingDoesNotGrowWithEveryChatEverAskedAbout(t *testing.T) 
 	defer e.pictures.mu.Unlock()
 	require.Len(t, e.pictures.failed, 1, "a failure past its wait is forgotten")
 	require.Empty(t, e.pictures.locks, "no one holds a lock for a chat")
+}
+
+// A fast scroll after a login asks for hundreds of pictures: the network is asked a few at once and then slowly.
+func TestPictureFetchesArePacedAndTheRestWaitForTheirTurn(t *testing.T) {
+	e, net, _, c, _ := loggedInClock(t)
+	const people = 12
+	var ids []string
+	for i := range people {
+		peer := fmt.Sprintf("p%d-id", i)
+		net.SetAvatar(peer, []byte("x"))
+		net.AddChat(fmt.Sprintf("p%d", i), fakenet.ChatSpec{Direct: true, Peer: peer})
+		net.Deliver(fmt.Sprintf("p%d", i), fmt.Sprintf("m%d", i), peer, "hi")
+	}
+	chats, err := e.Chats(ctx)
+	require.NoError(t, err)
+	require.Len(t, chats, people)
+	for _, ch := range chats {
+		ids = append(ids, ch.ID)
+	}
+	before := net.AvatarFetches()
+	paced := 0
+	for _, id := range ids {
+		if _, err := e.ProfilePicture(ctx, id); errors.Is(err, ErrPictureFailed) {
+			paced++
+		} else {
+			require.NoError(t, err)
+		}
+	}
+	require.Equal(t, before+pictureBurst, net.AvatarFetches(), "only a burst goes out at once")
+	require.Equal(t, people-pictureBurst, paced, "the others are told to ask again")
+	c.Advance(pictureGap)
+	_, err = e.ProfilePicture(ctx, ids[len(ids)-1])
+	require.NoError(t, err)
+	require.Equal(t, before+pictureBurst+1, net.AvatarFetches(), "one more per gap")
 }
