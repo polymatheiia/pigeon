@@ -157,6 +157,41 @@ func TestAChatIsLinkedOnceAndAGroupNever(t *testing.T) {
 	require.False(t, found)
 }
 
+// The owner's unlinking is remembered in the store, so a restart does not give the chat a person again.
+func TestAChatTheOwnerUnlinkedStaysUnlinkedAfterARestart(t *testing.T) {
+	r, st := registryOnly(t)
+	told(t, r, "telegram", Member{ChatID: "t1", Name: "Anna"})
+	require.NoError(t, st.UnlinkChat(ctx, "telegram", "t1"))
+
+	again := NewRegistry(st, nil) // the process started again: nothing is remembered in memory
+	told(t, again, "telegram", Member{ChatID: "t1", Name: "Anna", Preview: "again"})
+	_, found, err := st.Person(ctx, "telegram", "t1")
+	require.NoError(t, err)
+	require.False(t, found)
+}
+
+func TestTheOwnerCanLinkAnUnlinkedChatAgain(t *testing.T) {
+	e, _, _ := twoDirectChats(t)
+	require.NoError(t, e.LinkChat(ctx, "telegram", "t1", false))
+	require.NoError(t, e.UnlinkChat(ctx, "telegram", "t1"))
+	require.NoError(t, e.LinkChat(ctx, "telegram", "t1", false))
+	person, err := e.PersonOf(ctx, store.ChatRef{Network: "telegram", ChatID: "t1"})
+	require.NoError(t, err)
+	require.NotZero(t, person)
+
+	require.NoError(t, e.reg.NetworkChanged(ctx, "telegram", []Member{{ChatID: "t1", Name: "Anna"}}))
+	require.NoError(t, e.UnlinkChat(ctx, "telegram", "t1"))
+	e.reg = NewRegistry(e.st, e.localMembers)
+	require.NoError(t, e.reg.NetworkChanged(ctx, "telegram", []Member{{ChatID: "t1", Name: "Anna"}}))
+	person, err = e.PersonOf(ctx, store.ChatRef{Network: "telegram", ChatID: "t1"})
+	require.NoError(t, err)
+	require.Zero(t, person, "still unlinked after the restart")
+	require.NoError(t, e.LinkChat(ctx, "telegram", "t1", false))
+	person, err = e.PersonOf(ctx, store.ChatRef{Network: "telegram", ChatID: "t1"})
+	require.NoError(t, err)
+	require.NotZero(t, person)
+}
+
 func TestMessengersOwnChatsAreNotToldByANetwork(t *testing.T) {
 	r, _ := registryOnly(t)
 	told(t, r, store.NetworkMessenger, Member{ChatID: "m1", Name: "Fake"})

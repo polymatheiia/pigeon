@@ -151,6 +151,7 @@ var leftOutTables = map[string]string{
 	"um_version":      "schema bookkeeping",
 	"um_dismissed":    "suggestions turned down: cheap to turn down again",
 	"um_picture":      "a cache of pictures the network gives again",
+	"um_unlinked":     "the owner's unlinking, kept on this phone (owner decision 5: not in the backup)",
 	"um_backup_tomb":  "the backup's own notes",
 	"um_backup_state": "the backup's own notes",
 	"sqlite_sequence": "bookkeeping",

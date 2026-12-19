@@ -15,6 +15,9 @@ var ErrNotLinkable = errors.New("only a one-to-one chat with a person can be lin
 // LinkChat gives a one-to-one chat of a network that keeps its messages
 // elsewhere (Telegram) a person here. Groups have none.
 func (e *Engine) LinkChat(ctx context.Context, network, chatID string, isGroup bool) error {
+	if err := e.st.ForgetUnlinked(ctx, network, chatID); err != nil {
+		return err
+	}
 	_, err := e.st.LinkChat(ctx, network, chatID, isGroup)
 	return err
 }
