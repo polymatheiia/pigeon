@@ -721,6 +721,7 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
                 },
             )
         }
+        track(dialog)
         dialog.show(); Ui.dialog(dialog)
     }
 
