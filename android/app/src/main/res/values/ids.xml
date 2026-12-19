@@ -59,6 +59,7 @@
     <item name="settings_net_note_whatsapp" type="id" />
     <item name="folders_open" type="id" />
     <item name="folder_new" type="id" />
+    <item name="long_press_action" type="id" />
     <item name="folder_name" type="id" />
     <item name="folder_rule_groups" type="id" />
     <item name="folder_rule_unread" type="id" />

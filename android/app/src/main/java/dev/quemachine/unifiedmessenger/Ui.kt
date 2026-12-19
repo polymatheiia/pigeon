@@ -46,6 +46,18 @@ internal object Ui {
         }
     }
 
+    /**
+     * A long press opens something: a screen reader is told so by name, as an action of its own beside the others, since a
+     * long press is not something it can be asked for in words. The same call again on a reused row replaces the action.
+     */
+    fun longPressAction(view: View, label: String, run: () -> Unit) {
+        androidx.core.view.ViewCompat.replaceAccessibilityAction(
+            view,
+            androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat(R.id.long_press_action, label),
+            label,
+        ) { _, _ -> run(); true }
+    }
+
     fun keep(button: Button) = button.setTag(R.id.look_kind, Kind.KEEP)
 
     private fun shape(context: Context, fill: Int, stroke: Int? = null) = GradientDrawable().apply {
