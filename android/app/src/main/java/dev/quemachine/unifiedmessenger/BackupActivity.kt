@@ -64,6 +64,8 @@ internal object BackupWork {
  * typed here only to set up or to restore, goes to the engine and is not kept; the key it makes is kept protected.
  */
 class BackupActivity : ThemedActivity() {
+    override val secure get() = true
+
     private var chosen: String? = null
     private lateinit var settings: BackupSettings
 
