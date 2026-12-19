@@ -1,0 +1,147 @@
+package dev.quemachine.unifiedmessenger
+
+import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.LayerDrawable
+import android.provider.Settings
+import android.util.AttributeSet
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+
+/** A tab: "All" (folder 0, never a real folder) or a folder. [spoken] is the name a screen reader says, with the counts. */
+class FolderTab(val folderID: Long, val name: String, val icon: String, val text: String, val spoken: String) {
+    val isAll get() = folderID == 0L
+}
+
+/** The fixed set of folder icons, by the name the engine keeps. A name that is not here means no icon. */
+object FolderIcons {
+    private val all = linkedMapOf(
+        "star" to R.drawable.ic_folder_star,
+        "heart" to R.drawable.ic_folder_heart,
+        "home" to R.drawable.ic_folder_home,
+        "people" to R.drawable.ic_folder_people,
+        "briefcase" to R.drawable.ic_folder_briefcase,
+        "book" to R.drawable.ic_folder_book,
+        "bell" to R.drawable.ic_folder_bell,
+        "chat" to R.drawable.ic_folder_chat,
+    )
+    val names: List<String> = all.keys.toList()
+
+    /** The picture of an icon name, or 0. */
+    fun drawable(name: String): Int = all[name] ?: 0
+}
+
+object FolderTabs {
+    fun model(folders: List<Folder>, allUnread: Int, allMuted: Int): List<FolderTab> =
+        listOf(tab(0, "All", "", allUnread, allMuted)) + folders.map { tab(it.id, it.name, it.icon, it.unread, it.mutedUnread) }
+
+    private fun tab(id: Long, name: String, icon: String, unread: Int, muted: Int): FolderTab {
+        val spoken = buildList {
+            add(name)
+            if (unread > 0) add("$unread unread")
+            if (muted > 0) add(if (unread > 0) "$muted more unread in muted chats" else "$muted unread in muted chats")
+        }.joinToString(", ")
+        return FolderTab(id, name, icon, if (unread > 0) "$name ($unread)" else name, spoken)
+    }
+}
+
+/** True when the owner turned system animations off: nothing here should then move to get its point across. */
+object Motion {
+    fun reduced(context: Context): Boolean = runCatching {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    }.getOrDefault(false)
+}
+
+/**
+ * The folder tabs above the list. A row that scrolls sideways (never wraps), each tab at least 48 dp, announced by
+ * a screen reader as a tab list: "Work, 3 unread, Tab, selected, 2 of 4". The chosen tab is told by a bar under it
+ * and bold type as well as by colour.
+ */
+class FolderTabBar @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : HorizontalScrollView(context, attrs) {
+    private val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+    private var count = 0
+
+    init {
+        isHorizontalScrollBarEnabled = false
+        addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        contentDescription = "Folders"
+        ViewCompat.setAccessibilityDelegate(this, object : androidx.core.view.AccessibilityDelegateCompat() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.setCollectionInfo(
+                    AccessibilityNodeInfoCompat.CollectionInfoCompat.obtain(1, count, false, AccessibilityNodeInfoCompat.CollectionInfoCompat.SELECTION_MODE_SINGLE),
+                )
+            }
+        })
+    }
+
+    private fun px(dimen: Int) = resources.getDimensionPixelSize(dimen)
+
+    fun show(tabs: List<FolderTab>, selected: Long, palette: Palette, pick: (Long) -> Unit) {
+        count = tabs.size
+        row.removeAllViews()
+        var selectedView: View? = null
+        tabs.forEachIndexed { index, tab ->
+            val chosen = tab.folderID == selected
+            val view = TextView(context).apply {
+                text = tab.text
+                contentDescription = tab.spoken
+                setTextAppearance(R.style.TextAppearance_App_Body)
+                maxLines = 1
+                maxWidth = px(R.dimen.content_max_width)
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER
+                minHeight = px(R.dimen.touch_min)
+                minWidth = px(R.dimen.touch_min)
+                setPadding(px(R.dimen.space_l), 0, px(R.dimen.space_l), 0)
+                isClickable = true
+                isFocusable = true
+                isSelected = chosen
+                typeface = if (chosen) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                setTextColor(if (chosen) palette.accent else palette.onSurface)
+                val picture = FolderIcons.drawable(tab.icon)
+                if (picture != 0) {
+                    val icon = context.getDrawable(picture)!!.mutate()
+                    val size = Math.round(textSize * 1.2f)
+                    icon.setBounds(0, 0, size, size)
+                    icon.setTintList(ColorStateList.valueOf(if (chosen) palette.accent else palette.onSurface))
+                    setCompoundDrawablesRelative(icon, null, null, null)
+                    compoundDrawablePadding = px(R.dimen.space_xs)
+                }
+                // A bar under the chosen tab; the others have none, so colour is not the only difference.
+                background = LayerDrawable(arrayOf(ColorDrawable(Color.TRANSPARENT), ColorDrawable(if (chosen) palette.accent else Color.TRANSPARENT))).apply {
+                    setLayerGravity(1, Gravity.BOTTOM)
+                    setLayerHeight(1, Math.round(3 * resources.displayMetrics.density))
+                }
+                setOnClickListener { pick(tab.folderID) }
+                ViewCompat.setAccessibilityDelegate(this, object : androidx.core.view.AccessibilityDelegateCompat() {
+                    override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
+                        super.onInitializeAccessibilityNodeInfo(host, info)
+                        info.roleDescription = "Tab"
+                        info.isSelected = host.isSelected
+                        info.setCollectionItemInfo(
+                            AccessibilityNodeInfoCompat.CollectionItemInfoCompat.obtain(0, 1, index, 1, false, host.isSelected),
+                        )
+                    }
+                })
+            }
+            row.addView(view)
+            if (chosen) selectedView = view
+        }
+        selectedView?.let { chosen ->
+            post {
+                val x = chosen.left - (width - chosen.width) / 2
+                if (Motion.reduced(context)) scrollTo(maxOf(0, x), 0) else smoothScrollTo(maxOf(0, x), 0)
+            }
+        }
+    }
+}

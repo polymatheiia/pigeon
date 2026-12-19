@@ -254,6 +254,12 @@ class Inbox(val sources: List<Source>, internal val registry: EngineRegistry? = 
         return Triple(rows.map { decorated(it, state) }, failures, true)
     }
 
+    /** The rows of a folder as the engine lists them, with the pins and snoozes the list shows. Fails for a folder that is not there. */
+    fun folderRows(api: EngineFolders, folderID: Long): List<PersonRow> {
+        val state = organise()
+        return parsePeopleRows(api.folderPeople(folderID)).map { decorated(it, state) }
+    }
+
     private fun decorated(row: PersonRow, state: OrganiseState) = row.copy(members = row.members.map(state::apply))
 
     private fun <T> newestFirst(items: List<T>, woken: (T) -> Boolean, pinned: (T) -> Boolean, activity: (T) -> Long): List<T> =
