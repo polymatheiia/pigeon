@@ -152,7 +152,7 @@ class TelegramLoginActivity : ThemedActivity() {
     private fun render() {
         val s = state
         val reason = s?.endedReason.orEmpty()
-        val stopped = if (reason.isNotEmpty()) "Telegram stopped: $reason." else ""
+        val stopped = if (reason.isNotEmpty()) Halts.headline(reason, "Telegram") else ""
         var status = ""
         var field: EditText? = null
         var action = ""

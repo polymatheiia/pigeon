@@ -216,7 +216,7 @@ class ChatListActivity : Screen<ChatListState>() {
             val stopped = source.state().stopped
             when {
                 source.session.auth.auth == TgAuth.READY -> null
-                stopped != "" -> "Telegram stopped: $stopped. Log in again"
+                stopped != "" -> "Telegram stopped. Log in again"
                 else -> "Log in to Telegram"
             }
         }

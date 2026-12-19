@@ -389,7 +389,7 @@ class TelegramLoginScreenTest {
             assertEquals("the login started over with a fresh client", 2, opens.get())
             assertNotSame(first, source.session)
             assertTrue(first.isClosed)
-            eventually { onView(withId(R.id.tg_status)).check(matches(withText(containsString("Telegram stopped: Telegram ended the session.")))) }
+            eventually { onView(withId(R.id.tg_status)).check(matches(withText(containsString("Telegram ended this phone's session")))) }
             logIn()
             finished(scenario)
             assertEquals(TgAuth.READY, source.session.auth.auth)
@@ -420,7 +420,7 @@ class TelegramLoginScreenTest {
         launch<ChatListActivity>().use {
             eventually {
                 onView(withId(R.id.log_in_telegram))
-                    .check(matches(withText("Telegram stopped: Telegram ended the session. Log in again")))
+                    .check(matches(withText("Telegram stopped. Log in again")))
             }
             onView(withId(R.id.log_in_telegram)).check(matches(isDisplayed()))
         }
