@@ -388,11 +388,10 @@ class NewChatActivity : Screen<NewChatState>() {
     private fun render() {
         val chat = chat ?: return
         val group = chat.mode == NewChat.Mode.GROUP
-        val palette = look.palette
         for ((id, mode) in listOf(R.id.mode_person to NewChat.Mode.PERSON, R.id.mode_group to NewChat.Mode.GROUP)) {
             findViewById<Button>(id).apply {
                 isSelected = chat.mode == mode
-                Ui.choice(this, chat.mode == mode, palette)
+                look.choice(this, chat.mode == mode)
             }
         }
         findViewById<View>(R.id.group_box).visibility = if (group) View.VISIBLE else View.GONE

@@ -113,7 +113,7 @@ class BackupActivity : ThemedActivity() {
                 text = "Backups are encrypted with a passphrase. A lost passphrase cannot be recovered, and neither can " +
                     "the backup. Logins are never part of a backup."
             })
-            add(Button(this).apply {
+            add(look.button().apply {
                 id = R.id.backup_choose
                 text = "Choose folder"
                 setOnClickListener {
@@ -134,13 +134,13 @@ class BackupActivity : ThemedActivity() {
             add(pass)
             add(fieldLabel("Passphrase again", R.id.backup_pass2))
             add(pass2)
-            setup = Button(this).apply {
+            setup = look.button().apply {
                 id = R.id.backup_setup
                 text = "Start backing up"
                 setOnClickListener { startSetup() }
             }
             add(setup)
-            restore = Button(this).apply {
+            restore = look.button().apply {
                 id = R.id.backup_restore
                 text = "Restore from this folder"
                 setOnClickListener { startRestore() }
@@ -150,16 +150,15 @@ class BackupActivity : ThemedActivity() {
 
         doneGroup = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also { group ->
             column.addView(group)
-            now = Button(this).apply {
+            now = look.button().apply {
                 id = R.id.backup_now
                 text = "Back up now"
                 setOnClickListener { backUpNow() }
             }
             group.addView(now)
-            group.addView(Button(this).apply {
+            group.addView(look.button(Look.Kind.TEXT).apply {
                 id = R.id.backup_stop
                 text = "Stop backing up"
-                tag = "text"
                 setOnClickListener { stop() }
             })
         }

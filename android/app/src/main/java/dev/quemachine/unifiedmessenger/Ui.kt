@@ -20,15 +20,6 @@ import android.widget.TextView
  * palette, and buttons and dialogs painted on it. Layouts in XML get the same from the tokens; this is the code's way in.
  */
 internal object Ui {
-    /** What a button is: filled with the accent, text only, outlined, or left alone because its screen paints it. */
-    enum class Kind { FILLED, TEXT, KEEP }
-
-    fun dark(context: Context) =
-        context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-
-    /** The owner's palette as drawn in this context's theme. */
-    fun palette(context: Context): Palette = LookChoices.resolved(AppSettings(context), dark(context))
-
     fun dp(context: Context, value: Float): Int = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, context.resources.displayMetrics).toInt()
     fun dp(context: Context, value: Int): Int = dp(context, value.toFloat())
 
@@ -36,15 +27,6 @@ internal object Ui {
     fun sp(context: Context, value: Float): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, value, context.resources.displayMetrics)
 
     fun space(context: Context, id: Int) = context.resources.getDimensionPixelSize(id)
-
-    fun kindOf(button: Button): Kind {
-        (button.getTag(R.id.look_kind) as? Kind)?.let { return it }
-        return when (button.tag) {
-            "text" -> Kind.TEXT
-            "keep" -> Kind.KEEP
-            else -> Kind.FILLED
-        }
-    }
 
     /**
      * A long press opens something: a screen reader is told so by name, as an action of its own beside the others, since a
@@ -57,8 +39,6 @@ internal object Ui {
             label,
         ) { _, _ -> run(); true }
     }
-
-    fun keep(button: Button) = button.setTag(R.id.look_kind, Kind.KEEP)
 
     private fun shape(context: Context, fill: Int, stroke: Int? = null) = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
@@ -73,7 +53,6 @@ internal object Ui {
      */
     fun filled(button: Button, p: Palette) {
         val context = button.context
-        button.setTag(R.id.look_kind, Kind.FILLED)
         val enabled = shape(context, p.accent)
         val disabled = shape(context, p.surfaceContainerHigh, p.outline)
         val states = android.graphics.drawable.StateListDrawable().apply {
@@ -90,7 +69,6 @@ internal object Ui {
 
     /** Text only, in the accent where that reads on [ground], else in the body text colour. */
     fun text(button: Button, p: Palette, ground: Int = p.surface) {
-        button.setTag(R.id.look_kind, Kind.TEXT)
         button.background = RippleDrawable(ColorStateList.valueOf(withAlpha(p.accent, 0x30)), null, ColorDrawable(0xFF000000.toInt()))
         button.setTextColor(ColorStateList(
             arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
@@ -114,7 +92,6 @@ internal object Ui {
             button.background = RippleDrawable(ColorStateList.valueOf(withAlpha(p.accent, 0x30)), outline, null)
             button.setTextColor(p.onSurface)
         }
-        keep(button)
         button.typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, if (chosen) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
         if (android.os.Build.VERSION.SDK_INT >= 30) button.stateDescription = if (chosen) "Selected" else "Not selected"
     }
@@ -126,18 +103,6 @@ internal object Ui {
         button.minimumHeight = Math.max(button.minimumHeight, touch)
         val smallest = sp(button.context, 12f)
         if (button.textSize < smallest) button.setTextSize(TypedValue.COMPLEX_UNIT_PX, smallest)
-    }
-
-    /** Puts every button under [root] on the palette, by what kind of button it is. */
-    fun restyle(root: View, p: Palette) {
-        if (root is Button) {
-            when (kindOf(root)) {
-                Kind.FILLED -> filled(root, p)
-                Kind.TEXT -> text(root, p)
-                Kind.KEEP -> {}
-            }
-        }
-        if (root is ViewGroup) for (i in 0 until root.childCount) restyle(root.getChildAt(i), p)
     }
 
     /** A line of words in the type scale. */
@@ -156,16 +121,16 @@ internal object Ui {
 
     /** The views one under the other with room between them, buttons across the width, all on the owner's palette. */
     fun form(context: Context, views: List<View>): View {
-        val p = palette(context)
+        val look = Look.of(context)
         val gap = space(context, R.dimen.space_m)
         val column = android.widget.LinearLayout(context).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             val side = space(context, R.dimen.space_l)
             setPadding(side, side, side, side)
             for (view in views) {
+                if (view is Button) look.paint(view, Look.Kind.FILLED)
                 addView(view, android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = gap })
             }
-            restyle(this, p)
         }
         // A form taller than the room it has (a large font, the keyboard up) scrolls: its last button can be reached.
         return android.widget.ScrollView(context).apply {
@@ -187,7 +152,7 @@ internal object Ui {
     fun withAlpha(colour: Int, alpha: Int) = (colour and 0xFFFFFF) or (alpha shl 24)
 
     /** Paints an open dialog on the palette: its surface, its text, its buttons. */
-    fun dialog(dialog: AlertDialog, p: Palette = palette(dialog.context)) {
+    fun dialog(dialog: AlertDialog, p: Palette = Look.of(dialog.context).palette) {
         val window = dialog.window ?: return
         val context = dialog.context
         window.setBackgroundDrawable(GradientDrawable().apply {

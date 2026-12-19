@@ -124,7 +124,7 @@ internal object Bubbles {
 
         // The buttons of a media bubble are text on the bubble: the accent where it reads there, else the bubble's own text.
         fun buttons(view: View) {
-            if (view is android.widget.Button) Ui.text(view, p, ground)
+            if (view is android.widget.Button) Look.of(context).paint(view, Look.Kind.TEXT, ground)
             if (view is android.view.ViewGroup) for (i in 0 until view.childCount) buttons(view.getChildAt(i))
         }
         buttons(row.findViewById(R.id.bubble))

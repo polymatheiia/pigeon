@@ -17,6 +17,62 @@ class Look private constructor(private val context: Context) {
     /** The palette as drawn: the saved accent, with the network colours if they are on. */
     val palette: Palette get() = LookChoices.resolved(AppSettings(context), dark)
 
+    /** What a button is: filled with the accent, text only, or left alone because its screen paints it. */
+    enum class Kind { FILLED, TEXT, KEEP }
+
+    private class Paint(val kind: Kind, val ground: Int?)
+
+    /** The buttons this screen has painted and how, so a new accent can reach them. Weak: a recycled row is not kept alive. */
+    private val painted = java.util.WeakHashMap<android.widget.Button, Paint>()
+
+    /** Paints [button] as [kind] on the palette and remembers it. A text button sits on [ground] (the surface by default). */
+    fun <B : android.widget.Button> paint(button: B, kind: Kind, ground: Int? = null): B {
+        val how = Paint(kind, ground)
+        painted[button] = how
+        apply(button, how)
+        return button
+    }
+
+    private fun apply(button: android.widget.Button, how: Paint) {
+        when (how.kind) {
+            Kind.FILLED -> Ui.filled(button, palette)
+            Kind.TEXT -> Ui.text(button, palette, how.ground ?: palette.surface)
+            Kind.KEEP -> {}
+        }
+    }
+
+    /** A new button of this screen, painted as [kind]. */
+    fun button(kind: Kind = Kind.FILLED, ground: Int? = null) = paint(android.widget.Button(context), kind, ground)
+
+    /** How [button] was painted here, or null if it was not. */
+    fun kindOf(button: android.widget.Button): Kind? = painted[button]?.kind
+
+    /** One of a few choices (see [Ui.choice]); its screen keeps it painted as the choice changes. */
+    fun choice(button: android.widget.Button, chosen: Boolean) {
+        Ui.choice(button, chosen, palette)
+        painted[button] = Paint(Kind.KEEP, null)
+    }
+
+    /** The accent changed: every button this screen has painted takes it at once. */
+    fun refresh() {
+        for ((button, how) in painted.entries.map { it.key to it.value }) apply(button, how)
+    }
+
+    /** Puts a button on the palette the way its layout says (the style's lookKind) as the layout inflater makes it. */
+    internal val factory = object : android.view.LayoutInflater.Factory2 {
+        override fun onCreateView(parent: android.view.View?, name: String, context: Context, attrs: android.util.AttributeSet): android.view.View? {
+            if (name != "Button" || floating(context)) return null
+            val styled = context.obtainStyledAttributes(attrs, R.styleable.Look, android.R.attr.buttonStyle, 0)
+            val kind = Kind.entries[styled.getInt(R.styleable.Look_lookKind, Kind.FILLED.ordinal)]
+            styled.recycle()
+            return paint(android.widget.Button(context, attrs), kind)
+        }
+
+        override fun onCreateView(name: String, context: Context, attrs: android.util.AttributeSet): android.view.View? = onCreateView(null, name, context, attrs)
+    }
+
+    private fun floating(context: Context): Boolean = false
+
     companion object {
         /** The look of the screen [context] belongs to, through the wrappers a dialog builder puts around it. */
         fun of(context: Context): Look = Ui.activityOf(context)?.look ?: Look(context)
@@ -48,6 +104,7 @@ open class ThemedActivity : Activity() {
     protected open val secure: Boolean get() = false
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        layoutInflater.factory2 = look.factory
         if (secure) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         super.onCreate(savedInstanceState)
     }
@@ -71,11 +128,5 @@ open class ThemedActivity : Activity() {
         for (dialog in dialogs.toList()) runCatching { dialog.dismiss() }
         dialogs.clear()
         super.onDestroy()
-    }
-
-    /** Whatever a layout or a screen puts up, its buttons are on the owner's accent. */
-    override fun onContentChanged() {
-        super.onContentChanged()
-        Ui.restyle(window.decorView, look.palette)
     }
 }

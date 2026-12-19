@@ -188,8 +188,8 @@ class FolderEditorActivity : Screen<EditorData>() {
             setStroke(Math.max(1, resources.displayMetrics.density.toInt()), if (enabled) (if (filled) p.accent else p.outline) else p.surfaceContainerHigh)
         }
         button.setTextColor(if (!enabled) p.muted else if (filled) p.onAccent else p.onSurface)
-        // This screen paints its own buttons; the screen-wide restyle leaves them be.
-        Ui.keep(button)
+        // This screen paints its own buttons: the look leaves them be.
+        look.paint(button, Look.Kind.KEEP)
     }
 
     private fun small(label: String, description: String, enabled: Boolean, onClick: () -> Unit) = Button(this).apply {

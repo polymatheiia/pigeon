@@ -68,7 +68,7 @@ class UiTest {
         AppSettings(context).accent = teal
         launch<ChatListActivity>().use { screen ->
             screen.onActivity { activity ->
-                assertTrue(Ui.kindOf(activity.findViewById(R.id.filter_all)) == Ui.Kind.KEEP)
+                assertTrue(activity.look.kindOf(activity.findViewById(R.id.filter_all)) == Look.Kind.KEEP)
             }
         }
     }
@@ -169,7 +169,7 @@ class UiTest {
                     for (b in views(row).filterIsInstance<Button>()) {
                         seen++
                         val colour = b.textColors.getColorForState(intArrayOf(android.R.attr.state_enabled), 0)
-                        assertTrue("${b.text} ${colourText(colour)} on ${colourText(ground)} kind ${b.getTag(R.id.look_kind)} acc ${colourText(p.accent)}", PaletteGenerator.contrast(colour, ground) >= PaletteGenerator.TEXT)
+                        assertTrue("${b.text} ${colourText(colour)} on ${colourText(ground)} kind ${activity.look.kindOf(b)} acc ${colourText(p.accent)}", PaletteGenerator.contrast(colour, ground) >= PaletteGenerator.TEXT)
                     }
                 }
                 assertTrue("a bubble with media buttons exists", seen > 0)
@@ -187,7 +187,7 @@ class UiTest {
                 val p = LookChoices.resolved(AppSettings(context), night)
                 val buttons = views(activity.window.decorView).filterIsInstance<Button>()
                 val move = buttons.first { it.contentDescription?.toString()?.startsWith("Move") == true }
-                assertEquals(Ui.Kind.KEEP, Ui.kindOf(move))
+                assertEquals(Look.Kind.KEEP, activity.look.kindOf(move))
                 assertEquals(p.surface, (move.background as GradientDrawable).color!!.defaultColor)
                 assertEquals(p.accent, (activity.findViewById<Button>(R.id.folder_new).background as GradientDrawable).color!!.defaultColor)
             }

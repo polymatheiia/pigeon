@@ -293,8 +293,7 @@ class ChatListActivity : Screen<ChatListState>() {
             // An account that was added and not linked yet: the way back to its screen.
             for (account in data.whatsApp.filter { !it.linked }) {
                 addView(
-                    Button(context).apply {
-                        Ui.filled(this, Look.of(context).palette)
+                    Look.of(context).button().apply {
                         text = "Link ${account.label}"
                         setOnClickListener { startActivity(WhatsAppLoginActivity.intent(context, account.slot)) }
                     },
@@ -336,8 +335,7 @@ class ChatListActivity : Screen<ChatListState>() {
                 }
                 if (state.reconnectable) {
                     addView(
-                        Button(context).apply {
-                            Ui.filled(this, Look.of(context).palette)
+                        Look.of(context).button().apply {
                             text = "Reconnect ${other.label}"
                             setOnClickListener {
                                 showError(null)
