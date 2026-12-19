@@ -33,14 +33,24 @@ class LogActivity : Screen<Unit>() {
         }
     }
 
-    private fun tail(file: File): String = RandomAccessFile(file, "r").use {
-        it.seek(maxOf(0, it.length() - TAIL_BYTES))
-        val bytes = ByteArray((it.length() - it.filePointer).toInt())
-        it.readFully(bytes)
-        bytes.toString(Charsets.UTF_8)
-    }
+    private fun tail(file: File): String = LogTail.read(file, TAIL_BYTES)
 
     override fun load(api: EngineApi, halted: String) {}
 
     override fun show(data: Unit) {}
+}
+
+/** The end of a log file as text. */
+object LogTail {
+    /** At most [max] bytes from the end, starting at a character: a cut in the middle of a UTF-8 character does not show as a broken one. */
+    fun read(file: File, max: Long): String = RandomAccessFile(file, "r").use {
+        var from = maxOf(0, it.length() - max)
+        it.seek(from)
+        val bytes = ByteArray((it.length() - from).toInt())
+        it.readFully(bytes)
+        // A continuation byte is 10xxxxxx: skip the rest of a character whose start was cut off.
+        var skip = 0
+        if (from > 0) while (skip < bytes.size && skip < 3 && (bytes[skip].toInt() and 0xC0) == 0x80) skip++
+        String(bytes, skip, bytes.size - skip, Charsets.UTF_8)
+    }
 }

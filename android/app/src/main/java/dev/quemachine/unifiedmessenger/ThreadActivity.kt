@@ -33,8 +33,7 @@ import androidx.core.graphics.ColorUtils
 import org.json.JSONObject
 import java.io.File
 
-/** chat is null once it is gone. */
-/** [complete] means [messages] reaches back over everything the screen has loaded, so nothing older is kept. */
+/** What a thread screen shows: [chat] is null once it is gone. [complete] means [messages] reaches back over everything the screen has loaded, so nothing older is kept. */
 class ThreadState(
     val chat: Chat?,
     val label: String,
