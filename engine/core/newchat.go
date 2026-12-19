@@ -57,6 +57,9 @@ func (e *Engine) Search(ctx context.Context, query string) ([]Person, error) {
 	if err = e.stillUp(br); err != nil {
 		return nil, err
 	}
+	if err = e.reserveSearch(); err != nil {
+		return nil, err
+	}
 	results, err := api.SearchUsers(requestCtx, query)
 	if err != nil {
 		e.haltIfAccountError(err)
