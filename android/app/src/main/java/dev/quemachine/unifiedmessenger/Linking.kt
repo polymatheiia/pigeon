@@ -92,7 +92,6 @@ private class SuggestionAdapter(
         Pictures.show(context, view.findViewById<ImageView>(R.id.picture_b), suggestion.b.key)
         view.findViewById<Button>(R.id.link).setOnClickListener { onLink(suggestion) }
         view.findViewById<Button>(R.id.dismiss).setOnClickListener { onDismiss(suggestion) }
-        Ui.restyle(view, Look.of(context).palette)
         return view
     }
 }

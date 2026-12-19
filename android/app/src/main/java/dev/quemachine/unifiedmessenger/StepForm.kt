@@ -18,7 +18,6 @@ private const val PIN_LENGTH = 6
  * would spend a second attempt.
  */
 fun stepForm(context: Context, step: Step, submit: (Map<String, String>) -> Unit): View {
-    val palette = Look.of(context).palette
     val gap = context.resources.getDimensionPixelSize(R.dimen.space_m)
     val form = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
@@ -38,10 +37,9 @@ fun stepForm(context: Context, step: Step, submit: (Map<String, String>) -> Unit
         controls.forEach { it.isEnabled = false }
         submit(input)
     }
-    fun button(label: String, onClick: () -> Unit) = Button(context).apply {
+    fun button(label: String, onClick: () -> Unit) = Look.of(context).button().apply {
         text = label
         setOnClickListener { onClick() }
-        Ui.filled(this, palette)
         controls.add(this)
         place(this)
     }

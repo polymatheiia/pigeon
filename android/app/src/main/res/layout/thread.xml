@@ -45,7 +45,6 @@
     <Button
         android:id="@+id/load_older"
         style="?android:attr/buttonBarButtonStyle"
-        android:tag="text"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center_horizontal"
@@ -144,7 +143,6 @@
         <Button
             android:id="@+id/action_cancel"
             style="?android:attr/buttonBarButtonStyle"
-            android:tag="text"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Cancel" />

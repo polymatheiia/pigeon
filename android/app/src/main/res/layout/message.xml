@@ -115,14 +115,12 @@
                 <Button
                     android:id="@+id/media_action"
                     style="?android:attr/buttonBarButtonStyle"
-                    android:tag="text"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content" />
 
                 <Button
                     android:id="@+id/media_cancel"
                     style="?android:attr/buttonBarButtonStyle"
-                    android:tag="text"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Cancel" />
@@ -130,7 +128,6 @@
                 <Button
                     android:id="@+id/media_save"
                     style="?android:attr/buttonBarButtonStyle"
-                    android:tag="text"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Save" />
@@ -138,7 +135,6 @@
                 <Button
                     android:id="@+id/media_share"
                     style="?android:attr/buttonBarButtonStyle"
-                    android:tag="text"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Share" />

@@ -49,6 +49,7 @@
     <style name="App.Chip" parent="App.Button.Compact">
         <item name="android:paddingHorizontal">@dimen/space_m</item>
         <item name="android:minWidth">@dimen/touch_min</item>
+        <item name="lookKind">keep</item>
         <item name="android:maxLines">1</item>
         <item name="android:singleLine">true</item>
     </style>
@@ -57,6 +58,7 @@
     <style name="App.Button.Text">
         <item name="android:background">@drawable/button_text</item>
         <item name="android:textColor">@color/text_button_text</item>
+        <item name="lookKind">text</item>
     </style>
 
     <style name="App.EditText" parent="@android:style/Widget.DeviceDefault.EditText">

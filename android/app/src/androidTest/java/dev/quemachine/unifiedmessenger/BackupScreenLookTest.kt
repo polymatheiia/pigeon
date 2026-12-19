@@ -72,7 +72,7 @@ class BackupScreenLookTest {
                 ScreenRules.check(activity.window.decorView)
                 assertEquals(palette().accent, ScreenRules.fillOf(activity.findViewById<Button>(R.id.backup_now)))
                 // Stop is a text button: it is a way out, not the main thing to do
-                assertEquals(Ui.Kind.TEXT, Ui.kindOf(activity.findViewById(R.id.backup_stop)))
+                assertEquals(Look.Kind.TEXT, activity.look.kindOf(activity.findViewById(R.id.backup_stop)))
             }
         }
     }

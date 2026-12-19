@@ -94,7 +94,7 @@ class SettingsActivity : ThemedActivity() {
 
         section(column, "Notifications")
         text(column, "Off: while the phone is locked, a notification says only that a message came. On: it shows the sender and the text.", R.style.TextAppearance_App_Secondary)
-        Switch(this).also {
+        look.paint(Switch(this), Look.Kind.FILLED).also {
             it.id = R.id.settings_lock_text
             it.text = "Show message text on the lock screen"
             it.setTextAppearance(R.style.TextAppearance_App_Body)
@@ -144,7 +144,7 @@ class SettingsActivity : ThemedActivity() {
     }
 
     private fun button(parent: ViewGroup, label: String, id: Int = 0, description: String? = null, onClick: () -> Unit) =
-        Button(this).also {
+        look.button().also {
             it.text = label
             if (id != 0) it.id = id
             description?.let { d -> it.contentDescription = d }
@@ -173,7 +173,7 @@ class SettingsActivity : ThemedActivity() {
         RadioGroup(this).also { group ->
             labels.forEachIndexed { index, label ->
                 group.addView(
-                    RadioButton(this).also {
+                    look.paint(RadioButton(this), Look.Kind.FILLED).also {
                         it.id = View.generateViewId()
                         it.text = label
                         it.setTextAppearance(R.style.TextAppearance_App_Body)
@@ -238,7 +238,7 @@ class SettingsActivity : ThemedActivity() {
                 showAccentNote(if (check.adjusted) "Saved. It is lightened or darkened a little in one theme to stay readable." else "Saved.")
                 showAccent(colour)
                 // The buttons on this screen take the new accent at once.
-                Ui.restyle(window.decorView, look.palette)
+                look.refresh()
                 refreshNetworks()
                 showBackground()
             }
@@ -262,7 +262,7 @@ class SettingsActivity : ThemedActivity() {
 
     private fun buildNetworks(column: LinearLayout) {
         text(column, "Off: every network uses the accent and is told apart by its letter and name. On: each network can have its own colour.", R.style.TextAppearance_App_Secondary)
-        Switch(this).also {
+        look.paint(Switch(this), Look.Kind.FILLED).also {
             it.id = R.id.settings_network_colours
             it.text = "Use a colour for each network"
             it.setTextAppearance(R.style.TextAppearance_App_Body)
