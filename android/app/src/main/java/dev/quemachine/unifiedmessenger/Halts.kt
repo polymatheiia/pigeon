@@ -31,6 +31,8 @@ object Halts {
         val raw = (error.message ?: error.toString()).trim()
         // A short notice, not a failure: the engine only asks for a pause, and the text stays in the box.
         if (EngineFault.of(error) == EngineFault.SEND_RATE) return "Sending too fast. Wait a moment, then send again."
+        // The engine's pacing of searches and number lookups: its sentence names the time, so it is shown as it is.
+        PACING.find(raw)?.let { return it.value }
         val known = when {
             "stopped after an account warning" in raw -> "This network stopped after an account warning. Check the account, then log in again."
             "stopped, tap Reconnect" in raw -> "The connection stopped. Tap Reconnect."
@@ -44,6 +46,8 @@ object Halts {
         if (looksHuman(raw)) return raw
         return withDetails("Something went wrong. Try again, or open Log for details.", raw)
     }
+
+    private val PACING = Regex("too many (searches|number lookups)[^\\n]*")
 
     private fun looksHuman(raw: String): Boolean =
         raw.isNotBlank() && raw.length <= 160 && !raw.contains('\n') &&

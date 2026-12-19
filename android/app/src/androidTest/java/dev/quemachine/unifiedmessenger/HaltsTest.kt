@@ -50,4 +50,16 @@ class HaltsTest {
         assertEquals(EngineFault.SEND_RATE, EngineFault.of(IllegalStateException("x ${Mobile.ErrCodeSendRate}")))
         assertEquals(null, EngineFault.of(IllegalStateException("sending too fast")))
     }
+
+    @Test
+    fun theEnginesSearchAndLookupLimitsAreShownAsTheyAreWithTheirTime() {
+        assertEquals(
+            "too many searches: try again later after 14:30",
+            Halts.error(RuntimeException("core: search: too many searches: try again later after 14:30")).toString(),
+        )
+        assertEquals(
+            "too many number lookups: try again later after 09:05",
+            Halts.error(IllegalStateException("too many number lookups: try again later after 09:05")).toString(),
+        )
+    }
 }
