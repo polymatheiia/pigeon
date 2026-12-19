@@ -81,8 +81,8 @@ class FolderEditorActivity : Screen<EditorData>() {
         )
     }
 
-    override fun load(api: EngineApi, halted: String): EditorData =
-        EditorData(parseFolders(api.folders()), Engine.inbox(api).sources.map { it.network to it.label })
+    override fun load(inbox: Inbox, halted: String): EditorData =
+        EditorData(inbox.folders(), inbox.sources.map { it.network to it.label })
 
     private var networks = emptyList<Pair<String, String>>()
 

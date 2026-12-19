@@ -316,10 +316,10 @@ class NewChatActivity : Screen<NewChatState>() {
         super.onDestroy()
     }
 
-    override fun load(api: EngineApi, halted: String): NewChatState {
-        val sources = Engine.inbox(api).sources
+    override fun load(inbox: Inbox, halted: String): NewChatState {
+        val sources = inbox.sources
         return NewChatState(
-            Engine.inbox(api).source(network).groupNotice,
+            inbox.source(network).groupNotice,
             if (sources.size > 1) sources.map { it.network to it.label } else emptyList(),
         )
     }

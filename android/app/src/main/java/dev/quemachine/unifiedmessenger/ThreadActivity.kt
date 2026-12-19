@@ -215,14 +215,13 @@ class ThreadActivity : Screen<ThreadState>() {
         return Engine.inbox(api).source(to.network)
     }
 
-    private fun loadPerson(api: EngineApi): ThreadState {
-        val inbox = Engine.inbox(api)
-        val row = inbox.rows(api).first.firstOrNull { it.personID == person }
+    private fun loadPerson(inbox: Inbox): ThreadState {
+        val row = inbox.rows().first.firstOrNull { it.personID == person }
             ?: return ThreadState(null, "", emptyList())
         val chats = row.members.map { it.key }
         // A chat whose snooze ended sits at the top until it is opened: now it is.
         inbox.organise().let { state -> chats.filter { state.snoozed[it]?.second == true }.forEach { runCatching { inbox.unsnooze(it) } } }
-        val targets = inbox.replyTargets(api, person)
+        val targets = inbox.replyTargets(person)
         thread.chats = chats
         val newest = thread.newest(inbox).messages
         val labels = inbox.sources.associate { it.network to it.label }
@@ -247,10 +246,9 @@ class ThreadActivity : Screen<ThreadState>() {
     /** Whether the network of this chat takes scheduled messages, as of the last load. */
     @Volatile private var scheduling = false
 
-    override fun load(api: EngineApi, halted: String): ThreadState {
-        if (person != 0L) return loadPerson(api)
-        val source = source(api)
-        val inbox = Engine.inbox(api)
+    override fun load(inbox: Inbox, halted: String): ThreadState {
+        if (person != 0L) return loadPerson(inbox)
+        val source = inbox.source(key.network)
         scheduling = source.schedules != null
         // A chat whose snooze ended sits at the top until it is opened: now it is.
         if (inbox.organise().snoozed[key]?.second == true) runCatching { inbox.unsnooze(key) }

@@ -63,8 +63,7 @@ class ScheduledActivity : Screen<List<ScheduledRow>>() {
         }
     }
 
-    override fun load(api: EngineApi, halted: String): List<ScheduledRow> {
-        val inbox = Engine.inbox(api)
+    override fun load(inbox: Inbox, halted: String): List<ScheduledRow> {
         val rows = mutableListOf<ScheduledRow>()
         for (source in inbox.sources) {
             val messages = runCatching { source.schedules?.scheduled().orEmpty() }.getOrDefault(emptyList())

@@ -45,10 +45,7 @@ class WhatsAppLoginActivity : Screen<Boolean>() {
     }
 
     /** Whether the account is linked, so that a screen that was left for a link that finished closes. */
-    override fun load(api: EngineApi, halted: String): Boolean = account(api).loggedIn()
-
-    /** The account's own engine; the one the screen is given is Messenger's. */
-    private fun account(api: EngineApi): EngineNetwork = Engine.engineOf(Engine.inbox(api), slot)
+    override fun load(inbox: Inbox, halted: String): Boolean = Engine.engineOf(inbox, slot).loggedIn()
 
     override fun show(data: Boolean) {
         if (data) {
@@ -101,7 +98,7 @@ class WhatsAppLoginActivity : Screen<Boolean>() {
         showError(null)
         showProgress("Working…")
         Engine.call(this, { api ->
-            val account = account(api)
+            val account = Engine.engineOf(Engine.inbox(api), slot)
             val first = parseStep(account.startLogin(FLOW))
             check(first.type == "user_input") { "unsupported login step ${first.type}" }
             parseStep(account.submitInput(JSONObject().put("phone_number", number).toString()))

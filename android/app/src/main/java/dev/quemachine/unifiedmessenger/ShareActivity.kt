@@ -334,8 +334,7 @@ class ShareActivity : Screen<ShareState>() {
         }
     }
 
-    override fun load(api: EngineApi, halted: String): ShareState {
-        val inbox = Engine.inbox(api)
+    override fun load(inbox: Inbox, halted: String): ShareState {
         val (all, failures) = inbox.chats()
         return ShareState(
             all.filter { !it.request },

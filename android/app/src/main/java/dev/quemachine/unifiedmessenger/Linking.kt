@@ -44,9 +44,8 @@ class SuggestionsActivity : Screen<Pair<List<Suggestion>, Map<String, String>>>(
         Pictures.listen(this) { adapter.notifyDataSetChanged() }
     }
 
-    override fun load(api: EngineApi, halted: String): Pair<List<Suggestion>, Map<String, String>> {
-        val inbox = Engine.inbox(api)
-        return inbox.suggestions(api) to inbox.sources.associate { it.network to it.label }
+    override fun load(inbox: Inbox, halted: String): Pair<List<Suggestion>, Map<String, String>> {
+        return inbox.suggestions() to inbox.sources.associate { it.network to it.label }
     }
 
     override fun show(data: Pair<List<Suggestion>, Map<String, String>>) {
@@ -142,9 +141,8 @@ class LinkActivity : Screen<Pair<List<PersonRow>, Map<String, String>>>() {
     }
 
     /** One-to-one chats of people, other than the chat's own person. */
-    override fun load(api: EngineApi, halted: String): Pair<List<PersonRow>, Map<String, String>> {
-        val inbox = Engine.inbox(api)
-        val rows = inbox.rows(api).first
+    override fun load(inbox: Inbox, halted: String): Pair<List<PersonRow>, Map<String, String>> {
+        val rows = inbox.rows().first
         val own = rows.firstOrNull { row -> row.members.any { it.key == from } }
         fromChat = own?.members?.firstOrNull { it.key == from }
         val others = rows.filter { it !== own && it.personID != 0L && !it.request && it.members.none { m -> m.isGroup } }

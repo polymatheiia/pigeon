@@ -197,12 +197,12 @@ class ChatListActivity : Screen<ChatListState>() {
         model.save(state)
     }
 
-    override fun load(api: EngineApi, halted: String): ChatListState {
-        val loggedIn = api.loggedIn()
+    override fun load(inbox: Inbox, halted: String): ChatListState {
+        val own = Engine.engineOf(inbox, network)
+        val loggedIn = own.loggedIn()
         // While a login step runs this is refused; the next refresh will ask again.
-        val noHistory = halted == "" && loggedIn && !runCatching { api.historySetUp() }.getOrDefault(true)
-        val inbox = Engine.inbox(api)
-        val (rows, failures) = inbox.rows(api)
+        val noHistory = halted == "" && loggedIn && !runCatching { own.historySetUp() }.getOrDefault(true)
+        val (rows, failures) = inbox.rows()
         val labels = inbox.sources.associate { it.network to it.label }
         val accounts = inbox.whatsAppSources().map { source ->
             WhatsAppView(source.network, source.label, runCatching { source.engine!!.loggedIn() }.getOrDefault(true))
@@ -230,10 +230,10 @@ class ChatListActivity : Screen<ChatListState>() {
                 else -> null
             }
         }
-        val folders = runCatching { parseFolders(api.folders()) }.getOrDefault(emptyList())
+        val folders = runCatching { inbox.folders() }.getOrDefault(emptyList())
         // A folder that was deleted meanwhile is the same as All.
         val chosen = model.folderId.takeIf { id -> folders.any { it.id == id } } ?: 0L
-        val inFolder = if (chosen == 0L) null else runCatching { inbox.folderRows(api, chosen) }.getOrNull()
+        val inFolder = if (chosen == 0L) null else runCatching { inbox.folderRows(chosen) }.getOrNull()
         return ChatListState(
             rows, labels, failures, inbox.source(network).state(), loggedIn, noHistory, accounts, free, others,
             telegramLogin = telegram, telegramReady = ready,

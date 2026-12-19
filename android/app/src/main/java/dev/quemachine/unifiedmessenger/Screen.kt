@@ -21,8 +21,8 @@ abstract class Screen<T> : ThemedActivity() {
     /** The network whose stop this screen shows and obeys. */
     protected open val network: String get() = "messenger"
 
-    /** Runs in the background. */
-    protected abstract fun load(api: EngineApi, halted: String): T
+    /** Runs in the background. A screen is given the inbox, not the engine behind it. */
+    protected abstract fun load(inbox: Inbox, halted: String): T
 
     protected abstract fun show(data: T)
 
@@ -79,9 +79,10 @@ abstract class Screen<T> : ThemedActivity() {
     }
 
     private fun startLoad() = Engine.read(this, { api ->
-        val source = Engine.inbox(api).source(network)
+        val inbox = Engine.inbox(api)
+        val source = inbox.source(network)
         val code = source.state().stopped
-        Triple(code, source.label, load(api, code))
+        Triple(code, source.label, load(inbox, code))
     }) { result ->
         refreshing = false
         if (isDestroyed) return@read
