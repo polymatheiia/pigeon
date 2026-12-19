@@ -363,4 +363,32 @@ class ScheduledTest {
         assertTrue(armed.isEmpty())
         assertEquals(1, disarmed)
     }
+
+    /** Sends [intent] as an ordered broadcast and waits for the receiver to finish; false when it is still held. */
+    private fun finishedWithin(intent: Intent, ms: Long): Boolean {
+        val done = java.util.concurrent.CountDownLatch(1)
+        context.sendOrderedBroadcast(
+            intent.setPackage(context.packageName), null,
+            object : android.content.BroadcastReceiver() { override fun onReceive(c: android.content.Context, i: Intent) = done.countDown() },
+            null, 0, null, null,
+        )
+        return done.await(ms, java.util.concurrent.TimeUnit.MILLISECONDS)
+    }
+
+    @Test
+    fun aReceiverWaitingForTheNetworkIsLetGoBeforeTheSystemKillsIt() {
+        row("a", "c1", "send from notice", System.currentTimeMillis() - 7_200_000, state = "late")
+        useFake(fake)
+        runDue()
+        ReceiverWork.giveUpMs = 600
+        fake.hang = java.util.concurrent.CountDownLatch(1)
+        try {
+            val action = Intent(context, ScheduledActionReceiver::class.java).setData(Uri.parse("um://scheduled/messenger/a/send"))
+            assertTrue("Send now is let go", finishedWithin(action, 5000))
+            assertTrue("the timer is let go", finishedWithin(Intent(context, DueAlarmReceiver::class.java), 5000))
+        } finally {
+            ReceiverWork.giveUpMs = ReceiverWork.GIVE_UP_MS
+            fake.hang?.countDown()
+        }
+    }
 }
