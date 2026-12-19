@@ -35,8 +35,8 @@
         android:id="@+id/via"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingLeft="@dimen/space_m"
-        android:paddingRight="@dimen/space_m"
+        android:paddingStart="@dimen/space_m"
+        android:paddingEnd="@dimen/space_m"
         android:visibility="gone" />
 
     <!-- Older messages without a touch pull: a button a screen reader and a keyboard can reach. -->

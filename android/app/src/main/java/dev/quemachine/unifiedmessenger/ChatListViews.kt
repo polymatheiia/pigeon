@@ -34,7 +34,7 @@ internal class FlowRow @JvmOverloads constructor(context: Context, attrs: Attrib
     private val gap = resources.getDimensionPixelSize(R.dimen.space_xs)
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
-        val limit = MeasureSpec.getSize(widthSpec) - paddingLeft - paddingRight
+        val limit = MeasureSpec.getSize(widthSpec) - paddingStart - paddingEnd
         var x = 0
         var y = 0
         var line = 0
@@ -53,13 +53,13 @@ internal class FlowRow @JvmOverloads constructor(context: Context, attrs: Attrib
             widest = maxOf(widest, x - gap)
         }
         setMeasuredDimension(
-            resolveSize(widest + paddingLeft + paddingRight, widthSpec),
+            resolveSize(widest + paddingStart + paddingEnd, widthSpec),
             resolveSize(y + line + paddingTop + paddingBottom, heightSpec),
         )
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        val limit = r - l - paddingLeft - paddingRight
+        val limit = r - l - paddingStart - paddingEnd
         var x = 0
         var y = 0
         var line = 0
@@ -71,7 +71,7 @@ internal class FlowRow @JvmOverloads constructor(context: Context, attrs: Attrib
                 x = 0
                 line = 0
             }
-            val left = if (layoutDirection == LAYOUT_DIRECTION_RTL) r - l - paddingRight - x - child.measuredWidth else paddingLeft + x
+            val left = if (layoutDirection == LAYOUT_DIRECTION_RTL) r - l - paddingStart - x - child.measuredWidth else paddingStart + x
             child.layout(left, paddingTop + y, left + child.measuredWidth, paddingTop + y + child.measuredHeight)
             x += child.measuredWidth + gap
             line = maxOf(line, child.measuredHeight)
