@@ -64,10 +64,10 @@ object Engine {
     }
 
     /** The display_and_wait step each WhatsApp account's login is at, so that a screen left can be opened again. */
-    val pendingWhatsApp = java.util.concurrent.ConcurrentHashMap<String, Step>()
+    private val pendingWhatsApp = java.util.concurrent.ConcurrentHashMap<String, Step>()
 
     /** The accounts whose engine is waiting for the code to be entered. Only one such wait runs at a time. */
-    val waitingWhatsApp: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    private val waitingWhatsApp: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     /** The chat whose thread is being looked at. */
     var onScreen: ChatKey? = null
@@ -202,6 +202,12 @@ object Engine {
         }
     }
 
+    /** The code of a WhatsApp link that was asked for and not yet entered, kept for a screen that comes back. */
+    fun pendingStep(slot: String): Step? = pendingWhatsApp[slot]
+    fun keepPendingStep(slot: String, step: Step) { pendingWhatsApp[slot] = step }
+    fun dropPendingStep(slot: String) { pendingWhatsApp.remove(slot) }
+    fun waitingForCode(slot: String): Boolean = slot in waitingWhatsApp
+
     @Synchronized
     fun inbox(api: EngineApi) = Inbox(listOf(EngineSource.messenger(api)) + others, api, snapshot)
 
@@ -263,10 +269,7 @@ class EngineService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val channel = NotificationChannel("engine", "Connection", NotificationManager.IMPORTANCE_LOW)
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
-        val notification = Notification.Builder(this, channel.id)
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
-            .setContentTitle("Unified messenger is running")
-            .build()
+        val notification = notification(this, channel.id)
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
@@ -277,5 +280,19 @@ class EngineService : Service() {
         DueWork.startTicker(this)
         // Started again after a kill. The engine's connect limit holds back a loop.
         return START_STICKY
+    }
+
+    companion object {
+        /** The standing notification: a tap on it opens the app. */
+        internal fun notification(context: Context, channelId: String): Notification = Notification.Builder(context, channelId)
+            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setContentTitle("Unified messenger is running")
+            .setContentIntent(
+                android.app.PendingIntent.getActivity(
+                    context, 0, Intent(context, ChatListActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                    android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+                ),
+            )
+            .build()
     }
 }

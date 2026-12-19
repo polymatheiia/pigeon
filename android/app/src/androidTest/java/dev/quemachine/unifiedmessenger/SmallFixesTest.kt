@@ -1,0 +1,58 @@
+package dev.quemachine.unifiedmessenger
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import java.io.File
+
+/** Small fixes of the final review (items 38, 40, 42, 43), each with its test. */
+class SmallFixesTest {
+    @Test
+    fun theStandingNotificationOpensTheApp() {
+        val notification = EngineService.notification(context, "engine")
+        assertTrue(notification.contentIntent.isActivity)
+        assertTrue(notification.contentIntent.isImmutable)
+    }
+
+    @Test
+    fun anUnknownNetworkIsNamedInTheError() {
+        val inbox = Inbox(emptyList())
+        try {
+            inbox.source("whatsapp7")
+            fail("a network that is not there")
+        } catch (e: NoSuchElementException) {
+            assertTrue(e.message, e.message!!.contains("whatsapp7"))
+        }
+    }
+
+    @Test
+    fun theTailOfALogStartsAtACharacterNotInTheMiddleOfOne() {
+        val file = File.createTempFile("log", null, context.cacheDir)
+        try {
+            // Each letter is two bytes: a cut at an odd offset lands inside one.
+            file.writeText("\u00e9".repeat(50) + "end", Charsets.UTF_8)
+            for (max in 40L..45L) {
+                val text = LogTail.read(file, max)
+                assertTrue("[$text] has a broken character", !text.contains('\uFFFD'))
+                assertTrue(text.endsWith("end"))
+            }
+            assertEquals(file.readText(), LogTail.read(file, 10_000))
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun aWhatsAppLabelAsksForTheNumberUntilItHasOneAndThenKeepsIt() {
+        val api = FakeEngineApi()
+        val source = whatsAppSource("whatsapp1", api)
+        assertEquals("WhatsApp 1", source.label)
+        assertEquals("WhatsApp 1", source.label)
+        assertEquals(2, api.accountNameCalls)
+        api.accountName = "+48123456789"
+        assertEquals("WhatsApp 1 +48123456789", source.label)
+        repeat(5) { source.label }
+        assertEquals(3, api.accountNameCalls)
+    }
+}

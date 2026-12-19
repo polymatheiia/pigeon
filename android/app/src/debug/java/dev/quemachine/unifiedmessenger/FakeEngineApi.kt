@@ -16,6 +16,9 @@ class FakeEngineApi : EngineApi {
     /** The phone number the account is linked as, "+digits", or "". */
     var accountName = ""
 
+    /** How often the engine was asked for it. */
+    var accountNameCalls = 0
+
     var haltedCode = ""
     var isLoggedIn = true
     var hasHistory = true
@@ -373,7 +376,7 @@ class FakeEngineApi : EngineApi {
         return nextStep()
     }
 
-    override fun accountName() = accountName
+    override fun accountName(): String { accountNameCalls++; return accountName }
 
     override fun loggedIn() = isLoggedIn
     override fun historySetUp(): Boolean {

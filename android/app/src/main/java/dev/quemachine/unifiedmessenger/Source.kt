@@ -183,7 +183,8 @@ fun Source.scheduler(): Schedulable = schedules ?: throw UnsupportedOperationExc
  * network: Messenger's. Without it nothing is pinned or snoozed.
  */
 class Inbox(val sources: List<Source>, internal val registry: EngineRegistry? = null, private val snapshot: Snapshot = Snapshot.NONE) {
-    fun source(network: String): Source = sources.first { it.network == network }
+    fun source(network: String): Source =
+        sources.firstOrNull { it.network == network } ?: throw NoSuchElementException("No account for the network \"$network\".")
 
     /** A network's chats, from the snapshot. Throws what the network throws. */
     fun chatsOf(network: String): List<Chat> = read(source(network), null)

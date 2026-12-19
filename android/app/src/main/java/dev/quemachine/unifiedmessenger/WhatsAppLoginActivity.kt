@@ -34,11 +34,11 @@ class WhatsAppLoginActivity : Screen<Boolean>() {
         super.onCreate(state)
         content(R.layout.whatsapp_login)
         container = findViewById(R.id.login_container)
-        val pending = Engine.pendingWhatsApp[slot]
+        val pending = Engine.pendingStep(slot)
         if (pending != null) {
             showCode(pending)
             // A wait that is running goes on: a second one would be refused, and ending it ends the login.
-            if (slot !in Engine.waitingWhatsApp) waitForCode()
+            if (!Engine.waitingForCode(slot)) waitForCode()
         } else {
             showNumber(null)
         }
@@ -52,9 +52,9 @@ class WhatsAppLoginActivity : Screen<Boolean>() {
 
     override fun show(data: Boolean) {
         if (data) {
-            Engine.pendingWhatsApp.remove(slot)
+            Engine.dropPendingStep(slot)
             finish()
-        } else if (showingCode && Engine.pendingWhatsApp[slot] == null && slot !in Engine.waitingWhatsApp) {
+        } else if (showingCode && Engine.pendingStep(slot) == null && !Engine.waitingForCode(slot)) {
             // The wait ended while this screen was not the one that started it: its code is spent.
             showNumber(null)
         }
@@ -107,7 +107,7 @@ class WhatsAppLoginActivity : Screen<Boolean>() {
             parseStep(account.submitInput(JSONObject().put("phone_number", number).toString()))
         }) { result ->
             // Kept even if the screen is gone by now.
-            result.onSuccess { step -> if (step.type == "display_and_wait") Engine.pendingWhatsApp[slot] = step }
+            result.onSuccess { step -> if (step.type == "display_and_wait") Engine.keepPendingStep(slot, step) }
             if (isDestroyed) return@call
             showProgress(null)
             result.fold({ step ->
