@@ -463,3 +463,18 @@ func TestScheduledUnderAFullSendValveStaysScheduledAndGoesLater(t *testing.T) {
 	require.NoError(t, e.RunDue(ctx))
 	require.True(t, slices.Contains(net.Sent(), "due"))
 }
+
+// A scheduled message is sent without the owner looking at the chat: the network must not read that as "seen".
+func TestScheduledSendIntoAnUnreadChatSendsNoReadReceipt(t *testing.T) {
+	e, net, _, c, _ := loggedInClock(t)
+	chatID := scheduledChat(t, e, net, "c1")
+	time.Sleep(20 * time.Millisecond)
+	schedule(t, e, chatID, "later", c.MS()+1000)
+	c.Advance(2 * time.Second)
+	require.NoError(t, e.RunDue(ctx))
+	require.Equal(t, []string{"later"}, net.Sent())
+	require.Empty(t, net.ImplicitReceipts(), "the incoming message was not seen")
+	require.Empty(t, net.ReadReceipts())
+	chat := onlyChat(t, e)
+	require.True(t, chat.Unread)
+}
