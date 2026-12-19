@@ -15,7 +15,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:accessibilityHeading="true"
-        android:text="Log in to Telegram"
+        android:text="@string/tg_title"
         android:textAppearance="@style/TextAppearance.App.Title" />
 
     <TextView
@@ -23,7 +23,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:paddingTop="@dimen/space_s"
-        android:text="Unofficial client. Uses the Telegram API."
+        android:text="@string/tg_notice"
         android:textAppearance="@style/TextAppearance.App.Secondary" />
 
     <TextView
@@ -40,7 +40,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:labelFor="@id/tg_phone"
-        android:text="Phone number"
+        android:text="@string/tg_phone_label"
         android:textAppearance="@style/TextAppearance.App.Caption"
         android:visibility="gone" />
 
@@ -48,7 +48,7 @@
         android:id="@+id/tg_phone"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:hint="Phone number with country code"
+        android:hint="@string/hint_tg_phone"
         android:importantForAutofill="no"
         android:inputType="phone"
         android:visibility="gone" />
@@ -58,7 +58,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:labelFor="@id/tg_code"
-        android:text="Code"
+        android:text="@string/tg_code_label"
         android:textAppearance="@style/TextAppearance.App.Caption"
         android:visibility="gone" />
 
@@ -66,7 +66,7 @@
         android:id="@+id/tg_code"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:hint="Code"
+        android:hint="@string/hint_tg_code"
         android:importantForAutofill="no"
         android:inputType="numberPassword"
         android:saveEnabled="false"
@@ -77,7 +77,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:labelFor="@id/tg_password"
-        android:text="Password"
+        android:text="@string/tg_password_label"
         android:textAppearance="@style/TextAppearance.App.Caption"
         android:visibility="gone" />
 
@@ -85,7 +85,7 @@
         android:id="@+id/tg_password"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:hint="Password"
+        android:hint="@string/hint_tg_password"
         android:importantForAutofill="no"
         android:inputType="textPassword"
         android:saveEnabled="false"
@@ -111,7 +111,7 @@
         style="?android:attr/buttonBarButtonStyle"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Log out of Telegram"
+        android:text="@string/tg_logout"
         android:visibility="gone" />
 </LinearLayout>
 </ScrollView>

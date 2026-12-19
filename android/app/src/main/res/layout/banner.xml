@@ -23,7 +23,7 @@
         style="@style/App.Button.Tonal"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Reconnect"
+        android:text="@string/reconnect"
         android:visibility="gone" />
 
     <TextView

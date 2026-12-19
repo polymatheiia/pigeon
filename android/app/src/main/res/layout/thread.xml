@@ -29,7 +29,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginEnd="@dimen/space_m"
-            android:text="More"
+            android:text="@string/more"
             android:visibility="gone" />
     </LinearLayout>
 
@@ -48,7 +48,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center_horizontal"
-        android:text="Load older messages"
+        android:text="@string/load_older"
         android:visibility="gone" />
 
     <TextView
@@ -104,7 +104,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Accept" />
+            android:text="@string/accept" />
 
         <Button
             android:id="@+id/delete_request"
@@ -112,7 +112,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Delete" />
+            android:text="@string/delete_request" />
     </LinearLayout>
 
     <!-- What the next message replies to, or the message being edited. -->
@@ -146,7 +146,7 @@
             style="?android:attr/buttonBarButtonStyle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Cancel" />
+            android:text="@string/action_cancel" />
     </LinearLayout>
 
     <!-- The chip that says which network a reply goes to sits above the box, so a large font cannot squeeze the box away. -->
@@ -178,14 +178,14 @@
                 style="@style/App.Button.CompactTonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Attach" />
+                android:text="@string/attach" />
 
             <EditText
                 android:id="@+id/text"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:hint="Message"
+                android:hint="@string/hint_text"
                 android:minWidth="120dp"
                 android:inputType="textMultiLine|textCapSentences"
                 android:maxLines="4" />
@@ -195,14 +195,14 @@
                 style="@style/App.Button.CompactTonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Voice" />
+                android:text="@string/mic" />
 
             <Button
                 android:id="@+id/send"
                 style="@style/App.Button.Compact"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Send" />
+                android:text="@string/send" />
         </LinearLayout>
     </LinearLayout>
 
@@ -226,13 +226,13 @@
             style="@style/App.Button.CompactTonal"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Discard" />
+            android:text="@string/record_cancel" />
 
         <Button
             android:id="@+id/record_stop"
             style="@style/App.Button.Compact"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Send recording" />
+            android:text="@string/record_stop" />
     </LinearLayout>
 </LinearLayout>
