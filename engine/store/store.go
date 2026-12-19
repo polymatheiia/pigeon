@@ -207,6 +207,16 @@ func (s *Store) SetUnread(ctx context.Context, chatID string, unread bool) (chan
 	return s.changedOne(ctx, "UPDATE um_chat SET unread = $2 WHERE id = $1 AND unread <> $2", chatID, unread)
 }
 
+// NewestIncomingID is the ID of the newest message the owner did not write, or ""
+// when the chat has none.
+func (s *Store) NewestIncomingID(ctx context.Context, chatID string) (id string, err error) {
+	err = s.db.QueryRow(ctx, "SELECT id FROM um_message WHERE chat_id = $1 AND NOT from_me ORDER BY timestamp_ms DESC, id DESC LIMIT 1", chatID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}
+
 // MarkReadUpTo clears unread only if no incoming message is newer than
 // messageID. An unknown messageID changes nothing.
 func (s *Store) MarkReadUpTo(ctx context.Context, chatID, messageID string) (changed bool, err error) {
