@@ -51,7 +51,8 @@ class NewChatTest {
         return ActivityScenario.launch(NewChatActivity::class.java)
     }
 
-    private fun settles() = SystemClock.sleep(700)
+    /** Nothing more is on its way: the engine queues are drained (a barrier, not a sleep). */
+    private fun settles() = engineIdle()
 
     private fun search(text: String) {
         onView(withId(R.id.query)).perform(replaceText(text), closeSoftKeyboard())
