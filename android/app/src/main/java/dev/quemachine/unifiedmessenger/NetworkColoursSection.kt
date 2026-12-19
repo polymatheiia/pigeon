@@ -14,9 +14,9 @@ internal class NetworkColoursSection(
     private val rows = linkedMapOf<String, Row>()
 
     override fun build(column: LinearLayout) {
-        kit.heading(column, "Network colours")
-        kit.text(column, "Off: every network uses the accent and is told apart by its letter and name. On: each network can have its own colour.", R.style.TextAppearance_App_Secondary)
-        kit.switch(column, R.id.settings_network_colours, "Use a colour for each network", settings.networkColours) { on ->
+        kit.heading(column, kit.string(R.string.settings_network_colours))
+        kit.text(column, kit.string(R.string.settings_off_every_network_uses_the), R.style.TextAppearance_App_Secondary)
+        kit.switch(column, R.id.settings_network_colours, kit.string(R.string.settings_use_a_colour_for_each), settings.networkColours) { on ->
             settings.networkColours = on
             refresh()
         }
@@ -24,17 +24,17 @@ internal class NetworkColoursSection(
             val label = networkLabel(network)
             val mark = kit.text(column, "${LookChoices.MARKS[network]}  $label", R.style.TextAppearance_App_Heading)
             val hex = kit.field(
-                column, networkId(network, "hex"), "$label colour as hex, like #1D668B",
+                column, networkId(network, "hex"), kit.string(R.string.settings_colour_as_hex_like_1d668b, label),
                 settings.networkColour(network)?.let(::colourText) ?: "",
             )
             val buttons = LinearLayout(kit.screen).apply { orientation = LinearLayout.HORIZONTAL }
             // The note is made after the buttons; the buttons say what it says through the row.
             lateinit var row: Row
-            val set = kit.button(buttons, "Set", networkId(network, "set"), description = "Set the $label colour") { set(network, row) }
-            val reset = kit.button(buttons, "Reset", networkId(network, "reset"), description = "Use the generated $label colour") {
+            val set = kit.button(buttons, kit.string(R.string.settings_set), networkId(network, "set"), description = kit.string(R.string.settings_set_the_colour, label)) { set(network, row) }
+            val reset = kit.button(buttons, kit.string(R.string.settings_reset), networkId(network, "reset"), description = kit.string(R.string.settings_use_the_generated_colour, label)) {
                 settings.setNetworkColour(network, null)
                 row.hex.setText("")
-                row.note.text = "Using the generated colour."
+                row.note.text = kit.string(R.string.settings_using_the_generated_colour)
                 refresh()
             }
             column.addView(buttons)
@@ -47,14 +47,14 @@ internal class NetworkColoursSection(
     private fun set(network: String, row: Row) {
         val colour = parseColour(row.hex.text.toString())
         if (colour == null) {
-            row.note.text = "Type six hex digits, like #1D668B."
+            row.note.text = kit.string(R.string.settings_type_six_hex_digits_like2)
             return
         }
         when (val check = LookChoices.checkNetwork(network, colour, settings.accent)) {
-            is NetworkCheck.Refused -> row.note.text = "Not used. ${check.reason}"
+            is NetworkCheck.Refused -> row.note.text = kit.string(R.string.settings_not_used, check.reason)
             is NetworkCheck.Ok -> {
                 settings.setNetworkColour(network, colour)
-                row.note.text = if (check.adjusted) "Saved. It is lightened or darkened a little in one theme to stay readable." else "Saved."
+                row.note.text = if (check.adjusted) kit.string(R.string.settings_saved_it_is_lightened_or) else kit.string(R.string.settings_saved)
                 refresh()
             }
         }

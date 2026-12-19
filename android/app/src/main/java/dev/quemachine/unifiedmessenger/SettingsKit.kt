@@ -20,6 +20,8 @@ internal class SettingsKit(val screen: ThemedActivity) {
     val palette get() = look.palette
     val dark get() = look.dark
 
+    fun string(@androidx.annotation.StringRes id: Int, vararg args: Any): String = screen.getString(id, *args)
+
     fun px(dimen: Int) = screen.resources.getDimensionPixelSize(dimen)
     fun dp(value: Int) = Math.round(value * screen.resources.displayMetrics.density)
 
