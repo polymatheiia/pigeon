@@ -52,13 +52,8 @@ class SettingsScreenTest {
         settings.clear()
         BackgroundPicture.remove(context)
         AppIcons.apply(context, AppIcon.BLUE)
-        shell("settings put secure high_text_contrast_enabled 0")
+        putSetting("secure", "high_text_contrast_enabled", "0")
         Engine.reset()
-    }
-
-    private fun shell(command: String) {
-        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command).close()
-        android.os.SystemClock.sleep(300)
     }
 
     private fun open() = ActivityScenario.launch(SettingsActivity::class.java)
@@ -272,7 +267,7 @@ class SettingsScreenTest {
         picture.outputStream().use { android.graphics.Bitmap.createBitmap(300, 200, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
         assertTrue(BackgroundPicture.save(context, Uri.fromFile(picture)))
         settings.backgroundKind = BackgroundKind.PICTURE
-        shell("settings put secure high_text_contrast_enabled 1")
+        putSetting("secure", "high_text_contrast_enabled", "1")
         assertTrue(Backgrounds.solid(context))
         open().use {
             onView(withId(R.id.settings_bg_note)).perform(reveal()).check(matches(withText(containsString("high contrast text is on"))))

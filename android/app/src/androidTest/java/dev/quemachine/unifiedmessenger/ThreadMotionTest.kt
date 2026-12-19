@@ -24,11 +24,8 @@ class ThreadMotionTest {
     private val resolver get() = context.contentResolver
     private var scaleBefore = 1f
 
-    private fun shell(cmd: String) = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(cmd).close()
-
     private fun scale(value: String) {
-        shell("settings put global animator_duration_scale $value")
-        eventually { assertEquals(value.toFloat(), android.provider.Settings.Global.getFloat(resolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f), 0f) }
+        putSetting("global", "animator_duration_scale", value)
     }
 
     @Before fun start() {
@@ -37,7 +34,7 @@ class ThreadMotionTest {
     }
 
     @After fun stop() {
-        shell("settings put global animator_duration_scale $scaleBefore")
+        putSetting("global", "animator_duration_scale", scaleBefore.toString())
         Engine.reset()
     }
 

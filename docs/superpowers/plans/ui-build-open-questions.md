@@ -124,3 +124,37 @@ Branch `ui-build`, commits `cb7efbf`, `a0ff4e1`, `19d0607`, `0791655`, `ed6d517`
 - 200 percent system font: composer and picker are exercised; the bubble rows at 200 percent were not.
 - Instagram "Open in Instagram", the media buttons and the retry button inside a bubble keep the platform button styles on the bubble colour; their contrast on the in and out bubbles was not measured.
 - The old `quote_background.xml` drawable is deleted; nothing else used it.
+
+# UI build, stage 5 (secondary screens) and flake triage: open questions
+
+Branch `ui-build`, commits from `642787c` to the flake commit (see `git log 12b2b28..`). Not pushed.
+
+## What exists
+- `Ui` (new): dp/sp conversions, the owner's resolved palette per context, `filled` / `text` / `choice` buttons, `restyle` (every `ThemedActivity` restyles its buttons when content is set, so every button in every layout is on the chosen accent; `android:tag="text"` marks text buttons, `"keep"` marks buttons a screen paints itself), `label`/`code`/`form` for Kotlin-built screens, and `showThemed()` for platform `AlertDialog`s (window in the container colour, text and buttons from the palette, 48 dp list rows, accent check marks).
+- Screens, one commit each, test first: new chat (mode told by fill, bold and state, not by fading), suggestions and the link picker, scheduled (now with the banners, so a halt shows there), backup, logins (WhatsApp, Instagram/Messenger, step form; Telegram layout), halt/connection/error banners (announced as polite live regions), search results (chat list row look: time, network mark, "Chat"/"Message"/"Group"/"From you" in words).
+- Buttons inside a bubble (media, retry, Open in Instagram) are text buttons chosen by contrast on the bubble (accent if 4.5 to 1, else the bubble's text colour): tested for an amber accent.
+- Backup review item 1: busy state and the end of an action live in `BackupWork`, not the activity. Rotation keeps Restore disabled and the restore's needs-confirm dialog appears on the new screen; if no screen is up when the engine asks to confirm, a line says "This phone already has chats. Open Backup and restore again to merge the backup in." (the passphrase is not kept for later). Key, settings and schedule are saved whether or not a screen exists.
+
+## Decisions for the owner
+1. A restore that needs confirming after the screen is gone does not wait for the passphrase: the owner starts it again. The alternative is to keep the passphrase in memory until a screen returns; not done, because the passphrase is not meant to be kept.
+2. Suggestions' "Not the same" is a text button next to a filled "Same person".
+3. The login code is 32 sp bold monospace, selectable, and wraps (the old 40 px/`40f` was neither a token nor safe at large fonts).
+4. The Stop button of Backup is a text button.
+
+## Not done
+- Sheet motion for dialogs: not done (the platform dialog's own animation stays). The date and time pickers (`TimePickerDialog`, `DatePickerDialog` in Snooze/Schedule) are platform pickers and not painted.
+- The share screen (`ShareActivity`) still lists chats with the old simple rows (not asked for), though its buttons and dialog are on the palette.
+- `Screen`'s halt text and the chat list's connection text keep their wording; the hard-coded "It connected 3 times in the last hour." (android review item 17) is untouched.
+- Android review items 19 (dialogs dismissed on destroy) is done only for BackupActivity's merge dialog.
+
+## Flake triage
+- Full suite on `3af0761` (code before any test fix): run 1 = 813 tests, 0 failures; run 2 = 813, 0 failures. The ten stage 4 failures (ChatListTest.offersReconnectOnlyWhenReconnectable, InboxTest.aRowSendsToItsOwnNetwork, five in OneThreadTest, ScheduledTest.aFailedActionIsShown, ThreadLayoutTest.theChipSaysInWordsWhichNetworkAReplyGoesTo, LoginScreenTest.aBusyPageLeavesNoCookie) did not fail in either run, so none fails in both. After each full run I looked at what the emulator was left in.
+- Cause found, not a failure of those tests but the likely source: `ThreadLayoutTest`, `ThreadPickerTest`, `ThreadMotionTest` and `SettingsScreenTest` changed system settings (font scale 2.0, animator scale 0, high-contrast text) with `executeShellCommand(...).close()`, which does not wait for the command. After run 1 the emulator was left with `animator_duration_scale = 0.0` (the restore did not land), and `ThreadMotionTest` reads the scale before it starts, so a leaked 0.0 is "restored" as 0.0 for ever. A font scale put back late would be what the next test runs under. Also `FolderEditorTest` left the `text` look setting behind (found by the new listener).
+- Fixes: `shell()` and `putSetting()` in `Support.kt` wait for the command and for the value to read back (and for the app's font scale); the four tests use them; `FolderEditorTest` clears settings in `@After`; `CleanSlate` (a `RunListener` registered through the runner argument `listener`) checks, before every test, the look preferences, the background picture, the launcher alias and the five system settings, logs what it found dirty (tag `CleanSlate`) and resets it. Run 3 with it: 813 tests, 0 failures, and one line logged (FolderEditorTest, fixed after).
+- Honest limit: no failure of the ten was reproduced, so the connection between the leak and those ten is a hypothesis; the old stage 4 failures happened when the emulator was in whatever state earlier agents left it.
+
+## Unverified
+- By eye: no screenshot of any of these screens (no logged-in account on the emulator; tests use fakes).
+- TalkBack not run; state descriptions ("Selected") and live regions are checked as properties. `stateDescription` needs API 30; on API 29 the mode buttons only have `isSelected`.
+- 200 percent font on the new screens not exercised except the login code wrapping check at normal size.
+- Dialog contrast measured for the accent text on the dialog surface in the current theme (tests also cover the extremes of accent for both themes by the palette, not each dialog).

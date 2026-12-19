@@ -33,6 +33,22 @@ fun openEngine() {
     check(opened.await(5, java.util.concurrent.TimeUnit.SECONDS)) { "the engine did not open" }
 }
 
+/**
+ * Runs a shell command and waits until it has finished. A command that is only started and then closed may still be
+ * running when the next test begins: a font size or animation scale put back late is what the next test runs under.
+ */
+fun shell(command: String): String {
+    val output = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+    return android.os.ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes().toString(Charsets.UTF_8) }
+}
+
+/** Puts a system setting and waits until it reads back, and, for the font size, until this app's resources show it. */
+fun putSetting(namespace: String, key: String, value: String) {
+    shell("settings put $namespace $key $value")
+    eventually { check(shell("settings get $namespace $key").trim().toFloatOrNull() == value.toFloatOrNull()) { "$key is not $value yet" } }
+    if (key == "font_scale") eventually { check(Math.abs(context.resources.configuration.fontScale - value.toFloat()) < 0.01f) { "the font scale is not $value yet" } }
+}
+
 /** Retries until it passes: the screens load on background threads. */
 fun <T> eventually(check: () -> T): T {
     val deadline = SystemClock.elapsedRealtime() + 15000

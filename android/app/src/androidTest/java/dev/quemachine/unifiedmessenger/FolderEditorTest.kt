@@ -54,6 +54,7 @@ class FolderEditorTest {
     }
 
     @After fun stop() {
+        AppSettings(context).clear()
         Engine.reset()
     }
 
