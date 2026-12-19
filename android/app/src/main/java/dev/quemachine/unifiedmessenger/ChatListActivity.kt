@@ -79,7 +79,7 @@ class ChatListActivity : Screen<ChatListState>() {
         findViewById<ListView>(R.id.chats).apply {
             adapter = chats
             setOnItemClickListener { _, _, position, _ ->
-                val row = chats.getItem(position)!!
+                val row = (chats.getItem(position) as? ListItem.Row)?.row ?: return@setOnItemClickListener
                 // One thread for a person with more than one chat; a single chat opens as it always did.
                 startActivity(
                     if (row.members.size > 1 && !row.request) {
@@ -90,7 +90,8 @@ class ChatListActivity : Screen<ChatListState>() {
                 )
             }
             setOnItemLongClickListener { _, _, position, _ ->
-                organise(chats.getItem(position)!!)
+                val row = (chats.getItem(position) as? ListItem.Row)?.row ?: return@setOnItemLongClickListener false
+                organise(row)
                 true
             }
         }
@@ -401,37 +402,9 @@ class ChatListActivity : Screen<ChatListState>() {
                 alpha = if (choice == filter) 1f else 0.5f
             }
         }
-        chats.clear()
-        chats.addAll(all.filter(filter.shows))
-    }
-}
-
-internal class PersonRowAdapter(context: Context) : ArrayAdapter<PersonRow>(context, R.layout.chat_row) {
-    var labels = emptyMap<String, String>()
-
-    override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-        val view = convertView ?: View.inflate(context, R.layout.chat_row, null)
-        val row = getItem(position)!!
-        val weight = Typeface.defaultFromStyle(if (row.unread) Typeface.BOLD else Typeface.NORMAL)
-        view.findViewById<TextView>(R.id.name).apply {
-            text = row.name.ifEmpty { UNNAMED }
-            typeface = weight
-        }
-        view.findViewById<TextView>(R.id.preview).apply {
-            text = row.preview
-            typeface = weight
-        }
-        // The networks the person is on, each once, in the order of their chats.
-        val until = row.members.filter { it.snoozed }.maxOfOrNull { it.snoozedUntilMS } ?: 0L
-        view.findViewById<TextView>(R.id.network).text =
-            row.shown.map { labels[it.key.network] ?: networkLabel(it.key.network) }.distinct().joinToString(", ") + when {
-                row.snoozed -> ", snoozed until " + SimpleDateFormat("EEE HH:mm", Locale.getDefault()).format(Date(until))
-                row.woken -> ", reminder"
-                row.pinned -> ", pinned"
-                else -> ""
-            }
-        Pictures.show(context, view.findViewById(R.id.picture), row.picture)
-        return view
+        chats.look = ListLook.of(this)
+        findViewById<View>(android.R.id.content).setBackgroundColor(chats.look.palette.surface)
+        chats.show(ChatRows.sections(all.filter(filter.shows), requests = filter == Filter.REQUESTS))
     }
 }
 
