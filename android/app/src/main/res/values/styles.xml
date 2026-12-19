@@ -54,6 +54,15 @@
         <item name="android:singleLine">true</item>
     </style>
 
+    <!-- Beside the one filled action of a screen: the accent's container, with the text that reads on it. -->
+    <style name="App.Button.Tonal">
+        <item name="lookKind">tonal</item>
+    </style>
+
+    <style name="App.Button.CompactTonal" parent="App.Button.Compact">
+        <item name="lookKind">tonal</item>
+    </style>
+
     <!-- Text only, for the actions that sit inside content. -->
     <style name="App.Button.Text">
         <item name="android:background">@drawable/button_text</item>

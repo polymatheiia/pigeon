@@ -67,6 +67,23 @@ internal object Ui {
         floor(button)
     }
 
+    /** The accent's container with the text that reads on it: the actions that sit beside the screen's one filled action. */
+    fun tonal(button: Button, p: Palette) {
+        val context = button.context
+        val enabled = shape(context, p.accentContainer)
+        val disabled = shape(context, p.surfaceContainerHigh, p.outline)
+        val states = android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(-android.R.attr.state_enabled), disabled)
+            addState(intArrayOf(), enabled)
+        }
+        button.background = RippleDrawable(ColorStateList.valueOf(withAlpha(p.onAccentContainer, 0x40)), states, null)
+        button.setTextColor(ColorStateList(
+            arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+            intArrayOf(p.muted, p.onAccentContainer),
+        ))
+        floor(button)
+    }
+
     /** Text only, in the accent where that reads on [ground], else in the body text colour. */
     fun text(button: Button, p: Palette, ground: Int = p.surface) {
         button.background = RippleDrawable(ColorStateList.valueOf(withAlpha(p.accent, 0x30)), null, ColorDrawable(0xFF000000.toInt()))

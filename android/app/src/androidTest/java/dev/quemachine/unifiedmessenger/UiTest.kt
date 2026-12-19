@@ -54,11 +54,28 @@ class UiTest {
         assertNotEquals(PaletteGenerator.DEFAULT_ACCENT, p.accent)
         launch<ChatListActivity>().use { screen ->
             screen.onActivity { activity ->
-                for (id in listOf(R.id.new_chat, R.id.backup_open, R.id.suggestions)) {
+                val primary = activity.findViewById<Button>(R.id.new_chat)
+                assertEquals("button new chat", p.accent, fillOf(primary))
+                assertEquals(p.onAccent, primary.textColors.getColorForState(intArrayOf(android.R.attr.state_enabled), 0))
+                // The rest of the header is tonal: the accent's container, with the text that reads on it.
+                for (id in listOf(R.id.backup_open, R.id.suggestions, R.id.more_open)) {
                     val button = activity.findViewById<Button>(id)
-                    assertEquals("button $id", p.accent, fillOf(button))
-                    assertEquals(p.onAccent, button.textColors.getColorForState(intArrayOf(android.R.attr.state_enabled), 0))
+                    assertEquals("button $id", p.accentContainer, fillOf(button))
+                    assertEquals(p.onAccentContainer, button.textColors.getColorForState(intArrayOf(android.R.attr.state_enabled), 0))
                 }
+            }
+        }
+    }
+
+    @Test
+    fun theChatListHasOneFilledActionAndEveryOtherButtonOfItsHeaderIsTonal() {
+        launch<ChatListActivity>().use { screen ->
+            screen.onActivity { activity ->
+                val header = activity.findViewById<View>(R.id.header_scroll)
+                val kinds = views(header).filterIsInstance<Button>().filter { it.id != R.id.filter_all && it.parent !== activity.findViewById<View>(R.id.filters) }
+                    .map { (it.id) to activity.look.kindOf(it) }
+                assertEquals("one filled button: $kinds", listOf(R.id.new_chat), kinds.filter { it.second == Look.Kind.FILLED }.map { it.first })
+                assertTrue(kinds.any { it.second == Look.Kind.TONAL })
             }
         }
     }
