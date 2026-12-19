@@ -17,6 +17,8 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="2"
             android:padding="@dimen/space_m"
             android:textAppearance="@style/TextAppearance.App.Heading"
             android:textStyle="bold" />
@@ -177,8 +179,7 @@
                 style="@style/App.Button.Compact"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:contentDescription="Attach, +"
-                android:text="+" />
+                android:text="Attach" />
 
             <EditText
                 android:id="@+id/text"
@@ -186,6 +187,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:hint="Message"
+                android:minWidth="120dp"
                 android:inputType="textMultiLine|textCapSentences"
                 android:maxLines="4" />
 
@@ -194,8 +196,7 @@
                 style="@style/App.Button.Compact"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:contentDescription="Mic, record a voice message"
-                android:text="Mic" />
+                android:text="Voice" />
 
             <Button
                 android:id="@+id/send"
