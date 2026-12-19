@@ -447,9 +447,9 @@ class ShareTest {
         engine.addChat("m1", "Bob Messenger")
         engine.haltedCode = "checkpoint"
         open(sharing(shared("notes.txt", "some notes".toByteArray()))).use { scenario ->
-            shows("Stopped: checkpoint. Nothing more is sent to Messenger.")
+            shows(Halts.banner("checkpoint", "Messenger").toString())
             choose("Bob Messenger")
-            eventually { assertTrue(shownError(scenario).contains("checkpoint")) }
+            eventually { assertTrue(shownError(scenario).contains("confirm it is you")) }
             settles()
             onView(withText("Send to Bob Messenger?")).check(doesNotExist())
             assertEquals(emptyList<String>(), engine.sent)

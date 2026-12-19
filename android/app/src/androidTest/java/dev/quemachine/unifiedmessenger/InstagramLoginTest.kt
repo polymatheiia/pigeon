@@ -181,7 +181,7 @@ class InstagramLoginTest {
             tap("From a computer")
             sendLogin(shownCode(), cookies)
             shows(message)
-            shows("Stopped: checkpoint. Nothing more is sent to Instagram.")
+            shows(Halts.banner("checkpoint", "Instagram").toString())
             SystemClock.sleep(2000)
             assertEquals(1, instagram.loginAnswers.size)
             assertEquals(1, instagram.loginsStarted)
@@ -312,7 +312,7 @@ class InstagramLoginTest {
         instagram.haltedCode = "checkpoint"
         useInstagram(messenger, instagram)
         launch<ChatListActivity>().use {
-            shows("Stopped: checkpoint. Nothing more is sent to Instagram.")
+            shows(Halts.banner("checkpoint", "Instagram").toString())
             hidden(R.id.log_in_instagram)
         }
     }

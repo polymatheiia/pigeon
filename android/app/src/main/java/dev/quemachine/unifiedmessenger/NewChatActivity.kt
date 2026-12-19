@@ -359,7 +359,7 @@ class NewChatActivity : Screen<NewChatState>() {
     /** True, with the reason on screen, if the network does not take requests. */
     private fun blocked(): Boolean {
         if (halted == "") return false
-        chat?.refuse("Stopped: $halted. Nothing is searched or made on ${accounts.firstOrNull { it.first == network }?.second ?: networkLabel(network)}.")
+        chat?.refuse(Halts.headline(halted, accounts.firstOrNull { it.first == network }?.second ?: networkLabel(network)))
         return true
     }
 

@@ -455,7 +455,7 @@ class NewChatTest {
             eventually { assertTrue(scenario.text(R.id.halt).contains("checkpoint")) }
             eventually { onView(withId(R.id.create_group)).check(matches(not(isEnabled()))) }
             scenario.onActivity { it.create() }
-            eventually { assertTrue(scenario.text(R.id.error).contains("checkpoint")) }
+            eventually { assertTrue(scenario.text(R.id.error).contains("confirm it is you")) }
             search("Bob")
             settles()
             assertEquals(searched, engine.searched.size)

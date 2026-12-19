@@ -383,7 +383,7 @@ class ShareActivity : Screen<ShareState>() {
         val code = data?.stopped?.get(chat.key.network).orEmpty()
         if (code == "") return false
         failuresShown = false
-        showError(IllegalStateException("Stopped: $code. Nothing is sent to ${data?.labels?.get(chat.key.network)}."))
+        showError(IllegalStateException(Halts.headline(code, data?.labels?.get(chat.key.network) ?: networkLabel(chat.key.network))))
         return true
     }
 
