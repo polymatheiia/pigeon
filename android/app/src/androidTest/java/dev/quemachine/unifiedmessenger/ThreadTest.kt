@@ -98,7 +98,7 @@ class ThreadTest {
 
     @Test
     fun aSendTheEngineHoldsBackForSpeedKeepsTheTextAndSaysToWait() {
-        fake.sendFailure = "sending too fast: wait a moment"
+        fake.sendFailure = "${dev.quemachine.unifiedmessenger.mobile.Mobile.ErrCodeSendRate}: sending too fast: wait a moment"
         openThread().use {
             shows("hello there")
             onView(withId(R.id.text)).perform(replaceText("again"))

@@ -298,6 +298,9 @@ func TestPictureFetchesArePacedAndTheRestWaitForTheirTurn(t *testing.T) {
 	paced := 0
 	for _, id := range ids {
 		if _, err := e.ProfilePicture(ctx, id); errors.Is(err, ErrPictureFailed) {
+			// The app tells "ask again" from a failure by this code, not by the words after it.
+			require.ErrorIs(t, err, ErrPictureRate)
+			require.Contains(t, err.Error(), CodePictureRate)
 			paced++
 		} else {
 			require.NoError(t, err)

@@ -30,7 +30,7 @@ object Halts {
     fun error(error: Throwable): CharSequence {
         val raw = (error.message ?: error.toString()).trim()
         // A short notice, not a failure: the engine only asks for a pause, and the text stays in the box.
-        if ("sending too fast" in raw) return "Sending too fast. Wait a moment, then send again."
+        if (EngineFault.of(error) == EngineFault.SEND_RATE) return "Sending too fast. Wait a moment, then send again."
         val known = when {
             "stopped after an account warning" in raw -> "This network stopped after an account warning. Check the account, then log in again."
             "stopped, tap Reconnect" in raw -> "The connection stopped. Tap Reconnect."

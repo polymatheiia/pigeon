@@ -366,8 +366,15 @@ func (e *Engine) portal(ctx context.Context, chatID string) (*bridgev2.Portal, e
 // becoming a flood the network takes for a bot.
 const sendsPerMinute = 30
 
+// The codes the app reads in an error's text across the gomobile boundary, which drops everything but the text. A code
+// leads the text it belongs to; the app parses it in one place (EngineFault).
+const (
+	CodeSendRate    = "um:send-rate"
+	CodePictureRate = "um:picture-rate"
+)
+
 // ErrSendRate means too many messages were sent in the last minute.
-var ErrSendRate = errors.New("sending too fast: wait a moment")
+var ErrSendRate = errors.New(CodeSendRate + ": sending too fast: wait a moment")
 
 // takeSend counts a send, or refuses it when the last minute was full.
 func (e *Engine) takeSend() error {

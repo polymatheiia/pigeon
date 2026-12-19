@@ -20,6 +20,12 @@ import (
 	"unifiedmessenger/engine/store"
 )
 
+// The codes that lead the engine's errors the app tells apart (see core.CodeSendRate). The app matches these, not words.
+const (
+	ErrCodeSendRate    = core.CodeSendRate
+	ErrCodePictureRate = core.CodePictureRate
+)
+
 // Listener gets an event as JSON when something changed. It is called from
 // background threads.
 type Listener interface {

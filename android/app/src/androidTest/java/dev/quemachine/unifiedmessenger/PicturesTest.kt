@@ -51,7 +51,7 @@ class PicturesTest {
         var arrived = 0
         Pictures.listen("owner") { arrived++ }
         try {
-            other.pictureError = "the profile picture could not be fetched: asked too fast, try later"
+            other.pictureError = "the profile picture could not be fetched: ${dev.quemachine.unifiedmessenger.mobile.Mobile.ErrCodePictureRate}: asked too fast, try later"
             Pictures.show(context, ImageView(context), ChatKey("fake", "f1"))
             eventually { assertEquals(listOf("f1"), other.pictureAsks.toList()) }
             engineIdle()
