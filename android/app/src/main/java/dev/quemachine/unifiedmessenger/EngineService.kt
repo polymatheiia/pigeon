@@ -90,12 +90,16 @@ object Engine {
     val snapshot = Snapshot()
 
     private val emit: (String) -> Unit = { payload ->
-        // Before anything that reads: whoever looks after the event must see it.
-        runCatching { snapshot.changed(parseEvent(payload).key.network) }
-        main.post {
-            // Screen or no screen.
-            notifier?.onEvent(parseEvent(payload))
-            listeners.forEach { it(payload) }
+        // Once, here: a payload that is not an event is dropped, and no screen or listener sees it.
+        val event = runCatching { parseEvent(payload) }.getOrNull()
+        if (event != null) {
+            // Before anything that reads: whoever looks after the event must see it. Progress changes no chat.
+            if (event.type != "progress") runCatching { snapshot.changed(event.key.network) }
+            main.post {
+                // Screen or no screen; one that fails does not stop the rest.
+                runCatching { notifier?.onEvent(event) }
+                listeners.forEach { listener -> runCatching { listener(payload) } }
+            }
         }
     }
 
