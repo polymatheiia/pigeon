@@ -230,6 +230,12 @@ class FolderEditorActivity : Screen<EditorData>() {
             val pad = px(R.dimen.space_l)
             setPadding(pad, pad, pad, 0)
         }
+        view.addView(TextView(this).apply {
+            text = "Name"
+            labelFor = R.id.folder_name
+            setTextAppearance(R.style.TextAppearance_App_Caption)
+            setTextColor(look.palette.muted)
+        })
         val name = EditText(this).apply {
             id = R.id.folder_name
             hint = "Folder name"

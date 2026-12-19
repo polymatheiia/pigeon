@@ -59,6 +59,13 @@
             android:padding="@dimen/space_m"
             android:textStyle="bold" />
 
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:labelFor="@id/group_name"
+            android:text="Group name"
+            android:textAppearance="@style/TextAppearance.App.Caption" />
+
         <EditText
             android:id="@+id/group_name"
             android:layout_width="match_parent"
@@ -88,6 +95,13 @@
             android:text="Make it again"
             android:visibility="gone" />
     </LinearLayout>
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:labelFor="@id/query"
+        android:text="Search for a person"
+        android:textAppearance="@style/TextAppearance.App.Caption" />
 
     <LinearLayout
         android:layout_width="match_parent"
