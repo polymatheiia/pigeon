@@ -43,6 +43,11 @@ class TelegramSession(
     private val updateListeners = CopyOnWriteArrayList<(JSONObject) -> Unit>()
     private val closed = AtomicBoolean()
 
+    /** A barrier for tests: returns when what the session's thread was given before the call has been handled. */
+    internal fun idle() {
+        runCatching { worker.submit {}.get(10, java.util.concurrent.TimeUnit.SECONDS) }
+    }
+
     // Only touched on the worker thread.
     private var parametersSent = false
     private var wasReady = false

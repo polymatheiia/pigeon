@@ -143,3 +143,14 @@ class LocalServer(
 
     override fun close() = socket.close()
 }
+
+/**
+ * A barrier for the Telegram fakes, in place of a sleep: returns when the fake TDLib's queue, the session's thread and the
+ * source's two work threads have run everything given them before the call, and what that gave each other in turn.
+ */
+fun settle(td: FakeTd, source: TelegramSource) {
+    repeat(2) {
+        td.idle()
+        source.idle()
+    }
+}

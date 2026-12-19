@@ -145,7 +145,7 @@ class TelegramMediaTest {
         val page = w.source.messages("1", 0)
         eventually { assertEquals(1, w.td.requests("getChatHistory").count { !it.getBoolean("only_local") }) }
         assertEquals(listOf("", "", "/data/tdlib/files/done", ""), page.map { it.media!!.path })
-        Thread.sleep(200)
+        settle(w.td, w.source)
         assertEquals(0, w.td.requests("downloadFile").size)
     }
 
@@ -404,7 +404,7 @@ class TelegramMediaTest {
         val w = start(script = { scriptSending(me, fails = { it == 1 }) })
         val failed = w.source.sendFile("1", sample("a.pdf").path, MediaKind.FILE, "application/pdf", "a.pdf")
         assertEquals("failed", w.source.messages("1", 0).single { it.id == failed }.status)
-        Thread.sleep(300)
+        settle(w.td, w.source)
         assertEquals(1, copies().size)
         assertEquals(1, w.td.requests("sendMessage").size)
 
