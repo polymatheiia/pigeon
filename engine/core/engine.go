@@ -88,6 +88,7 @@ type Engine struct {
 	historyDone  time.Time     // end of the last one, guarded by historySlot
 
 	creating  sync.Mutex // held while a chat or group is created
+	backupMu  sync.Mutex // held for the whole of a backup setup, run or restore: two overlapping runs would lose a delete
 	numbersMu sync.Mutex
 	numbers   numbers
 
