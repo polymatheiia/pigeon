@@ -59,10 +59,9 @@ class ThreadPickerTest {
 
     @Test
     fun atTwoHundredPercentTextTheEmojiWrapInsteadOfLeavingTheScreen() {
-        val shell = { cmd: String -> InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(cmd).close() }
         val before = android.provider.Settings.System.getFloat(context.contentResolver, android.provider.Settings.System.FONT_SCALE, 1f)
         try {
-            shell("settings put system font_scale 2.0")
+            putSetting("system", "font_scale", "2.0")
             open().use {
                 shows("see you at six?")
                 onView(withText("see you at six?")).perform(longClick())
@@ -78,7 +77,7 @@ class ThreadPickerTest {
                 }
             }
         } finally {
-            shell("settings put system font_scale $before")
+            putSetting("system", "font_scale", before.toString())
         }
     }
 }

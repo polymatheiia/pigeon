@@ -144,10 +144,9 @@ class ThreadLayoutTest {
 
     @Test
     fun theComposerKeepsItsBoxAtTwoHundredPercentText() {
-        val shell = { cmd: String -> InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(cmd).close() }
         val before = android.provider.Settings.System.getFloat(context.contentResolver, android.provider.Settings.System.FONT_SCALE, 1f)
         try {
-            shell("settings put system font_scale 2.0")
+            putSetting("system", "font_scale", "2.0")
             open().use { screen ->
                 shows("four")
                 eventually {
@@ -164,7 +163,7 @@ class ThreadLayoutTest {
                 assertTrue(screen.read { it.findViewById<TextView>(R.id.send).textSize } >= floor - 0.5f)
             }
         } finally {
-            shell("settings put system font_scale $before")
+            putSetting("system", "font_scale", before.toString())
         }
     }
 
