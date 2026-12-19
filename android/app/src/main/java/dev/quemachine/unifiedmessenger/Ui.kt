@@ -144,10 +144,10 @@ internal object Ui {
     }
 
     /** The views one under the other with room between them, buttons across the width, all on the owner's palette. */
-    fun form(context: Context, views: List<View>): android.widget.LinearLayout {
+    fun form(context: Context, views: List<View>): View {
         val p = palette(context)
         val gap = space(context, R.dimen.space_m)
-        return android.widget.LinearLayout(context).apply {
+        val column = android.widget.LinearLayout(context).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             val side = space(context, R.dimen.space_l)
             setPadding(side, side, side, side)
@@ -155,6 +155,11 @@ internal object Ui {
                 addView(view, android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = gap })
             }
             restyle(this, p)
+        }
+        // A form taller than the room it has (a large font, the keyboard up) scrolls: its last button can be reached.
+        return android.widget.ScrollView(context).apply {
+            isFillViewport = true
+            addView(column, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
     }
 
