@@ -72,6 +72,9 @@ class FolderTabBar @JvmOverloads constructor(context: Context, attrs: AttributeS
 
     init {
         isHorizontalScrollBarEnabled = false
+        // The tab that is cut by the edge says there are more.
+        isHorizontalFadingEdgeEnabled = true
+        setFadingEdgeLength(resources.getDimensionPixelSize(R.dimen.space_xl))
         addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         contentDescription = "Folders"
         ViewCompat.setAccessibilityDelegate(this, object : androidx.core.view.AccessibilityDelegateCompat() {

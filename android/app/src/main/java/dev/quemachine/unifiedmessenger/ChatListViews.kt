@@ -29,6 +29,21 @@ internal class ListLook(val palette: Palette, val networkColours: Boolean, val d
     }
 }
 
+/**
+ * A scroll view that takes at most 35% (MAX_SHARE) of the screen's height: what is above the chat list scrolls inside it
+ * instead of pushing the list off the screen.
+ */
+internal class HeaderScrollView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : android.widget.ScrollView(context, attrs) {
+    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+        val cap = (resources.displayMetrics.heightPixels * MAX_SHARE).toInt()
+        super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST))
+    }
+
+    companion object {
+        const val MAX_SHARE = 0.35f
+    }
+}
+
 /** Wraps its children onto more lines instead of clipping them: a row with five badges at a large font. */
 internal class FlowRow @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, attrs) {
     private val gap = resources.getDimensionPixelSize(R.dimen.space_xs)
