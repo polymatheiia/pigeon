@@ -276,3 +276,18 @@ func TestMarkReadOfAChatAlreadyReadSendsNoReceipt(t *testing.T) {
 	require.NoError(t, e.MarkRead(ctx, chat))
 	require.Empty(t, net.ReadReceipts(), "nothing was unread here")
 }
+
+// A chat opened while the engine cannot reach the network is read here, and the network is still told once it can.
+func TestMarkReadRefusedWhileHaltedStillSendsItsReceiptLater(t *testing.T) {
+	e, net, _ := loggedIn(t)
+	net.Deliver("c1", "m1", "bob", "hi")
+	chat := onlyChat(t, e).ID
+	e.haltUntilRestart("test")
+	require.ErrorIs(t, e.MarkRead(ctx, chat), ErrStopped)
+	require.Empty(t, net.ReadReceipts())
+	require.NoError(t, e.Reconnect())
+	<-e.Started()
+	require.NoError(t, e.MarkRead(ctx, chat))
+	require.NoError(t, e.MarkRead(ctx, chat))
+	require.Equal(t, []string{"m1"}, net.ReadReceipts(), "the first open could not tell the network: the next one does, once")
+}
