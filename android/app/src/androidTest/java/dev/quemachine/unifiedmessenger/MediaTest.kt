@@ -66,7 +66,7 @@ class MediaTest {
 
     private fun deliver(id: String, ts: Long, media: Media) = source.deliver("c1", id, "", ts, notify = false, media = media)
 
-    private val photo = Media(MediaKind.PHOTO, "p.jpg", "image/jpeg", 1000, "", 640, 480)
+    private val photo = Media(MediaKind.PHOTO, "p.jpg", "image/jpeg", 1000, "")
     private val voice = Media(MediaKind.VOICE, "v.ogg", "audio/ogg", 100, "", durationMS = 4500)
     private val video = Media(MediaKind.VIDEO, "clip.mp4", "video/mp4", 5_000_000, "")
     private val file = Media(MediaKind.FILE, "report.pdf", "application/pdf", 20_000, "")
