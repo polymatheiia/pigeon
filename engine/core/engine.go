@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -88,6 +89,8 @@ type Engine struct {
 	historyDone  time.Time     // end of the last one, guarded by historySlot
 
 	creating   sync.Mutex // held while a chat or group is created
+	sendsMu    sync.Mutex
+	sends      []time.Time // guarded by sendsMu: when the sends of the last minute were made
 	receiptsMu sync.Mutex
 	receipted  map[string]string // guarded by receiptsMu: the message a read receipt was last sent for, by chat
 	backupMu   sync.Mutex        // held for the whole of a backup setup, run or restore: two overlapping runs would lose a delete
@@ -358,6 +361,27 @@ func (e *Engine) portal(ctx context.Context, chatID string) (*bridgev2.Portal, e
 	return portal, nil
 }
 
+// sendsPerMinute is the most messages the engine sends in a minute, across all
+// chats. A person does not type this fast: it stops a loop in the app from
+// becoming a flood the network takes for a bot.
+const sendsPerMinute = 30
+
+// ErrSendRate means too many messages were sent in the last minute.
+var ErrSendRate = errors.New("sending too fast: wait a moment")
+
+// takeSend counts a send, or refuses it when the last minute was full.
+func (e *Engine) takeSend() error {
+	e.sendsMu.Lock()
+	defer e.sendsMu.Unlock()
+	now := e.now()
+	e.sends = slices.DeleteFunc(e.sends, func(t time.Time) bool { return now.Sub(t) >= time.Minute })
+	if len(e.sends) >= sendsPerMinute {
+		return ErrSendRate
+	}
+	e.sends = append(e.sends, now)
+	return nil
+}
+
 // Send sends a text once. The stored message shows how it went: "sent",
 // "failed" or "unknown". It is never sent again by itself.
 func (e *Engine) Send(ctx context.Context, chatID, text string) (string, error) {
@@ -366,6 +390,9 @@ func (e *Engine) Send(ctx context.Context, chatID, text string) (string, error) 
 		return "", err
 	}
 	if err = e.checkLength(ctx, portal, text); err != nil {
+		return "", err
+	}
+	if err = e.takeSend(); err != nil {
 		return "", err
 	}
 	m := outgoing(newMessageID(), chatID, text)
@@ -412,6 +439,9 @@ func (e *Engine) Retry(ctx context.Context, messageID string) (string, error) {
 		if _, err = os.Stat(failed.Media.Path); err != nil {
 			return "", ErrMediaGone
 		}
+	}
+	if err = e.takeSend(); err != nil {
+		return "", err
 	}
 	m := outgoing(newMessageID(), failed.ChatID, failed.Body)
 	m.Media = failed.Media

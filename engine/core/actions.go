@@ -217,6 +217,9 @@ func (e *Engine) Reply(ctx context.Context, messageID, text string) (string, err
 	if err = e.checkLength(ctx, t.portal, text); err != nil {
 		return "", err
 	}
+	if err = e.takeSend(); err != nil {
+		return "", err
+	}
 	m := outgoing(newMessageID(), t.msg.ChatID, text)
 	m.ReplyTo = &store.Quote{MessageID: messageID}
 	if _, err = e.st.UpsertMessage(ctx, m); err != nil {
