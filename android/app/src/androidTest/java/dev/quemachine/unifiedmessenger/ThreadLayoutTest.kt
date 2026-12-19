@@ -72,7 +72,8 @@ class ThreadLayoutTest {
     fun withNoChoiceTheMessagesSitOnTheSurface() {
         open().use { screen ->
             shows("four")
-            assertEquals(palette().surface, screen.read { colourOf(it.findViewById(R.id.thread_area)) })
+            // Literal colours of the default accent (colors.xml), not what the screen's own code computes: a wrong palette must fail.
+            assertEquals(if (night) 0xFF14161A.toInt() else 0xFFFBFBFC.toInt(), screen.read { colourOf(it.findViewById(R.id.thread_area)) })
             assertEquals(View.GONE, screen.read { it.findViewById<View>(R.id.thread_background).visibility })
         }
     }

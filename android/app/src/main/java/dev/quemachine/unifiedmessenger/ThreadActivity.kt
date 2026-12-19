@@ -625,7 +625,7 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
 
     private fun scrollTo(id: String) {
         val index = shown.indexOfFirst { it.id == id }
-        if (index >= 0) list.smoothScrollToPosition(index)
+        if (index >= 0) Motion.scrollTo(list, index)
     }
 
     /** An action goes to the network of the message it is on. */

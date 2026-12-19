@@ -74,6 +74,10 @@ class ThreadBubbleScreenTest {
             assertEquals(p.bubbleOut, (mine.findViewById<View>(R.id.bubble).background as GradientDrawable).fill())
             assertEquals(p.onBubbleIn, bob.findViewById<TextView>(R.id.body).currentTextColor)
             assertEquals(p.onBubbleOut, mine.findViewById<TextView>(R.id.body).currentTextColor)
+            // And the literal colours of the default accent (colors.xml), so that a wrong palette cannot agree with itself.
+            assertEquals(if (night) 0xFF2B2F36.toInt() else 0xFFE8EAED.toInt(), (bob.findViewById<View>(R.id.bubble).background as GradientDrawable).fill())
+            assertEquals(if (night) 0xFF1D3968.toInt() else 0xFFCFDCF2.toInt(), (mine.findViewById<View>(R.id.bubble).background as GradientDrawable).fill())
+            assertEquals(if (night) 0xFFEBEDEF.toInt() else 0xFF16191D.toInt(), bob.findViewById<TextView>(R.id.body).currentTextColor)
         }
     }
 
