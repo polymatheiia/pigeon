@@ -52,7 +52,7 @@ class LoginActivity : Screen<Unit>() {
         content(R.layout.login)
         container = findViewById(R.id.login_container)
 
-        val pending = Engine.pendingStepFor(network)
+        val pending = LoginProgress.pendingStepFor(network)
         if (pending != null) {
             showStep(pending)
         } else {
@@ -77,7 +77,7 @@ class LoginActivity : Screen<Unit>() {
 
     override fun show(data: Unit) {
         if (halted == "") return
-        Engine.pendingStepFor(network, null)
+        LoginProgress.pendingStepFor(network, null)
         stopComputer()
         closeWeb()
         container.removeAllViews()
@@ -90,13 +90,13 @@ class LoginActivity : Screen<Unit>() {
         showProgress("Working…")
         Engine.callFor(this, network, { parseStep(call(it)) }) { result ->
             // Kept even if the screen is gone by now.
-            result.onSuccess { Engine.pendingStepFor(network, it.takeIf { step -> step.type == "user_input" }) }
+            result.onSuccess { LoginProgress.pendingStepFor(network, it.takeIf { step -> step.type == "user_input" }) }
             if (isDestroyed) return@callFor
             showProgress(null)
             result.fold(::showStep) {
                 showError(it)
                 // A refused answer leaves the login where it was.
-                Engine.pendingStepFor(network)?.let(::showStep)
+                LoginProgress.pendingStepFor(network)?.let(::showStep)
             }
             refresh()
         }
