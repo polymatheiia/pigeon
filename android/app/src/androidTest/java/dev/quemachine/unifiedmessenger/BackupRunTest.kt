@@ -3,6 +3,7 @@ package dev.quemachine.unifiedmessenger
 import android.app.NotificationManager
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -157,6 +158,51 @@ class BackupRunTest {
         // Nothing running: a stop does nothing.
         Backup.stop()
         assertEquals(1, cancelled.get())
+    }
+
+    @Test
+    fun aRunThatOutlastsTheWaitIsCancelledInTheEngineAndNotLeftGoing() {
+        configure()
+        val cancelled = java.util.concurrent.atomic.AtomicInteger()
+        val release = CountDownLatch(1)
+        val api = object : EngineApi by FakeEngineApi() {
+            override fun backupRun(folder: dev.quemachine.unifiedmessenger.mobile.BackupFolder, key: ByteArray, extra: String, scope: String): String {
+                if (!release.await(20, TimeUnit.SECONDS)) return "{}"
+                throw IllegalStateException("context canceled")
+            }
+
+            override fun backupCancel() {
+                cancelled.incrementAndGet()
+                release.countDown()
+            }
+        }
+        Engine.open = { _, _ -> api }
+        Backup.waitMS = 300
+        assertEquals("stopped", run())
+        assertEquals("the engine was told to stop when the wait ended", 1, cancelled.get())
+        assertEquals("stopped", settings.lastFailure)
+    }
+
+    @Test
+    fun anOwedScopeIsRestoredWithTheKeyOncePaidAndNeverOverAnAccountThatHasChats() {
+        configure()
+        settings.owe(setOf("whatsapp1", "instagram"))
+        val calls = mutableListOf<String>()
+        val engine = object : EngineBackup {
+            override fun backupRestoreWithKey(folder: dev.quemachine.unifiedmessenger.mobile.BackupFolder, key: ByteArray, scope: String, confirm: Boolean): String {
+                calls += "$scope:$confirm:${key.size}"
+                if (scope == "instagram") throw IllegalStateException(BackupNeedsConfirm)
+                return "{}"
+            }
+        }
+        assertTrue(Backup.restoreOwed(context, "whatsapp1", engine))
+        assertFalse("not owed any more", Backup.restoreOwed(context, "whatsapp1", engine))
+        assertFalse("the engine refused: not restored, and the owner is told", Backup.restoreOwed(context, "instagram", engine))
+        assertFalse("paid after the one attempt", Backup.restoreOwed(context, "instagram", engine))
+        assertFalse("a scope not owed is left alone", Backup.restoreOwed(context, "whatsapp2", engine))
+        assertEquals(listOf("whatsapp1:false:32", "instagram:false:32"), calls)
+        assertEquals(emptySet<String>(), settings.owed)
+        assertTrue(settings.lastFailure.contains("instagram"))
     }
 
     @Test

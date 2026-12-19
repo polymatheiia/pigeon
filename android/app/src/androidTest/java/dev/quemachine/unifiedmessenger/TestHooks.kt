@@ -18,6 +18,7 @@ object TestHooks {
         val stallMS = Share.stallMS
         val totalBytes = Share.totalBytes
         val giveUpMs = ReceiverWork.giveUpMs
+        val waitMS = Backup.waitMS
     }
 
     private var saved: Saved? = null
@@ -45,6 +46,8 @@ object TestHooks {
         if (Share.stallMS != s.stallMS) dirty += "Share.stallMS"
         if (Share.totalBytes != s.totalBytes) dirty += "Share.totalBytes"
         if (ReceiverWork.giveUpMs != s.giveUpMs) dirty += "ReceiverWork.giveUpMs"
+        if (Backup.waitMS != s.waitMS) dirty += "Backup.waitMS"
+        Backup.waitMS = s.waitMS
         Backup.folderFactory = s.folderFactory
         Backup.clock = s.clock
         Backup.extras = s.extras
