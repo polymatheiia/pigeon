@@ -84,7 +84,7 @@ object Backup {
         return true
     }
 
-    private val lock = Any()
+    private val lock = java.util.concurrent.locks.ReentrantLock()
 
     fun keyStore(context: Context) = BackupKey(File(context.applicationContext.filesDir, "backup.key"))
 
@@ -92,20 +92,32 @@ object Backup {
      * Backs up every engine's store into the chosen folder, once. Blocks, so it never runs on the main thread.
      * Returns null when all finished, else a short note that holds no message text.
      */
-    fun runNow(context: Context): String? = synchronized(lock) {
+    fun runNow(context: Context): String? {
+        // A second run is refused, not queued behind the first for up to half an hour.
+        if (!lock.tryLock()) return ALREADY_RUNNING
+        try {
+            return runLocked(context)
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    const val ALREADY_RUNNING = "already running"
+
+    private fun runLocked(context: Context): String? = run {
         check(Looper.myLooper() != Looper.getMainLooper()) { "a backup run blocks" }
         val app = context.applicationContext
         val settings = BackupSettings(app)
-        val uri = settings.folder ?: return@synchronized "not set up"
-        val key = keyStore(app).load() ?: return@synchronized "key missing".also { settings.failed(it) }
+        val uri = settings.folder ?: return@run "not set up"
+        val key = keyStore(app).load() ?: return@run "key missing".also { settings.failed(it) }
         // Both can throw (a revoked folder permission, a bad extra): that is a failed run, not a dead process.
         val (folder, extra) = try {
             folderFactory(app, Uri.parse(uri)) to JSONObject(extras(app)).toString()
         } catch (t: Throwable) {
-            return@synchronized describe(t).also { settings.failed(it) }
+            return@run describe(t).also { settings.failed(it) }
         }
         val done = CountDownLatch(1)
-        var note: String? = "did not finish"
+        val note = java.util.concurrent.atomic.AtomicReference<String?>("did not finish")
         Engine.call(app, { api ->
             val engines = engines(api)
             // One engine failing leaves the others backed up.
@@ -114,12 +126,13 @@ object Backup {
             }.firstOrNull()
             failure?.let { describe(it) }
         }) { result ->
-            note = result.getOrElse { describe(it) }
+            note.set(result.getOrElse { describe(it) })
             done.countDown()
         }
         done.await(30, TimeUnit.MINUTES)
-        if (note == null) settings.succeeded(clock()) else settings.failed(note!!)
-        note
+        val finished = note.get()
+        if (finished == null) settings.succeeded(clock()) else settings.failed(finished)
+        finished
     }
 
     /** What went wrong, without what the error said: its text may name files. */
