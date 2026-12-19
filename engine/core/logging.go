@@ -15,8 +15,9 @@ import (
 )
 
 // payloadFields hold responses and payloads in mautrix-meta's log lines, and
-// those carry message text.
-var payloadFields = []string{"response", "data", "step_data", "block_data", "body", "response_body"}
+// those carry message text. It is a deny-list, so a field named for text is added
+// here when found; "message" is not one, it is the field of every line's own words.
+var payloadFields = []string{"response", "data", "step_data", "block_data", "body", "response_body", "text", "content", "msg", "caption", "preview", "snippet"}
 
 // dropPayloads returns the line without those fields. A line that cannot be
 // read is dropped whole.
