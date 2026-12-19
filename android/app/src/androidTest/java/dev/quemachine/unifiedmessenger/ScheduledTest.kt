@@ -229,6 +229,15 @@ class ScheduledTest {
 
             openRow("delete me", "Delete")
             onView(withText("Delete")).perform(click())
+            // Asked first: keeping it leaves it where it is.
+            shows("Delete this scheduled message? It will not be sent.")
+            onView(withText("Keep")).perform(click())
+            assertTrue(fake.scheduledRows.any { it.getString("id") == "d" })
+            openRow("delete me", "Delete")
+            onView(withText("Delete")).perform(click())
+            assertTrue(fake.scheduledRows.any { it.getString("id") == "d" })
+            shows("Delete this scheduled message? It will not be sent.")
+            onView(withText("Delete")).perform(click())
             eventually { assertEquals(listOf("a", "b"), fake.scheduledRows.map { it.getString("id") }) }
         }
     }
@@ -251,6 +260,8 @@ class ScheduledTest {
         launch<ScheduledActivity>().use {
             eventually { onView(withText(containsString("Bob Example on Messenger"))).perform(click()) }
             fake.scheduledRows.clear()
+            onView(withText("Delete")).perform(click())
+            shows("Delete this scheduled message? It will not be sent.")
             onView(withText("Delete")).perform(click())
             eventually { onView(withId(R.id.scheduled_empty)).check(matches(isDisplayed())) }
         }
