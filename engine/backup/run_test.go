@@ -485,3 +485,40 @@ func TestPiecesAfterALostIndexStillLeaveWhenTheirChatIsDeleted(t *testing.T) {
 		})
 	}
 }
+
+// failDelete makes every Delete fail while on.
+type failDelete struct {
+	Folder
+	on bool
+}
+
+func (f *failDelete) Delete(name string) error {
+	if f.on {
+		return errors.New("busy")
+	}
+	return f.Folder.Delete(name)
+}
+
+// A file that could not be deleted is retried; but not when this run has since written the same name again.
+func TestPendingDeleteSparesAFileTheRunWritesAgain(t *testing.T) {
+	e := newEnv(t)
+	fd := &failDelete{Folder: e.folder, on: true}
+	e.chat("c1", "A")
+	e.msg("m1", "c1", "one", dec2026)
+	e.run(nil)
+	_, err := e.st.DeleteChat(ctx, "c1")
+	must(t, err)
+	_, err = e.runErr(fd, nil) // the piece should go, but the delete fails: it is pending
+	must(t, err)
+	fd.on = false
+	e.chat("c1", "A") // the chat comes back with a message in the same month
+	e.msg("m9", "c1", "back", dec2026)
+	_, err = e.runErr(fd, nil)
+	must(t, err)
+	if !e.has(logicalMonth("c1", monthOf(dec2026))) {
+		t.Fatal("the piece written this run was deleted from the pending list")
+	}
+	if p, found := e.readMonth("c1", dec2026); !found || len(p.Messages) != 1 {
+		t.Fatalf("%+v", p)
+	}
+}
