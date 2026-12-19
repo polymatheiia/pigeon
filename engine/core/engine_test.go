@@ -264,3 +264,13 @@ func TestSendsAreCappedPerMinuteAcrossChats(t *testing.T) {
 	_, err = e.Send(ctx, chatID, "later")
 	require.NoError(t, err)
 }
+
+func TestMarkReadOfAChatAlreadyReadSendsNoReceipt(t *testing.T) {
+	e, net, _ := loggedIn(t)
+	net.Deliver("c1", "m1", "bob", "hi")
+	chat := onlyChat(t, e).ID
+	net.DeliverReadReceipt("c1", "m1") // read on the phone
+	require.Eventually(t, func() bool { return !onlyChat(t, e).Unread }, 5*time.Second, 5*time.Millisecond)
+	require.NoError(t, e.MarkRead(ctx, chat))
+	require.Empty(t, net.ReadReceipts(), "nothing was unread here")
+}
