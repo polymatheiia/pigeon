@@ -23,6 +23,12 @@
     <dimen name="progress_width">200dp</dimen>
     <dimen name="preview_height">160dp</dimen>
 
+    <!-- Thread: the gap between bubbles of one run, the bar of a quote, and the size of an emoji to pick. -->
+    <dimen name="bubble_gap_joined">2dp</dimen>
+    <dimen name="quote_bar">3dp</dimen>
+    <dimen name="outline_width">1dp</dimen>
+    <dimen name="text_emoji">26sp</dimen>
+
     <!-- Type scale, in sp so that it follows the font size the person chose. 12sp is the floor. -->
     <dimen name="text_caption">12sp</dimen>
     <dimen name="text_secondary">14sp</dimen>

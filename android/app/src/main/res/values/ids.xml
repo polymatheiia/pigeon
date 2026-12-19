@@ -59,4 +59,14 @@
     <item name="folder_new" type="id" />
     <item name="folder_name" type="id" />
     <item name="folder_form_error" type="id" />
+    <item name="day_separator" type="id" />
+    <item name="bubble" type="id" />
+    <item name="meta" type="id" />
+    <item name="time" type="id" />
+    <item name="thread_area" type="id" />
+    <item name="thread_background" type="id" />
+    <item name="thread_cover" type="id" />
+    <item name="load_older" type="id" />
+    <item name="action_strip" type="id" />
+    <item name="composer_row" type="id" />
 </resources>
