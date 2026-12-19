@@ -78,4 +78,11 @@ class LookChoicesTest {
             settings.clear()
         }
     }
+
+    @Test
+    fun aNetworksLetterIsOwnForTheKnownOnesWAndTheFirstLetterOtherwise() {
+        assertEquals("W", LookChoices.markLetter("whatsapp2", "WhatsApp 2 +48"))
+        assertEquals("S", LookChoices.markLetter("signal", "signal"))
+        assertEquals(LookChoices.MARKS["telegram"], LookChoices.markLetter("telegram", "Telegram"))
+    }
 }

@@ -51,6 +51,10 @@ object LookChoices {
         return NetworkCheck.Ok(light.colour, dark.colour, light.adjusted || dark.adjusted)
     }
 
+    /** The letter that stands for a network in a row: its own, W for every WhatsApp account, else the first letter of its name. */
+    fun markLetter(network: String, label: String): String =
+        MARKS[network] ?: if (network.startsWith("whatsapp")) "W" else label.take(1).uppercase()
+
     /** The palette as drawn: the accent's, with the networks' own colours if they are switched on and pass the check. */
     fun resolved(settings: AppSettings, dark: Boolean): Palette {
         // Rows ask for it on every scroll: the same settings give the same palette, so it is made once.

@@ -42,7 +42,7 @@ internal class ThreadLook(
     companion object {
         fun of(context: Context): ThreadLook {
             val settings = AppSettings(context)
-            val dark = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+            val dark = Ui.dark(context)
             val palette = LookChoices.resolved(settings, dark)
             val plan = ThreadBackground.of(settings, palette, dark, Backgrounds.solid(context), BackgroundPicture.exists(context))
             return ThreadLook(palette, dark, settings.bubbleRadiusDp, plan, settings.networkColours, settings.density)
@@ -169,7 +169,7 @@ internal object Bubbles {
             val chat = message.chat
             val mark = chat?.let {
                 val label = labels[it.network] ?: networkLabel(it.network)
-                val letter = LookChoices.MARKS[it.network] ?: if (it.network.startsWith("whatsapp")) "W" else label.take(1).uppercase()
+                val letter = LookChoices.markLetter(it.network, label)
                 NetworkMark(it.network, label, letter, if (look.networkColours) ChatRows.colourOf(it.network, p) else null)
             }
             val drawable = mark?.let { MarksDrawable(context, listOf(it), ListLook(p, look.networkColours, look.density)) }

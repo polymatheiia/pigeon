@@ -107,7 +107,6 @@ internal object Ui {
 
     /** A button that is one of a few choices: the chosen one filled and bold, the others outlined, and the state said in words too. */
     fun choice(button: Button, chosen: Boolean, p: Palette) {
-        keep(button)
         if (chosen) {
             filled(button, p)
         } else {
@@ -125,8 +124,8 @@ internal object Ui {
         val touch = button.resources.getDimensionPixelSize(R.dimen.touch_min)
         button.minHeight = Math.max(button.minHeight, touch)
         button.minimumHeight = Math.max(button.minimumHeight, touch)
-        val floor = sp(button.context, 12f)
-        if (button.textSize < floor) button.setTextSize(TypedValue.COMPLEX_UNIT_PX, floor)
+        val smallest = sp(button.context, 12f)
+        if (button.textSize < smallest) button.setTextSize(TypedValue.COMPLEX_UNIT_PX, smallest)
     }
 
     /** Puts every button under [root] on the palette, by what kind of button it is. */
