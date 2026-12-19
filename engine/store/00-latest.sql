@@ -165,3 +165,9 @@ CREATE TABLE um_folder_chat (
 	excluded  BOOLEAN NOT NULL DEFAULT false,
 	PRIMARY KEY (folder_id, network, chat_id)
 );
+
+CREATE TABLE um_unlinked (
+	network TEXT NOT NULL,
+	chat_id TEXT NOT NULL,
+	PRIMARY KEY (network, chat_id)
+);

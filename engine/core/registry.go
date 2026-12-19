@@ -22,8 +22,8 @@ type Registry struct {
 
 	mu   sync.Mutex
 	told map[string][]Member
-	// linked is per process: after a restart a chat the owner unlinked is given a person of its own
-	// again by the next NetworkChanged. Kept this way until the owner says it should persist.
+	// linked is the chats this process has dealt with. A chat the owner unlinked is kept in the
+	// store (Store.Unlinked), so a restart does not give it a person again.
 	linked map[store.ChatRef]bool
 }
 
@@ -46,10 +46,14 @@ func (r *Registry) NetworkChanged(ctx context.Context, network string, chats []M
 	var failure error
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	unlinked, err := r.st.Unlinked(ctx)
+	if err != nil {
+		return err
+	}
 	for i := range chats {
 		chats[i].Network = network
 		ref := chats[i].ref()
-		if r.linked[ref] {
+		if r.linked[ref] || unlinked[ref] {
 			continue
 		}
 		if _, err := r.st.LinkChat(ctx, network, chats[i].ChatID, chats[i].IsGroup); err != nil {
