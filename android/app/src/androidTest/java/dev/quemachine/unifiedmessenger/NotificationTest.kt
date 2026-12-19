@@ -64,6 +64,76 @@ class NotificationTest {
     }
 
     @Test
+    fun theLockScreenShowsNoTextByDefault() {
+        fake.deliver("c1", "m1", "secret plan", 1000)
+        expect(BOB)
+
+        val notification = posted().single().notification
+        assertEquals(Notification.VISIBILITY_PRIVATE, notification.visibility)
+        val public = notification.publicVersion
+        assertTrue("a public version", public != null)
+        val shown = listOf(Notification.EXTRA_TITLE, Notification.EXTRA_TEXT, Notification.EXTRA_CONVERSATION_TITLE, Notification.EXTRA_MESSAGES)
+            .joinToString(" ") { public!!.extras.get(it)?.toString() ?: "" }
+        assertTrue(shown, !shown.contains("secret") && !shown.contains("Bob"))
+        assertTrue(notification.flags and Notification.FLAG_LOCAL_ONLY != 0)
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, manager.getNotificationChannel("messages").importance)
+        // Typing a reply is a way in too: it asks for the unlock.
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            assertTrue(notification.actions.single { it.remoteInputs != null }.isAuthenticationRequired)
+        }
+    }
+
+    @Test
+    fun theOwnerCanAskForTheTextOnTheLockScreen() {
+        AppSettings(context).lockScreenText = true
+        try {
+            fake.deliver("c1", "m1", "secret plan", 1000)
+            expect(BOB)
+            val notification = posted().single().notification
+            assertEquals("messages_text", notification.channelId)
+            assertEquals(Notification.VISIBILITY_PUBLIC, notification.visibility)
+            assertEquals(null, notification.publicVersion)
+            assertEquals("secret plan", notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+        } finally {
+            AppSettings(context).clear()
+        }
+    }
+
+    @Test
+    fun remindersAndScheduledMessagesAreHiddenOnTheLockScreenToo() {
+        val organise = OrganiseNotifier(context)
+        organise.reminder(ChatKey("messenger", "c1"), "Bob Example")
+        organise.waiting(ScheduledMessage(ChatKey("messenger", "c1"), "s1", "private words", 1000, ScheduleState.LATE, "too late"), "Bob Example", "Messenger")
+        eventually {
+            val shown = manager.activeNotifications.filter { it.id == 5 || it.id == 6 }
+            assertEquals(2, shown.size)
+            for (it in shown) {
+                assertEquals(Notification.VISIBILITY_PRIVATE, it.notification.visibility)
+                val public = it.notification.publicVersion
+                assertTrue(public != null)
+                assertTrue(!(public!!.extras.get(Notification.EXTRA_TITLE)?.toString() ?: "").contains("Bob"))
+            }
+        }
+    }
+
+    /** Android 17 reads a channel's lock-screen value back as unset for an app's own channels, so the notification carries it too; here only the twin's existence is checked. */
+    @Test
+    fun theTextTwinOfAChannelExistsOnlyOnceTheOwnerAsks() {
+        val spec = LockScreen.Spec("lock_test_${System.nanoTime()}", "Test", NotificationManager.IMPORTANCE_LOW)
+        try {
+            assertEquals(spec.id, LockScreen.channel(context, manager, spec))
+            assertEquals(null, manager.getNotificationChannel(spec.id + "_text"))
+            AppSettings(context).lockScreenText = true
+            assertEquals(spec.id + "_text", LockScreen.channel(context, manager, spec))
+            assertTrue(manager.getNotificationChannel(spec.id + "_text") != null)
+        } finally {
+            AppSettings(context).clear()
+            manager.deleteNotificationChannel(spec.id)
+            manager.deleteNotificationChannel(spec.id + "_text")
+        }
+    }
+
+    @Test
     fun twoMessagesUpdateOneNotification() {
         fake.deliver("c1", "m1", "one", 1000)
         fake.deliver("c1", "m2", "two", 2000)

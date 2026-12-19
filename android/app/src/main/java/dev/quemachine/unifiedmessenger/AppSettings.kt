@@ -77,6 +77,14 @@ class AppSettings(private val prefs: SharedPreferences) {
         get() = int(BG_DIM, DEFAULT_DIM).coerceIn(0, 95)
         set(value) = put(BG_DIM, value.coerceIn(0, 95))
 
+    /**
+     * Off by default: a notification shows only that a message came while the phone is locked. On, it shows the
+     * sender and the text, as before.
+     */
+    var lockScreenText: Boolean
+        get() = bool(LOCK_TEXT, false)
+        set(value) = put(LOCK_TEXT, value)
+
     var icon: AppIcon
         get() = enumOf(ICON, AppIcon.BLUE)
         set(value) = put(ICON, value.name)
@@ -163,8 +171,9 @@ class AppSettings(private val prefs: SharedPreferences) {
         private const val BG_COLOUR = "bgColour"
         private const val BG_DIM = "bgDim"
         private const val ICON = "icon"
+        private const val LOCK_TEXT = "lockScreenText"
         private val INT_KEYS = setOf(ACCENT, TEXT, RADIUS, BG_COLOUR, BG_DIM)
-        private val BOOL_KEYS = setOf(NETWORK_COLOURS)
+        private val BOOL_KEYS = setOf(NETWORK_COLOURS, LOCK_TEXT)
         private val STRING_KEYS = setOf(THEME, DENSITY, BG_KIND, ICON)
     }
 }
