@@ -8,13 +8,15 @@ class CleanSlateTest {
     @Test
     fun aSettingThatWasNeverWrittenIsNormalAndOneThatWasChangedIsFound() {
         // Read in-process, with no shell: an unset value is the default, which is the normal one.
-        val before = CleanSlate.dirtySystem().toMap()
+        // putSetting waits until the shell and the resources show the value; the in-process read is a cache of its own
+        // that the system updates a moment later, so it is waited for too.
+        eventually { assertTrue(CleanSlate.dirtySystem().none { it.first == "font_scale" }) }
         try {
             putSetting("system", "font_scale", "1.3")
-            assertEquals("1.3", CleanSlate.dirtySystem().toMap()["font_scale"])
+            eventually { assertEquals("1.3", CleanSlate.dirtySystem().toMap()["font_scale"]) }
         } finally {
             putSetting("system", "font_scale", "1.0")
         }
-        assertTrue(CleanSlate.dirtySystem().none { it.first == "font_scale" })
+        eventually { assertTrue(CleanSlate.dirtySystem().none { it.first == "font_scale" }) }
     }
 }
