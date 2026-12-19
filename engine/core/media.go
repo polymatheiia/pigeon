@@ -355,15 +355,28 @@ func (e *Engine) keepFile(ctx context.Context, messageID, temp string, size int6
 		e.removeFiles([]string{path})
 		return "", ErrMediaGone
 	}
+	evicted := e.evictMedia(ctx)
+	if slices.Contains(evicted, path) {
+		return "", errors.New("no room for the file")
+	}
+	return path, nil
+}
+
+// evictMedia trims the media cache to its limit and removes the files it let go.
+// It says once when the cache stays over the limit because what is left cannot
+// be evicted, and again after it was back under.
+func (e *Engine) evictMedia(ctx context.Context) []string {
 	evicted, err := e.st.EvictMedia(ctx, e.mediaLimit)
 	if err != nil {
 		e.log.Err(err).Msg("Failed to trim the media cache")
 	}
 	e.removeFiles(evicted)
-	if slices.Contains(evicted, path) {
-		return "", errors.New("no room for the file")
+	if over := e.st.CacheOverLimit(); over > 0 && e.overLogged.CompareAndSwap(false, true) {
+		e.log.Warn().Int64("over_bytes", over).Msg("The media cache is over its limit and holds nothing that can be evicted")
+	} else if over == 0 {
+		e.overLogged.Store(false)
 	}
-	return path, nil
+	return evicted
 }
 
 func (e *Engine) removeFiles(paths []string) {

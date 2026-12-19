@@ -519,6 +519,11 @@ func TestEvictSkipsPendingSends(t *testing.T) {
 	require.Empty(t, paths)
 	require.Equal(t, map[string]string{"pending": "/cache/pending", "failed": "/cache/failed",
 		"sent": "", "received": ""}, mediaPaths(t, s, "c1"))
+	// What cannot be evicted is told, so that a cache over its limit does not go unnoticed.
+	require.EqualValues(t, 800, s.CacheOverLimit())
+	_, err = s.EvictMedia(ctx, 1000)
+	require.NoError(t, err)
+	require.Zero(t, s.CacheOverLimit())
 }
 
 func TestSetMediaPathKeepsSizeOnDisk(t *testing.T) {

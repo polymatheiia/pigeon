@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -95,6 +96,7 @@ type Engine struct {
 	actions    []time.Time // guarded by sendsMu: the same for reactions, edits and unsends
 	receiptsMu sync.Mutex
 	receipted  map[string]string // guarded by receiptsMu: the message a read receipt was last sent for, by chat
+	overLogged atomic.Bool       // the media cache over its limit was already logged
 	owed       map[string]bool   // guarded by receiptsMu: chats read here that the network was not yet told about
 	backupMu   sync.Mutex        // held for the whole of a backup setup, run or restore: two overlapping runs would lose a delete
 	numbersMu  sync.Mutex
