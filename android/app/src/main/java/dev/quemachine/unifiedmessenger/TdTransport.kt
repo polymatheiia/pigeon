@@ -172,53 +172,11 @@ object TdJson {
     }
 
     /** TDLib's receive may be called from one thread only, and brings the answers of every client: this is it. */
-    private val hub = Hub()
+    private val hub by lazy { TdHub(receive = { api!!.receive.invoke(null, 1.0) as String? }) }
 
-    private class Hub {
-        private val lock = Any()
-        private val wires = HashMap<Int, Wire>()
-        private var thread: Thread? = null
-
-        fun add(id: Int, wire: Wire) = synchronized(lock) {
-            wires[id] = wire
-            if (thread == null) {
-                thread = Thread({ loop() }, "tdlib-receive").apply {
-                    isDaemon = true
-                    start()
-                }
-            }
-        }
-
-        fun remove(id: Int) = synchronized(lock) { wires.remove(id) }
-
-        private fun loop() {
-            val api = api ?: return
-            while (true) {
-                synchronized(lock) {
-                    if (wires.isEmpty()) {
-                        thread = null
-                        return
-                    }
-                }
-                val text = try {
-                    api.receive.invoke(null, 1.0) as String?
-                } catch (e: Throwable) {
-                    synchronized(lock) { thread = null }
-                    return
-                } ?: continue
-                try {
-                    val id = JSONObject(text).optInt("@client_id", -1)
-                    val wire = synchronized(lock) { wires[id] }
-                    wire?.receiver?.invoke(text)
-                } catch (e: Exception) {
-                    // Dropped: it may hold message text.
-                }
-            }
-        }
-    }
-
-    private class Wire(private val api: Api, private val hub: Hub) : TdWire {
+    private class Wire(private val api: Api, private val hub: TdHub) : TdWire {
         override var receiver: (String) -> Unit = {}
+        @Volatile private var closed = false
         private val id = api.createClientId.invoke(null) as Int
 
         init {
@@ -226,10 +184,12 @@ object TdJson {
         }
 
         override fun send(json: String) {
+            check(!closed) { "Telegram did not answer" }
             api.send.invoke(null, id, json)
         }
 
         override fun close() {
+            closed = true
             try {
                 api.send.invoke(null, id, """{"@type":"close"}""")
             } catch (e: Exception) {
@@ -237,5 +197,66 @@ object TdJson {
             }
             hub.remove(id)
         }
+    }
+}
+
+/**
+ * The one thread that receives for every client. [receive] blocks for a short while and returns the next string, or null
+ * when there was none. A throw is waited out and tried again; a loop that cannot receive at all [onGiveUp]s, and the
+ * next client that is added starts it again, so one bad moment of the library does not silence Telegram until the app restarts.
+ */
+internal class TdHub(
+    private val receive: () -> String?,
+    private val pause: (Long) -> Unit = { Thread.sleep(it) },
+    private val onGiveUp: () -> Unit = {},
+) {
+    private val lock = Any()
+    private val wires = HashMap<Int, TdWire>()
+    private var thread: Thread? = null
+
+    fun add(id: Int, wire: TdWire) = synchronized(lock) {
+        wires[id] = wire
+        if (thread == null) {
+            thread = Thread({ loop() }, "tdlib-receive").apply {
+                isDaemon = true
+                start()
+            }
+        }
+    }
+
+    fun remove(id: Int) = synchronized(lock) { wires.remove(id) }
+
+    private fun loop() {
+        var failures = 0
+        while (true) {
+            synchronized(lock) {
+                if (wires.isEmpty()) {
+                    thread = null
+                    return
+                }
+            }
+            val text = try {
+                receive().also { failures = 0 }
+            } catch (e: Throwable) {
+                if (++failures >= GIVE_UP_AFTER) {
+                    synchronized(lock) { thread = null }
+                    onGiveUp()
+                    return
+                }
+                pause(minOf(failures * 100L, 2000L))
+                null
+            } ?: continue
+            try {
+                val id = JSONObject(text).optInt("@client_id", -1)
+                val wire = synchronized(lock) { wires[id] }
+                wire?.receiver?.invoke(text)
+            } catch (e: Exception) {
+                // Dropped: it may hold message text.
+            }
+        }
+    }
+
+    private companion object {
+        const val GIVE_UP_AFTER = 20
     }
 }
