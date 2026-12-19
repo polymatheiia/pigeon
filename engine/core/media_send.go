@@ -50,13 +50,15 @@ func (e *Engine) SendFile(ctx context.Context, chatID, sourcePath, kind, mime, n
 	if err != nil {
 		return "", err
 	}
-	if err = e.takeSend(); err != nil {
+	give, err := e.takeSend()
+	if err != nil {
 		return "", err
 	}
 	messageID := newMessageID()
 	path := e.mediaPath(messageID)
 	size, err := copyFile(sourcePath, path, limit)
 	if err != nil {
+		give()
 		return "", err
 	}
 	name = sentName(name, kind, mime)
@@ -67,6 +69,7 @@ func (e *Engine) SendFile(ctx context.Context, chatID, sourcePath, kind, mime, n
 		err = e.send(ctx, portal, m)
 	}
 	if err != nil {
+		give()
 		e.removeFiles([]string{path})
 		return "", err
 	}

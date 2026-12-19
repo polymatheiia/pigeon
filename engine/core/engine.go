@@ -377,17 +377,25 @@ const (
 // ErrSendRate means too many messages were sent in the last minute.
 var ErrSendRate = errors.New(CodeSendRate + ": sending too fast: wait a moment")
 
-// takeSend counts a send, or refuses it when the last minute was full.
-func (e *Engine) takeSend() error {
+// takeSend counts a send, or refuses it when the last minute was full. give
+// takes the count back for a send that turned out not to happen, such as an
+// unreadable file: only what leaves counts.
+func (e *Engine) takeSend() (give func(), err error) {
 	e.sendsMu.Lock()
 	defer e.sendsMu.Unlock()
 	now := e.now()
 	e.sends = slices.DeleteFunc(e.sends, func(t time.Time) bool { return now.Sub(t) >= time.Minute })
 	if len(e.sends) >= sendsPerMinute {
-		return ErrSendRate
+		return nil, ErrSendRate
 	}
 	e.sends = append(e.sends, now)
-	return nil
+	return sync.OnceFunc(func() {
+		e.sendsMu.Lock()
+		defer e.sendsMu.Unlock()
+		if i := slices.Index(e.sends, now); i >= 0 {
+			e.sends = slices.Delete(e.sends, i, i+1)
+		}
+	}), nil
 }
 
 // Send sends a text once. The stored message shows how it went: "sent",
@@ -400,11 +408,13 @@ func (e *Engine) Send(ctx context.Context, chatID, text string) (string, error) 
 	if err = e.checkLength(ctx, portal, text); err != nil {
 		return "", err
 	}
-	if err = e.takeSend(); err != nil {
+	give, err := e.takeSend()
+	if err != nil {
 		return "", err
 	}
 	m := outgoing(newMessageID(), chatID, text)
 	if err = e.send(ctx, portal, m); err != nil {
+		give()
 		return "", err
 	}
 	return m.ID, nil
@@ -448,7 +458,8 @@ func (e *Engine) Retry(ctx context.Context, messageID string) (string, error) {
 			return "", ErrMediaGone
 		}
 	}
-	if err = e.takeSend(); err != nil {
+	give, err := e.takeSend()
+	if err != nil {
 		return "", err
 	}
 	m := outgoing(newMessageID(), failed.ChatID, failed.Body)
@@ -459,8 +470,10 @@ func (e *Engine) Retry(ctx context.Context, messageID string) (string, error) {
 	// Of two retries only one gets the message, and only that one sends.
 	claimed, err := e.st.ReplaceFailed(ctx, messageID, m.ID, m.TimestampMS)
 	if err != nil {
+		give()
 		return "", fmt.Errorf("replace the failed message: %w", err)
 	} else if !claimed {
+		give()
 		return "", ErrNotFailed
 	}
 	e.sink(localmatrix.Event{Type: "message", ChatID: m.ChatID, MessageID: messageID})
