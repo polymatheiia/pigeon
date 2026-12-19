@@ -50,6 +50,9 @@ func (e *Engine) Halted() (bool, string) {
 func (e *Engine) bridge() (*bridgev2.Bridge, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.haltUnwritten && e.haltCode != "" && !e.haltInMemory && writeHalt(e.cfg.DataDir, e.haltCode) == nil {
+		e.haltUnwritten = false
+	}
 	switch {
 	case e.haltCode == "":
 		return e.br, nil
@@ -146,6 +149,8 @@ func (e *Engine) stopFor(code string, record bool) {
 		writeErr = writeHalt(e.cfg.DataDir, code)
 	}
 	e.haltCode, e.haltInMemory = code, !record
+	// Stopped for the account, but not on disk yet: written again when the disk allows.
+	e.haltUnwritten = writeErr != nil
 	stop := e.stopBridge
 	e.mu.Unlock()
 	// At once, and without waiting: the caller may be inside a download.
@@ -240,7 +245,7 @@ func (e *Engine) clearHalt(br *bridgev2.Bridge, temporary bool) error {
 			return fmt.Errorf("remove halt record: %w", err)
 		}
 	}
-	e.br, e.haltCode, e.haltInMemory = br, "", false
+	e.br, e.haltCode, e.haltInMemory, e.haltUnwritten = br, "", false, false
 	return nil
 }
 
