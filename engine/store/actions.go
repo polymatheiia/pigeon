@@ -125,12 +125,6 @@ func (s *Store) UpsertReply(ctx context.Context, m Message, targetID string) err
 	})
 }
 
-// MarkEdited makes the message show as edited.
-func (s *Store) MarkEdited(ctx context.Context, messageID string) error {
-	_, err := s.db.Exec(ctx, "UPDATE um_message SET edited = true WHERE id = $1 AND NOT unsent", messageID)
-	return err
-}
-
 // MarkUnsent erases a message's text, file and reactions and keeps the line
 // that says it was unsent. It returns the cached file to remove. found is false
 // if the message is not stored.
