@@ -98,10 +98,12 @@ class ChatListActivity : Screen<ChatListState>() {
             }
             setOnItemLongClickListener { _, _, position, _ ->
                 val row = (chats.getItem(position) as? ListItem.Row)?.row ?: return@setOnItemLongClickListener false
+                hintSeen()
                 actions.organise(row)
                 true
             }
         }
+        findViewById<View>(R.id.row_hint).setOnClickListener { hintSeen() }
         search.bind()
         findViewById<Button>(R.id.filter_scheduled).setOnClickListener {
             startActivity(Intent(this, ScheduledActivity::class.java))
@@ -337,6 +339,18 @@ class ChatListActivity : Screen<ChatListState>() {
         search.paint(look)
         chats.show(model.items())
         findViewById<TextView>(R.id.empty).text = model.emptyText()
+        showHint()
+    }
+
+    /** The line about the press and hold, on the first run and while there is a chat to press on. */
+    private fun showHint() {
+        val hint = findViewById<View>(R.id.row_hint)
+        hint.visibility = if (!Hints(this).seen(Hints.LONG_PRESS) && model.items().any { it is ListItem.Row }) View.VISIBLE else View.GONE
+    }
+
+    private fun hintSeen() {
+        Hints(this).markSeen(Hints.LONG_PRESS)
+        findViewById<View>(R.id.row_hint).visibility = View.GONE
     }
 
     /** A filter chip: the chosen one is filled with the accent, in bold; the others are outlined. Not colour alone. */

@@ -225,6 +225,19 @@
                 </LinearLayout>
             </HorizontalScrollView>
 
+            <!-- Said once, on the first run: tap it to put it away. -->
+            <TextView
+                android:id="@+id/row_hint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/touch_min"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="@dimen/space_l"
+                android:paddingVertical="@dimen/space_s"
+                android:text="Press and hold a chat for more: pin, snooze, folders."
+                android:textAppearance="@style/TextAppearance.App.Caption"
+                android:visibility="gone" />
+
             <TextView
                 android:id="@+id/search_note"
                 android:layout_width="match_parent"
