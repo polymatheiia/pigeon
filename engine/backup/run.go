@@ -394,7 +394,7 @@ func (r *runner) run(ctx context.Context, extra map[string]string) (res Result, 
 		chat, month := splitMonth(l)
 		dbPart := byPiece[l]
 		digest := dbDigest(dbPart)
-		if !dirty[l] && !deletedChat[chat] && state[l] == digest && r.names[r.name(l)] {
+		if !indexDamaged && !dirty[l] && !deletedChat[chat] && state[l] == digest && r.names[r.name(l)] {
 			continue
 		}
 		var prior monthPiece
