@@ -63,7 +63,7 @@ object ThreadRows {
         }
 
     /** The time of a message, as the phone writes the clock. */
-    fun clock(ms: Long, zone: TimeZone = TimeZone.getDefault(), locale: Locale = Locale.getDefault(), hour24: Boolean = true): String =
+    fun clock(ms: Long, zone: TimeZone = TimeZone.getDefault(), locale: Locale = Locale.getDefault(), hour24: Boolean): String =
         Times.clock(ms, zone, locale, hour24)
 
     /** What a message's status says in words, and the icon that goes with the word. Incoming messages have none. */

@@ -21,7 +21,7 @@ object Times {
         SimpleDateFormat(pattern, locale).apply { timeZone = zone }.format(Date(ms))
 
     /** "21:05", or "9:05 PM" as the locale writes it. */
-    fun clock(ms: Long, zone: TimeZone = TimeZone.getDefault(), locale: Locale = Locale.getDefault(), hour24: Boolean = true): String =
+    fun clock(ms: Long, zone: TimeZone = TimeZone.getDefault(), locale: Locale = Locale.getDefault(), hour24: Boolean): String =
         format(if (hour24) "HH:mm" else DateFormat.getBestDateTimePattern(locale, "hm"), ms, zone, locale)
 
     /** The weekday and the clock: "Sat 21:05". */

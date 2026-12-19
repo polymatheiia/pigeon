@@ -42,11 +42,11 @@ class ChatRowsTest {
 
     @Test
     fun theNetworkLineKeepsItsWordsAndTheStatus() {
-        assertEquals("Messenger", ChatRows.networkText(row(chat("messenger", "a")), labels))
-        assertEquals("Messenger, pinned", ChatRows.networkText(row(chat("messenger", "a", pinned = true)), labels))
-        assertEquals("Messenger, Telegram", ChatRows.networkText(row(chat("messenger", "a"), chat("telegram", "b"), chat("messenger", "c")), labels))
-        assertEquals("Messenger, reminder", ChatRows.networkText(row(chat("messenger", "a", woken = true, snoozedUntil = 5)), labels))
-        assertTrue(ChatRows.networkText(row(chat("messenger", "a", snoozedUntil = 5)), labels, Locale.US, TimeZone.getTimeZone("UTC"))
+        assertEquals("Messenger", ChatRows.networkText(row(chat("messenger", "a")), labels, hour24 = true))
+        assertEquals("Messenger, pinned", ChatRows.networkText(row(chat("messenger", "a", pinned = true)), labels, hour24 = true))
+        assertEquals("Messenger, Telegram", ChatRows.networkText(row(chat("messenger", "a"), chat("telegram", "b"), chat("messenger", "c")), labels, hour24 = true))
+        assertEquals("Messenger, reminder", ChatRows.networkText(row(chat("messenger", "a", woken = true, snoozedUntil = 5)), labels, hour24 = true))
+        assertTrue(ChatRows.networkText(row(chat("messenger", "a", snoozedUntil = 5)), labels, Locale.US, TimeZone.getTimeZone("UTC"), hour24 = true)
             .startsWith("Messenger, snoozed until "))
     }
 
@@ -74,7 +74,7 @@ class ChatRowsTest {
     fun timeIsTheClockToday_theWeekdayThisWeek_theDateBefore() {
         val utc = TimeZone.getTimeZone("UTC")
         val now = 1_700_000_000_000L // Tue 14 Nov 2023 22:13 UTC
-        fun at(ms: Long) = ChatRows.time(ms, now, Locale.US, utc)
+        fun at(ms: Long) = ChatRows.time(ms, now, Locale.US, utc, hour24 = true)
         assertEquals("21:05", at(1_699_995_900_000L))
         assertEquals("Sun", at(now - 2 * 86_400_000L))
         assertEquals("1 Nov", at(1_698_800_000_000L))
@@ -83,7 +83,7 @@ class ChatRowsTest {
 
     @Test
     fun anOlderYearShowsTheYear() {
-        assertEquals("3 Mar 2021", ChatRows.time(1_614_800_000_000L, 1_700_000_000_000L, Locale.US, TimeZone.getTimeZone("UTC")))
+        assertEquals("3 Mar 2021", ChatRows.time(1_614_800_000_000L, 1_700_000_000_000L, Locale.US, TimeZone.getTimeZone("UTC"), hour24 = true))
     }
 
     @Test
