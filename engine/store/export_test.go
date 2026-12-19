@@ -155,6 +155,9 @@ var leftOutTables = map[string]string{
 	"um_backup_tomb":  "the backup's own notes",
 	"um_backup_state": "the backup's own notes",
 	"sqlite_sequence": "bookkeeping",
+	// The search index (FTS5) and its five shadow tables are made again from the messages.
+	"um_message_fts": "search index, made again from the messages", "um_message_fts_data": "search index", "um_message_fts_idx": "search index",
+	"um_message_fts_content": "search index", "um_message_fts_docsize": "search index", "um_message_fts_config": "search index",
 }
 
 func TestEveryTableIsCoveredOrLeftOutOnPurpose(t *testing.T) {
