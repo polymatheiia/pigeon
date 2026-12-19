@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"unifiedmessenger/engine/localmatrix"
@@ -34,6 +35,23 @@ func reserveConnect(dataDir string, window time.Duration, now time.Time) (time.T
 // when there is. A record that cannot be read counts as full, and a time after
 // now as now.
 func reserveSlot(dataDir, name string, window time.Duration, limit int, minGap time.Duration, now time.Time) (time.Time, error) {
+	return slot(dataDir, name, window, limit, minGap, now, false)
+}
+
+// recordConnect notes a connect that already happened (the network made it
+// itself), whether or not there was room for it.
+func recordConnect(dataDir string, window time.Duration, now time.Time) error {
+	_, err := slot(dataDir, connectsFile, window, connectLimit, 0, now, true)
+	return err
+}
+
+// slotsMu makes the read, the decision and the write of one slot record one
+// step: WaitLogin, Resume and the lookups reserve from different goroutines.
+var slotsMu sync.Mutex
+
+func slot(dataDir, name string, window time.Duration, limit int, minGap time.Duration, now time.Time, force bool) (time.Time, error) {
+	slotsMu.Lock()
+	defer slotsMu.Unlock()
 	times, readable := readSlots(dataDir, name)
 	if !readable {
 		times = slices.Repeat([]time.Time{now}, limit)
@@ -56,7 +74,7 @@ func reserveSlot(dataDir, name string, window time.Duration, limit int, minGap t
 			retry = soonest
 		}
 	}
-	if retry.IsZero() {
+	if retry.IsZero() || force {
 		times = append(times, now)
 	}
 	// Written back even when full, so that a damaged or future record ends.
