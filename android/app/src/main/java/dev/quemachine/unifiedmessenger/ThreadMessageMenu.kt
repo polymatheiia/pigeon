@@ -1,0 +1,116 @@
+package dev.quemachine.unifiedmessenger
+
+import android.app.AlertDialog
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+
+/**
+ * The long-press menu of a message in a thread: the reactions the chat takes, then what can be done with the message.
+ * Reply and edit are the composer's, so they are handed back; the rest is done here, on the network of the message.
+ */
+internal class ThreadMessageMenu(
+    private val screen: ThemedActivity,
+    private val fallbackNetwork: String,
+    private val source: (EngineApi, Message) -> Source,
+    private val showError: (Throwable?) -> Unit,
+    private val refresh: () -> Unit,
+    private val reply: (Message) -> Unit,
+    private val edit: (Message) -> Unit,
+) {
+    /** An action goes to the network of the message it is on. */
+    private fun act(message: Message, call: (Source) -> Unit) {
+        showError(null)
+        Engine.call(screen, { call(source(it, message)) }) { result ->
+            result.onFailure { showError(it) }
+            refresh()
+        }
+    }
+
+    private fun react(message: Message, emoji: String) {
+        if (MessageActions.toggle(message, emoji)) act(message) { it.unreact(message.id, emoji) } else act(message) { it.react(message.id, emoji) }
+    }
+
+    fun show(message: Message) {
+        val items = MessageActions.items(message)
+        val emoji = MessageActions.quick(message.actions)
+        if (items.isEmpty() && emoji.isEmpty()) return
+        val resources = screen.resources
+        val box = LinearLayout(screen).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(
+                resources.getDimensionPixelSize(R.dimen.space_xl), resources.getDimensionPixelSize(R.dimen.space_xl),
+                resources.getDimensionPixelSize(R.dimen.space_xl), resources.getDimensionPixelSize(R.dimen.space_s),
+            )
+        }
+        val dialog = AlertDialog.Builder(screen).setView(box).create()
+        if (emoji.isNotEmpty()) {
+            // A row that wraps: at a large font or a narrow screen the reactions go on to a second line.
+            val row = FlowRow(screen)
+            for (e in emoji) row.addView(reactionCell(e, "React $e", "react") { dialog.dismiss(); react(message, e) })
+            if (MessageActions.more(message.actions).isNotEmpty()) {
+                row.addView(reactionCell("\u2026", "More reactions", null) { dialog.dismiss(); showMoreReactions(message) })
+            }
+            box.addView(row)
+        }
+        for (item in items) {
+            box.addView(
+                Button(screen).apply {
+                    text = when (item) {
+                        MessageActions.Item.REPLY -> "Reply"
+                        MessageActions.Item.COPY -> "Copy"
+                        MessageActions.Item.EDIT -> "Edit"
+                        MessageActions.Item.UNSEND -> "Unsend"
+                    }
+                    setOnClickListener {
+                        dialog.dismiss()
+                        when (item) {
+                            MessageActions.Item.REPLY -> reply(message)
+                            MessageActions.Item.COPY -> copy(message.body)
+                            MessageActions.Item.EDIT -> edit(message)
+                            MessageActions.Item.UNSEND -> confirmUnsend(message)
+                        }
+                    }
+                },
+            )
+        }
+        screen.look.paintDialogContent(box)
+        screen.look.show(dialog)
+    }
+
+    /** One emoji to tap: sized by the type scale, at least a finger wide and high, and reachable with a keyboard. */
+    private fun reactionCell(text: String, description: String, tag: String?, onClick: () -> Unit) = TextView(screen).apply {
+        this.text = text
+        setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.text_emoji))
+        gravity = android.view.Gravity.CENTER
+        minWidth = resources.getDimensionPixelSize(R.dimen.touch_min)
+        minHeight = resources.getDimensionPixelSize(R.dimen.touch_min)
+        contentDescription = description
+        this.tag = tag
+        isFocusable = true
+        background = Ui.ripple(null, screen.look.palette)
+        setOnClickListener { onClick() }
+    }
+
+    private fun showMoreReactions(message: Message) {
+        val all = MessageActions.more(message.actions)
+        AlertDialog.Builder(screen)
+            .setItems(all.toTypedArray()) { _, which -> react(message, all[which]) }
+            .showThemed()
+    }
+
+    private fun copy(text: String) {
+        screen.getSystemService(android.content.ClipboardManager::class.java)
+            .setPrimaryClip(android.content.ClipData.newPlainText("message", text))
+    }
+
+    private fun confirmUnsend(message: Message) {
+        val network = message.chat?.network ?: fallbackNetwork
+        val leaves = if (network == "telegram" || network == InstagramAccount.NETWORK) "It is removed for everyone." else "Everyone sees that you unsent it."
+        AlertDialog.Builder(screen)
+            .setMessage("Unsend this message? $leaves")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Unsend") { _, _ -> act(message) { it.unsend(message.id) } }
+            .showThemed()
+    }
+}

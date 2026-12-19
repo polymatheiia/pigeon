@@ -1,11 +1,15 @@
 package mobile
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -95,4 +99,105 @@ func TestBackupPackageLogsNothing(t *testing.T) {
 			require.NotContains(t, string(b), banned, f)
 		}
 	}
+}
+
+// slowFolder counts the folder calls in flight at once and holds each a moment.
+type slowFolder struct {
+	folder
+	in, most *atomic.Int32
+}
+
+func (f slowFolder) enter() func() {
+	n := f.in.Add(1)
+	for {
+		m := f.most.Load()
+		if n <= m || f.most.CompareAndSwap(m, n) {
+			break
+		}
+	}
+	time.Sleep(2 * time.Millisecond)
+	return func() { f.in.Add(-1) }
+}
+func (f slowFolder) List() (string, error) { defer f.enter()(); return f.folder.List() }
+func (f slowFolder) Get(n, d string) error { defer f.enter()(); return f.folder.Get(n, d) }
+func (f slowFolder) Put(n, s string) error { defer f.enter()(); return f.folder.Put(n, s) }
+func (f slowFolder) Delete(n string) error { defer f.enter()(); return f.folder.Delete(n) }
+
+// A WorkManager run and "Back up now" can overlap; two runs forgetting the same notes lose a delete.
+func TestBackupRunsOfOneSessionDoNotOverlap(t *testing.T) {
+	s, _, _, _ := loggedInWithChat(t)
+	f := slowFolder{folder{backup.DirFolder{Dir: t.TempDir()}}, new(atomic.Int32), new(atomic.Int32)}
+	key, err := s.BackupSetup(f, "a long passphrase")
+	require.NoError(t, err)
+	var wg sync.WaitGroup
+	for i := 0; i < 3; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := s.BackupRun(f, key, "", "messenger")
+			require.NoError(t, err)
+		}()
+	}
+	wg.Wait()
+	require.EqualValues(t, 1, f.most.Load(), "folder calls of two runs interleaved")
+}
+
+// A backup scope belongs to the account: an account added after a restore is restored with the key the phone
+// already holds, not with a passphrase nobody typed again.
+func TestBackupRestoreWithTheKeyNeedsNoPassphrase(t *testing.T) {
+	s, _, _, chatID := loggedInWithChat(t)
+	f := folder{backup.DirFolder{Dir: t.TempDir()}}
+	key, err := s.BackupSetup(f, "a long passphrase")
+	require.NoError(t, err)
+	_, err = s.BackupRun(f, key, "", "messenger")
+	require.NoError(t, err)
+
+	fresh, _, _ := openFake(t)
+	_, err = fresh.BackupRestoreWithKey(f, []byte("not the key, and not 32 bytes"), "messenger", false)
+	require.Error(t, err)
+	out, err := fresh.BackupRestoreWithKey(f, key, "messenger", false)
+	require.NoError(t, err)
+	require.Contains(t, out, `"messages":1`)
+	require.Len(t, messages(t, fresh, chatID), 1)
+	// a scope that was never backed up restores nothing
+	out, err = fresh.BackupRestoreWithKey(f, key, "instagram", true)
+	require.NoError(t, err)
+	require.Contains(t, out, `"messages":0`)
+}
+
+// The app tells "sending too fast" by the code the engine's error leads with, through the real session.
+func TestSendRateErrorCarriesItsCodeAcrossTheBoundary(t *testing.T) {
+	s, _, _, chatID := loggedInWithChat(t)
+	var err error
+	for i := 0; i < 100 && err == nil; i++ {
+		_, err = s.Send(chatID, "x")
+	}
+	require.Error(t, err)
+	require.Contains(t, err.Error(), ErrCodeSendRate)
+}
+
+// stopping calls the session's BackupCancel on its first Put, as the app does when WorkManager gives the work up.
+type stopping struct {
+	folder
+	s *Session
+}
+
+func (f stopping) Put(name, src string) error {
+	err := f.folder.Put(name, src)
+	f.s.BackupCancel()
+	return err
+}
+
+func TestBackupCancelStopsARunAndIsHarmlessWhenNothingRuns(t *testing.T) {
+	s, _, _, _ := loggedInWithChat(t)
+	s.BackupCancel() // nothing runs
+	dir := t.TempDir()
+	f := folder{backup.DirFolder{Dir: dir}}
+	key, err := s.BackupSetup(f, "a long passphrase")
+	require.NoError(t, err)
+
+	_, err = s.BackupRun(stopping{f, s}, key, "", "messenger")
+	require.ErrorIs(t, err, context.Canceled)
+	_, err = s.BackupRun(f, key, "", "messenger") // the next run is not cancelled
+	require.NoError(t, err)
 }

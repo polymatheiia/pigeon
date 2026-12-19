@@ -22,8 +22,7 @@ func extrasSource(t *testing.T) *env {
 	_, err = e.st.SetReaction(ctx, store.Reaction{EventID: "r2", MessageID: "m1", SenderID: "me", SenderName: "Me", Emoji: "❤", FromMe: true, TimestampMS: dec2026 + 6})
 	must(t, err)
 	e.msg("m3", "c1", "first draft", dec2026+2)
-	must(t, e.st.EditMessage(ctx, "m3", "second draft"))
-	must(t, e.st.MarkEdited(ctx, "m3"))
+	must(t, e.st.EditMessageMarked(ctx, "m3", "second draft"))
 	e.msg("m4", "c1", "SECRET-UNSENT-TEXT", dec2026+3)
 	_, err = e.st.SetReaction(ctx, store.Reaction{EventID: "r3", MessageID: "m4", SenderID: "anna", SenderName: "Anna", Emoji: "😂", TimestampMS: dec2026 + 7})
 	must(t, err)
@@ -112,7 +111,7 @@ func TestExtrasRoundTrip(t *testing.T) {
 	}
 	list, err := g.st.ScheduledMessages(ctx)
 	must(t, err)
-	if len(list) != 2 || list[0].ID != "s1" || list[0].Body != "later text" || list[0].ReplyTo != "m1" || list[0].State != store.StateScheduled {
+	if len(list) != 2 || list[0].ID != "s1" || list[0].Body != "later text" || list[0].ReplyTo != "m1" || list[0].State != store.StateLate {
 		t.Fatalf("scheduled %+v", list)
 	}
 	if list[1].ID != "s2" || list[1].State != store.StateUnknown {

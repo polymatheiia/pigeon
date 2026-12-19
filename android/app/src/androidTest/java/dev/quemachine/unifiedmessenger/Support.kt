@@ -26,11 +26,43 @@ fun useFake(fake: FakeEngineApi, vararg others: FakeSource) {
     Engine.extraSources = others.map { other -> { emit -> other.also { it.emit = emit } } }
 }
 
+/**
+ * A barrier instead of a sleep: returns when everything the engine's two work queues were given before this call has run
+ * and its answers have been handled on the main thread. It does not wait for work on threads of its own (a share's copy,
+ * a recorder); a test of those keeps a bounded wait for the thing it expects.
+ */
+fun engineIdle() {
+    repeat(2) {
+        val read = java.util.concurrent.CountDownLatch(1)
+        val call = java.util.concurrent.CountDownLatch(1)
+        Engine.read(context, {}) { read.countDown() }
+        Engine.call(context, {}) { call.countDown() }
+        check(read.await(10, java.util.concurrent.TimeUnit.SECONDS) && call.await(10, java.util.concurrent.TimeUnit.SECONDS)) { "the engine did not go idle" }
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+    }
+}
+
 /** Opens the session, for a test that uses it without a screen. */
 fun openEngine() {
     val opened = java.util.concurrent.CountDownLatch(1)
     Engine.read(context, {}) { opened.countDown() }
     check(opened.await(5, java.util.concurrent.TimeUnit.SECONDS)) { "the engine did not open" }
+}
+
+/**
+ * Runs a shell command and waits until it has finished. A command that is only started and then closed may still be
+ * running when the next test begins: a font size or animation scale put back late is what the next test runs under.
+ */
+fun shell(command: String): String {
+    val output = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+    return android.os.ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes().toString(Charsets.UTF_8) }
+}
+
+/** Puts a system setting and waits until it reads back, and, for the font size, until this app's resources show it. */
+fun putSetting(namespace: String, key: String, value: String) {
+    shell("settings put $namespace $key $value")
+    eventually { check(shell("settings get $namespace $key").trim().toFloatOrNull() == value.toFloatOrNull()) { "$key is not $value yet" } }
+    if (key == "font_scale") eventually { check(Math.abs(context.resources.configuration.fontScale - value.toFloat()) < 0.01f) { "the font scale is not $value yet" } }
 }
 
 /** Retries until it passes: the screens load on background threads. */
@@ -110,4 +142,15 @@ class LocalServer(
     fun url(path: String) = "http://127.0.0.1:${socket.localPort}$path"
 
     override fun close() = socket.close()
+}
+
+/**
+ * A barrier for the Telegram fakes, in place of a sleep: returns when the fake TDLib's queue, the session's thread and the
+ * source's two work threads have run everything given them before the call, and what that gave each other in turn.
+ */
+fun settle(td: FakeTd, source: TelegramSource) {
+    repeat(2) {
+        td.idle()
+        source.idle()
+    }
 }

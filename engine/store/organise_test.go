@@ -1,8 +1,10 @@
 package store
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -452,4 +454,27 @@ func TestAMessengerChatThatBecomesAGroupKeepsItsPin(t *testing.T) {
 	require.Equal(t, []ChatRef{annaMsg}, state(t, s).Pinned)
 	require.Equal(t, 1, rows(t, s, "um_pin"))
 	require.Zero(t, rows(t, s, "um_pin_person"))
+}
+
+// A pin written while the chat is being linked must not stay under the chat's own key.
+func TestPinAndLinkAtOnceLeaveNoChatKeyedRowOnALinkedChat(t *testing.T) {
+	s := open(t)
+	for i := 0; i < 300; i++ {
+		id := fmt.Sprintf("c%d", i)
+		require.NoError(t, s.UpsertChat(ctx, Chat{ID: id, Name: id, Network: NetworkMessenger}))
+		ref := ChatRef{Network: NetworkMessenger, ChatID: id}
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() { defer wg.Done(); _ = s.Pin(ctx, ref, true) }()
+		go func() { defer wg.Done(); _, _ = s.LinkChat(ctx, NetworkMessenger, id, false) }()
+		wg.Wait()
+		_, linked, err := s.Person(ctx, NetworkMessenger, id)
+		require.NoError(t, err)
+		if !linked {
+			continue
+		}
+		var n int
+		require.NoError(t, s.DB().QueryRow(ctx, "SELECT COUNT(*) FROM um_pin WHERE chat_id = $1", id).Scan(&n))
+		require.Zero(t, n, "chat %s: a pin kept under the chat's key after it was linked", id)
+	}
 }

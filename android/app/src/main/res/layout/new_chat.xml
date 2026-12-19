@@ -6,11 +6,23 @@
 
     <include layout="@layout/banner" />
 
+    <!-- The form above the results scrolls and is capped, so that the results keep their room at a large font. -->
+    <dev.quemachine.unifiedmessenger.HeaderScrollView
+        android:id="@+id/search_box_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
     <!-- Only when more than one account can start chats. -->
     <Spinner
         android:id="@+id/account"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:minHeight="@dimen/touch_min"
         android:visibility="gone" />
 
     <LinearLayout
@@ -44,8 +56,15 @@
             android:id="@+id/group_notice"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:padding="12dp"
+            android:padding="@dimen/space_m"
             android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:labelFor="@id/group_name"
+            android:text="Group name"
+            android:textAppearance="@style/TextAppearance.App.Caption" />
 
         <EditText
             android:id="@+id/group_name"
@@ -59,7 +78,8 @@
             android:id="@+id/group_hint"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:padding="12dp" />
+            android:textAppearance="@style/TextAppearance.App.Secondary"
+            android:padding="@dimen/space_m" />
 
         <Button
             android:id="@+id/create_group"
@@ -75,6 +95,13 @@
             android:text="Make it again"
             android:visibility="gone" />
     </LinearLayout>
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:labelFor="@id/query"
+        android:text="Search for a person"
+        android:textAppearance="@style/TextAppearance.App.Caption" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -103,7 +130,11 @@
         android:id="@+id/status"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:padding="12dp" />
+        android:textAppearance="@style/TextAppearance.App.Secondary"
+        android:padding="@dimen/space_m" />
+
+    </LinearLayout>
+    </dev.quemachine.unifiedmessenger.HeaderScrollView>
 
     <ListView
         android:id="@+id/results"

@@ -28,24 +28,63 @@ private const val DAY_MS = 24 * 60 * 60 * 1000L
 /** The backup as the rest of the app sees it: one run over every engine, and the notice when runs stop finishing. */
 object Backup {
     /** Tests put a folder of their own here. */
-    var folderFactory: (Context, Uri) -> BackupFolder = { context, uri ->
+    val defaultFolderFactory: (Context, Uri) -> BackupFolder = { context, uri ->
         SafFolder(TreeDocuments(context.contentResolver, uri))
     }
+    var folderFactory: (Context, Uri) -> BackupFolder = defaultFolderFactory
 
     var clock: () -> Long = System::currentTimeMillis
 
-    /** The app's own data that goes in the backup, by key. The settings that other parts add go here. */
-    var extras: (Context) -> Map<String, String> = { emptyMap() }
+    /** What the app itself adds to a backup: the look settings (not the background picture, which is a file). */
+    val defaultExtras: (Context) -> Map<String, String> = { AppSettings(it).export() }
 
-    /** Gives the app's own data back when a backup is restored. Nothing here has any yet. */
-    var restoreExtras: (Context, Map<String, String>) -> Unit = { _, _ -> }
+    /** What a restore does with them: takes in the look settings that are not yet chosen on this install. */
+    val defaultRestoreExtras: (Context, Map<String, String>) -> Unit = { context, extras -> AppSettings(context).import(extras) }
+
+    /** The app's own data that goes in the backup, by key. The settings that other parts add go here. */
+    var extras: (Context) -> Map<String, String> = defaultExtras
+
+    /** Gives the app's own data back when a backup is restored. */
+    var restoreExtras: (Context, Map<String, String>) -> Unit = defaultRestoreExtras
 
     /** Every engine with its own store (Messenger's is the api itself, and is listed once), with the name its pieces carry in the folder. */
     fun engines(api: EngineApi): List<Pair<String, EngineBackup>> =
         listOf<Pair<String, EngineBackup>>("messenger" to api) +
-            Engine.inbox(api).sources.filter { it is EngineSource && it.network != "messenger" }.map { it.network to (it as EngineSource).api }
+            Engine.inbox(api).sources.filter { it.engine != null && it.network != "messenger" }.map { it.network to it.engine!! }
 
-    private val lock = Any()
+    /** The scopes of the accounts that can be added later; Messenger's is always there. */
+    val accountScopes: List<String> = WhatsAppAccounts.slots + InstagramAccount.NETWORK
+
+    /** After a restore: the scopes it did not reach for want of an engine are owed, and restored when theirs is made. */
+    fun oweScopesWithoutEngine(context: Context, restored: Collection<String>) {
+        BackupSettings(context).owe(accountScopes.filter { it !in restored }.toSet())
+    }
+
+    /**
+     * Restores an account's scope if it is owed, with the key this phone holds. Blocks; for a thread of the engine.
+     * Returns true when the restore ran. It asks the engine without confirm: an account that already holds chats is
+     * not overwritten (the engine refuses), and the debt is paid after this one attempt either way, so a failed
+     * restore is not repeated at every start over live data; the owner is told on the Backup screen instead.
+     */
+    fun restoreOwed(context: Context, network: String, engine: EngineBackup): Boolean {
+        val app = context.applicationContext
+        val settings = BackupSettings(app)
+        if (network !in settings.owed) return false
+        val uri = settings.folder ?: return false
+        val key = keyStore(app).load() ?: return false
+        val result = runCatching {
+            JSONObject(engine.backupRestoreWithKey(folderFactory(app, Uri.parse(uri)), key, network, false))
+        }
+        key.fill(0)
+        settings.paid(network)
+        if (result.isFailure) {
+            settings.failed("The $network backup was not restored: open Backup and restore again")
+            return false
+        }
+        return true
+    }
+
+    private val lock = java.util.concurrent.locks.ReentrantLock()
 
     fun keyStore(context: Context) = BackupKey(File(context.applicationContext.filesDir, "backup.key"))
 
@@ -53,30 +92,70 @@ object Backup {
      * Backs up every engine's store into the chosen folder, once. Blocks, so it never runs on the main thread.
      * Returns null when all finished, else a short note that holds no message text.
      */
-    fun runNow(context: Context): String? = synchronized(lock) {
+    fun runNow(context: Context): String? {
+        // A second run is refused, not queued behind the first for up to half an hour.
+        if (!lock.tryLock()) return ALREADY_RUNNING
+        try {
+            return runLocked(context)
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    const val ALREADY_RUNNING = "already running"
+    const val STOPPED = "stopped"
+
+    /** The engines of the run that is going, or empty. */
+    @Volatile private var running: List<EngineBackup> = emptyList()
+    @Volatile private var stopRequested = false
+
+    /**
+     * Stops the run that is going: each engine ends its call between two pieces, and the engines not yet started are
+     * not started. Does not block, so the system's stop callback can call it. Does nothing when no run is going.
+     */
+    fun stop() {
+        val engines = running
+        if (engines.isEmpty()) return
+        stopRequested = true
+        engines.forEach { runCatching { it.backupCancel() } }
+    }
+
+    private fun runLocked(context: Context): String? = run {
         check(Looper.myLooper() != Looper.getMainLooper()) { "a backup run blocks" }
         val app = context.applicationContext
         val settings = BackupSettings(app)
-        val uri = settings.folder ?: return@synchronized "not set up"
-        val key = keyStore(app).load() ?: return@synchronized "key missing".also { settings.failed(it) }
-        val folder = folderFactory(app, Uri.parse(uri))
-        val extra = JSONObject(extras(app)).toString()
+        val uri = settings.folder ?: return@run "not set up"
+        val key = keyStore(app).load() ?: return@run "key missing".also { settings.failed(it) }
+        // Both can throw (a revoked folder permission, a bad extra): that is a failed run, not a dead process.
+        val (folder, extra) = try {
+            folderFactory(app, Uri.parse(uri)) to JSONObject(extras(app)).toString()
+        } catch (t: Throwable) {
+            return@run describe(t).also { settings.failed(it) }
+        }
         val done = CountDownLatch(1)
-        var note: String? = "did not finish"
+        val note = java.util.concurrent.atomic.AtomicReference<String?>("did not finish")
         Engine.call(app, { api ->
             val engines = engines(api)
-            // One engine failing leaves the others backed up.
-            val failure = engines.mapNotNull { (scope, engine) ->
-                runCatching { engine.backupRun(folder, key, if (scope == "messenger") extra else "", scope) }.exceptionOrNull()
-            }.firstOrNull()
-            failure?.let { describe(it) }
+            stopRequested = false
+            running = engines.map { it.second }
+            try {
+                // One engine failing leaves the others backed up; a stop leaves the rest alone.
+                val failure = engines.mapNotNull { (scope, engine) ->
+                    if (stopRequested) return@mapNotNull IllegalStateException(STOPPED)
+                    runCatching { engine.backupRun(folder, key, if (scope == "messenger") extra else "", scope) }.exceptionOrNull()
+                }.firstOrNull()
+                if (stopRequested) STOPPED else failure?.let { describe(it) }
+            } finally {
+                running = emptyList()
+            }
         }) { result ->
-            note = result.getOrElse { describe(it) }
+            note.set(result.getOrElse { describe(it) })
             done.countDown()
         }
         done.await(30, TimeUnit.MINUTES)
-        if (note == null) settings.succeeded(clock()) else settings.failed(note!!)
-        note
+        val finished = note.get()
+        if (finished == null) settings.succeeded(clock()) else settings.failed(finished)
+        finished
     }
 
     /** What went wrong, without what the error said: its text may name files. */
@@ -145,13 +224,22 @@ object Backup {
 class BackupJobService : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         thread {
-            if (params.jobId == RUN_JOB) Backup.runNow(this)
-            Backup.checkStale(this)
-            jobFinished(params, false)
+            try {
+                if (params.jobId == RUN_JOB) Backup.runNow(this)
+                Backup.checkStale(this)
+            } catch (t: Throwable) {
+                // Only the kind: what failed may name a file.
+                android.util.Log.w("Backup", "A backup job failed: ${t.javaClass.name}")
+            } finally {
+                jobFinished(params, false)
+            }
         }
         return true
     }
 
-    // Stopped by the system, for example when the charger came out: the next period tries again.
-    override fun onStopJob(params: JobParameters) = false
+    // Stopped by the system, for example when the charger came out: the Go run is told to end, and the next period tries again.
+    override fun onStopJob(params: JobParameters): Boolean {
+        Backup.stop()
+        return false
+    }
 }

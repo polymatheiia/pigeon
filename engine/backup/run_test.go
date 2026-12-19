@@ -2,6 +2,7 @@ package backup
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -444,5 +445,140 @@ func TestLinksAreBackedUpAndUnlinkRemoves(t *testing.T) {
 	e.run(nil)
 	if got := read(); len(got.Links) != 1 {
 		t.Fatalf("links after unlink %+v", got.Links)
+	}
+}
+
+// has says whether the folder holds the file of a logical piece.
+func (e *env) has(logical string) bool {
+	e.t.Helper()
+	r := &runner{keys: e.keys()}
+	_, err := os.Stat(filepath.Join(e.dir, r.name(logical)))
+	return err == nil
+}
+
+// A run that finds the index gone must track the pieces it skips, or a later delete never reaches them.
+func TestPiecesAfterALostIndexStillLeaveWhenTheirChatIsDeleted(t *testing.T) {
+	for _, damage := range []string{"removed", "garbled"} {
+		t.Run(damage, func(t *testing.T) {
+			e := newEnv(t)
+			e.chat("c1", "A")
+			e.chat("c2", "B")
+			e.msg("m1", "c1", "one", dec2026)
+			e.file("m2", "c2", "photo", dec2026)
+			e.run(nil)
+			r := &runner{keys: e.keys()}
+			idx := filepath.Join(e.dir, r.name("index"))
+			if damage == "removed" {
+				must(t, os.Remove(idx))
+			} else {
+				must(t, os.WriteFile(idx, []byte("garbage"), 0o600))
+			}
+			e.run(nil) // nothing changed, the index is rebuilt
+			_, err := e.st.DeleteChat(ctx, "c1")
+			must(t, err)
+			e.run(nil)
+			if e.has(logicalMonth("c1", monthOf(dec2026))) {
+				t.Fatal("the deleted chat's text is still in the backup folder")
+			}
+			if !e.has(logicalMonth("c2", monthOf(dec2026))) {
+				t.Fatal("the other chat is gone")
+			}
+		})
+	}
+}
+
+// failDelete makes every Delete fail while on.
+type failDelete struct {
+	Folder
+	on bool
+}
+
+func (f *failDelete) Delete(name string) error {
+	if f.on {
+		return errors.New("busy")
+	}
+	return f.Folder.Delete(name)
+}
+
+// A file that could not be deleted is retried; but not when this run has since written the same name again.
+func TestPendingDeleteSparesAFileTheRunWritesAgain(t *testing.T) {
+	e := newEnv(t)
+	fd := &failDelete{Folder: e.folder, on: true}
+	e.chat("c1", "A")
+	e.msg("m1", "c1", "one", dec2026)
+	e.run(nil)
+	_, err := e.st.DeleteChat(ctx, "c1")
+	must(t, err)
+	_, err = e.runErr(fd, nil) // the piece should go, but the delete fails: it is pending
+	must(t, err)
+	fd.on = false
+	e.chat("c1", "A") // the chat comes back with a message in the same month
+	e.msg("m9", "c1", "back", dec2026)
+	_, err = e.runErr(fd, nil)
+	must(t, err)
+	if !e.has(logicalMonth("c1", monthOf(dec2026))) {
+		t.Fatal("the piece written this run was deleted from the pending list")
+	}
+	if p, found := e.readMonth("c1", dec2026); !found || len(p.Messages) != 1 {
+		t.Fatalf("%+v", p)
+	}
+}
+
+// A run holds one piece's messages at a time, not the whole history.
+func TestRunHoldsOnePiecesMessagesAtATime(t *testing.T) {
+	e := newEnv(t)
+	peak := 0
+	heldHook = func(n int) { peak = max(peak, n) }
+	t.Cleanup(func() { heldHook = func(int) {} })
+	for _, c := range []string{"c1", "c2", "c3"} {
+		e.chat(c, c)
+		for i := 0; i < 30; i++ {
+			e.msg(fmt.Sprintf("%s-a%d", c, i), c, "text", dec2026+int64(i))
+			e.msg(fmt.Sprintf("%s-b%d", c, i), c, "text", jan2026+int64(i))
+		}
+	}
+	e.run(nil)
+	if peak == 0 || peak > 30 {
+		t.Fatalf("a run held %d messages at once; a month has 30", peak)
+	}
+	if p, _ := e.readMonth("c2", jan2026); len(p.Messages) != 30 {
+		t.Fatalf("%d", len(p.Messages))
+	}
+}
+
+// cancelling cancels the run's context after its first Put, as the app does when the work is given up.
+type cancelling struct {
+	Folder
+	cancel context.CancelFunc
+	puts   int
+}
+
+func (f *cancelling) Put(name, src string) error {
+	f.puts++
+	err := f.Folder.Put(name, src)
+	f.cancel()
+	return err
+}
+
+// A run the app stops (WorkManager gives it up) ends between two pieces instead of finishing a whole backup.
+func TestCancelledRunStopsBeforeTheNextPiece(t *testing.T) {
+	e := newEnv(t)
+	e.chat("c1", "A")
+	e.msg("m1", "c1", "first", dec2026)
+	e.msg("m2", "c1", "january", jan2026)
+	e.msg("m3", "c1", "february", jan2026+3_000_000_000)
+	cancelled, cancel := context.WithCancel(ctx)
+	f := &cancelling{Folder: e.folder, cancel: cancel}
+	e.clock = e.clock.Add(time.Hour)
+	_, err := run(cancelled, e.st, f, e.master, nil, e.tmp, "", func() time.Time { return e.clock })
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v", err)
+	}
+	if f.puts != 1 {
+		t.Fatalf("a cancelled run put %d files", f.puts)
+	}
+	e.run(nil)
+	if _, ok := e.readMonth("c1", jan2026+3_000_000_000); !ok {
+		t.Fatal("the run after the stop did not make the backup")
 	}
 }

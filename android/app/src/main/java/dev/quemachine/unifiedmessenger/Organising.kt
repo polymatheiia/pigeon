@@ -5,7 +5,6 @@ import android.app.AlarmManager
 import android.app.AlertDialog
 import android.app.DatePickerDialog
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.TimePickerDialog
@@ -62,11 +61,11 @@ object TimePick {
 
     private fun dialogs(activity: Activity, title: String, done: (Long) -> Unit) {
         val choices = SnoozeTimes.choices(System.currentTimeMillis())
-        val labels = choices.map { "${it.label} (${SimpleDateFormat("EEE HH:mm", Locale.getDefault()).format(Date(it.atMS))})" } +
+        val labels = choices.map { "${it.label} (${Times.weekdayClock(it.atMS, java.util.TimeZone.getDefault(), Locale.getDefault(), Times.hour24(activity))})" } +
             "Pick a time"
         AlertDialog.Builder(activity).setTitle(title).setItems(labels.toTypedArray()) { _, which ->
             if (which < choices.size) done(choices[which].atMS) else custom(activity, done)
-        }.show()
+        }.showThemed()
     }
 
     private fun custom(activity: Activity, done: (Long) -> Unit) {
@@ -74,8 +73,8 @@ object TimePick {
         DatePickerDialog(activity, { _, year, month, day ->
             TimePickerDialog(activity, { _, hour, minute ->
                 done(Calendar.getInstance().apply { set(year, month, day, hour, minute, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis)
-            }, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), true).show()
-        }, now.get(Calendar.YEAR), now.get(Calendar.MONTH), now.get(Calendar.DAY_OF_MONTH)).show()
+            }, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), android.text.format.DateFormat.is24HourFormat(activity)).also { (activity as? ThemedActivity)?.track(it) }.show()
+        }, now.get(Calendar.YEAR), now.get(Calendar.MONTH), now.get(Calendar.DAY_OF_MONTH)).also { (activity as? ThemedActivity)?.track(it) }.show()
     }
 }
 
@@ -173,9 +172,11 @@ object DueWork {
 /** Wakes the app at the next reminder or scheduled send. */
 class DueAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val pending = goAsync()
-        context.startForegroundService(Intent(context, EngineService::class.java))
-        DueWork.run(context) { pending.finish() }
+        async { finish ->
+            // From the background this can be refused (API 31 and later); the due work runs all the same.
+            runCatching { context.startForegroundService(Intent(context, EngineService::class.java)) }
+            DueWork.run(context) { finish() }
+        }
     }
 }
 
@@ -189,17 +190,21 @@ const val SCHEDULED_ACTION = "scheduled_action"
 class OrganiseNotifier(private val context: Context) {
     private val manager = context.getSystemService(NotificationManager::class.java)
 
+    private val reminders = LockScreen.Spec(REMINDERS, "Reminders", NotificationManager.IMPORTANCE_HIGH)
+    private val scheduled = LockScreen.Spec(SCHEDULED, "Scheduled messages", NotificationManager.IMPORTANCE_HIGH)
+
     init {
-        manager.createNotificationChannel(NotificationChannel(REMINDERS, "Reminders", NotificationManager.IMPORTANCE_HIGH))
-        manager.createNotificationChannel(NotificationChannel(SCHEDULED, "Scheduled messages", NotificationManager.IMPORTANCE_HIGH))
+        LockScreen.channel(context, manager, reminders, mayShowText = false)
+        LockScreen.channel(context, manager, scheduled, mayShowText = false)
     }
 
     /** The snooze is over: once, and even for a muted chat, because it was asked for. */
     fun reminder(key: ChatKey, name: String) {
         val title = name.ifEmpty { UNNAMED }
+        val channel = LockScreen.channel(context, manager, reminders)
         manager.notify(
             chatUri(key).toString(), REMINDER_NOTIFICATION,
-            Notification.Builder(context, REMINDERS)
+            LockScreen.protect(context, Notification.Builder(context, channel), channel, "Reminder")
                 .setSmallIcon(android.R.drawable.stat_notify_chat)
                 .setContentTitle(title)
                 .setContentText("You asked to be reminded")
@@ -220,10 +225,12 @@ class OrganiseNotifier(private val context: Context) {
         val text = when (message.state) {
             ScheduleState.UNKNOWN -> "It may not have gone. It will not be sent again."
             ScheduleState.FAILED -> "Not sent: ${message.detail}"
+            ScheduleState.LATE -> if (message.restored) "Restored from a backup: ${message.detail.removePrefix(RESTORED)}." else "Not sent: ${message.detail.ifEmpty { "too late" }}"
             else -> "Not sent: ${message.detail.ifEmpty { "too late" }}"
         }
         val resendable = message.state == ScheduleState.LATE || message.state == ScheduleState.FAILED
-        val builder = Notification.Builder(context, SCHEDULED)
+        val channel = LockScreen.channel(context, manager, scheduled)
+        val builder = LockScreen.protect(context, Notification.Builder(context, channel), channel, "A scheduled message was not sent")
             .setSmallIcon(android.R.drawable.stat_notify_error)
             .setContentTitle("Scheduled message to ${chatName.ifEmpty { UNNAMED }} on $label")
             .setContentText(text)
@@ -265,7 +272,10 @@ class ScheduledActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val data = intent.data?.takeIf { it.scheme == "um" && it.authority == "scheduled" } ?: return
         val (network, id, what) = data.pathSegments.takeIf { it.size == 3 } ?: return
-        val pending = goAsync()
+        async { finish -> act(context, network, id, what, finish) }
+    }
+
+    private fun act(context: Context, network: String, id: String, what: String, finish: () -> Unit) {
         Engine.call(context, { api ->
             val source = Engine.inbox(api).source(network)
             when (what) {
@@ -285,7 +295,7 @@ class ScheduledActionReceiver : BroadcastReceiver() {
                     )
                 }
             })
-            pending.finish()
+            finish()
         }
     }
 }

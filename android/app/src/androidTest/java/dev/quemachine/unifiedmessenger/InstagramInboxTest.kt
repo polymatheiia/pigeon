@@ -50,7 +50,7 @@ class InstagramInboxTest {
 
     @After
     fun clean() {
-        ThreadActivity.startLink = { context, intent -> context.startActivity(intent) }
+        ThreadActivity.startLink = ThreadActivity.defaultStartLink
         NewChat.reset()
         manager.cancelAll()
     }
@@ -75,7 +75,7 @@ class InstagramInboxTest {
         ig.currentState = SourceState(stopped = "checkpoint")
         useFake(messenger, ig)
         launch<ChatListActivity>().use {
-            shows("Stopped: checkpoint. Nothing more is sent to Instagram.")
+            shows(Halts.banner("checkpoint", "Instagram").toString())
             shows("Bob Messenger")
             shows("Ines Gram")
         }

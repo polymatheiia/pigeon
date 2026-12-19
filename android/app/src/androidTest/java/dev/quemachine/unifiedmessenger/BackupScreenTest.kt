@@ -10,6 +10,7 @@ import androidx.test.espresso.matcher.ViewMatchers.Visibility
 import androidx.test.espresso.matcher.ViewMatchers.withEffectiveVisibility
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.espresso.matcher.ViewMatchers.withText
+import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -28,6 +29,7 @@ class BackupScreenTest {
 
     @Before
     fun setUp() {
+        BackupWork.reset()
         useFake(fake)
         settings.clear()
         Backup.keyStore(context).delete()
@@ -36,10 +38,20 @@ class BackupScreenTest {
 
     @After
     fun tearDown() {
+        Backup.folderFactory = Backup.defaultFolderFactory
+        fake.restoreGate?.countDown()
+        BackupWork.reset()
         settings.clear()
         Backup.keyStore(context).delete()
         Backup.unschedule(context)
         Engine.reset()
+    }
+
+    @Test
+    fun theScreenSaysTelegramIsNotInTheBackup() {
+        open().use {
+            eventually { onView(withText(org.hamcrest.Matchers.containsString("Telegram: its chats stay on Telegram's servers"))).check(matches(isDisplayed())) }
+        }
     }
 
     private fun open() = ActivityScenario.launch<BackupActivity>(BackupActivity.intent(context, folder))
@@ -109,6 +121,8 @@ class BackupScreenTest {
             onView(withId(R.id.backup_restore)).perform(click())
             shows("Restored 1 chats and 2 messages.")
             assertEquals(listOf("restore:messenger:false", "setup:17"), fake.backupCalls)
+            // The accounts that have no engine here yet are owed their scopes, restored when they are added.
+            assertEquals(setOf("whatsapp1", "whatsapp2", "instagram"), settings.owed)
             assertTrue(settings.configured)
             assertNotNull(Backup.keyStore(context).load())
         }
@@ -165,5 +179,62 @@ class BackupScreenTest {
         open().use {
             shows("No backup has finished. Last problem: IOException.")
         }
+    }
+
+    // A restore is the engine's, not the screen's: turning or leaving the screen does not lose it
+
+    private fun restoreHeld(): ActivityScenario<BackupActivity> {
+        fake.restoreGate = java.util.concurrent.CountDownLatch(1)
+        val scenario = open()
+        type(R.id.backup_pass, "a long passphrase")
+        onView(withId(R.id.backup_restore)).perform(click())
+        eventually { assertEquals(listOf("restore:messenger:false"), fake.backupCalls) }
+        return scenario
+    }
+
+    @Test
+    fun aTurnedScreenStaysBusyAndThenAsksToMergeOnTheNewScreen() {
+        fake.chatsPresent = true
+        restoreHeld().use { scenario ->
+            scenario.recreate()
+            scenario.onActivity { activity ->
+                assertFalse("restore", activity.findViewById<android.widget.Button>(R.id.backup_restore).isEnabled)
+                assertFalse("setup", activity.findViewById<android.widget.Button>(R.id.backup_setup).isEnabled)
+            }
+            shows("Restoring...")
+            fake.restoreGate!!.countDown()
+            shows("Merge the backup into this phone's chats?")
+            onView(withText("Cancel")).perform(click())
+            eventually {
+                scenario.onActivity { assertTrue(it.findViewById<android.widget.Button>(R.id.backup_restore).isEnabled) }
+            }
+        }
+    }
+
+    @Test
+    fun aScreenThatIsGoneBeforeTheEngineAsksToMergeLeavesAWordForTheNextOne() {
+        fake.chatsPresent = true
+        val scenario = restoreHeld()
+        scenario.close()
+        fake.restoreGate!!.countDown()
+        eventually { assertFalse(BackupWork.busy) }
+        assertEquals(listOf("restore:messenger:false"), fake.backupCalls)
+        open().use {
+            shows("This phone already has chats. Open Backup and restore again to merge the backup in.")
+            eventually {
+                it.onActivity { activity -> assertTrue(activity.findViewById<android.widget.Button>(R.id.backup_restore).isEnabled) }
+            }
+        }
+    }
+
+    @Test
+    fun aScreenThatIsGoneBeforeARestoreEndsStillKeepsWhatTheRestoreDid() {
+        val scenario = restoreHeld()
+        scenario.close()
+        fake.restoreGate!!.countDown()
+        eventually { assertTrue(settings.configured) }
+        assertNotNull(Backup.keyStore(context).load())
+        eventually { assertFalse(BackupWork.busy) }
+        open().use { shows("Restored 1 chats and 2 messages.") }
     }
 }

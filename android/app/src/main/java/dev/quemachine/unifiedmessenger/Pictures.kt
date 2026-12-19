@@ -10,7 +10,7 @@ import java.io.File
 
 /**
  * Profile pictures, asked for only when a row that shows one is on screen. A picture is asked for once for each
- * chat while the process runs: the engine keeps the file, and a failure is not asked again until the next start.
+ * chat while the process runs: the engine keeps the file, and a failure is not asked again until the next start, but a rate answer ([EngineFault.PICTURE_RATE]) is.
  * Main thread only.
  */
 internal object Pictures {
@@ -51,6 +51,10 @@ internal object Pictures {
             val path = Engine.inbox(api).source(key.network).profilePicture(key.id)
             if (path.isEmpty() || !File(path).exists()) null else decode(path)
         }) { result ->
+            // The engine's limiter only asks for a wait: it is not a failure, so the next time the row is shown it asks again.
+            // The same when the engine is still connecting or halted: it gives those errors as they are, and a halt may be lifted.
+            val error = result.exceptionOrNull()
+            if (EngineFault.of(error) == EngineFault.PICTURE_RATE || EngineFault.notReady(error)) asked.remove(key)
             val decoded = result.getOrNull() ?: return@call
             bitmaps.put(key, decoded)
             listeners.values.toList().forEach { it() }

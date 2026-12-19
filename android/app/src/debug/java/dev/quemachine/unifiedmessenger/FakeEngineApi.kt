@@ -16,10 +16,16 @@ class FakeEngineApi : EngineApi {
     /** The phone number the account is linked as, "+digits", or "". */
     var accountName = ""
 
+    /** How often the engine was asked for it. */
+    var accountNameCalls = 0
+
     var haltedCode = ""
     var isLoggedIn = true
     var hasHistory = true
     var sendFailure: String? = null
+
+    /** When set, the engine calls that wait for the network ([send], [sendScheduledNow], [dueReminders]) wait for this first. */
+    @Volatile var hang: java.util.concurrent.CountDownLatch? = null
     var reconnectable = false
     var waitingUntil = 0L
     var reconnects = 0
@@ -370,7 +376,7 @@ class FakeEngineApi : EngineApi {
         return nextStep()
     }
 
-    override fun accountName() = accountName
+    override fun accountName(): String { accountNameCalls++; return accountName }
 
     override fun loggedIn() = isLoggedIn
     override fun historySetUp(): Boolean {
@@ -405,6 +411,7 @@ class FakeEngineApi : EngineApi {
     ).toString()
 
     override fun send(chatID: String, text: String): String {
+        hang?.await(30, java.util.concurrent.TimeUnit.SECONDS)
         checkNotHalted()
         sendFailure?.let { error(it) }
         val id = synchronized(this) {
@@ -580,6 +587,8 @@ class FakeEngineApi : EngineApi {
 
     /** Makes a restore without confirm fail as an engine with chats does. */
     var chatsPresent = false
+    /** Holds a restore until the test opens it, so that the screen can be turned or closed while the engine works. */
+    @Volatile var restoreGate: java.util.concurrent.CountDownLatch? = null
     var restoreResult = """{"chats":1,"messages":2,"files":0,"missing":[],"damaged":[],"extra":{}}"""
 
     override fun backupSetup(folder: dev.quemachine.unifiedmessenger.mobile.BackupFolder, passphrase: String): ByteArray {
@@ -596,8 +605,15 @@ class FakeEngineApi : EngineApi {
 
     override fun backupRestore(folder: dev.quemachine.unifiedmessenger.mobile.BackupFolder, passphrase: String, scope: String, confirm: Boolean): String {
         backupCalls += "restore:$scope:$confirm"
+        restoreGate?.let { check(it.await(10, java.util.concurrent.TimeUnit.SECONDS)) { "the restore was never released" } }
         backupFailure?.let { throw IllegalStateException(it) }
         if (chatsPresent && !confirm) throw IllegalStateException(BackupNeedsConfirm)
+        return restoreResult
+    }
+
+    override fun backupRestoreWithKey(folder: dev.quemachine.unifiedmessenger.mobile.BackupFolder, key: ByteArray, scope: String, confirm: Boolean): String {
+        backupCalls += "restoreKey:$scope:$confirm"
+        backupFailure?.let { throw IllegalStateException(it) }
         return restoreResult
     }
 
@@ -702,6 +718,7 @@ class FakeEngineApi : EngineApi {
 
     @Synchronized
     override fun dueReminders(): String {
+        hang?.await(30, java.util.concurrent.TimeUnit.SECONDS)
         snoozes.values.filter { !it.woken && it.untilMS <= nowMS }.forEach { it.woken = true }
         return JSONArray(
             snoozes.filterValues { it.woken && !it.reminded }.keys
@@ -771,8 +788,14 @@ class FakeEngineApi : EngineApi {
     /** When set, sending a scheduled message now fails with this. */
     @Volatile var sendNowError: String? = null
 
-    @Synchronized
+
     override fun sendScheduledNow(id: String): String {
+        hang?.await(30, java.util.concurrent.TimeUnit.SECONDS)
+        return sendNow(id)
+    }
+
+    @Synchronized
+    private fun sendNow(id: String): String {
         sendNowError?.let { error(it) }
         val row = row(id)
         val messageID = deliverScheduled(row)
@@ -992,7 +1015,7 @@ class FakeEngineApi : EngineApi {
             }
         }
         for ((key, person) in persons.toMap()) if (person == b) persons[key] = a
-        for (folder in folderStates) folder.byHand.remove(b)?.let { gone -> folder.byHand[a] = folder.byHand[a]?.and(gone) ?: gone }
+        folderBook.merged(from = b, into = a)
         personNames[b]?.let { personNames.putIfAbsent(a, it) }
     }
 
@@ -1003,7 +1026,7 @@ class FakeEngineApi : EngineApi {
         val person = persons[key] ?: return
         if (persons.values.count { it == person } > 1) {
             persons[key] = ++lastPerson
-            for (folder in folderStates) folder.byHand[person]?.let { folder.byHand[lastPerson] = it }
+            folderBook.split(person, lastPerson)
         }
     }
 
@@ -1023,153 +1046,34 @@ class FakeEngineApi : EngineApi {
         return pictures[chatID].orEmpty()
     }
 
-    // Folders, as the engine keeps them: by hand or by rules, one row per person.
+    // Folders are FakeFolders, called under this engine's lock.
 
-    private class FolderState(val id: Long, var name: String, var icon: String, var rules: FolderRules) {
-        /** Person to whether they are left out of a folder whose rules would take them in. */
-        val byHand = linkedMapOf<Long, Boolean>()
+    private val folderBook = FakeFolders(this)
 
-        /** The same for a chat with no person: a group. */
-        val chatByHand = linkedMapOf<ChatKey, Boolean>()
-    }
+    internal fun organiseChanged() = emit("organise", "")
 
-    private val folderStates = mutableListOf<FolderState>()
-    private var lastFolder = 0L
-
-    private fun folderState(id: Long) = folderStates.firstOrNull { it.id == id } ?: error("no such folder")
-
-    private fun checkFolderName(name: String, except: Long) {
-        check(name.isNotBlank()) { "a folder needs a name" }
-        check(!name.trim().equals("all", ignoreCase = true)) { "a folder cannot be named All" }
-        check(folderStates.none { it.id != except && it.name.trim().equals(name.trim(), ignoreCase = true) }) {
-            "a folder with that name exists"
-        }
-    }
-
-    private fun FolderRules.admits() = networks.isNotEmpty() || groupsOnly || unreadOnly || requests
-
-    private fun FolderState.takes(row: PersonRow): Boolean {
-        val excluded = if (row.personID != 0L) byHand[row.personID] else chatByHand[row.members[0].key]
-        val member = when (excluded) {
-            true -> false
-            false -> true
-            null -> rules.admits() &&
-                (rules.networks.isEmpty() || row.members.any { !it.archived && it.key.network in rules.networks }) &&
-                (!rules.groupsOnly || row.personID == 0L && row.members[0].isGroup) &&
-                (!rules.unreadOnly || row.unread) && (!rules.requests || row.request)
-        }
-        return member && !(row.request && !rules.requests) && !(row.muted && rules.excludeMuted)
-    }
-
-    /** The engine's rows that the folder lists, each as JSON and parsed. */
-    private fun FolderState.rowObjects(): List<Pair<JSONObject, PersonRow>> {
-        val all = JSONArray(people())
-        return (0 until all.length()).map { all.getJSONObject(it) }
-            .map { it to parsePeopleRows(JSONArray().put(it).toString()).single() }.filter { takes(it.second) }
-    }
-
-    private fun foldersChanged() = emit("organise", "")
+    internal fun hasPerson(personID: Long) = persons.containsValue(personID)
 
     @Synchronized
-    override fun folders(): String = JSONArray(
-        folderStates.mapIndexed { position, f ->
-            var unread = 0
-            var mutedUnread = 0
-            val rows = f.rowObjects().map { it.second }
-            for (row in rows) {
-                val snoozed = row.members.any { snoozes[it.key.network to it.key.id]?.woken == false }
-                if (!row.unread || row.request || snoozed) continue
-                if (row.muted) mutedUnread++ else unread++
-            }
-            JSONObject().put("id", f.id).put("name", f.name).put("icon", f.icon).put("position", position)
-                .put(
-                    "rules",
-                    JSONObject().put("networks", JSONArray(f.rules.networks)).put("groupsOnly", f.rules.groupsOnly)
-                        .put("unreadOnly", f.rules.unreadOnly).put("requests", f.rules.requests)
-                        .put("excludeMuted", f.rules.excludeMuted),
-                )
-                .put("people", rows.size).put("unread", unread).put("mutedUnread", mutedUnread)
-        },
-    ).toString()
-
+    override fun folders(): String = folderBook.folders()
     @Synchronized
-    override fun folderPeople(folderID: Long): String {
-        val folder = folderState(folderID)
-        return JSONArray(folder.rowObjects().map { it.first }).toString()
-    }
-
+    override fun folderPeople(folderID: Long): String = folderBook.folderPeople(folderID)
     @Synchronized
-    override fun createFolder(name: String, icon: String, rules: FolderRules): Long {
-        checkFolderName(name, 0)
-        val folder = FolderState(++lastFolder, name.trim(), icon, rules)
-        folderStates += folder
-        foldersChanged()
-        return folder.id
-    }
-
+    override fun createFolder(name: String, icon: String, rules: FolderRules): Long = folderBook.createFolder(name, icon, rules)
     @Synchronized
-    override fun renameFolder(folderID: Long, name: String, icon: String) {
-        val folder = folderState(folderID)
-        checkFolderName(name, folderID)
-        folder.name = name.trim()
-        folder.icon = icon
-        foldersChanged()
-    }
-
+    override fun renameFolder(folderID: Long, name: String, icon: String) = folderBook.renameFolder(folderID, name, icon)
     @Synchronized
-    override fun setFolderRules(folderID: Long, rules: FolderRules) {
-        folderState(folderID).rules = rules
-        foldersChanged()
-    }
-
+    override fun setFolderRules(folderID: Long, rules: FolderRules) = folderBook.setFolderRules(folderID, rules)
     @Synchronized
-    override fun moveFolder(folderID: Long, up: Boolean) {
-        val from = folderStates.indexOf(folderState(folderID))
-        val to = if (up) from - 1 else from + 1
-        if (to in folderStates.indices) java.util.Collections.swap(folderStates, from, to)
-        foldersChanged()
-    }
-
+    override fun moveFolder(folderID: Long, up: Boolean) = folderBook.moveFolder(folderID, up)
     @Synchronized
-    override fun deleteFolder(folderID: Long) {
-        folderStates.remove(folderState(folderID))
-        foldersChanged()
-    }
-
+    override fun deleteFolder(folderID: Long) = folderBook.deleteFolder(folderID)
     @Synchronized
-    override fun addToFolder(folderID: Long, personID: Long) {
-        val folder = folderState(folderID)
-        check(personID != 0L && persons.containsValue(personID)) { "no such person" }
-        folder.byHand[personID] = false
-        foldersChanged()
-    }
-
+    override fun addToFolder(folderID: Long, personID: Long) = folderBook.addToFolder(folderID, personID)
     @Synchronized
-    override fun addChatToFolder(folderID: Long, network: String, chatID: String) {
-        val person = personOf(network, chatID)
-        if (person != 0L) return addToFolder(folderID, person)
-        folderState(folderID).chatByHand[ChatKey(network, chatID)] = false
-        foldersChanged()
-    }
-
+    override fun addChatToFolder(folderID: Long, network: String, chatID: String) = folderBook.addChatToFolder(folderID, network, chatID)
     @Synchronized
-    override fun removeChatFromFolder(folderID: Long, network: String, chatID: String) {
-        val person = personOf(network, chatID)
-        if (person != 0L) return removeFromFolder(folderID, person)
-        val folder = folderState(folderID)
-        if (folder.rules.admits()) folder.chatByHand[ChatKey(network, chatID)] = true else folder.chatByHand.remove(ChatKey(network, chatID))
-        foldersChanged()
-    }
-
+    override fun removeChatFromFolder(folderID: Long, network: String, chatID: String) = folderBook.removeChatFromFolder(folderID, network, chatID)
     @Synchronized
-    override fun removeFromFolder(folderID: Long, personID: Long) {
-        val folder = folderState(folderID)
-        if (folder.rules.admits()) {
-            check(persons.containsValue(personID)) { "no such person" }
-            folder.byHand[personID] = true
-        } else {
-            folder.byHand.remove(personID)
-        }
-        foldersChanged()
-    }
+    override fun removeFromFolder(folderID: Long, personID: Long) = folderBook.removeFromFolder(folderID, personID)
 }

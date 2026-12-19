@@ -252,7 +252,16 @@ class NewChatActivity : Screen<NewChatState>() {
         chat = state?.getString(TOKEN)?.let(NewChat::find) ?: NewChat.start(intent.getStringExtra(NETWORK) ?: "messenger")
         val chat = chat!!
 
-        rows = ArrayAdapter(this, android.R.layout.simple_list_item_1)
+        rows = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1) {
+            override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View =
+                (super.getView(position, convertView, parent) as TextView).apply {
+                    setTextAppearance(R.style.TextAppearance_App_Body)
+                    setTextColor(Look.of(context).palette.onSurface)
+                    minHeight = resources.getDimensionPixelSize(R.dimen.row_min_height)
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setPaddingRelative(resources.getDimensionPixelSize(R.dimen.space_l), 0, resources.getDimensionPixelSize(R.dimen.space_l), 0)
+                }
+        }
         findViewById<ListView>(R.id.results).apply {
             adapter = rows
             setOnItemClickListener { _, _, position, _ -> choose(shown[position]) }
@@ -307,10 +316,10 @@ class NewChatActivity : Screen<NewChatState>() {
         super.onDestroy()
     }
 
-    override fun load(api: EngineApi, halted: String): NewChatState {
-        val sources = Engine.inbox(api).sources
+    override fun load(inbox: Inbox, halted: String): NewChatState {
+        val sources = inbox.sources
         return NewChatState(
-            Engine.inbox(api).source(network).groupNotice,
+            inbox.source(network).groupNotice,
             if (sources.size > 1) sources.map { it.network to it.label } else emptyList(),
         )
     }
@@ -350,7 +359,7 @@ class NewChatActivity : Screen<NewChatState>() {
     /** True, with the reason on screen, if the network does not take requests. */
     private fun blocked(): Boolean {
         if (halted == "") return false
-        chat?.refuse("Stopped: $halted. Nothing is searched or made on ${accounts.firstOrNull { it.first == network }?.second ?: networkLabel(network)}.")
+        chat?.refuse(Halts.headline(halted, accounts.firstOrNull { it.first == network }?.second ?: networkLabel(network)))
         return true
     }
 
@@ -382,7 +391,7 @@ class NewChatActivity : Screen<NewChatState>() {
         for ((id, mode) in listOf(R.id.mode_person to NewChat.Mode.PERSON, R.id.mode_group to NewChat.Mode.GROUP)) {
             findViewById<Button>(id).apply {
                 isSelected = chat.mode == mode
-                alpha = if (chat.mode == mode) 1f else 0.5f
+                look.choice(this, chat.mode == mode)
             }
         }
         findViewById<View>(R.id.group_box).visibility = if (group) View.VISIBLE else View.GONE

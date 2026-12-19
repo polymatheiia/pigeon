@@ -319,7 +319,7 @@ class TelegramNotificationTest {
             val stop = stops().single()
             assertEquals("telegram", stop.tag)
             assertEquals(
-                "Telegram stopped: Telegram ended the session. Check the account.",
+                "Telegram ended this phone's session. Log in again to continue. Nothing more is sent until then.",
                 stop.notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
             )
             assertFalse(stop.notification.contentIntent.isBroadcast)

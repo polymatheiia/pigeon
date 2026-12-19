@@ -384,3 +384,29 @@ func TestTwoChatsMadeOnePersonKeepAByHandAddOverAnExclusion(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []FolderMember{{g, p, false}, {h, p, true}}, members(t, s))
 }
+
+// The merge rule, both ways round: in by hand on either side wins; out on one side and no row on the
+// other is out; out on both is out.
+func TestMergingPeopleAppliesOneFolderRuleWhicheverIsKept(t *testing.T) {
+	for _, keepFirst := range []bool{true, false} {
+		s := open(t)
+		a := newFolder(t, s, "A", FolderRules{UnreadOnly: true}) // one in by hand, one out
+		b := newFolder(t, s, "B", FolderRules{UnreadOnly: true}) // both out
+		c := newFolder(t, s, "C", FolderRules{UnreadOnly: true}) // one out, none on the other
+		require.NoError(t, s.RemoveChatFromFolder(ctx, a, anna))
+		require.NoError(t, s.AddChatToFolder(ctx, a, annaWA))
+		require.NoError(t, s.RemoveChatFromFolder(ctx, b, anna))
+		require.NoError(t, s.RemoveChatFromFolder(ctx, b, annaWA))
+		require.NoError(t, s.RemoveChatFromFolder(ctx, c, anna))
+		pa, err := s.newPerson(ctx, anna)
+		require.NoError(t, err)
+		pw, err := s.newPerson(ctx, annaWA)
+		require.NoError(t, err)
+		keep, drop := pa, pw
+		if !keepFirst {
+			keep, drop = pw, pa
+		}
+		require.NoError(t, s.MergePersons(ctx, keep, drop))
+		require.Equal(t, []FolderMember{{a, keep, false}, {b, keep, true}, {c, keep, true}}, members(t, s), "keepFirst=%v", keepFirst)
+	}
+}

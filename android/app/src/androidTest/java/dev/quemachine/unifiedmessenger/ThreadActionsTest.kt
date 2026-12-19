@@ -123,6 +123,32 @@ class ThreadActionsTest {
     }
 
     @Test
+    fun anEditHeldBackForSpeedKeepsTheTextAndSaysToWait() {
+        fake.actionFailure = "${dev.quemachine.unifiedmessenger.mobile.Mobile.ErrCodeSendRate}: sending too fast: wait a moment"
+        openThread().use {
+            press("mine to change")
+            eventually { onView(withText("Edit")).perform(click()) }
+            onView(withId(R.id.text)).perform(replaceText("mine to fix"))
+            onView(withId(R.id.send)).perform(click())
+            shows("Sending too fast. Wait a moment, then send again.")
+            eventually { onView(withId(R.id.text)).check(matches(withText("mine to fix"))) }
+            shows("Editing: mine to change")
+        }
+    }
+
+    @Test
+    fun anUnsendHeldBackForSpeedSaysToWaitInsteadOfFailing() {
+        fake.actionFailure = "${dev.quemachine.unifiedmessenger.mobile.Mobile.ErrCodeSendRate}: sending too fast: wait a moment"
+        openThread().use {
+            press("mine to change")
+            eventually { onView(withText("Unsend")).perform(click()) }
+            eventually { onView(withText("Unsend")).inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).perform(click()) }
+            shows("Sending too fast. Wait a moment, then send again.")
+            onView(withText(org.hamcrest.Matchers.containsString("Something went wrong"))).check(doesNotExist())
+        }
+    }
+
+    @Test
     fun anEditSurvivesARotationAndStaysAnEdit() {
         openThread().use { scenario ->
             press("mine to change")

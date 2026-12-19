@@ -412,3 +412,33 @@ func TestRestoredFileIsFoundBySearchAndAnUnsentMessageIsNotThePreview(t *testing
 		t.Fatalf("preview %q, the live store shows %q", chat.Preview, live.Preview)
 	}
 }
+
+// A hash that is not 64 hex digits (a piece from a hostile or damaged folder) is damage, not a panic or a path.
+func TestRestoreFileRefusesAHashThatIsNotHex(t *testing.T) {
+	e := newEnv(t)
+	for _, hash := range []string{"short", strings.Repeat("a", 31), "../../../etc/passwd" + strings.Repeat("a", 50), strings.Repeat("g", 64)} {
+		r := &runner{folder: e.folder, keys: e.keys(), tmp: e.tmp, names: map[string]bool{}}
+		r.names[r.name(logicalMedia(hash))] = true
+		dir := t.TempDir()
+		path, state, err := r.restoreFile(hash, dir)
+		if err != nil || state != fileDamaged || path != "" {
+			t.Errorf("%q: %q %d %v", hash, path, state, err)
+		}
+		entries, _ := os.ReadDir(dir)
+		if len(entries) != 0 {
+			t.Errorf("%q: wrote %v", hash, entries)
+		}
+	}
+}
+
+func TestGetBytesUpToRefusesALargeFileWithoutReadingIt(t *testing.T) {
+	e := newEnv(t)
+	must(t, os.WriteFile(filepath.Join(e.dir, "big.um"), make([]byte, 1000), 0o600))
+	must(t, os.WriteFile(filepath.Join(e.dir, "small.um"), make([]byte, 10), 0o600))
+	if _, err := getBytesUpTo(e.folder, "big.um", e.tmp, 100); !errors.Is(err, errTooLarge) {
+		t.Fatalf("%v", err)
+	}
+	if b, err := getBytesUpTo(e.folder, "small.um", e.tmp, 100); err != nil || len(b) != 10 {
+		t.Fatalf("%d %v", len(b), err)
+	}
+}

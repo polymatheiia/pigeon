@@ -312,6 +312,7 @@ func TestStoppedEngineMakesNoRequest(t *testing.T) {
 
 func TestNamesAndQueriesAreNotLogged(t *testing.T) {
 	e, net, dir := found(t)
+	require.NoError(t, os.Remove(filepath.Join(dir, userSearchesFile))) // not two searches within the gap
 	_, err := e.Search(ctx, "bogd")
 	require.NoError(t, err)
 	_, err = e.StartChat(ctx, alice.ID)
@@ -339,4 +340,26 @@ func TestGroupAnswerWithNothingMayBeCreated(t *testing.T) {
 	require.Len(t, net.Groups(), 1)
 	require.Empty(t, net.Renames())
 	requireNoChat(t, e)
+}
+
+// A user search reaches the network each time: it is paced like a number lookup.
+func TestSearchesArePaced(t *testing.T) {
+	e, net, _, c, _ := loggedInClock(t)
+	net.SetPeople(alice, bogdan)
+	_, err := e.Search(ctx, "alice")
+	require.NoError(t, err)
+	_, err = e.Search(ctx, "alice")
+	require.ErrorIs(t, err, ErrSearchLimit, "not two within the gap")
+	require.Len(t, net.Searches(), 1)
+	for range userSearchLimit - 1 {
+		c.Advance(userSearchGap)
+		_, err = e.Search(ctx, "alice")
+		require.NoError(t, err)
+	}
+	c.Advance(userSearchGap)
+	_, err = e.Search(ctx, "alice")
+	require.ErrorIs(t, err, ErrSearchLimit, "not more than the limit in the window")
+	c.Advance(userSearchWindow)
+	_, err = e.Search(ctx, "alice")
+	require.NoError(t, err)
 }

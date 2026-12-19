@@ -37,13 +37,15 @@ class ComputerLogin(
 
     private var server: LocalServerSocket? = null
     private var ended = false
-    private val timer = Timer("um-login", true)
+    /** Made by [start]: a login that is never started has no thread to leave behind. */
+    private var timer: Timer? = null
 
     @Synchronized
     fun start() {
         val listening = LocalServerSocket("um-login-$code")
         server = listening
-        timer.schedule(timeoutMS) {
+        timer = Timer("um-login", true)
+        timer!!.schedule(timeoutMS) {
             synchronized(this@ComputerLogin) {
                 if (server == null) return@synchronized
                 stopListening()
@@ -81,7 +83,7 @@ class ComputerLogin(
     private fun stopListening() {
         val listening = server ?: return
         server = null
-        timer.cancel()
+        timer?.cancel()
         // close() alone does not wake accept().
         runCatching { Os.shutdown(listening.fileDescriptor, OsConstants.SHUT_RDWR) }
         runCatching { listening.close() }

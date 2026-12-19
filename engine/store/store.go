@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"slices"
+	"sync/atomic"
 
 	"go.mau.fi/util/dbutil"
 )
@@ -86,8 +87,14 @@ var upgradeFiles embed.FS
 var upgrades = dbutil.BuildUpgradeTable().WithFS(upgradeFiles).Finish()
 
 type Store struct {
-	db *dbutil.Database
+	db        *dbutil.Database
+	overLimit atomic.Int64 // bytes the media cache was over its limit after the last EvictMedia
 }
+
+// CacheOverLimit is how far over its limit the media cache stayed after the last
+// EvictMedia: what is left cannot be evicted (files of unsent or failed messages,
+// and files with no network reference, which hold the only copy).
+func (s *Store) CacheOverLimit() int64 { return s.overLimit.Load() }
 
 // Open creates or upgrades the um_ tables. They have their own version table
 // because bridgev2 replaces the upgrade table on the shared handle.
@@ -205,6 +212,30 @@ func (s *Store) Chat(ctx context.Context, chatID string) (c Chat, found bool, er
 // SetUnread reports whether the chat's unread mark was different before.
 func (s *Store) SetUnread(ctx context.Context, chatID string, unread bool) (changed bool, err error) {
 	return s.changedOne(ctx, "UPDATE um_chat SET unread = $2 WHERE id = $1 AND unread <> $2", chatID, unread)
+}
+
+// NewestIncomingID is the ID of the newest message the owner did not write, or ""
+// when the chat has none.
+func (s *Store) NewestIncomingID(ctx context.Context, chatID string) (id string, err error) {
+	err = s.db.QueryRow(ctx, "SELECT id FROM um_message WHERE chat_id = $1 AND NOT from_me ORDER BY timestamp_ms DESC, id DESC LIMIT 1", chatID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}
+
+// UnseenFloorMS is the time of the oldest incoming message that the owner can
+// not have seen yet in an unread chat: the oldest one that came after the
+// newest message of the owner's own, leaving out the message skipID. ok is false
+// when there is none.
+func (s *Store) UnseenFloorMS(ctx context.Context, chatID, skipID string) (ms int64, ok bool, err error) {
+	var floor sql.NullInt64
+	err = s.db.QueryRow(ctx, `
+		SELECT MIN(timestamp_ms) FROM um_message
+		WHERE chat_id = $1 AND NOT from_me AND timestamp_ms > COALESCE(
+			(SELECT MAX(timestamp_ms) FROM um_message WHERE chat_id = $1 AND from_me AND id <> $2), 0)`,
+		chatID, skipID).Scan(&floor)
+	return floor.Int64, floor.Valid, err
 }
 
 // MarkReadUpTo clears unread only if no incoming message is newer than
@@ -602,27 +633,30 @@ func (s *Store) TouchMedia(ctx context.Context, messageIDs []string, usedMS int6
 
 // EvictMedia forgets the least recently used cached files until the rest are at
 // most limit bytes, and returns the paths for the caller to remove. A pending or
-// failed send keeps its file, because sending it again reads from there.
+// failed send keeps its file, because sending it again reads from there. So does
+// a file with no network reference (one we sent, or a restore brought back):
+// the cache holds its only copy.
 func (s *Store) EvictMedia(ctx context.Context, limit int64) (paths []string, err error) {
 	type cachedFile struct {
 		picture  bool
 		id, path string
 		status   string
 		size     int64
+		refetch  bool // the network can serve it again
 	}
 	err = s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
 		// Profile pictures share the cache with the files of messages.
 		rows, err := s.db.Query(ctx, `
-			SELECT false, message_id, path, COALESCE(status, ''), size, used_ms
+			SELECT false, message_id, path, COALESCE(status, ''), size, used_ms, ref IS NOT NULL AND length(ref) > 0
 			FROM um_media LEFT JOIN um_message ON id = message_id
 			WHERE path <> ''
 			UNION ALL
-			SELECT true, chat_id, path, '', size, used_ms FROM um_picture WHERE path <> ''
+			SELECT true, chat_id, path, '', size, used_ms, true FROM um_picture WHERE path <> ''
 			ORDER BY 6, 2
 		`)
 		files, err := dbutil.NewRowIterWithError(rows, func(row dbutil.Scannable) (f cachedFile, err error) {
 			var used int64
-			err = row.Scan(&f.picture, &f.id, &f.path, &f.status, &f.size, &used)
+			err = row.Scan(&f.picture, &f.id, &f.path, &f.status, &f.size, &used, &f.refetch)
 			return
 		}, err).AsList()
 		if err != nil {
@@ -632,10 +666,11 @@ func (s *Store) EvictMedia(ctx context.Context, limit int64) (paths []string, er
 		for _, f := range files {
 			total += f.size
 		}
+		defer func() { s.overLimit.Store(max(total-limit, 0)) }()
 		for _, f := range files {
 			if total <= limit {
 				break
-			} else if f.status == "pending" || f.status == "failed" {
+			} else if f.status == "pending" || f.status == "failed" || !f.refetch {
 				continue
 			}
 			if f.picture {

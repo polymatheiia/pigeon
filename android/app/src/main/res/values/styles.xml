@@ -7,5 +7,74 @@
         <!-- Nothing draws behind the system bars, so their icons must suit the window. -->
         <item name="android:windowLightStatusBar">@bool/light</item>
         <item name="android:windowLightNavigationBar" tools:targetApi="27">@bool/light</item>
+
+        <!-- One accent drives the rest; colors.xml and values-night/colors.xml hold the tokens. -->
+        <item name="android:windowBackground">@color/surface</item>
+        <item name="android:colorBackground">@color/surface</item>
+        <item name="android:textColorPrimary">@color/on_surface</item>
+        <item name="android:textColorSecondary">@color/muted</item>
+        <item name="android:textColorTertiary">@color/muted</item>
+        <item name="android:textColorHint">@color/muted</item>
+        <item name="android:textColorLink">@color/accent</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:colorPrimary">@color/accent</item>
+        <item name="android:colorControlNormal">@color/outline</item>
+        <item name="android:colorControlActivated">@color/accent</item>
+        <item name="android:colorControlHighlight">@color/accent_container</item>
+        <item name="android:buttonStyle">@style/App.Button</item>
+        <item name="android:buttonBarButtonStyle">@style/App.Button.Text</item>
+        <item name="android:editTextStyle">@style/App.EditText</item>
+    </style>
+
+    <!-- A filled button: 48 dp tall, accent fill, text the generator chose for it. -->
+    <style name="App.Button" parent="@android:style/Widget.DeviceDefault.Button">
+        <item name="android:background">@drawable/button_filled</item>
+        <item name="android:textColor">@color/button_text</item>
+        <item name="android:textAppearance">@style/TextAppearance.App.Body</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:minHeight">@dimen/touch_min</item>
+        <item name="android:minWidth">@dimen/touch_min</item>
+        <item name="android:paddingHorizontal">@dimen/space_l</item>
+    </style>
+
+    <!-- For a row of several buttons that share the width (the list filters). -->
+    <style name="App.Button.Compact">
+        <item name="android:textAppearance">@style/TextAppearance.App.Secondary</item>
+        <item name="android:textColor">@color/button_text</item>
+        <item name="android:paddingHorizontal">@dimen/space_xs</item>
+        <item name="android:minWidth">0dp</item>
+    </style>
+
+    <!-- A filter chip in a row that scrolls sideways: one line, 48 dp tall, as wide as its label. -->
+    <style name="App.Chip" parent="App.Button.Compact">
+        <item name="android:paddingHorizontal">@dimen/space_m</item>
+        <item name="android:minWidth">@dimen/touch_min</item>
+        <item name="lookKind">keep</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:singleLine">true</item>
+    </style>
+
+    <!-- Text only, for the actions that sit inside content. -->
+    <style name="App.Button.Text">
+        <item name="android:background">@drawable/button_text</item>
+        <item name="android:textColor">@color/text_button_text</item>
+        <item name="lookKind">text</item>
+    </style>
+
+    <style name="App.EditText" parent="@android:style/Widget.DeviceDefault.EditText">
+        <item name="android:textAppearance">@style/TextAppearance.App.Body</item>
+        <item name="android:minHeight">@dimen/touch_min</item>
+        <item name="android:paddingHorizontal">@dimen/space_m</item>
+    </style>
+
+    <!-- The banners above every screen: a halted network or an error is said in words and in a coloured box. -->
+    <style name="App.Banner">
+        <item name="android:padding">@dimen/space_m</item>
+        <item name="android:textAppearance">@style/TextAppearance.App.Body</item>
+        <item name="android:background">@color/surface_container_high</item>
+    </style>
+    <style name="App.Banner.Danger">
+        <item name="android:textColor">@color/on_danger_container</item>
+        <item name="android:background">@color/danger_container</item>
     </style>
 </resources>

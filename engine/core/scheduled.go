@@ -22,7 +22,8 @@ const dueGap = 3 * time.Second
 
 // scheduler is what keeps scheduled messages going out one run at a time.
 type scheduler struct {
-	mu  sync.Mutex    // held while scheduled messages are sent
+	run sync.Mutex    // held for a whole RunDue: two runs never send at once
+	mu  sync.Mutex    // held while one scheduled message is claimed and sent, never across a gap
 	gap time.Duration // waited between two scheduled messages sent in one run
 }
 
@@ -126,43 +127,54 @@ func (e *Engine) ScheduledNoticed(ctx context.Context, id string) error {
 // hour is out. Each message is claimed before it is sent, so however many run
 // this at once, and however often, it leaves once.
 func (e *Engine) RunDue(ctx context.Context) error {
-	e.due.mu.Lock()
-	defer e.due.mu.Unlock()
-	now := e.now()
-	due, err := e.st.DueScheduled(ctx, now.UnixMilli())
+	e.due.run.Lock()
+	defer e.due.run.Unlock()
+	due, err := e.st.DueScheduled(ctx, e.now().UnixMilli())
 	if err != nil {
 		return err
 	}
 	var errs []error
-	sent := false
+	var lastSend time.Time
 	for _, m := range due {
-		late := now.Sub(time.UnixMilli(m.SendAtMS)) > lateAfter
-		reason, wait := e.cannotSend(ctx)
-		switch {
-		case reason != "":
-			errs = append(errs, e.hold(ctx, m, reason))
-		case wait && late:
-			errs = append(errs, e.hold(ctx, m, "the network did not connect in time"))
-		case wait:
-		case late:
-			errs = append(errs, e.hold(ctx, m, "it is over an hour late"))
-		default:
-			if sent {
-				select {
-				case <-time.After(e.due.gap):
-				case <-ctx.Done():
-					return errors.Join(append(errs, ctx.Err())...)
-				}
+		if wait := e.due.gap - time.Since(lastSend); !lastSend.IsZero() && wait > 0 {
+			// Not under due.mu: "Send now" does not wait for the gap.
+			select {
+			case <-time.After(wait):
+			case <-ctx.Done():
+				return errors.Join(append(errs, ctx.Err())...)
 			}
-			sent = true
-			_, err := e.deliver(ctx, m.ID)
-			if err != nil && !errors.Is(err, store.ErrNoScheduled) {
-				// Held or failed: the owner is told through the notices.
-				e.log.Debug().Msg("Scheduled message not sent")
-			}
+		}
+		if e.sendDue(ctx, m, &errs) {
+			lastSend = time.Now()
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// sendDue sends or holds one due message, judging it by the time it is now. It
+// reports whether a send was made.
+func (e *Engine) sendDue(ctx context.Context, m store.Scheduled, errs *[]error) bool {
+	e.due.mu.Lock()
+	defer e.due.mu.Unlock()
+	late := e.now().Sub(time.UnixMilli(m.SendAtMS)) > lateAfter
+	reason, wait := e.cannotSend(ctx)
+	switch {
+	case reason != "":
+		*errs = append(*errs, e.hold(ctx, m, reason))
+	case wait && late:
+		*errs = append(*errs, e.hold(ctx, m, "the network did not connect in time"))
+	case wait:
+	case late:
+		*errs = append(*errs, e.hold(ctx, m, "it is over an hour late"))
+	default:
+		_, err := e.deliver(ctx, m.ID)
+		if err != nil && !errors.Is(err, store.ErrNoScheduled) {
+			// Held or failed: the owner is told through the notices.
+			e.log.Debug().Msg("Scheduled message not sent")
+		}
+		return true
+	}
+	return false
 }
 
 // cannotSend says why nothing can be sent now: reason for a stopped or
@@ -198,6 +210,19 @@ func (e *Engine) SendScheduledNow(ctx context.Context, id string) (string, error
 	return e.deliver(ctx, id)
 }
 
+// settle moves a claimed message to state, with the reason as its detail (none
+// for one that goes again by itself), and returns cause with any failure to store it.
+func (e *Engine) settle(ctx context.Context, id, state string, cause error) error {
+	detail := cause.Error()
+	if state == store.StateScheduled {
+		detail = ""
+	}
+	if err := e.st.SetScheduledState(ctx, id, store.StateSending, state, detail); err != nil {
+		return errors.Join(cause, err)
+	}
+	return cause
+}
+
 // deliver claims a message and sends it. Only the claim's winner sends.
 func (e *Engine) deliver(ctx context.Context, id string) (string, error) {
 	m, found, err := e.st.ScheduledByID(ctx, id)
@@ -220,13 +245,12 @@ func (e *Engine) deliver(ctx context.Context, id string) (string, error) {
 		err = e.st.FinishScheduled(ctx, id)
 	case errors.Is(err, ErrHalted) || errors.Is(err, ErrStarting):
 		// Nothing left. It waits for the owner, who can send it again.
-		if setErr := e.st.SetScheduledState(ctx, id, store.StateSending, store.StateLate, err.Error()); setErr != nil {
-			err = errors.Join(err, setErr)
-		}
+		err = e.settle(ctx, id, store.StateLate, err)
+	case errors.Is(err, ErrSendRate):
+		// Nothing was sent and the valve opens again: it waits for the next run.
+		err = e.settle(ctx, id, store.StateScheduled, err)
 	default:
-		if setErr := e.st.SetScheduledState(ctx, id, store.StateSending, store.StateFailed, err.Error()); setErr != nil {
-			err = errors.Join(err, setErr)
-		}
+		err = e.settle(ctx, id, store.StateFailed, err)
 	}
 	e.scheduledChanged(m.ChatID)
 	return messageID, err

@@ -2,8 +2,10 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -219,4 +221,86 @@ func TestCloseReleasesTheDatabase(t *testing.T) {
 		e.Close()
 		require.Zero(t, e.db.RawDB.Stats().OpenConnections)
 	}
+}
+
+func TestMarkReadSendsOneReceiptHoweverOftenTheChatIsOpened(t *testing.T) {
+	e, net, _ := loggedIn(t)
+	net.Deliver("c1", "m1", "bob", "hi")
+	chat := onlyChat(t, e).ID
+	for range 5 {
+		require.NoError(t, e.MarkRead(ctx, chat))
+	}
+	require.Equal(t, []string{"m1"}, net.ReadReceipts(), "one receipt for the same message")
+	net.Deliver("c1", "m2", "bob", "again")
+	require.NoError(t, e.MarkRead(ctx, chat))
+	require.NoError(t, e.MarkRead(ctx, chat))
+	require.Equal(t, []string{"m1", "m2"}, net.ReadReceipts(), "a new message gets its own")
+}
+
+func TestMarkReadFindsTheNewestIncomingBehindAPageOfMyOwnMessages(t *testing.T) {
+	e, net, _ := loggedIn(t)
+	net.Deliver("c1", "in", "bob", "old question")
+	for i := range 60 {
+		net.DeliverOwn("c1", fmt.Sprintf("mine%02d", i), "reply")
+	}
+	require.NoError(t, e.MarkRead(ctx, onlyChat(t, e).ID))
+	require.Equal(t, []string{"in"}, net.ReadReceipts())
+}
+
+// Nothing the app or its contract does can push an unbounded stream of messages at a network.
+func TestSendsAreCappedPerMinuteAcrossChats(t *testing.T) {
+	e, net, _, c, _ := loggedInClock(t)
+	chatID := scheduledChat(t, e, net, "c1")
+	for i := range sendsPerMinute {
+		_, err := e.Send(ctx, chatID, fmt.Sprintf("m%d", i))
+		require.NoError(t, err)
+	}
+	_, err := e.Send(ctx, chatID, "one too many")
+	require.ErrorIs(t, err, ErrSendRate)
+	require.True(t, strings.HasPrefix(err.Error(), CodeSendRate), "the app tells it by its code: %v", err)
+	_, err = e.Reply(ctx, messages(t, e, chatID)[0].ID, "also counted")
+	require.ErrorIs(t, err, ErrSendRate)
+	_, err = e.SendFile(ctx, chatID, "/nonexistent", "file", "text/plain", "a.txt", store.MediaInfo{})
+	require.ErrorIs(t, err, ErrSendRate)
+	c.Advance(time.Minute + time.Second)
+	_, err = e.Send(ctx, chatID, "later")
+	require.NoError(t, err)
+}
+
+func TestMarkReadOfAChatAlreadyReadSendsNoReceipt(t *testing.T) {
+	e, net, _ := loggedIn(t)
+	net.Deliver("c1", "m1", "bob", "hi")
+	chat := onlyChat(t, e).ID
+	net.DeliverReadReceipt("c1", "m1") // read on the phone
+	require.Eventually(t, func() bool { return !onlyChat(t, e).Unread }, 5*time.Second, 5*time.Millisecond)
+	require.NoError(t, e.MarkRead(ctx, chat))
+	require.Empty(t, net.ReadReceipts(), "nothing was unread here")
+}
+
+// A chat opened while the engine cannot reach the network is read here, and the network is still told once it can.
+func TestMarkReadRefusedWhileHaltedStillSendsItsReceiptLater(t *testing.T) {
+	e, net, _ := loggedIn(t)
+	net.Deliver("c1", "m1", "bob", "hi")
+	chat := onlyChat(t, e).ID
+	e.haltUntilRestart("test")
+	require.ErrorIs(t, e.MarkRead(ctx, chat), ErrStopped)
+	require.Empty(t, net.ReadReceipts())
+	require.NoError(t, e.Reconnect())
+	<-e.Started()
+	require.NoError(t, e.MarkRead(ctx, chat))
+	require.NoError(t, e.MarkRead(ctx, chat))
+	require.Equal(t, []string{"m1"}, net.ReadReceipts(), "the first open could not tell the network: the next one does, once")
+}
+
+// A send that cannot happen costs no place in the minute.
+func TestRefusedSendsDoNotSpendTheSendValve(t *testing.T) {
+	e, net, _, _, _ := loggedInClock(t)
+	chatID := scheduledChat(t, e, net, "c1")
+	for range 2 * sendsPerMinute {
+		_, err := e.SendFile(ctx, chatID, "/nonexistent", "file", "text/plain", "a.txt", store.MediaInfo{})
+		require.Error(t, err)
+		require.NotErrorIs(t, err, ErrSendRate)
+	}
+	_, err := e.Send(ctx, chatID, "fine")
+	require.NoError(t, err)
 }

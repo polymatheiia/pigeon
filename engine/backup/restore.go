@@ -50,7 +50,23 @@ func (e *StoppedError) Unwrap() error { return e.Err }
 // Restore adds what the backup holds to the store, files to mediaDir. It only
 // adds: what the store already has, a live edit or link, stays. It touches no
 // login, and no message it restores is ever sent. A store with chats needs confirm.
-func Restore(ctx context.Context, st *store.Store, f Folder, passphrase, mediaDir, tmpRoot, scope string, confirm bool) (res Restored, err error) {
+func Restore(ctx context.Context, st *store.Store, f Folder, passphrase, mediaDir, tmpRoot, scope string, confirm bool) (Restored, error) {
+	return restore(ctx, st, f, func(raw []byte) (*Keys, error) {
+		_, keys, err := OpenHeader(raw, passphrase)
+		return keys, err
+	}, mediaDir, tmpRoot, scope, confirm)
+}
+
+// RestoreWithKey is Restore for a phone that already holds the backup's key (from its setup or an earlier
+// restore): an account added later is restored without the passphrase being typed again.
+func RestoreWithKey(ctx context.Context, st *store.Store, f Folder, master []byte, mediaDir, tmpRoot, scope string, confirm bool) (Restored, error) {
+	return restore(ctx, st, f, func(raw []byte) (*Keys, error) {
+		_, keys, err := OpenHeaderWithMaster(raw, master)
+		return keys, err
+	}, mediaDir, tmpRoot, scope, confirm)
+}
+
+func restore(ctx context.Context, st *store.Store, f Folder, open func(raw []byte) (*Keys, error), mediaDir, tmpRoot, scope string, confirm bool) (res Restored, err error) {
 	res.Extra = map[string]string{}
 	if err = os.MkdirAll(tmpRoot, 0o700); err != nil {
 		return res, err
@@ -74,7 +90,7 @@ func Restore(ctx context.Context, st *store.Store, f Folder, passphrase, mediaDi
 	if err != nil {
 		return res, err
 	}
-	_, keys, err := OpenHeader(raw, passphrase)
+	keys, err := open(raw)
 	if err != nil {
 		return res, err
 	}
@@ -119,8 +135,8 @@ func Restore(ctx context.Context, st *store.Store, f Folder, passphrase, mediaDi
 			if name == HeaderName || name == r.name("index") {
 				continue
 			}
-			sealed, gerr := getBytes(f, name, tmp)
-			if gerr != nil || len(sealed) > maxScanSize {
+			sealed, gerr := getBytesUpTo(f, name, tmp, maxScanSize)
+			if gerr != nil {
 				continue
 			}
 			plain, oerr := keys.openBytes(sealed, name)
@@ -262,6 +278,10 @@ const (
 // restoreFile decrypts the file with this hash into dir and checks the hash.
 // state says whether it is there, missing or damaged.
 func (r *runner) restoreFile(hash, dir string) (path string, state int, err error) {
+	// The hash names a file: only a SHA-256 in hex is used as one.
+	if len(hash) != 64 || strings.Trim(hash, "0123456789abcdef") != "" {
+		return "", fileDamaged, nil
+	}
 	name := r.name(logicalMedia(hash))
 	if !r.names[name] {
 		return "", fileMissing, nil

@@ -71,6 +71,18 @@ class ScheduledTest {
 
     private fun posted(id: Int) = manager.activeNotifications.filter { it.id == id }
 
+    /** The one notification of [id]: it is posted after the run's callback, so it is waited for, not read at once. */
+    private fun postedOne(id: Int): android.service.notification.StatusBarNotification {
+        eventually { assertEquals(1, posted(id).size) }
+        return posted(id).single()
+    }
+
+    /** A barrier: the engine's threads and the main queue have run everything given to them so far. */
+    private fun quiet() {
+        engineIdle()
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+    }
+
     // The thread
 
     @Test
@@ -95,7 +107,7 @@ class ScheduledTest {
         thread().use {
             shows("hello there")
             onView(withId(R.id.send)).perform(longClick())
-            android.os.SystemClock.sleep(300)
+            quiet()
             assertTrue(fake.scheduledRows.isEmpty())
         }
     }
@@ -123,7 +135,7 @@ class ScheduledTest {
         thread(ChatKey("plain", "p1"), "Pat").use {
             onView(withId(R.id.text)).perform(replaceText("x"))
             onView(withId(R.id.send)).perform(longClick())
-            android.os.SystemClock.sleep(300)
+            quiet()
             assertTrue(fake.scheduledRows.isEmpty())
             onView(withId(R.id.text)).check(matches(withText("x")))
         }
@@ -229,6 +241,15 @@ class ScheduledTest {
 
             openRow("delete me", "Delete")
             onView(withText("Delete")).perform(click())
+            // Asked first: keeping it leaves it where it is.
+            shows("Delete this scheduled message? It will not be sent.")
+            onView(withText("Keep")).perform(click())
+            assertTrue(fake.scheduledRows.any { it.getString("id") == "d" })
+            openRow("delete me", "Delete")
+            onView(withText("Delete")).perform(click())
+            assertTrue(fake.scheduledRows.any { it.getString("id") == "d" })
+            shows("Delete this scheduled message? It will not be sent.")
+            onView(withText("Delete")).perform(click())
             eventually { assertEquals(listOf("a", "b"), fake.scheduledRows.map { it.getString("id") }) }
         }
     }
@@ -252,6 +273,8 @@ class ScheduledTest {
             eventually { onView(withText(containsString("Bob Example on Messenger"))).perform(click()) }
             fake.scheduledRows.clear()
             onView(withText("Delete")).perform(click())
+            shows("Delete this scheduled message? It will not be sent.")
+            onView(withText("Delete")).perform(click())
             eventually { onView(withId(R.id.scheduled_empty)).check(matches(isDisplayed())) }
         }
     }
@@ -266,7 +289,7 @@ class ScheduledTest {
         assertTrue("not yet", posted(5).isEmpty())
         fake.nowMS += 120_000
         runDue()
-        val shown = posted(5).single()
+        val shown = postedOne(5)
         assertEquals("um://chat/messenger/c1", shown.tag)
         assertEquals("Bob Example", shown.notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
         assertEquals("reminders", shown.notification.channelId)
@@ -280,7 +303,7 @@ class ScheduledTest {
         row("a", "c1", "too late", System.currentTimeMillis() - 7_200_000, state = "late", detail = "it is over an hour late")
         useFake(fake)
         runDue()
-        val shown = posted(6).single()
+        val shown = postedOne(6)
         assertEquals("a", shown.tag)
         assertEquals(listOf("Send now", "Move", "Delete"), shown.notification.actions.map { it.title.toString() })
         assertTrue(shown.notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("over an hour late"))
@@ -290,11 +313,28 @@ class ScheduledTest {
     }
 
     @Test
+    fun aRestoredMessageIsToldAsRestoredAndOffersTheSameThreeWaysOut() {
+        row("r", "c1", "from the backup", System.currentTimeMillis() - 7_200_000, state = "late", detail = "restored: check before sending")
+        useFake(fake)
+        runDue()
+        val shown = postedOne(6)
+        assertEquals(listOf("Send now", "Move", "Delete"), shown.notification.actions.map { it.title.toString() })
+        val text = shown.notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+        assertEquals("Restored from a backup: check before sending.", text)
+        launch<ScheduledActivity>().use {
+            eventually { onView(withText(containsString("restored, was due"))).check(matches(isDisplayed())) }
+            onView(withText(containsString("check before sending"))).check(matches(isDisplayed()))
+            // Not the doubled colon of a late message that carries a restored detail.
+            onView(withText(containsString("restored: check"))).check(androidx.test.espresso.assertion.ViewAssertions.doesNotExist())
+        }
+    }
+
+    @Test
     fun aMessageThatMayHaveGoneIsToldWithDeleteOnly() {
         row("a", "c1", "maybe", System.currentTimeMillis() - 1000, state = "unknown")
         useFake(fake)
         runDue()
-        val shown = posted(6).single()
+        val shown = postedOne(6)
         assertEquals(listOf("Delete"), shown.notification.actions.map { it.title.toString() })
         assertTrue(shown.notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("not be sent again"))
     }
@@ -329,7 +369,7 @@ class ScheduledTest {
                 .setData(Uri.parse("um://scheduled/messenger/a/send")).setPackage(context.packageName),
         )
         eventually {
-            val text = posted(6).single().notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+            val text = postedOne(6).notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
             assertTrue(text, text.contains("no network"))
         }
         assertTrue(fake.scheduledSent.isEmpty())
@@ -362,5 +402,33 @@ class ScheduledTest {
         runDue()
         assertTrue(armed.isEmpty())
         assertEquals(1, disarmed)
+    }
+
+    /** Sends [intent] as an ordered broadcast and waits for the receiver to finish; false when it is still held. */
+    private fun finishedWithin(intent: Intent, ms: Long): Boolean {
+        val done = java.util.concurrent.CountDownLatch(1)
+        context.sendOrderedBroadcast(
+            intent.setPackage(context.packageName), null,
+            object : android.content.BroadcastReceiver() { override fun onReceive(c: android.content.Context, i: Intent) = done.countDown() },
+            null, 0, null, null,
+        )
+        return done.await(ms, java.util.concurrent.TimeUnit.MILLISECONDS)
+    }
+
+    @Test
+    fun aReceiverWaitingForTheNetworkIsLetGoBeforeTheSystemKillsIt() {
+        row("a", "c1", "send from notice", System.currentTimeMillis() - 7_200_000, state = "late")
+        useFake(fake)
+        runDue()
+        ReceiverWork.giveUpMs = 600
+        fake.hang = java.util.concurrent.CountDownLatch(1)
+        try {
+            val action = Intent(context, ScheduledActionReceiver::class.java).setData(Uri.parse("um://scheduled/messenger/a/send"))
+            assertTrue("Send now is let go", finishedWithin(action, 5000))
+            assertTrue("the timer is let go", finishedWithin(Intent(context, DueAlarmReceiver::class.java), 5000))
+        } finally {
+            ReceiverWork.giveUpMs = ReceiverWork.GIVE_UP_MS
+            fake.hang?.countDown()
+        }
     }
 }

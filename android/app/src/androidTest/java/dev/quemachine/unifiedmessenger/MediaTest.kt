@@ -87,7 +87,8 @@ class MediaTest {
 
     private val notShown = ViewAssertion { view, _ -> assertFalse(view?.isShown == true) }
 
-    private fun settles() = SystemClock.sleep(600)
+    /** Nothing more is on its way: the engine queues are drained (a barrier, not a sleep). */
+    private fun settles() = engineIdle()
 
     @Test
     fun photoAndVoiceFetchWhenShown() {
@@ -318,6 +319,30 @@ class MediaTest {
     }
 
     @Test
+    fun aDownloadThatOutlivesItsScreenDoesNotKeepTheScreenAlive() {
+        source.fetchGate = CountDownLatch(1)
+        deliver("f0", 1000L, file.copy(name = "one.pdf"))
+        val screen = open()
+        shows("one.pdf")
+        onView(inRow("one.pdf", R.id.media_action)).perform(click())
+        eventually { assertEquals(1, source.fetched.size) }
+        screen.close()
+        // The fetch goes on, and what it leaves in the process (the job, the rows slot) points at no screen.
+        val pinned = onMain {
+            Fetches.rows != null || Fetches.jobs.values.any { job ->
+                generateSequence<Class<*>>(job.javaClass) { it.superclass }.flatMap { it.declaredFields.asSequence() }.any { f ->
+                    f.isAccessible = true
+                    val v = f.get(job)
+                    v is android.app.Activity || v is MediaRows
+                }
+            }
+        }
+        assertFalse("a running download pins the closed screen", pinned)
+        source.fetchGate!!.countDown()
+        eventually { assertEquals(0, onMain { Fetches.running }) }
+    }
+
+    @Test
     fun atMostTwoTappedFetchesRunAtOnce() {
         source.fetchGate = CountDownLatch(1)
         listOf("one", "two", "three").forEachIndexed { i, name -> deliver("f$i", 1000L + i, file.copy(name = "$name.pdf")) }
@@ -456,7 +481,9 @@ class MediaTest {
             eventually { onView(allOf(withId(R.id.media_action), isDisplayed())).check(matches(withText("Stop"))) }
             eventually { scenario.onActivity { assertEquals("v1", it.media.playing) } }
 
-            scenario.onActivity { it.findViewById<ListView>(R.id.messages).setSelection(60) }
+            // Scrolled so that the voice row is out of the window, whatever the height of the screen and the font.
+            scenario.onActivity { it.findViewById<ListView>(R.id.messages).setSelectionFromTop(60, 0) }
+            eventually { scenario.onActivity { assertTrue("the voice row is still on screen", it.findViewById<ListView>(R.id.messages).firstVisiblePosition > 0) } }
             eventually { scenario.onActivity { assertEquals(null, it.media.playing) } }
             scenario.onActivity { it.findViewById<ListView>(R.id.messages).setSelection(0) }
             eventually { onView(allOf(withId(R.id.media_action), isDisplayed())).check(matches(withText("Play"))) }
@@ -628,7 +655,8 @@ class MediaTest {
             shows("report.pdf")
             val deadline = SystemClock.uptimeMillis() + 5000
             while (synchronized(source) { source.touched.isEmpty() } && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(50)
-            SystemClock.sleep(300) // a second touch would have come by now
+            // A barrier, not a wait: what the engine and the main thread were given has run, so a second touch would be in.
+            engineIdle()
             assertEquals(listOf("f1"), synchronized(source) { source.touched.toList() })
             assertTrue(synchronized(source) { source.fetched.isEmpty() })
         }

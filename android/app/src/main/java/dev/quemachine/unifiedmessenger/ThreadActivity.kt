@@ -1,37 +1,18 @@
 package dev.quemachine.unifiedmessenger
 
-import android.Manifest
-import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
-import android.content.ClipData
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.provider.MediaStore
-import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
-import android.view.ViewConfiguration
-import android.view.ViewGroup
-import android.widget.AbsListView
-import android.widget.ArrayAdapter
 import android.widget.Button
-import android.widget.EditText
-import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
-import androidx.core.content.FileProvider
 import org.json.JSONObject
-import java.io.File
 
-/** chat is null once it is gone. */
-/** [complete] means [messages] reaches back over everything the screen has loaded, so nothing older is kept. */
+/** What a thread screen shows: [chat] is null once it is gone. [complete] means [messages] reaches back over everything the screen has loaded, so nothing older is kept. */
 class ThreadState(
     val chat: Chat?,
     val label: String,
@@ -65,25 +46,36 @@ class ThreadActivity : Screen<ThreadState>() {
     /** Which network each shown message of a person's thread came in on, for what is asked of it. */
     private val owners = mutableMapOf<String, String>()
 
-    /** Where a send goes in a person's thread, and the choices. It does not move while a draft is typed. */
-    private var target: ChatKey? = null
-    private var choices = emptyList<Chat>()
-    private var chosen = false
     private var labels = emptyMap<String, String>()
 
     /** The chats of the person, as the last load said. */
     private var rowMembers = emptyList<Chat>()
     private lateinit var messages: MessageAdapter
+    private val personMenu: ThreadPersonMenu by lazy {
+        ThreadPersonMenu(this, key, { intent.getStringExtra(NAME).orEmpty() }, person, { rowMembers }, { labels }, ::showError, ::refresh, ::finish)
+    }
+    private val composer: ThreadComposer by lazy {
+        ThreadComposer(this, key, person, ::sendSource, ::sourceOf, { canSend }, { scheduling }, ::showError, ::refresh, { attachments.updateComposer() })
+    }
+    private val attachments: ThreadAttachments by lazy {
+        ThreadAttachments(this, key, { composer.target ?: key }, ::sendSource, { canSend }, { voice }, ::showError, ::refresh)
+    }
+    private val paging: ThreadPaging by lazy {
+        ThreadPaging(
+            this, list, thread, media, { shown }, ::display, { halted }, { id -> owners[id] ?: key.network }, ::showError,
+            { rereadLoaded = true; refresh() },
+        )
+    }
+    private val messageMenu: ThreadMessageMenu by lazy { ThreadMessageMenu(this, key.network, ::sourceOf, ::showError, ::refresh, { composer.startReply(it) }, { composer.startEdit(it) }) }
+    private lateinit var threadLook: ThreadLook
+    private val background = ThreadBackgroundController(this)
     private lateinit var list: ListView
     internal lateinit var media: MediaRows
         private set
-    private var syncPosted = false
 
     /** Replaced whole on the main thread, and read by the loads in the background. */
     @Volatile private var shown = emptyList<Message>()
     private val replaced = mutableSetOf<String>()
-    private var loadingOlder = false
-    private var atStart = false
     private var markedRead: String? = null
     private var resumed = false
 
@@ -91,21 +83,6 @@ class ThreadActivity : Screen<ThreadState>() {
     private var focusID = ""
     private var focusMS = 0L
 
-    private lateinit var recorder: Recorder
-    private val main = Handler(Looper.getMainLooper())
-    private val tick = object : Runnable {
-        override fun run() {
-            val seconds = recorder.elapsed() / 1000
-            findViewById<TextView>(R.id.recording_time).text = "Recording %d:%02d".format(seconds / 60, seconds % 60)
-            main.postDelayed(this, 250)
-        }
-    }
-
-    /** The file the camera app is filling. */
-    private var camera: File? = null
-
-    /** A picker, the camera or a permission dialog is open. */
-    private var asking = false
     private var canSend = false
 
     /** What the last load said; nothing is marked read before the first one. */
@@ -113,15 +90,14 @@ class ThreadActivity : Screen<ThreadState>() {
     private var label = ""
     private var voice = VoiceFormat.M4A
 
-    /** What the recording that is going on is made as, whatever the chat says by the time it ends. */
-    private var recordingAs = VoiceFormat.M4A
     private var deleteNote = ""
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         content(R.layout.thread)
-        key = ChatKey(intent.getStringExtra(NETWORK)!!, intent.getStringExtra(CHAT_ID)!!)
+        key = ChatKey(intent.getStringExtra(NETWORK) ?: return finish(), intent.getStringExtra(CHAT_ID) ?: return finish())
         person = intent.getLongExtra(PERSON, 0)
+        composer.fit()
         thread = if (person != 0L) ChatThread(emptyList()) else ChatThread(listOf(key), stamped = false)
         findViewById<TextView>(R.id.title).text = intent.getStringExtra(NAME).orEmpty().ifEmpty { UNNAMED }
         focusID = intent.getStringExtra(FOCUS_ID).orEmpty()
@@ -139,100 +115,41 @@ class ThreadActivity : Screen<ThreadState>() {
         findViewById<Button>(R.id.delete_request).setOnClickListener { confirmDelete() }
 
         media = MediaRows(this, { id -> owners[id] ?: key.network }, ::showError, ::refresh, ::dropReplaced)
-        messages = MessageAdapter(this, media, ::openLink, ::scrollTo, ::showMessageMenu)
+        messages = MessageAdapter(this, media, ::openLink, { paging.scrollTo(it) }, { messageMenu.show(it) })
         list = findViewById(R.id.messages)
+        threadLook = ThreadLook.of(this)
+        messages.look = threadLook
+        applyLook()
         list.adapter = messages
-        loadOlderOnPullAtTop()
-        syncMediaWithScreen()
-        recorder = Recorder(this)
-        // What the camera was told to write must be kept before the old copies go.
-        camera = state?.getString(CAMERA)?.let { Captures.hold(this, File(it)) }
-        Captures.sweep(this)
-        findViewById<View>(R.id.attach).setOnClickListener { chooseAttachment() }
-        findViewById<View>(R.id.mic).setOnClickListener { startRecording() }
-        findViewById<View>(R.id.record_stop).setOnClickListener { finishRecording() }
-        findViewById<View>(R.id.record_cancel).setOnClickListener { discardRecording() }
-        if (state != null) {
-            editing = state.getBundle(EDITING)?.let(::messageOf)
-            replyTo = state.getBundle(REPLYING)?.let(::messageOf)
-            state.getString(TARGET_NETWORK)?.let { target = ChatKey(it, state.getString(TARGET_ID).orEmpty()) }
-            chosen = state.getBoolean(CHOSEN)
-            showAction()
-        }
-        updateControls()
-        findViewById<View>(R.id.more).setOnClickListener { showMenu() }
-        findViewById<View>(R.id.target).apply {
-            visibility = if (person != 0L) View.VISIBLE else View.GONE
-            setOnClickListener { chooseTarget() }
-        }
-        findViewById<View>(R.id.action_cancel).setOnClickListener {
-            if (editing != null) findViewById<EditText>(R.id.text).text.clear()
-            clearAction()
-        }
-
-        val input = findViewById<EditText>(R.id.text)
-        // Read now: opening the thread reads the chat, which takes the notification away.
-        Notifier.unsentText(this, if (person != 0L) Slot.Person(person) else Slot.Chat(key))?.let(input::append)
-        findViewById<Button>(R.id.send).setOnClickListener {
-            val text = input.text.toString()
-            if (text.isBlank()) return@setOnClickListener
-            // Cleared at once, so that a second tap cannot send it again.
-            input.text.clear()
-            showError(null)
-            val replying = replyTo
-            val editing = editing
-            val to = target ?: key
-            clearAction()
-            Engine.call(this, { api ->
-                when {
-                    editing != null -> { sourceOf(api, editing).edit(editing.id, text); "" }
-                    replying != null -> {
-                        // The reply goes to the chat of the message it answers, so that chat is the one checked and woken.
-                        val at = replying.chat ?: to
-                        if (person != 0L) api.checkReplyTarget(person, at.network, at.id)
-                        sourceOf(api, replying).reply(replying.id, text).also { Engine.inbox(api).sent(at) }
-                    }
-                    else -> sendSource(api, to).send(to.id, text).also { Engine.inbox(api).sent(to) }
-                }
-            }) { result ->
-                result.onFailure {
-                    if (input.text.isEmpty()) input.setText(text)
-                    this.replyTo = replying
-                    this.editing = editing
-                    showAction()
-                    showError(it)
-                }
-                // Sent, the draft is gone: the next message may move the chip again.
-                if (result.isSuccess && input.text.isEmpty()) chosen = false
-                refresh()
-            }
-        }
-        // A long press on Send picks the time: the message goes to this chat, on this network, then.
-        findViewById<Button>(R.id.send).setOnLongClickListener {
-            val text = input.text.toString()
-            if (text.isBlank() || !canSend || !scheduling) return@setOnLongClickListener true
-            TimePick.pick(this, "Send at") { at ->
-                // Cleared at once, so that a second tap cannot schedule it twice.
-                if (input.text.toString() != text) return@pick
-                input.text.clear()
-                showError(null)
-                val to = target ?: key
-                Engine.call(this, { api -> sendSource(api, to).scheduler().schedule(to.id, text, at) }) { result ->
-                    result.fold({
-                        android.widget.Toast.makeText(this, "Scheduled", android.widget.Toast.LENGTH_SHORT).show()
-                    }, {
-                        if (input.text.isEmpty()) input.setText(text)
-                        showError(it)
-                    })
-                }
-            }
-            true
-        }
+        paging.bind()
+        attachments.bind(state)
+        composer.bind(state)
+        findViewById<View>(R.id.more).setOnClickListener { personMenu.show() }
     }
 
     override val network get() = key.network
 
+    /** The owner may have changed the look on the settings screen since this one was left. */
+    private fun refreshLook() {
+        val fresh = ThreadLook.of(this)
+        val changed = fresh.palette != threadLook.palette || fresh.radiusDp != threadLook.radiusDp || fresh.networkColours != threadLook.networkColours
+        val picture = fresh.background is ThreadBackground.Picture
+        if (!changed && fresh.background == threadLook.background && !picture) return
+        threadLook = fresh
+        messages.look = fresh
+        applyLook()
+        if (changed) messages.notifyDataSetChanged()
+    }
+
+    /** Paints what is behind the messages and the bars of this screen. The text over a picture stays inside bubbles and pills. */
+    private fun applyLook() {
+        val p = threadLook.palette
+        background.apply(threadLook)
+        composer.paint(p)
+    }
+
     override fun onResume() {
+        refreshLook()
         resumed = true
         Engine.onScreen = key
         Engine.onScreenPerson = members.toSet()
@@ -248,70 +165,31 @@ class ThreadActivity : Screen<ThreadState>() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        camera?.let { outState.putString(CAMERA, it.path) }
-        // What the next send is: an edit sent as a new message would be a duplicate.
-        editing?.let { outState.putBundle(EDITING, it.toBundle()) }
-        replyTo?.let { outState.putBundle(REPLYING, it.toBundle()) }
-        target?.let { outState.putString(TARGET_NETWORK, it.network); outState.putString(TARGET_ID, it.id) }
-        outState.putBoolean(CHOSEN, chosen)
+        attachments.save(outState)
+        composer.save(outState)
     }
-
-    /** Enough of a message to name it and to send an action to it. */
-    private fun Message.toBundle() = Bundle().apply {
-        putString("id", id)
-        putString("senderName", senderName)
-        putString("body", body)
-        putLong("timestampMS", timestampMS)
-        putBoolean("fromMe", fromMe)
-        chat?.let { putString("network", it.network); putString("chatID", it.id) }
-    }
-
-    private fun messageOf(bundle: Bundle) = Message(
-        bundle.getString("id").orEmpty(), bundle.getString("senderName").orEmpty(), bundle.getString("body").orEmpty(), "",
-        bundle.getLong("timestampMS"), bundle.getBoolean("fromMe"),
-        chat = bundle.getString("network")?.let { ChatKey(it, bundle.getString("chatID").orEmpty()) },
-    )
 
     override fun onStop() {
         media.stopPlayback()
         // The microphone is not kept while the screen is away.
-        discardRecording()
+        attachments.stop()
         super.onStop()
     }
 
     override fun onDestroy() {
-        discardRecording()
+        composer.close()
+        attachments.stop()
         media.close()
         super.onDestroy()
     }
 
     @Deprecated("The results are the picked item, the picture and the place a file was saved to.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        when (requestCode) {
-            REQUEST_GALLERY, REQUEST_FILE -> {
-                asking = false
-                updateControls()
-                // A cancelled picker has no item.
-                val uri = data?.data?.takeIf { resultCode == Activity.RESULT_OK }
-                if (uri != null) sendUri(uri, asFile = requestCode == REQUEST_FILE)
-            }
-            REQUEST_CAMERA -> {
-                asking = false
-                updateControls()
-                val taken = camera ?: return
-                camera = null
-                if (resultCode == Activity.RESULT_OK) sendCamera(taken) else Captures.drop(taken)
-            }
-            else -> media.onResult(requestCode, resultCode, data)
-        }
+        if (!attachments.onResult(requestCode, resultCode, data)) media.onResult(requestCode, resultCode, data)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray) {
-        if (requestCode != REQUEST_MIC) return
-        asking = false
-        updateControls()
-        if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) startRecording()
-        else showError(IllegalStateException("Microphone access is needed to record"))
+        attachments.onPermission(requestCode, results)
     }
 
     /** Progress changes one row: it must not reload the thread. */
@@ -337,14 +215,13 @@ class ThreadActivity : Screen<ThreadState>() {
         return Engine.inbox(api).source(to.network)
     }
 
-    private fun loadPerson(api: EngineApi): ThreadState {
-        val inbox = Engine.inbox(api)
-        val row = inbox.rows(api).first.firstOrNull { it.personID == person }
+    private fun loadPerson(inbox: Inbox): ThreadState {
+        val row = inbox.rows().first.firstOrNull { it.personID == person }
             ?: return ThreadState(null, "", emptyList())
         val chats = row.members.map { it.key }
         // A chat whose snooze ended sits at the top until it is opened: now it is.
         inbox.organise().let { state -> chats.filter { state.snoozed[it]?.second == true }.forEach { runCatching { inbox.unsnooze(it) } } }
-        val targets = inbox.replyTargets(api, person)
+        val targets = inbox.replyTargets(person)
         thread.chats = chats
         val newest = thread.newest(inbox).messages
         val labels = inbox.sources.associate { it.network to it.label }
@@ -369,10 +246,9 @@ class ThreadActivity : Screen<ThreadState>() {
     /** Whether the network of this chat takes scheduled messages, as of the last load. */
     @Volatile private var scheduling = false
 
-    override fun load(api: EngineApi, halted: String): ThreadState {
-        if (person != 0L) return loadPerson(api)
-        val source = source(api)
-        val inbox = Engine.inbox(api)
+    override fun load(inbox: Inbox, halted: String): ThreadState {
+        if (person != 0L) return loadPerson(inbox)
+        val source = inbox.source(key.network)
         scheduling = source.schedules != null
         // A chat whose snooze ended sits at the top until it is opened: now it is.
         if (inbox.organise().snoozed[key]?.second == true) runCatching { inbox.unsnooze(key) }
@@ -422,17 +298,17 @@ class ThreadActivity : Screen<ThreadState>() {
             intent.removeExtra(FOCUS_ID)
             intent.removeExtra(FOCUS_MS)
         }
+        paging.updateOlder()
         val request = chat?.request == true
         // A person's thread obeys the stop of the network the reply goes to, not of the chat it was opened from.
-        val stopped = if (person != 0L) stops[target?.network].orEmpty() else halted
-        canSend = stopped == "" && !request && (person == 0L || target != null)
-        // Nothing is recorded for a chat that cannot be sent to.
-        if (!canSend) discardRecording()
-        updateComposer()
+        val stopped = if (person != 0L) stops[composer.target?.network].orEmpty() else halted
+        canSend = stopped == "" && !request && (person == 0L || composer.target != null)
+        attachments.discardIfCannotSend()
+        attachments.updateComposer()
         findViewById<View>(R.id.request_box).visibility = if (halted == "" && request) View.VISIBLE else View.GONE
-        updateControls()
+        attachments.updateControls()
         markRead()
-        if (media.automatic && !wasAutomatic) list.post { syncVisibleMedia() }
+        if (media.automatic && !wasAutomatic) list.post { paging.syncVisibleMedia() }
     }
 
     private fun networksOf(row: PersonRow, labels: Map<String, String>) =
@@ -442,429 +318,21 @@ class ThreadActivity : Screen<ThreadState>() {
         members = row.members.map { it.key }
         rowMembers = row.members
         labels = data.labels
+        composer.labels = data.labels
         messages.labels = data.labels
         findViewById<TextView>(R.id.title).text = row.name.ifEmpty { UNNAMED }
         if (resumed) Engine.onScreenPerson = members.toSet()
         val targets = data.targets ?: return
-        choices = targets.choices
         stops = data.stops
-        // A chip that was moved by hand, or has a draft behind it, stays where it is while its chat still takes replies.
-        val kept = target?.takeIf { current ->
-            choices.any { it.key == current } && (chosen || findViewById<EditText>(R.id.text).text.isNotEmpty())
-        }
-        // Not a network that has stopped, while another one of the person's takes a reply.
-        fun runs(key: ChatKey?) = key != null && stops[key.network].orEmpty() == ""
-        target = kept ?: targets.default?.takeIf(::runs) ?: choices.firstOrNull { runs(it.key) }?.key ?: targets.default
-        showTarget()
-    }
-
-    /** Linking, unlinking, and which name and picture the person has. */
-    private fun showMenu() {
-        val items = mutableListOf("Link to person" to { startActivity(LinkActivity.intent(this, key, intent.getStringExtra(NAME).orEmpty())) })
-        if (person != 0L && rowMembers.size > 1) {
-            for (member in rowMembers) {
-                items += "Unlink ${describe(member, labels).substringBefore('\n')}" to { confirmUnlink(member) }
-            }
-            items += "Choose name" to ::chooseName
-            items += "Choose picture" to ::choosePicture
-        }
-        AlertDialog.Builder(this)
-            .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
-            .show()
-    }
-
-    private fun confirmUnlink(member: Chat) {
-        AlertDialog.Builder(this)
-            .setMessage("Give ${describe(member, labels).substringBefore('\n')} a conversation of its own again? No message is lost.")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Unlink") { _, _ ->
-                showError(null)
-                Engine.call(this, { api -> api.splitChat(member.key.network, member.key.id) }) { result ->
-                    // The thread is of the person who keeps the other chats, or of nobody once only one is left.
-                    result.fold({ finish() }, ::showError)
-                }
-            }
-            .show()
-    }
-
-    private fun chooseName() {
-        val names = rowMembers.map { it.name }.filter { it.isNotEmpty() }.distinct()
-        AlertDialog.Builder(this)
-            .setTitle("Name")
-            .setItems(names.toTypedArray()) { _, which -> setName(names[which]) }
-            .setNeutralButton("Typed name") { _, _ ->
-                val input = EditText(this)
-                AlertDialog.Builder(this)
-                    .setView(input)
-                    .setNegativeButton("Cancel", null)
-                    .setPositiveButton("Save") { _, _ -> setName(input.text.toString()) }
-                    .show()
-            }
-            .show()
-    }
-
-    private fun setName(name: String) {
-        showError(null)
-        Engine.call(this, { api -> api.setPersonName(person, name) }) { result ->
-            result.onFailure(::showError)
-            refresh()
-        }
-    }
-
-    // Reactions, replies, editing and unsending
-
-    /** The message the next one replies to, or the one being edited. */
-    private var replyTo: Message? = null
-    private var editing: Message? = null
-
-    private fun clearAction() {
-        replyTo = null
-        editing = null
-        showAction()
-    }
-
-    /** Reply on a message: in a person's thread the chip moves to its chat, draft or not, and shows the change. */
-    private fun startReply(message: Message) {
-        editing = null
-        replyTo = message
-        val chat = message.chat
-        if (person != 0L && chat != null) {
-            MessageActions.chipForReply(choices.map { it.key }, chat)?.let {
-                target = it
-                chosen = true
-                showTarget()
-            }
-        }
-        showAction()
-    }
-
-    private fun showAction() {
-        val bar = findViewById<View>(R.id.action_bar)
-        val text = findViewById<TextView>(R.id.action_text)
-        val target = editing ?: replyTo
-        bar.visibility = if (target == null) View.GONE else View.VISIBLE
-        text.text = when {
-            editing != null -> "Editing: ${editing?.body.orEmpty()}"
-            target != null -> "Replying to ${target.senderName.ifEmpty { "yourself" }}: ${target.body}"
-            else -> ""
-        }
-    }
-
-    private fun scrollTo(id: String) {
-        val index = shown.indexOfFirst { it.id == id }
-        if (index >= 0) list.smoothScrollToPosition(index)
+        composer.setTargets(targets, stops)
     }
 
     /** An action goes to the network of the message it is on. */
     private fun sourceOf(api: EngineApi, message: Message) =
         Engine.inbox(api).source(message.chat?.network ?: key.network)
 
-    private fun act(message: Message, call: (Source) -> Unit) {
-        showError(null)
-        Engine.call(this, { call(sourceOf(it, message)) }) { result ->
-            result.onFailure(::showError)
-            refresh()
-        }
-    }
-
-    private fun choosePicture() {
-        AlertDialog.Builder(this)
-            .setTitle("Picture from")
-            .setItems(rowMembers.map { describe(it, labels).substringBefore('\n') }.toTypedArray()) { _, which ->
-                val chat = rowMembers[which].key
-                showError(null)
-                Engine.call(this, { api -> api.setPersonPicture(person, chat.network, chat.id) }) { result ->
-                    result.onFailure(::showError)
-                    refresh()
-                }
-            }
-            .show()
-    }
-
-    private fun targetLabel(chat: Chat): String {
-        val network = labels[chat.key.network] ?: networkLabel(chat.key.network)
-        return if (choices.count { it.key.network == chat.key.network } > 1) "$network, ${chat.name}" else network
-    }
-
-    private fun showTarget() {
-        findViewById<TextView>(R.id.target).text = choices.firstOrNull { it.key == target }?.let(::targetLabel) ?: "No reply"
-    }
-
-    private fun chooseTarget() {
-        if (choices.size < 2) return
-        AlertDialog.Builder(this)
-            .setTitle("Reply on")
-            .setItems(choices.map(::targetLabel).toTypedArray()) { _, which ->
-                target = choices[which].key
-                chosen = true
-                // A reply stays only on the chat it was made on.
-                if (replyTo != null && (MessageActions.replyAfterChip(replyTo?.chat, target?.network.orEmpty()) == null || replyTo?.chat != target)) {
-                    replyTo = null
-                    showAction()
-                }
-                showTarget()
-                updateComposer()
-            }
-            .show()
-    }
-
-    private fun react(message: Message, emoji: String) {
-        if (MessageActions.toggle(message, emoji)) act(message) { it.unreact(message.id, emoji) } else act(message) { it.react(message.id, emoji) }
-    }
-
-    /** The long-press menu: the reactions the chat takes, then what can be done with the message. */
-    private fun showMessageMenu(message: Message) {
-        val items = MessageActions.items(message)
-        val emoji = MessageActions.quick(message.actions)
-        if (items.isEmpty() && emoji.isEmpty()) return
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(24, 24, 24, 8)
-        }
-        val dialog = AlertDialog.Builder(this).setView(box).create()
-        if (emoji.isNotEmpty()) {
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            for (e in emoji) {
-                row.addView(
-                    TextView(this).apply {
-                        text = e
-                        textSize = 26f
-                        setPadding(12, 8, 12, 8)
-                        contentDescription = "React $e"
-                        tag = "react"
-                        setOnClickListener { dialog.dismiss(); react(message, e) }
-                    },
-                )
-            }
-            if (MessageActions.more(message.actions).isNotEmpty()) {
-                row.addView(
-                    TextView(this).apply {
-                        text = "\u2026"
-                        textSize = 26f
-                        setPadding(12, 8, 12, 8)
-                        contentDescription = "More reactions"
-                        setOnClickListener { dialog.dismiss(); showMoreReactions(message) }
-                    },
-                )
-            }
-            box.addView(row)
-        }
-        for (item in items) {
-            box.addView(
-                Button(this).apply {
-                    text = when (item) {
-                        MessageActions.Item.REPLY -> "Reply"
-                        MessageActions.Item.COPY -> "Copy"
-                        MessageActions.Item.EDIT -> "Edit"
-                        MessageActions.Item.UNSEND -> "Unsend"
-                    }
-                    setOnClickListener {
-                        dialog.dismiss()
-                        when (item) {
-                            MessageActions.Item.REPLY -> startReply(message)
-                            MessageActions.Item.COPY -> copy(message.body)
-                            MessageActions.Item.EDIT -> startEdit(message)
-                            MessageActions.Item.UNSEND -> confirmUnsend(message)
-                        }
-                    }
-                },
-            )
-        }
-        dialog.show()
-    }
-
-    private fun showMoreReactions(message: Message) {
-        val all = MessageActions.more(message.actions)
-        AlertDialog.Builder(this)
-            .setItems(all.toTypedArray()) { _, which -> react(message, all[which]) }
-            .show()
-    }
-
-    private fun copy(text: String) {
-        getSystemService(android.content.ClipboardManager::class.java)
-            .setPrimaryClip(android.content.ClipData.newPlainText("message", text))
-    }
-
-    private fun startEdit(message: Message) {
-        replyTo = null
-        editing = message
-        val input = findViewById<EditText>(R.id.text)
-        input.setText(message.body)
-        input.setSelection(input.text.length)
-        showAction()
-    }
-
-    private fun confirmUnsend(message: Message) {
-        val network = message.chat?.network ?: key.network
-        val leaves = if (network == "telegram" || network == InstagramAccount.NETWORK) "It is removed for everyone." else "Everyone sees that you unsent it."
-        AlertDialog.Builder(this)
-            .setMessage("Unsend this message? $leaves")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Unsend") { _, _ -> act(message) { it.unsend(message.id) } }
-            .show()
-    }
-
-    // Sending a file, a picture or a recording
-
-    private fun updateComposer() {
-        val recording = recorder.recording
-        findViewById<View>(R.id.send_box).visibility = if (canSend && !recording) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.recording_box).visibility = if (canSend && recording) View.VISIBLE else View.GONE
-    }
-
-    /** Nothing new is started while a file is prepared or sent, or something is open. */
-    private fun updateControls() {
-        val free = !asking && key !in Sending
-        findViewById<View>(R.id.attach).isEnabled = free
-        findViewById<View>(R.id.mic).isEnabled = free
-    }
-
-    /** True once for the one who gets to send; the second of two taps in one frame finds it taken. */
-    private fun claim(): Boolean {
-        if (!Sending.claim(key)) return false
-        updateControls()
-        return true
-    }
-
-    private fun release() {
-        Sending.release(key)
-        if (!isDestroyed) updateControls()
-    }
-
-    private fun chooseAttachment() {
-        if (asking || key in Sending) return
-        AlertDialog.Builder(this)
-            .setItems(arrayOf("Photo or video", "File", "Camera")) { _, which ->
-                when (which) {
-                    0 -> launch(gallery(), REQUEST_GALLERY)
-                    1 -> launch(
-                        Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),
-                        REQUEST_FILE,
-                    )
-                    else -> takePicture()
-                }
-            }
-            .show()
-    }
-
-    /** Android's own pickers: no storage permission. */
-    private fun gallery(): Intent =
-        if (Build.VERSION.SDK_INT >= 33) Intent(MediaStore.ACTION_PICK_IMAGES)
-        else Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-            .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
-
-    private fun launch(intent: Intent, request: Int): Boolean {
-        showError(null)
-        asking = true
-        updateControls()
-        try {
-            startActivityForResult(intent, request)
-            return true
-        } catch (e: ActivityNotFoundException) {
-            asking = false
-            updateControls()
-            showError(IllegalStateException("No app can do this"))
-            return false
-        }
-    }
-
-    /** The camera app writes into a file of ours: no CAMERA permission is needed for that. */
-    private fun takePicture() {
-        camera?.let(Captures::drop)
-        // The extension tells the provider, and so whoever reads it, that this is a picture.
-        val file = Captures.create(this, ".jpg")
-        val uri = FileProvider.getUriForFile(this, "$packageName.media", file)
-        camera = file
-        val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, uri)
-            .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        intent.clipData = ClipData.newRawUri("", uri)
-        if (!launch(intent, REQUEST_CAMERA)) {
-            camera = null
-            Captures.drop(file)
-        }
-    }
-
-    private fun sendCamera(file: File) {
-        if (!claim()) return Captures.drop(file)
-        showError(null)
-        val uri = FileProvider.getUriForFile(this, "$packageName.media", file)
-        deliver(file) { limit -> prepare(applicationContext, uri, asFile = false, maxBytes = limit) }
-    }
-
     /** Sends what the owner picked, once however often it is asked for. */
-    internal fun sendUri(uri: Uri, asFile: Boolean) {
-        if (!claim()) return
-        showError(null)
-        deliver(null) { limit -> prepare(applicationContext, uri, asFile, limit) }
-    }
-
-    /**
-     * Prepares and sends in the background, then deletes every copy made, whether the send
-     * worked or not. Nothing is tried again: a failure is shown and the owner decides.
-     */
-    private fun deliver(also: File?, prepared: (Long) -> Prepared) {
-        val to = target ?: key
-        Engine.call(this, { api ->
-            val source = sendSource(api, to)
-            var made: Prepared? = null
-            try {
-                val file = prepared(source.maxFileBytes).also { made = it }
-                source.sendFile(to.id, file.path, file.kind, file.mime, file.name, file.width, file.height, file.durationMS)
-                    .also { Engine.inbox(api).sent(to) }
-            } finally {
-                made?.let { Captures.drop(File(it.path)) }
-                also?.let(Captures::drop)
-            }
-        }) { result ->
-            release()
-            result.onFailure(::showError)
-            refresh()
-        }
-    }
-
-    private fun startRecording() {
-        if (recorder.recording || asking || key in Sending || !canSend) return
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            // Asked for now, at the first use: never at startup.
-            asking = true
-            updateControls()
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_MIC)
-            return
-        }
-        showError(null)
-        try {
-            recorder.start(voice)
-            recordingAs = voice
-        } catch (e: IllegalStateException) {
-            showError(e)
-            return
-        }
-        updateComposer()
-        main.post(tick)
-    }
-
-    private fun finishRecording() {
-        if (!recorder.recording || !claim()) return
-        main.removeCallbacks(tick)
-        val recorded = recorder.stop()
-        updateComposer()
-        if (recorded == null) {
-            release()
-            showError(IllegalStateException("Recording too short"))
-            return
-        }
-        showError(null)
-        deliver(null) {
-            Prepared(recorded.file.path, MediaKind.VOICE, recordingAs.mime, recordingAs.fileName, durationMS = recorded.durationMS)
-        }
-    }
-
-    private fun discardRecording() {
-        main.removeCallbacks(tick)
-        if (!recorder.recording) return
-        recorder.cancel()
-        updateComposer()
-    }
+    internal fun sendUri(uri: Uri, asFile: Boolean) = attachments.sendUri(uri, asFile)
 
     private fun confirmDelete() {
         val leave = if (chat?.isGroup == true) " You will leave the group." else ""
@@ -877,7 +345,7 @@ class ThreadActivity : Screen<ThreadState>() {
                     result.fold({ finish() }, ::showError)
                 }
             }
-            .show()
+            .showThemed()
     }
 
     /** A retried message has a new ID: the pages kept in front of the newest one must not keep the old. */
@@ -896,10 +364,15 @@ class ThreadActivity : Screen<ThreadState>() {
     }
 
     private fun display(all: List<Message>) {
+        val last = shown.lastOrNull()?.id
         shown = all.filter { it.id !in replaced }
+        // What came in after the newest message that was already here; the first showing and older pages are not "new".
+        val at = if (last == null) -1 else shown.indexOfFirst { it.id == last }
+        messages.fresh = if (at >= 0) shown.drop(at + 1).map { it.id }.toSet() else emptySet()
         shown.forEach { message -> message.chat?.let { owners[message.id] = it.network } }
         messages.setNotifyOnChange(false)
         messages.clear()
+        messages.rows = ThreadRows.build(shown, System.currentTimeMillis())
         messages.addAll(shown)
         messages.notifyDataSetChanged()
     }
@@ -926,116 +399,20 @@ class ThreadActivity : Screen<ThreadState>() {
         }
     }
 
-    /** What is on screen, once the list has settled: only that is asked for, and what scrolled away is let go. */
-    private fun syncMediaWithScreen() {
-        list.setOnScrollListener(object : AbsListView.OnScrollListener {
-            override fun onScrollStateChanged(view: AbsListView, state: Int) {}
-
-            override fun onScroll(view: AbsListView, first: Int, count: Int, total: Int) {
-                // Not while the list is laying out: the rows change their own size.
-                if (syncPosted) return
-                syncPosted = true
-                view.post {
-                    syncPosted = false
-                    syncVisibleMedia()
-                }
-            }
-        })
-    }
-
-    private val touchedFiles = HashSet<String>()
-
-    private fun syncVisibleMedia() {
-        val from = list.firstVisiblePosition.coerceIn(0, shown.size)
-        val visible = shown.subList(from, (from + list.childCount).coerceAtMost(shown.size))
-        media.sync(visible)
-        touchSeenFiles(visible)
-    }
-
-    /** Files on screen count as used, so the cache evicts what nobody looks at first. Once per message per screen. */
-    private fun touchSeenFiles(visible: List<Message>) {
-        val seen = visible.filter { it.media != null && media.path(it).isNotEmpty() && touchedFiles.add(it.id) }.map { it.id }
-        if (seen.isEmpty()) return
-        // Best effort: a failed touch only means a file may be evicted a little early.
-        Engine.call(this, { api ->
-            val inbox = Engine.inbox(api)
-            seen.groupBy { owners[it] ?: key.network }.forEach { (network, ids) -> inbox.source(network).touch(ids) }
-        }) { }
-    }
-
-    /** Only a pull by the owner loads more: never the layout or a new message. */
-    private fun loadOlderOnPullAtTop() {
-        val slop = ViewConfiguration.get(this).scaledTouchSlop
-        var downY = 0f
-        list.setOnTouchListener { view, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> downY = event.y
-                MotionEvent.ACTION_UP -> if (event.y - downY > slop && !view.canScrollVertically(-1)) loadOlder()
-            }
-            false
-        }
-    }
-
-    /** Stored messages come first; the network is asked only past them. */
-    private fun loadOlder() {
-        if (loadingOlder || atStart || halted != "") return
-        loadingOlder = true
-        showError(null)
-        showHistoryState("Loading older messages…")
-        val snapshot = shown.toList()
-        Engine.call(this, { api -> thread.loadOlder(Engine.inbox(api), snapshot) }) { result ->
-            loadingOlder = false
-            result.fold({ older ->
-                atStart = older.atStartOfAll
-                prepend(older.messages)
-                showHistoryState(if (atStart) "Beginning of history" else null)
-                // The whole shown range is merged again, so that nothing a network just loaded is left out of it.
-                if (older.asked) {
-                    rereadLoaded = true
-                    refresh()
-                }
-            }, {
-                showHistoryState(null)
-                showError(it)
-            })
-        }
-    }
-
-    private fun prepend(page: List<Message>) {
-        val known = shown.map { it.id }.toSet()
-        val added = page.filter { it.id !in known }
-        if (added.isEmpty()) return
-        val position = list.firstVisiblePosition
-        val top = list.getChildAt(0)?.top ?: 0
-        display(added + shown)
-        list.setSelectionFromTop(position + added.size, top)
-    }
-
-    private fun showHistoryState(state: String?) {
-        findViewById<TextView>(R.id.history_state).apply {
-            text = state
-            visibility = if (state == null) View.GONE else View.VISIBLE
-        }
-    }
-
     companion object {
         /** Starts a link's screen. Tests put a hook here, so that nothing is launched. */
-        var startLink: (Context, Intent) -> Unit = { context, intent -> context.startActivity(intent) }
+        val defaultStartLink: (Context, Intent) -> Unit = { context, intent -> context.startActivity(intent) }
+        var startLink: (Context, Intent) -> Unit = defaultStartLink
 
         private const val NETWORK = "network"
         private const val CHAT_ID = "chatID"
         private const val PERSON = "person"
         private const val NAME = "name"
-        private const val CAMERA = "camera"
         private const val EDITING = "editing"
         private const val REPLYING = "replying"
         private const val TARGET_NETWORK = "targetNetwork"
         private const val TARGET_ID = "targetID"
         private const val CHOSEN = "chosen"
-        private const val REQUEST_GALLERY = 4101
-        private const val REQUEST_FILE = 4102
-        private const val REQUEST_CAMERA = 4103
-        private const val REQUEST_MIC = 4104
 
         private const val FOCUS_ID = "focusID"
         private const val FOCUS_MS = "focusMS"
@@ -1049,65 +426,5 @@ class ThreadActivity : Screen<ThreadState>() {
             Intent(context, ThreadActivity::class.java)
                 .putExtra(NETWORK, key.network).putExtra(CHAT_ID, key.id).putExtra(NAME, name)
                 .putExtra(FOCUS_ID, focusID).putExtra(FOCUS_MS, focusMS)
-    }
-}
-
-private class MessageAdapter(
-    context: Context,
-    private val media: MediaRows,
-    private val open: (String) -> Unit,
-    private val goTo: (String) -> Unit = {},
-    private val menu: (Message) -> Unit = {},
-) :
-    ArrayAdapter<Message>(context, R.layout.message) {
-    /** Whether the chat is on a network whose shared posts are links to its own site. */
-    var shares = false
-
-    /** What each network is called; the thread of a person says which network each message came on. */
-    var labels = emptyMap<String, String>()
-
-
-    override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-        val view = (convertView ?: View.inflate(context, R.layout.message, null)) as LinearLayout
-        val message = getItem(position)!!
-        view.gravity = if (message.fromMe) Gravity.END else Gravity.START
-        view.findViewById<TextView>(R.id.network_label).apply {
-            text = message.chat?.let { labels[it.network] ?: networkLabel(it.network) }.orEmpty()
-            visibility = if (message.chat != null) View.VISIBLE else View.GONE
-        }
-        view.setOnLongClickListener { menu(message); true }
-        view.findViewById<TextView>(R.id.quote).apply {
-            val quote = message.replyTo.takeIf { !message.unsent }
-            visibility = if (quote != null) View.VISIBLE else View.GONE
-            text = quote?.let(MessageActions::quoteText).orEmpty()
-            setOnClickListener { quote?.takeIf { !it.unsent && !it.missing }?.let { goTo(it.messageID) } }
-        }
-        view.findViewById<TextView>(R.id.reactions).apply {
-            val shown = if (message.unsent) emptyList() else message.reactions
-            visibility = if (shown.isEmpty()) View.GONE else View.VISIBLE
-            text = MessageActions.summary(shown)
-            contentDescription = shown.joinToString(", ") { r -> "${r.emoji} ${r.count}" + if (r.mine) " (yours)" else "" }
-        }
-        view.findViewById<TextView>(R.id.sender).apply {
-            text = message.senderName
-            visibility = if (message.fromMe) View.GONE else View.VISIBLE
-        }
-        view.findViewById<TextView>(R.id.body).apply {
-            text = if (message.unsent) "Message unsent" else message.body
-            setTypeface(null, if (message.unsent) android.graphics.Typeface.ITALIC else android.graphics.Typeface.NORMAL)
-            // A file's name is already shown with the file.
-            visibility = if (!message.unsent && message.media != null && (message.body.isEmpty() || message.body == message.media.name)) View.GONE else View.VISIBLE
-        }
-        view.findViewById<Button>(R.id.open_in_instagram).apply {
-            val link = if (shares || message.chat?.network == InstagramAccount.NETWORK) instagramLink(message.body) else null
-            visibility = if (link != null) View.VISIBLE else View.GONE
-            setOnClickListener { link?.let(open) }
-        }
-        view.findViewById<TextView>(R.id.status).apply {
-            text = listOf(message.status, if (message.edited && !message.unsent) "edited" else "").filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
-            visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
-        }
-        media.bind(view, message)
-        return view
     }
 }

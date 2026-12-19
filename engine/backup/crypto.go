@@ -42,6 +42,14 @@ type kdf struct {
 	Lanes           uint8
 }
 
+// The most a header may ask of the phone before the passphrase is known: twice what Setup uses.
+const (
+	maxKDFMemoryKiB = 128 * 1024
+	minSaltSize     = 8 // a header this code wrote has 16 bytes
+	maxKDFTime      = 6
+	maxKDFLanes     = 8
+)
+
 var defaultKDF = kdf{Time: 3, MemoryKiB: 64 * 1024, Lanes: 4}
 
 // Header is the plain file at the root of the folder.
@@ -160,7 +168,7 @@ func OpenHeaderWithMaster(raw, master []byte) (Header, *Keys, error) {
 func parseHeader(raw []byte) (Header, error) {
 	var h Header
 	if err := json.Unmarshal(raw, &h); err != nil || h.Version != formatVersion ||
-		len(h.Salt) == 0 || h.Lanes == 0 || h.MemoryKiB > 1<<20 || h.Time > 100 {
+		len(h.Salt) < minSaltSize || h.Time == 0 || h.Lanes == 0 || h.MemoryKiB > maxKDFMemoryKiB || h.Time > maxKDFTime || h.Lanes > maxKDFLanes {
 		return Header{}, ErrWrongPassphrase
 	}
 	return h, nil

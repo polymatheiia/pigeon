@@ -1,33 +1,49 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:fillViewport="true">
+
+<LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:padding="12dp">
+    android:padding="@dimen/space_m">
 
     <TextView
         android:id="@+id/tg_title"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:accessibilityHeading="true"
         android:text="Log in to Telegram"
-        android:textSize="20sp"
-        android:textStyle="bold" />
+        android:textAppearance="@style/TextAppearance.App.Title" />
 
     <TextView
         android:id="@+id/tg_notice"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingTop="8dp"
-        android:text="Unofficial client. Uses the Telegram API." />
+        android:paddingTop="@dimen/space_s"
+        android:text="Unofficial client. Uses the Telegram API."
+        android:textAppearance="@style/TextAppearance.App.Secondary" />
 
     <TextView
         android:id="@+id/tg_status"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingTop="12dp"
+        android:paddingTop="@dimen/space_m"
+        android:textAppearance="@style/TextAppearance.App.Body"
         android:visibility="gone" />
 
     <!-- Nothing typed here is saved with the screen's state, offered to autofill or suggested by the keyboard. -->
+    <TextView
+        android:id="@+id/tg_phone_label"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:labelFor="@id/tg_phone"
+        android:text="Phone number"
+        android:textAppearance="@style/TextAppearance.App.Caption"
+        android:visibility="gone" />
+
     <EditText
         android:id="@+id/tg_phone"
         android:layout_width="match_parent"
@@ -35,6 +51,15 @@
         android:hint="Phone number with country code"
         android:importantForAutofill="no"
         android:inputType="phone"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/tg_code_label"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:labelFor="@id/tg_code"
+        android:text="Code"
+        android:textAppearance="@style/TextAppearance.App.Caption"
         android:visibility="gone" />
 
     <EditText
@@ -45,6 +70,15 @@
         android:importantForAutofill="no"
         android:inputType="numberPassword"
         android:saveEnabled="false"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/tg_password_label"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:labelFor="@id/tg_password"
+        android:text="Password"
+        android:textAppearance="@style/TextAppearance.App.Caption"
         android:visibility="gone" />
 
     <EditText
@@ -59,9 +93,10 @@
 
     <TextView
         android:id="@+id/tg_error"
+        style="@style/App.Banner.Danger"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingTop="8dp"
+        android:layout_marginTop="@dimen/space_s"
         android:textIsSelectable="true"
         android:visibility="gone" />
 
@@ -73,8 +108,10 @@
 
     <Button
         android:id="@+id/tg_logout"
+        style="?android:attr/buttonBarButtonStyle"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="Log out of Telegram"
         android:visibility="gone" />
 </LinearLayout>
+</ScrollView>

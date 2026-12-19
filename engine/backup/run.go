@@ -2,6 +2,7 @@ package backup
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -175,7 +176,14 @@ func setup(f Folder, passphrase, tmp string, p kdf) ([]byte, error) {
 	return keys.Master(), nil
 }
 
-func getBytes(f Folder, name, tmp string) ([]byte, error) {
+func getBytes(f Folder, name, tmp string) ([]byte, error) { return getBytesUpTo(f, name, tmp, -1) }
+
+// errTooLarge means a file is larger than the caller will read.
+var errTooLarge = errors.New("file too large")
+
+// getBytesUpTo is getBytes, but a file larger than max (when max is not negative)
+// is not read into memory.
+func getBytesUpTo(f Folder, name, tmp string, max int64) ([]byte, error) {
 	dst, err := os.CreateTemp(tmp, "get-*")
 	if err != nil {
 		return nil, err
@@ -184,6 +192,11 @@ func getBytes(f Folder, name, tmp string) ([]byte, error) {
 	defer os.Remove(dst.Name())
 	if err = f.Get(name, dst.Name()); err != nil {
 		return nil, err
+	}
+	if info, err := os.Stat(dst.Name()); err != nil {
+		return nil, err
+	} else if max >= 0 && info.Size() > max {
+		return nil, errTooLarge
 	}
 	return os.ReadFile(dst.Name())
 }
@@ -309,6 +322,9 @@ func run(ctx context.Context, st *store.Store, f Folder, master []byte, extra ma
 	return r.run(ctx, extra)
 }
 
+// heldHook is for tests: it is told how many messages a run holds at once.
+var heldHook = func(int) {}
+
 type dbMsg struct {
 	chat string
 	pmsg
@@ -326,11 +342,8 @@ func (r *runner) run(ctx context.Context, extra map[string]string) (res Result, 
 		return res, err
 	}
 	chats, links := wireChats(rows.Chats), wireLinks(rows.Links)
-	var msgs []dbMsg
-	if err = st.ExportMessages(ctx, func(m store.MessageRow) error {
-		msgs = append(msgs, wireMessage(m))
-		return nil
-	}); err != nil {
+	months, err := st.ExportMonths(ctx)
+	if err != nil {
 		return res, err
 	}
 
@@ -358,13 +371,13 @@ func (r *runner) run(ctx context.Context, extra map[string]string) (res Result, 
 	}
 
 	// Pieces by chat and month, from the store.
-	byPiece := map[string][]dbMsg{}
-	for _, m := range msgs {
-		l := logicalMonth(m.chat, monthOf(m.TS))
-		byPiece[l] = append(byPiece[l], m)
+	// Their messages are read one piece at a time.
+	inStore := map[string]store.ChatMonth{}
+	for _, cm := range months {
+		inStore[logicalMonth(cm.ChatID, cm.Month)] = cm
 	}
 	// A chat that was deleted and has come back starts over: its old pieces are not merged.
-	pieces := slices.Sorted(mapKeys(byPiece))
+	pieces := slices.Sorted(mapKeys(inStore))
 	for l := range dirty {
 		if !slices.Contains(pieces, l) {
 			pieces = append(pieces, l)
@@ -391,15 +404,29 @@ func (r *runner) run(ctx context.Context, extra map[string]string) (res Result, 
 	mediaPath := map[string]string{}
 
 	for _, l := range pieces {
+		// A stop from the app ends the run between two pieces, whatever the piece needs from the store.
+		if err = ctx.Err(); err != nil {
+			return res, err
+		}
 		chat, month := splitMonth(l)
-		dbPart := byPiece[l]
+		var dbPart []dbMsg
+		if cm, ok := inStore[l]; ok {
+			if err = st.ExportMonth(ctx, cm, func(m store.MessageRow) error {
+				dbPart = append(dbPart, wireMessage(m))
+				return nil
+			}); err != nil {
+				return res, err
+			}
+		}
+		heldHook(len(dbPart))
 		digest := dbDigest(dbPart)
-		if !dirty[l] && !deletedChat[chat] && state[l] == digest && r.names[r.name(l)] {
+		if !indexDamaged && !dirty[l] && !deletedChat[chat] && state[l] == digest && r.names[r.name(l)] {
 			continue
 		}
 		var prior monthPiece
 		priorFound := false
-		if !deletedChat[chat] {
+		// A piece whose delete is still pending belongs to a chat that was deleted: it is not merged.
+		if !deletedChat[chat] && !slices.Contains(old.Pending, r.name(l)) {
 			var err error
 			if priorFound, err = r.getPiece(l, &prior); err != nil {
 				prior = monthPiece{} // a damaged piece cannot be merged: what the store has replaces it
@@ -429,7 +456,7 @@ func (r *runner) run(ctx context.Context, extra map[string]string) (res Result, 
 		}
 		slices.SortFunc(list, func(a, b pmsg) int {
 			if a.TS != b.TS {
-				return int(a.TS - b.TS)
+				return cmp.Compare(a.TS, b.TS)
 			}
 			return strings.Compare(a.ID, b.ID)
 		})
@@ -630,6 +657,15 @@ func (r *runner) finish(ctx context.Context, res Result, f finishing) (Result, e
 		}
 	}
 	drop = append(drop, old.Pending...)
+	// A name this run wrote or still refers to is not deleted, whatever an earlier run left pending.
+	live := map[string]bool{r.name("app"): true, r.name("index"): true, HeaderName: true}
+	for l, hashes := range next.Pieces {
+		live[r.name(l)] = true
+		for _, h := range hashes {
+			live[r.name(logicalMedia(h))] = true
+		}
+	}
+	drop = slices.DeleteFunc(drop, func(n string) bool { return live[n] })
 	drop = slices.Compact(slices.Sorted(slices.Values(drop)))
 	next.Pending = drop
 	if unchanged := haveIndex && slices.Equal(old.Pending, next.Pending) && samePieces(old.Pieces, next.Pieces); unchanged {
