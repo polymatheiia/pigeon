@@ -172,3 +172,38 @@ internal object Bubbles {
         }
     }
 }
+
+/**
+ * The two movements of the thread, both there to explain a change: a message that arrives while the screen is open
+ * slides up a little and fades in, and the reply chip fades in when it moves to another network. Nothing moves on
+ * keyboard actions, on opening the thread, on scrolling or on paging back; with animations switched off in the
+ * system nothing moves at all.
+ */
+internal object ThreadMotion {
+    const val ARRIVE_MS = 180L
+    const val CHIP_MS = 150L
+    private const val RISE_DP = 8f
+    private const val CHIP_FROM = 0.35f
+
+    /** A row at rest: a recycled row may still be mid-way in an animation of its last message. */
+    fun rest(view: View) {
+        view.animate().cancel()
+        view.alpha = 1f
+        view.translationY = 0f
+    }
+
+    fun arrive(view: View, reduced: Boolean) {
+        rest(view)
+        if (reduced) return
+        view.alpha = 0f
+        view.translationY = RISE_DP * view.resources.displayMetrics.density
+        view.animate().alpha(1f).translationY(0f).setDuration(ARRIVE_MS).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+    }
+
+    fun chipChanged(view: View, reduced: Boolean) {
+        rest(view)
+        if (reduced) return
+        view.alpha = CHIP_FROM
+        view.animate().alpha(1f).setDuration(CHIP_MS).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+    }
+}
