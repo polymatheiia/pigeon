@@ -11,7 +11,8 @@ class CleanSlateTest {
      */
     private fun shellPut(value: String) {
         shell("settings put system font_scale $value")
-        eventually { check(shell("settings get system font_scale").trim().toFloatOrNull() == value.toFloat()) { "font_scale is not $value yet" } }
+        // The value read is in the message: this failed once in a full run, only in the finally, and said nothing about what it saw.
+        eventually { shell("settings get system font_scale").trim().let { now -> check(now.toFloatOrNull() == value.toFloat()) { "font_scale is $now, not $value yet" } } }
     }
 
     @Test
