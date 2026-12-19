@@ -2,6 +2,7 @@ package backup
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -399,7 +400,8 @@ func (r *runner) run(ctx context.Context, extra map[string]string) (res Result, 
 		}
 		var prior monthPiece
 		priorFound := false
-		if !deletedChat[chat] {
+		// A piece whose delete is still pending belongs to a chat that was deleted: it is not merged.
+		if !deletedChat[chat] && !slices.Contains(old.Pending, r.name(l)) {
 			var err error
 			if priorFound, err = r.getPiece(l, &prior); err != nil {
 				prior = monthPiece{} // a damaged piece cannot be merged: what the store has replaces it
@@ -429,7 +431,7 @@ func (r *runner) run(ctx context.Context, extra map[string]string) (res Result, 
 		}
 		slices.SortFunc(list, func(a, b pmsg) int {
 			if a.TS != b.TS {
-				return int(a.TS - b.TS)
+				return cmp.Compare(a.TS, b.TS)
 			}
 			return strings.Compare(a.ID, b.ID)
 		})
@@ -630,6 +632,15 @@ func (r *runner) finish(ctx context.Context, res Result, f finishing) (Result, e
 		}
 	}
 	drop = append(drop, old.Pending...)
+	// A name this run wrote or still refers to is not deleted, whatever an earlier run left pending.
+	live := map[string]bool{r.name("app"): true, r.name("index"): true, HeaderName: true}
+	for l, hashes := range next.Pieces {
+		live[r.name(l)] = true
+		for _, h := range hashes {
+			live[r.name(logicalMedia(h))] = true
+		}
+	}
+	drop = slices.DeleteFunc(drop, func(n string) bool { return live[n] })
 	drop = slices.Compact(slices.Sorted(slices.Values(drop)))
 	next.Pending = drop
 	if unchanged := haveIndex && slices.Equal(old.Pending, next.Pending) && samePieces(old.Pieces, next.Pieces); unchanged {
