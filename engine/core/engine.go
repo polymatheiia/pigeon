@@ -9,7 +9,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"slices"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -88,10 +87,12 @@ type Engine struct {
 	historySlot  chan struct{} // held during a history request
 	historyDone  time.Time     // end of the last one, guarded by historySlot
 
-	creating  sync.Mutex // held while a chat or group is created
-	backupMu  sync.Mutex // held for the whole of a backup setup, run or restore: two overlapping runs would lose a delete
-	numbersMu sync.Mutex
-	numbers   numbers
+	creating   sync.Mutex // held while a chat or group is created
+	receiptsMu sync.Mutex
+	receipted  map[string]string // guarded by receiptsMu: the message a read receipt was last sent for, by chat
+	backupMu   sync.Mutex        // held for the whole of a backup setup, run or restore: two overlapping runs would lose a delete
+	numbersMu  sync.Mutex
+	numbers    numbers
 
 	// download asks the network for a file.
 	download   func(context.Context, networkid.MediaID, map[string]string) (mediaproxy.GetMediaResponse, error)
@@ -501,9 +502,12 @@ func (e *Engine) notSent(ctx context.Context, m store.Message) {
 }
 
 // MarkRead marks the chat read here and tells the network that it was read up to
-// its newest incoming message. On a message request the network is not told.
+// its newest incoming message. The network is told once for each message, and
+// only when something was unread here: opening a chat again sends nothing. On a
+// message request the network is not told.
 func (e *Engine) MarkRead(ctx context.Context, chatID string) error {
-	if changed, err := e.st.SetUnread(ctx, chatID, false); err != nil {
+	changed, err := e.st.SetUnread(ctx, chatID, false)
+	if err != nil {
 		return fmt.Errorf("mark chat read: %w", err)
 	} else if changed {
 		e.sink(localmatrix.Event{Type: "read", ChatID: chatID})
@@ -515,23 +519,30 @@ func (e *Engine) MarkRead(ctx context.Context, chatID string) error {
 	if err != nil {
 		return err
 	}
-	messages, err := e.Messages(ctx, chatID, 0, "")
-	if err != nil {
+	if !changed {
+		return nil
+	}
+	newest, err := e.st.NewestIncomingID(ctx, chatID)
+	if err != nil || newest == "" {
 		return err
 	}
-	for _, m := range slices.Backward(messages) {
-		if m.FromMe {
-			continue
-		}
-		portal.Bridge.QueueMatrixEvent(ctx, &event.Event{
-			Type:   event.EphemeralEventReceipt,
-			RoomID: id.RoomID(chatID),
-			Content: event.Content{Parsed: &event.ReceiptEventContent{
-				id.EventID(m.ID): {event.ReceiptTypeRead: {owner: {Timestamp: time.Now()}}},
-			}},
-			Mautrix: event.MautrixInfo{EventSource: event.SourceEphemeral},
-		})
-		break
+	e.receiptsMu.Lock()
+	if e.receipted[chatID] == newest {
+		e.receiptsMu.Unlock()
+		return nil
 	}
+	if e.receipted == nil {
+		e.receipted = map[string]string{}
+	}
+	e.receipted[chatID] = newest
+	e.receiptsMu.Unlock()
+	portal.Bridge.QueueMatrixEvent(ctx, &event.Event{
+		Type:   event.EphemeralEventReceipt,
+		RoomID: id.RoomID(chatID),
+		Content: event.Content{Parsed: &event.ReceiptEventContent{
+			id.EventID(newest): {event.ReceiptTypeRead: {owner: {Timestamp: time.Now()}}},
+		}},
+		Mautrix: event.MautrixInfo{EventSource: event.SourceEphemeral},
+	})
 	return nil
 }

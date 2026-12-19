@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -219,4 +220,28 @@ func TestCloseReleasesTheDatabase(t *testing.T) {
 		e.Close()
 		require.Zero(t, e.db.RawDB.Stats().OpenConnections)
 	}
+}
+
+func TestMarkReadSendsOneReceiptHoweverOftenTheChatIsOpened(t *testing.T) {
+	e, net, _ := loggedIn(t)
+	net.Deliver("c1", "m1", "bob", "hi")
+	chat := onlyChat(t, e).ID
+	for range 5 {
+		require.NoError(t, e.MarkRead(ctx, chat))
+	}
+	require.Equal(t, []string{"m1"}, net.ReadReceipts(), "one receipt for the same message")
+	net.Deliver("c1", "m2", "bob", "again")
+	require.NoError(t, e.MarkRead(ctx, chat))
+	require.NoError(t, e.MarkRead(ctx, chat))
+	require.Equal(t, []string{"m1", "m2"}, net.ReadReceipts(), "a new message gets its own")
+}
+
+func TestMarkReadFindsTheNewestIncomingBehindAPageOfMyOwnMessages(t *testing.T) {
+	e, net, _ := loggedIn(t)
+	net.Deliver("c1", "in", "bob", "old question")
+	for i := range 60 {
+		net.DeliverOwn("c1", fmt.Sprintf("mine%02d", i), "reply")
+	}
+	require.NoError(t, e.MarkRead(ctx, onlyChat(t, e).ID))
+	require.Equal(t, []string{"in"}, net.ReadReceipts())
 }
