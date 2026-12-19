@@ -73,6 +73,18 @@ class FieldLabelsTest {
         }
     }
 
+    /** A description on a text field would be read instead of what was typed. */
+    @Test
+    fun aSettingsFieldIsNamedByItsHintAndNotByADescription() {
+        ActivityScenario.launch(SettingsActivity::class.java).use { screen ->
+            screen.onActivity { activity ->
+                val hex = activity.findViewById<android.widget.EditText>(R.id.settings_accent_hex)
+                assertTrue(hex.hint.isNotEmpty())
+                assertEquals(null, hex.contentDescription)
+            }
+        }
+    }
+
     @Test
     fun theBackupPassphraseHasALabel() {
         ActivityScenario.launch(BackupActivity::class.java).use { screen ->
