@@ -212,7 +212,7 @@ class FolderEditorActivity : Screen<List<Folder>>() {
                     result.onFailure(::showError)
                     refresh()
                 }
-            }.show()
+            }.showThemed()
     }
 
     /** The name and icon of a new folder, or of [editing]. The dialog stays open until the name is accepted. */
@@ -279,7 +279,7 @@ class FolderEditorActivity : Screen<List<Folder>>() {
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Save", null)
             .create()
-        dialog.show()
+        dialog.show(); Ui.dialog(dialog)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { save ->
             fun refuse(message: String) {
                 problem.text = message

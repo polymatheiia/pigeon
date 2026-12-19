@@ -520,7 +520,7 @@ class ThreadActivity : Screen<ThreadState>() {
         }
         AlertDialog.Builder(this)
             .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
-            .show()
+            .showThemed()
     }
 
     private fun confirmUnlink(member: Chat) {
@@ -534,7 +534,7 @@ class ThreadActivity : Screen<ThreadState>() {
                     result.fold({ finish() }, ::showError)
                 }
             }
-            .show()
+            .showThemed()
     }
 
     private fun chooseName() {
@@ -548,9 +548,9 @@ class ThreadActivity : Screen<ThreadState>() {
                     .setView(input)
                     .setNegativeButton("Cancel", null)
                     .setPositiveButton("Save") { _, _ -> setName(input.text.toString()) }
-                    .show()
+                    .showThemed()
             }
-            .show()
+            .showThemed()
     }
 
     private fun setName(name: String) {
@@ -628,7 +628,7 @@ class ThreadActivity : Screen<ThreadState>() {
                     refresh()
                 }
             }
-            .show()
+            .showThemed()
     }
 
     private fun targetLabel(chat: Chat): String {
@@ -666,7 +666,7 @@ class ThreadActivity : Screen<ThreadState>() {
                 showTarget()
                 updateComposer()
             }
-            .show()
+            .showThemed()
     }
 
     private fun react(message: Message, emoji: String) {
@@ -716,7 +716,7 @@ class ThreadActivity : Screen<ThreadState>() {
                 },
             )
         }
-        dialog.show()
+        dialog.show(); Ui.dialog(dialog)
     }
 
     /** One emoji to tap: sized by the type scale, at least a finger wide and high, and reachable with a keyboard. */
@@ -736,7 +736,7 @@ class ThreadActivity : Screen<ThreadState>() {
         val all = MessageActions.more(message.actions)
         AlertDialog.Builder(this)
             .setItems(all.toTypedArray()) { _, which -> react(message, all[which]) }
-            .show()
+            .showThemed()
     }
 
     private fun copy(text: String) {
@@ -760,7 +760,7 @@ class ThreadActivity : Screen<ThreadState>() {
             .setMessage("Unsend this message? $leaves")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Unsend") { _, _ -> act(message) { it.unsend(message.id) } }
-            .show()
+            .showThemed()
     }
 
     // Sending a file, a picture or a recording
@@ -803,7 +803,7 @@ class ThreadActivity : Screen<ThreadState>() {
                     else -> takePicture()
                 }
             }
-            .show()
+            .showThemed()
     }
 
     /** Android's own pickers: no storage permission. */
@@ -936,7 +936,7 @@ class ThreadActivity : Screen<ThreadState>() {
                     result.fold({ finish() }, ::showError)
                 }
             }
-            .show()
+            .showThemed()
     }
 
     /** A retried message has a new ID: the pages kept in front of the newest one must not keep the old. */

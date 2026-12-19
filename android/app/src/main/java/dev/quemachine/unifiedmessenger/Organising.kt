@@ -66,7 +66,7 @@ object TimePick {
             "Pick a time"
         AlertDialog.Builder(activity).setTitle(title).setItems(labels.toTypedArray()) { _, which ->
             if (which < choices.size) done(choices[which].atMS) else custom(activity, done)
-        }.show()
+        }.showThemed()
     }
 
     private fun custom(activity: Activity, done: (Long) -> Unit) {

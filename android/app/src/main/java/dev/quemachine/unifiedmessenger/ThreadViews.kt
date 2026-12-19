@@ -121,6 +121,13 @@ internal object Bubbles {
         texts.forEach { row.findViewById<TextView>(it).setTextColor(on) }
         listOf(R.id.network_label, R.id.time, R.id.status, R.id.media_status).forEach { row.findViewById<TextView>(it).setTextColor(meta) }
 
+        // The buttons of a media bubble are text on the bubble: the accent where it reads there, else the bubble's own text.
+        fun buttons(view: View) {
+            if (view is android.widget.Button) Ui.text(view, p, ground)
+            if (view is android.view.ViewGroup) for (i in 0 until view.childCount) buttons(view.getChildAt(i))
+        }
+        buttons(row.findViewById(R.id.bubble))
+
         row.findViewById<TextView>(R.id.sender).setTextColor(ThreadRows.senderColour(message.senderName, p, ground, look.ground.takeIf { !unsent }))
 
         row.findViewById<TextView>(R.id.quote).apply {

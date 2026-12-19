@@ -375,7 +375,7 @@ class ShareActivity : Screen<ShareState>() {
                 share.discard()
                 finish()
             }
-            .show()
+            .showThemed()
     }
 
     /** True, with the reason on screen, if the chat's network does not send. */
