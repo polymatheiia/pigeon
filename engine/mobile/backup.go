@@ -26,6 +26,9 @@ const (
 	BackupNoBackup        = "folder has no backup"
 )
 
+// The passphrase crosses as a Go string, which cannot be wiped from memory; that is
+// accepted by design (the key it makes is what the app keeps).
+//
 // BackupSetup makes the folder a backup folder, or checks the passphrase
 // against one that is, and returns the key to keep protected. It never logs or
 // stores the passphrase or the key.
