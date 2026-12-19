@@ -2,6 +2,7 @@ package backup
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -542,5 +543,42 @@ func TestRunHoldsOnePiecesMessagesAtATime(t *testing.T) {
 	}
 	if p, _ := e.readMonth("c2", jan2026); len(p.Messages) != 30 {
 		t.Fatalf("%d", len(p.Messages))
+	}
+}
+
+// cancelling cancels the run's context after its first Put, as the app does when the work is given up.
+type cancelling struct {
+	Folder
+	cancel context.CancelFunc
+	puts   int
+}
+
+func (f *cancelling) Put(name, src string) error {
+	f.puts++
+	err := f.Folder.Put(name, src)
+	f.cancel()
+	return err
+}
+
+// A run the app stops (WorkManager gives it up) ends between two pieces instead of finishing a whole backup.
+func TestCancelledRunStopsBeforeTheNextPiece(t *testing.T) {
+	e := newEnv(t)
+	e.chat("c1", "A")
+	e.msg("m1", "c1", "first", dec2026)
+	e.msg("m2", "c1", "january", jan2026)
+	e.msg("m3", "c1", "february", jan2026+3_000_000_000)
+	cancelled, cancel := context.WithCancel(ctx)
+	f := &cancelling{Folder: e.folder, cancel: cancel}
+	e.clock = e.clock.Add(time.Hour)
+	_, err := run(cancelled, e.st, f, e.master, nil, e.tmp, "", func() time.Time { return e.clock })
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v", err)
+	}
+	if f.puts != 1 {
+		t.Fatalf("a cancelled run put %d files", f.puts)
+	}
+	e.run(nil)
+	if _, ok := e.readMonth("c1", jan2026+3_000_000_000); !ok {
+		t.Fatal("the run after the stop did not make the backup")
 	}
 }
