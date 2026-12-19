@@ -39,7 +39,9 @@ func Profile(source string) *core.Profile {
 		CheckInput:   checkInput,
 		Backfill:     backfill(),
 		Lookup:       lookup,
-		NeverLeft:    neverLeft,
+		// The search answers from the contacts the phone shared: no request.
+		LocalSearch: true,
+		NeverLeft:   neverLeft,
 		// The connector names a group in the request that creates it.
 		GroupNamed: true,
 		// WhatsApp has no folder for requests: a stranger's chat is one.

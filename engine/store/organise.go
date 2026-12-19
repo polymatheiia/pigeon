@@ -49,6 +49,13 @@ type PersonOrganise struct {
 
 // Pin pins or unpins a chat and, with it, its whole person.
 func (s *Store) Pin(ctx context.Context, ref ChatRef, pinned bool) error {
+	// The person is looked up and the row written in one transaction, so a link between cannot leave a chat-keyed row.
+	return s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
+		return s.pinTxn(ctx, ref, pinned)
+	})
+}
+
+func (s *Store) pinTxn(ctx context.Context, ref ChatRef, pinned bool) error {
 	person, found, err := s.Person(ctx, ref.Network, ref.ChatID)
 	if err != nil {
 		return err
@@ -69,6 +76,13 @@ func (s *Store) Pin(ctx context.Context, ref ChatRef, pinned bool) error {
 // Snooze puts a chat and its person off until untilMS. A chat already snoozed or
 // woken gets the new time and will remind again.
 func (s *Store) Snooze(ctx context.Context, ref ChatRef, untilMS int64) error {
+	// The person is looked up and the row written in one transaction, so a link between cannot leave a chat-keyed row.
+	return s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
+		return s.snoozeTxn(ctx, ref, untilMS)
+	})
+}
+
+func (s *Store) snoozeTxn(ctx context.Context, ref ChatRef, untilMS int64) error {
 	person, found, err := s.Person(ctx, ref.Network, ref.ChatID)
 	if err != nil {
 		return err
@@ -90,6 +104,13 @@ func (s *Store) Snooze(ctx context.Context, ref ChatRef, untilMS int64) error {
 // Unsnooze ends the snooze of a chat and its person, with no reminder. It is
 // what opening a woken chat and sending a message there do.
 func (s *Store) Unsnooze(ctx context.Context, ref ChatRef) error {
+	// The person is looked up and the row written in one transaction, so a link between cannot leave a chat-keyed row.
+	return s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
+		return s.unsnoozeTxn(ctx, ref)
+	})
+}
+
+func (s *Store) unsnoozeTxn(ctx context.Context, ref ChatRef) error {
 	person, found, err := s.Person(ctx, ref.Network, ref.ChatID)
 	if err != nil {
 		return err
@@ -258,6 +279,13 @@ func (s *Store) WakeDue(ctx context.Context, nowMS int64) (due []ChatRef, err er
 
 // MarkReminded records that the reminder of a chat and its person was shown.
 func (s *Store) MarkReminded(ctx context.Context, ref ChatRef) error {
+	// The person is looked up and the row written in one transaction, so a link between cannot leave a chat-keyed row.
+	return s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
+		return s.markRemindedTxn(ctx, ref)
+	})
+}
+
+func (s *Store) markRemindedTxn(ctx context.Context, ref ChatRef) error {
 	person, found, err := s.Person(ctx, ref.Network, ref.ChatID)
 	if err != nil {
 		return err

@@ -23,4 +23,57 @@
     <item name="filter_snoozed" type="id" />
     <item name="filter_scheduled" type="id" />
     <item name="schedule" type="id" />
+    <item name="settings_open" type="id" />
+    <item name="settings_theme" type="id" />
+    <item name="settings_accent_hex" type="id" />
+    <item name="settings_accent_apply" type="id" />
+    <item name="settings_accent_reset" type="id" />
+    <item name="settings_accent_note" type="id" />
+    <item name="settings_accent_preview" type="id" />
+    <item name="settings_network_colours" type="id" />
+    <item name="settings_lock_text" type="id" />
+    <item name="settings_radius" type="id" />
+    <item name="settings_bubble_preview" type="id" />
+    <item name="settings_picture_choose" type="id" />
+    <item name="settings_picture_remove" type="id" />
+    <item name="settings_dim" type="id" />
+    <item name="settings_cover_note" type="id" />
+    <item name="settings_bg_preview" type="id" />
+    <item name="settings_bg_note" type="id" />
+    <item name="settings_net_hex_messenger" type="id" />
+    <item name="settings_net_set_messenger" type="id" />
+    <item name="settings_net_reset_messenger" type="id" />
+    <item name="settings_net_note_messenger" type="id" />
+    <item name="settings_net_hex_telegram" type="id" />
+    <item name="settings_net_set_telegram" type="id" />
+    <item name="settings_net_reset_telegram" type="id" />
+    <item name="settings_net_note_telegram" type="id" />
+    <item name="settings_net_hex_instagram" type="id" />
+    <item name="settings_net_set_instagram" type="id" />
+    <item name="settings_net_reset_instagram" type="id" />
+    <item name="settings_net_note_instagram" type="id" />
+    <item name="settings_net_hex_whatsapp" type="id" />
+    <item name="settings_net_set_whatsapp" type="id" />
+    <item name="settings_net_reset_whatsapp" type="id" />
+    <item name="settings_net_note_whatsapp" type="id" />
+    <item name="folders_open" type="id" />
+    <item name="folder_new" type="id" />
+    <item name="long_press_action" type="id" />
+    <item name="folder_name" type="id" />
+    <item name="folder_rule_groups" type="id" />
+    <item name="folder_rule_unread" type="id" />
+    <item name="folder_rule_requests" type="id" />
+    <item name="folder_rule_muted" type="id" />
+    <item name="folder_form_error" type="id" />
+    <item name="day_separator" type="id" />
+    <item name="bubble" type="id" />
+    <item name="meta" type="id" />
+    <item name="time" type="id" />
+    <item name="thread_area" type="id" />
+    <item name="thread_background" type="id" />
+    <item name="thread_cover" type="id" />
+    <item name="load_older" type="id" />
+    <item name="action_strip" type="id" />
+    <item name="composer_row" type="id" />
+    <item name="arriving" type="id" />
 </resources>

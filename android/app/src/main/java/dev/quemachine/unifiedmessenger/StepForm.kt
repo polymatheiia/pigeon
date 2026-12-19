@@ -18,11 +18,16 @@ private const val PIN_LENGTH = 6
  * would spend a second attempt.
  */
 fun stepForm(context: Context, step: Step, submit: (Map<String, String>) -> Unit): View {
+    val gap = context.resources.getDimensionPixelSize(R.dimen.space_m)
     val form = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(32, 32, 32, 32)
+        val side = context.resources.getDimensionPixelSize(R.dimen.space_l)
+        setPadding(side, side, side, side)
     }
-    form.addView(TextView(context).apply { text = step.instructions })
+    fun place(view: View) {
+        form.addView(view, LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = gap })
+    }
+    place(Ui.label(context, step.instructions))
 
     val controls = mutableListOf<View>()
     var answered = false
@@ -32,11 +37,11 @@ fun stepForm(context: Context, step: Step, submit: (Map<String, String>) -> Unit
         controls.forEach { it.isEnabled = false }
         submit(input)
     }
-    fun button(label: String, onClick: () -> Unit) = Button(context).apply {
+    fun button(label: String, onClick: () -> Unit) = Look.of(context).button().apply {
         text = label
         setOnClickListener { onClick() }
         controls.add(this)
-        form.addView(this)
+        place(this)
     }
 
     val field = step.fields.firstOrNull()
@@ -53,7 +58,7 @@ fun stepForm(context: Context, step: Step, submit: (Map<String, String>) -> Unit
                 isSaveEnabled = false
                 importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
                 controls.add(this)
-                form.addView(this)
+                place(this)
             }
             val send = button("Submit PIN") {
                 val entered = pin.text.toString()
@@ -70,7 +75,10 @@ fun stepForm(context: Context, step: Step, submit: (Map<String, String>) -> Unit
             })
             button("Skip history") { answer(mapOf("history" to "skip")) }
         }
-        else -> form.addView(TextView(context).apply { text = "This step is not supported." })
+        else -> place(Ui.label(context, "This step is not supported."))
     }
-    return form
+    return android.widget.ScrollView(context).apply {
+        isFillViewport = true
+        addView(form, android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
 }

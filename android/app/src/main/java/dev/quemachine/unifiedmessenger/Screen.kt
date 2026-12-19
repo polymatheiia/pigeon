@@ -11,7 +11,7 @@ import org.json.JSONObject
  * A screen that shows engine state: it reloads when the engine says something
  * changed, and shows why when the engine is halted.
  */
-abstract class Screen<T> : Activity() {
+abstract class Screen<T> : ThemedActivity() {
     /** Why the engine stopped, as of the last load, or "". */
     protected var halted = ""
         private set
@@ -21,8 +21,8 @@ abstract class Screen<T> : Activity() {
     /** The network whose stop this screen shows and obeys. */
     protected open val network: String get() = "messenger"
 
-    /** Runs in the background. */
-    protected abstract fun load(api: EngineApi, halted: String): T
+    /** Runs in the background. A screen is given the inbox, not the engine behind it. */
+    protected abstract fun load(inbox: Inbox, halted: String): T
 
     protected abstract fun show(data: T)
 
@@ -33,22 +33,12 @@ abstract class Screen<T> : Activity() {
 
     protected fun content(view: View) {
         setContentView(view)
-        fitSystemBars()
+        fitSystemBars(findViewById(android.R.id.content))
     }
 
     protected fun content(layout: Int) {
         setContentView(layout)
-        fitSystemBars()
-    }
-
-    private fun fitSystemBars() {
-        if (Build.VERSION.SDK_INT >= 30) {
-            findViewById<View>(android.R.id.content).setOnApplyWindowInsetsListener { view, insets ->
-                val used = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
-                view.setPadding(used.left, used.top, used.right, used.bottom)
-                WindowInsets.CONSUMED
-            }
-        }
+        fitSystemBars(findViewById(android.R.id.content))
     }
 
     override fun onResume() {
@@ -79,16 +69,17 @@ abstract class Screen<T> : Activity() {
     }
 
     private fun startLoad() = Engine.read(this, { api ->
-        val source = Engine.inbox(api).source(network)
+        val inbox = Engine.inbox(api)
+        val source = inbox.source(network)
         val code = source.state().stopped
-        Triple(code, source.label, load(api, code))
+        Triple(code, source.label, load(inbox, code))
     }) { result ->
         refreshing = false
         if (isDestroyed) return@read
         result.fold({ (code, label, data) ->
             halted = code
             findViewById<TextView?>(R.id.halt)?.run {
-                text = "Stopped: $code. Nothing more is sent to $label."
+                text = Halts.banner(code, label)
                 visibility = if (code == "") View.GONE else View.VISIBLE
             }
             show(data)
@@ -101,7 +92,7 @@ abstract class Screen<T> : Activity() {
 
     protected fun showError(error: Throwable?) {
         findViewById<TextView?>(R.id.error)?.run {
-            text = error?.let { it.message ?: it.toString() } ?: ""
+            text = error?.let(Halts::error) ?: ""
             visibility = if (error == null) View.GONE else View.VISIBLE
         }
     }

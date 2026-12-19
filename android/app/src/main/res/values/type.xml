@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The type scale. Layouts pick one of these instead of a size. -->
+    <style name="TextAppearance.App" parent="@android:style/TextAppearance.DeviceDefault">
+        <item name="android:textColor">?android:attr/textColorPrimary</item>
+        <item name="android:textSize">@dimen/text_body</item>
+    </style>
+    <style name="TextAppearance.App.Body" />
+    <style name="TextAppearance.App.Secondary">
+        <item name="android:textSize">@dimen/text_secondary</item>
+        <item name="android:textColor">?android:attr/textColorSecondary</item>
+    </style>
+    <style name="TextAppearance.App.Caption">
+        <item name="android:textSize">@dimen/text_caption</item>
+        <item name="android:textColor">?android:attr/textColorSecondary</item>
+    </style>
+    <style name="TextAppearance.App.Heading">
+        <item name="android:textSize">@dimen/text_heading</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+    <style name="TextAppearance.App.Title">
+        <item name="android:textSize">@dimen/text_title</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+    <style name="TextAppearance.App.Code">
+        <item name="android:textSize">@dimen/text_code</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:typeface">monospace</item>
+    </style>
+    <style name="TextAppearance.App.Mono">
+        <item name="android:textSize">@dimen/text_caption</item>
+        <item name="android:typeface">monospace</item>
+    </style>
+</resources>

@@ -196,12 +196,12 @@ class InstagramSourceTest {
     @Test
     fun pendingStepsAreKeptPerNetwork() {
         val step = Step("user_input", "", "", "", "", emptyList(), emptyList())
-        Engine.pendingStepFor("instagram", step)
-        assertEquals(null, Engine.pendingStep)
-        assertEquals(step, Engine.pendingStepFor("instagram"))
-        Engine.pendingStep = step
-        Engine.pendingStepFor("instagram", null)
-        assertEquals(step, Engine.pendingStep)
-        assertEquals(null, Engine.pendingStepFor("instagram"))
+        LoginProgress.pendingStepFor("instagram", step)
+        assertEquals(null, LoginProgress.pendingStep)
+        assertEquals(step, LoginProgress.pendingStepFor("instagram"))
+        LoginProgress.pendingStep = step
+        LoginProgress.pendingStepFor("instagram", null)
+        assertEquals(step, LoginProgress.pendingStep)
+        assertEquals(null, LoginProgress.pendingStepFor("instagram"))
     }
 }

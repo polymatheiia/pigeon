@@ -207,7 +207,7 @@ class TelegramMessagesTest {
         eventually { assertTrue(events("message").any { it.key.id == "1" && !it.notify }) }
         w.source.messages("1", 0)
         w.source.messages("1", 0)
-        Thread.sleep(200)
+        settle(w.td, w.source)
         assertEquals(1, w.td.requests("getChatHistory").count { !it.getBoolean("only_local") && it.getLong("chat_id") == 1L })
         assertEquals(1, w.td.requests("openChat").size)
     }
@@ -229,7 +229,7 @@ class TelegramMessagesTest {
         eventually { assertEquals(listOf(1L, team), w.td.requests("closeChat").map { it.getLong("chat_id") }) }
         // A read in the background (a notification looks at the chat) opens nothing.
         w.source.messages("1", 0)
-        Thread.sleep(100)
+        settle(w.td, w.source)
         assertEquals(2, w.td.requests("openChat").size)
     }
 
@@ -243,6 +243,38 @@ class TelegramMessagesTest {
         // A user not heard of is asked for once.
         w.source.messages(team.toString(), 0)
         assertEquals(listOf(77L), w.td.requests("getUser").map { it.getLong("user_id") })
+    }
+
+    @Test
+    fun aSlowUserLookupDoesNotHoldTheMessagesBackAndTheNameComesWithAnEvent() {
+        val w = start()
+        w.history(team, said(team, 1, "from unknown", from = 77))
+        val release = java.util.concurrent.CountDownLatch(1)
+        w.td.onAsync("getUser") { _, reply -> Thread { release.await(); reply(user(77, "Late", "Comer")) }.start() }
+        val began = System.nanoTime()
+        val page = w.source.messages(team.toString(), 0)
+        assertTrue("messages() waited ${(System.nanoTime() - began) / 1_000_000} ms", System.nanoTime() - began < 3_000_000_000L)
+        assertEquals(listOf(""), page.map { it.senderName })
+        // The lookup goes on, and the screen is told when it has the name.
+        events.clear()
+        release.countDown()
+        eventually { assertTrue(events("chat").any { it.key.id == team.toString() }) }
+        assertEquals(listOf("Late Comer"), w.source.messages(team.toString(), 0).map { it.senderName })
+        assertEquals(1, w.td.requests("getUser").size)
+    }
+
+    /** Reads share one thread: after one wait for a name has run out, the next unknown sender is not waited for again. */
+    @Test
+    fun twoSlowLookupsCostOneWaitNotTwo() {
+        val w = start()
+        w.history(team, said(team, 2, "from unknown", from = 78), said(team, 1, "from unknown", from = 77))
+        val release = java.util.concurrent.CountDownLatch(1)
+        w.td.onAsync("getUser") { _, reply -> Thread { release.await(); reply(user(77, "Late", "Comer")) }.start() }
+        val began = System.nanoTime()
+        w.source.messages(team.toString(), 0)
+        val took = (System.nanoTime() - began) / 1_000_000
+        release.countDown()
+        assertTrue("two unknown senders took $took ms", took < 1_700)
     }
 
     @Test
@@ -289,7 +321,7 @@ class TelegramMessagesTest {
         assertEquals("failed", shown.status)
         assertTrue(shown.fromMe)
         // A send is never retried on its own.
-        Thread.sleep(200)
+        settle(w.td, w.source)
         assertEquals(1, w.td.requests("sendMessage").size)
         assertEquals(0, w.td.requests("resendMessages").size)
 
@@ -421,7 +453,7 @@ class TelegramMessagesTest {
         w.history(1, said(1, 10))
         w.source.messages("1", 0)
         w.source.loadOlder("1")
-        Thread.sleep(300)
+        settle(w.td, w.source)
         assertEquals(0, w.td.requests("viewMessages").size)
         assertTrue(w.source.chats().single().unread)
     }
@@ -441,7 +473,7 @@ class TelegramMessagesTest {
     @Test
     fun onlineIsSetOnlyThroughForeground() {
         val w = start()
-        Thread.sleep(200)
+        settle(w.td, w.source)
         val before = w.td.requests("setOption").map { it.getJSONObject("value").getBoolean("value") }
         assertTrue(before.none { it })
         w.source.foreground(true)

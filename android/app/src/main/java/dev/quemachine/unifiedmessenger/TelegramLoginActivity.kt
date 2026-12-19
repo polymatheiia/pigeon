@@ -20,7 +20,9 @@ private const val AWAIT_CLEAR = "await_clear"
  * is whatever the [TelegramSession] says it is at; a tap makes one request and the button stays off until
  * the state changes or an error comes back. It never reads the code from SMS or the clipboard: the owner types it.
  */
-class TelegramLoginActivity : Activity() {
+class TelegramLoginActivity : ThemedActivity() {
+    override val secure get() = true
+
     private var source: TelegramSource? = null
     private var session: TelegramSession? = null
     private var state: TgAuthState? = null
@@ -52,13 +54,7 @@ class TelegramLoginActivity : Activity() {
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
         setContentView(R.layout.telegram_login)
-        if (Build.VERSION.SDK_INT >= 30) {
-            findViewById<View>(android.R.id.content).setOnApplyWindowInsetsListener { view, insets ->
-                val used = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
-                view.setPadding(used.left, used.top, used.right, used.bottom)
-                WindowInsets.CONSUMED
-            }
-        }
+        fitSystemBars(findViewById(android.R.id.content))
         saved?.getString(WAITING)?.let { waiting = TgAuth.valueOf(it) }
         awaitClear = saved?.getBoolean(AWAIT_CLEAR) ?: false
 
@@ -156,7 +152,7 @@ class TelegramLoginActivity : Activity() {
     private fun render() {
         val s = state
         val reason = s?.endedReason.orEmpty()
-        val stopped = if (reason.isNotEmpty()) "Telegram stopped: $reason." else ""
+        val stopped = if (reason.isNotEmpty()) Halts.headline(reason, "Telegram") else ""
         var status = ""
         var field: EditText? = null
         var action = ""
@@ -201,6 +197,9 @@ class TelegramLoginActivity : Activity() {
             visibility = if (status.isEmpty()) View.GONE else View.VISIBLE
         }
         for (view in listOf(phone, code, password)) view.visibility = if (view === field) View.VISIBLE else View.GONE
+        for ((view, label) in listOf(phone to R.id.tg_phone_label, code to R.id.tg_code_label, password to R.id.tg_password_label)) {
+            findViewById<View>(label).visibility = view.visibility
+        }
         submit.apply {
             text = action
             isEnabled = enabled
@@ -270,7 +269,7 @@ class TelegramLoginActivity : Activity() {
             .setMessage("Log out of Telegram?")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Log out") { _, _ -> session?.logOut() }
-            .show()
+            .showThemed()
     }
 
     private companion object {

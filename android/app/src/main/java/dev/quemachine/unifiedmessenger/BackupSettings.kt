@@ -21,6 +21,18 @@ class BackupSettings(private val prefs: SharedPreferences) {
     /** A short note on why the last run failed, or "". It never holds message text. */
     val lastFailure: String get() = prefs.getString(FAILURE, "") ?: ""
 
+    /**
+     * The networks whose scopes of the backup were not restored, because no engine was there to take them (an account
+     * added after the restore). Each is restored when its engine is made.
+     */
+    val owed: Set<String> get() = prefs.getStringSet(OWED, emptySet())?.toSet() ?: emptySet()
+
+    fun owe(scopes: Set<String>) {
+        prefs.edit().putStringSet(OWED, scopes).apply()
+    }
+
+    fun paid(scope: String) = owe(owed - scope)
+
     fun configure(folder: String, nowMS: Long) {
         prefs.edit().putString(FOLDER, folder).putLong(CONFIGURED, nowMS).putString(FAILURE, "").apply()
     }
@@ -45,5 +57,6 @@ class BackupSettings(private val prefs: SharedPreferences) {
         const val LAST_OK = "lastOk"
         const val CONFIGURED = "configured"
         const val FAILURE = "failure"
+        const val OWED = "owed"
     }
 }

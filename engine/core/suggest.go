@@ -5,9 +5,6 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"unicode"
-
-	"golang.org/x/text/unicode/norm"
 
 	"unifiedmessenger/engine/store"
 )
@@ -44,18 +41,6 @@ func digits(phone string) string {
 	}, phone)
 }
 
-// foldName makes names written differently comparable: no accents, no case,
-// single spaces.
-func foldName(name string) string {
-	var b strings.Builder
-	for _, r := range norm.NFD.String(name) {
-		if !unicode.Is(unicode.Mn, r) {
-			b.WriteRune(unicode.ToLower(r))
-		}
-	}
-	return strings.Join(strings.Fields(b.String()), " ")
-}
-
 func suggest(members []Member, links map[store.ChatRef]int64, dismissed map[[2]store.ChatRef]bool) []Suggestion {
 	type candidate struct {
 		m      Member
@@ -79,7 +64,7 @@ func suggest(members []Member, links map[store.ChatRef]int64, dismissed map[[2]s
 		if givesNumbers(x.m.Network) {
 			keys[i].phone = digits(x.m.Phone)
 		}
-		keys[i].name = foldName(x.m.Name)
+		keys[i].name = store.Fold(x.m.Name)
 		if keys[i].phone != "" {
 			byPhone[keys[i].phone] = append(byPhone[keys[i].phone], i)
 		}

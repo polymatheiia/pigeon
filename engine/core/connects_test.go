@@ -313,3 +313,65 @@ func TestWithoutAGapSlotsMayFollowEachOther(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, retry.IsZero())
 }
+
+// WaitLogin and Resume can reserve at once: the limit holds.
+func TestConcurrentReservationsNeverExceedTheLimit(t *testing.T) {
+	dir, now := t.TempDir(), time.Now()
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	granted := 0
+	for range 40 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			retry, err := reserveSlot(dir, "slots", time.Hour, 3, 0, now)
+			require.NoError(t, err)
+			if retry.IsZero() {
+				mu.Lock()
+				granted++
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	require.Equal(t, 3, granted)
+}
+
+// A connect the network made itself happened: it counts even when the window was full.
+func TestARecordedConnectCountsWhenTheWindowWasFull(t *testing.T) {
+	dir, t0 := t.TempDir(), time.Now()
+	for range connectLimit {
+		retry, err := reserveConnect(dir, time.Hour, t0)
+		require.NoError(t, err)
+		require.True(t, retry.IsZero())
+	}
+	require.NoError(t, recordConnect(dir, time.Hour, t0.Add(30*time.Minute)))
+	// The first three age out at t0+1h; the recorded one is still in the window.
+	retry, err := reserveConnect(dir, time.Hour, t0.Add(time.Hour))
+	require.NoError(t, err)
+	require.True(t, retry.IsZero(), "one in the window, two free")
+	retry, err = reserveConnect(dir, time.Hour, t0.Add(time.Hour))
+	require.NoError(t, err)
+	require.True(t, retry.IsZero())
+	retry, err = reserveConnect(dir, time.Hour, t0.Add(time.Hour))
+	require.NoError(t, err)
+	require.False(t, retry.IsZero(), "the recorded connect still takes a place")
+	require.WithinDuration(t, t0.Add(90*time.Minute), retry, time.Second)
+}
+
+// A record is replaced whole: a write that fails on the way leaves the old one, never an empty file.
+func TestWriteDurablyReplacesWholeOrNotAtAll(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, writeDurably(dir, "rec", []byte("old")))
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "rec"+recordTemp), 0o700)) // the temporary file cannot be made
+	require.Error(t, writeDurably(dir, "rec", []byte("new")))
+	got, err := os.ReadFile(filepath.Join(dir, "rec"))
+	require.NoError(t, err)
+	require.Equal(t, "old", string(got))
+	require.NoError(t, os.Remove(filepath.Join(dir, "rec"+recordTemp)))
+	require.NoError(t, writeDurably(dir, "rec", []byte("new")))
+	got, err = os.ReadFile(filepath.Join(dir, "rec"))
+	require.NoError(t, err)
+	require.Equal(t, "new", string(got))
+	require.NoFileExists(t, filepath.Join(dir, "rec"+recordTemp))
+}

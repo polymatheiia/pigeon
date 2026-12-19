@@ -229,7 +229,7 @@ func (i *intent) DownloadMedia(_ context.Context, uri id.ContentURIString, _ *ev
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("read the file being sent: %w", errors.Unwrap(err))
+		return nil, fmt.Errorf("read the file being sent: %w", withoutPath(err))
 	}
 	return data, nil
 }
@@ -246,7 +246,7 @@ func (i *intent) DownloadMediaToFile(_ context.Context, uri id.ContentURIString,
 	}
 	file, err := os.Open(path)
 	if err != nil {
-		return fmt.Errorf("read the file being sent: %w", errors.Unwrap(err))
+		return fmt.Errorf("read the file being sent: %w", withoutPath(err))
 	}
 	defer file.Close()
 	return callback(file)

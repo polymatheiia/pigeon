@@ -19,6 +19,8 @@ private const val FLOW = "phone"
  * here asks for a code by itself, and no call has a timeout of its own: the engine paces and ends them.
  */
 class WhatsAppLoginActivity : Screen<Boolean>() {
+    override val secure get() = true
+
     companion object {
         fun intent(context: Context, slot: String): Intent =
             Intent(context, WhatsAppLoginActivity::class.java).putExtra(SLOT, slot)
@@ -32,27 +34,24 @@ class WhatsAppLoginActivity : Screen<Boolean>() {
         super.onCreate(state)
         content(R.layout.whatsapp_login)
         container = findViewById(R.id.login_container)
-        val pending = Engine.pendingWhatsApp[slot]
+        val pending = LoginProgress.pendingStep(slot)
         if (pending != null) {
             showCode(pending)
             // A wait that is running goes on: a second one would be refused, and ending it ends the login.
-            if (slot !in Engine.waitingWhatsApp) waitForCode()
+            if (!LoginProgress.waitingForCode(slot)) waitForCode()
         } else {
             showNumber(null)
         }
     }
 
     /** Whether the account is linked, so that a screen that was left for a link that finished closes. */
-    override fun load(api: EngineApi, halted: String): Boolean = account(api).loggedIn()
-
-    /** The account's own engine; the one the screen is given is Messenger's. */
-    private fun account(api: EngineApi): EngineNetwork = (Engine.inbox(api).source(slot) as EngineSource).api
+    override fun load(inbox: Inbox, halted: String): Boolean = Engine.engineOf(inbox, slot).loggedIn()
 
     override fun show(data: Boolean) {
         if (data) {
-            Engine.pendingWhatsApp.remove(slot)
+            LoginProgress.dropPendingStep(slot)
             finish()
-        } else if (showingCode && Engine.pendingWhatsApp[slot] == null && slot !in Engine.waitingWhatsApp) {
+        } else if (showingCode && LoginProgress.pendingStep(slot) == null && !LoginProgress.waitingForCode(slot)) {
             // The wait ended while this screen was not the one that started it: its code is spent.
             showNumber(null)
         }
@@ -86,8 +85,8 @@ class WhatsAppLoginActivity : Screen<Boolean>() {
             }
         }
         show(
-            TextView(this).apply { text = "Link one new account at a time and leave two quiet weeks between them." },
-            TextView(this).apply { text = "The phone number of the WhatsApp account, with its country code:" },
+            Ui.label(this, "Link one new account at a time and leave two quiet weeks between them."),
+            Ui.label(this, "The phone number of the WhatsApp account, with its country code:"),
             number,
             get,
         )
@@ -99,13 +98,13 @@ class WhatsAppLoginActivity : Screen<Boolean>() {
         showError(null)
         showProgress("Working…")
         Engine.call(this, { api ->
-            val account = account(api)
+            val account = Engine.engineOf(Engine.inbox(api), slot)
             val first = parseStep(account.startLogin(FLOW))
             check(first.type == "user_input") { "unsupported login step ${first.type}" }
             parseStep(account.submitInput(JSONObject().put("phone_number", number).toString()))
         }) { result ->
             // Kept even if the screen is gone by now.
-            result.onSuccess { step -> if (step.type == "display_and_wait") Engine.pendingWhatsApp[slot] = step }
+            result.onSuccess { step -> if (step.type == "display_and_wait") LoginProgress.keepPendingStep(slot, step) }
             if (isDestroyed) return@call
             showProgress(null)
             result.fold({ step ->
@@ -123,13 +122,9 @@ class WhatsAppLoginActivity : Screen<Boolean>() {
         showError(null)
         showingCode = true
         show(
-            TextView(this).apply { text = "On the phone: WhatsApp > Settings > Linked devices > Link a device > Link with phone number instead, then type this code." },
-            TextView(this).apply {
-                id = R.id.wa_code
-                text = grouped(step.displayData)
-                textSize = 40f
-            },
-            TextView(this).apply { text = "The code works for a few minutes. This screen closes when the account is linked." },
+            Ui.label(this, "On the phone: WhatsApp > Settings > Linked devices > Link a device > Link with phone number instead, then type this code."),
+            Ui.code(this, R.id.wa_code, grouped(step.displayData)),
+            Ui.label(this, "The code works for a few minutes. This screen closes when the account is linked."),
         )
     }
 
@@ -151,7 +146,7 @@ class WhatsAppLoginActivity : Screen<Boolean>() {
     private fun showFailure(message: String) {
         showingCode = false
         show(
-            TextView(this).apply { text = message },
+            Ui.label(this, message),
             Button(this).apply {
                 id = R.id.wa_try_again
                 text = "Try again"
@@ -162,13 +157,7 @@ class WhatsAppLoginActivity : Screen<Boolean>() {
 
     private fun show(vararg views: android.view.View) {
         container.removeAllViews()
-        container.addView(
-            LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(32, 32, 32, 32)
-                views.forEach(::addView)
-            },
-        )
+        container.addView(Ui.form(this, views.toList()))
     }
 
     private fun showProgress(text: String?) {

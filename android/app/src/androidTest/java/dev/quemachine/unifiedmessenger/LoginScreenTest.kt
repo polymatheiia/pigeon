@@ -200,7 +200,7 @@ class LoginScreenTest {
             tap("From a computer")
             val code = shownCode()
             fake.halt("checkpoint")
-            shows("Stopped: checkpoint. Nothing more is sent to Messenger.")
+            shows(Halts.banner("checkpoint", "Messenger").toString())
             eventually { onView(withId(R.id.login_code)).check(doesNotExist()) }
             refusesToConnect(code)
             assertFalse(keepsScreenOn(screen))
@@ -285,9 +285,9 @@ class LoginScreenTest {
         useFake(fake)
         launch<LoginActivity>().use {
             enterPIN()
-            shows("Stopped: checkpoint. Nothing more is sent to Messenger.")
+            shows(Halts.banner("checkpoint", "Messenger").toString())
             onView(withId(R.id.pin)).check(doesNotExist())
         }
-        assertNull(Engine.pendingStep)
+        assertNull(LoginProgress.pendingStep)
     }
 }

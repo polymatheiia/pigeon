@@ -397,3 +397,31 @@ func TestTheTimeLimitOfAnEditFollowsTheEnginesClock(t *testing.T) {
 	c.Advance(16 * time.Minute)
 	require.False(t, byID(t, e, chatID, sent).Actions.Edit)
 }
+
+// A reply is stored whole or not at all: a failed second step leaves no pending message that was never queued.
+func TestReplyThatFailsToStoreTheLinkLeavesNoMessage(t *testing.T) {
+	e, net, _ := loggedIn(t)
+	net.Deliver("c1", "m1", "bob", "hi")
+	chat := onlyChat(t, e).ID
+	_, err := e.db.Exec(ctx, "CREATE TRIGGER no_reply BEFORE UPDATE OF reply_to ON um_message BEGIN SELECT RAISE(ABORT, 'disk is busy'); END")
+	require.NoError(t, err)
+	_, err = e.Reply(ctx, messages(t, e, chat)[0].ID, "answer")
+	require.ErrorContains(t, err, "disk is busy")
+	require.Len(t, messages(t, e, chat), 1, "no half-stored reply")
+	require.Empty(t, net.Sent())
+}
+
+// Reactions, edits and takings back go to the network too: a loop in the app cannot send them without end.
+func TestActionsAreCappedPerMinute(t *testing.T) {
+	e, net, _, c, _ := loggedInClock(t)
+	chatID := scheduledChat(t, e, net, "c1")
+	m := messages(t, e, chatID)[0]
+	for i := range actionsPerMinute {
+		require.NoError(t, e.React(ctx, m.ID, []string{"👍", "❤️"}[i%2]), "action %d", i)
+	}
+	err := e.React(ctx, m.ID, "👍")
+	require.ErrorIs(t, err, ErrSendRate)
+	require.Len(t, net.Actions(), actionsPerMinute)
+	c.Advance(time.Minute + time.Second)
+	require.NoError(t, e.React(ctx, m.ID, "👍"))
+}

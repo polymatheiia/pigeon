@@ -3,31 +3,34 @@
 
     <TextView
         android:id="@+id/halt"
+        style="@style/App.Banner.Danger"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:padding="12dp"
+        android:accessibilityLiveRegion="polite"
         android:textStyle="bold"
         android:visibility="gone" />
 
     <TextView
         android:id="@+id/connection"
+        style="@style/App.Banner"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:padding="12dp"
+        android:accessibilityLiveRegion="polite"
         android:visibility="gone" />
 
     <Button
         android:id="@+id/reconnect"
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="Reconnect"
         android:visibility="gone" />
 
     <TextView
         android:id="@+id/error"
+        style="@style/App.Banner.Danger"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:padding="12dp"
+        android:accessibilityLiveRegion="polite"
         android:textIsSelectable="true"
         android:visibility="gone" />
 </merge>

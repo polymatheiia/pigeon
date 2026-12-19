@@ -17,15 +17,18 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:padding="12dp"
-            android:textSize="18sp"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:padding="@dimen/space_m"
+            android:textAppearance="@style/TextAppearance.App.Heading"
             android:textStyle="bold" />
 
         <Button
             android:id="@+id/more"
+            style="@style/App.Button.Compact"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:minWidth="0dp"
+            android:layout_marginEnd="@dimen/space_m"
             android:text="More"
             android:visibility="gone" />
     </LinearLayout>
@@ -34,8 +37,18 @@
         android:id="@+id/via"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingLeft="12dp"
-        android:paddingRight="12dp"
+        android:paddingStart="@dimen/space_m"
+        android:paddingEnd="@dimen/space_m"
+        android:visibility="gone" />
+
+    <!-- Older messages without a touch pull: a button a screen reader and a keyboard can reach. -->
+    <Button
+        android:id="@+id/load_older"
+        style="?android:attr/buttonBarButtonStyle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:text="Load older messages"
         android:visibility="gone" />
 
     <TextView
@@ -43,17 +56,41 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center"
-        android:padding="4dp"
+        android:padding="@dimen/space_xs"
         android:visibility="gone" />
 
-    <ListView
-        android:id="@+id/messages"
+    <!-- The messages over the chat background: a picture and its cover are drawn behind the list. -->
+    <FrameLayout
+        android:id="@+id/thread_area"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
-        android:divider="@null"
-        android:stackFromBottom="true"
-        android:transcriptMode="normal" />
+        android:layout_weight="1">
+
+        <ImageView
+            android:id="@+id/thread_background"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no"
+            android:scaleType="centerCrop"
+            android:visibility="gone" />
+
+        <View
+            android:id="@+id/thread_cover"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no"
+            android:visibility="gone" />
+
+        <ListView
+            android:id="@+id/messages"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:divider="@null"
+            android:paddingVertical="@dimen/space_s"
+            android:stackFromBottom="true"
+            android:transcriptMode="normal" />
+    </FrameLayout>
 
     <LinearLayout
         android:id="@+id/request_box"
@@ -86,6 +123,12 @@
         android:orientation="horizontal"
         android:visibility="gone">
 
+        <View
+            android:id="@+id/action_strip"
+            android:layout_width="@dimen/space_xs"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no" />
+
         <TextView
             android:id="@+id/action_text"
             android:layout_width="0dp"
@@ -93,61 +136,73 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="2"
-            android:paddingHorizontal="12dp" />
+            android:paddingHorizontal="@dimen/space_m"
+            android:paddingVertical="@dimen/space_s"
+            android:textAppearance="@style/TextAppearance.App.Secondary" />
 
         <Button
             android:id="@+id/action_cancel"
+            style="?android:attr/buttonBarButtonStyle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Cancel" />
     </LinearLayout>
 
+    <!-- The chip that says which network a reply goes to sits above the box, so a large font cannot squeeze the box away. -->
     <LinearLayout
         android:id="@+id/send_box"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <Button
-            android:id="@+id/attach"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:contentDescription="Attach"
-            android:minWidth="48dp"
-            android:text="+" />
+        android:orientation="vertical">
 
         <Button
             android:id="@+id/target"
+            style="@style/App.Button.Compact"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:contentDescription="Reply on"
-            android:minWidth="0dp"
+            android:layout_marginStart="@dimen/space_m"
+            android:ellipsize="end"
+            android:maxLines="1"
             android:visibility="gone" />
 
-        <EditText
-            android:id="@+id/text"
-            android:layout_width="0dp"
+        <LinearLayout
+            android:id="@+id/composer_row"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:hint="Message"
-            android:inputType="textMultiLine|textCapSentences"
-            android:maxLines="4" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-        <Button
-            android:id="@+id/mic"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:contentDescription="Record a voice message"
-            android:minWidth="0dp"
-            android:text="Mic" />
+            <Button
+                android:id="@+id/attach"
+                style="@style/App.Button.Compact"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Attach" />
 
-        <Button
-            android:id="@+id/send"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:minWidth="0dp"
-            android:text="Send" />
+            <EditText
+                android:id="@+id/text"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:hint="Message"
+                android:minWidth="120dp"
+                android:inputType="textMultiLine|textCapSentences"
+                android:maxLines="4" />
+
+            <Button
+                android:id="@+id/mic"
+                style="@style/App.Button.Compact"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Voice" />
+
+            <Button
+                android:id="@+id/send"
+                style="@style/App.Button.Compact"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Send" />
+        </LinearLayout>
     </LinearLayout>
 
     <LinearLayout
@@ -163,16 +218,18 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:padding="12dp" />
+            android:padding="@dimen/space_m" />
 
         <Button
             android:id="@+id/record_cancel"
+            style="@style/App.Button.Compact"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Discard" />
 
         <Button
             android:id="@+id/record_stop"
+            style="@style/App.Button.Compact"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Send recording" />

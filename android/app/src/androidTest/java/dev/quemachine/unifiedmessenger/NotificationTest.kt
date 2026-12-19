@@ -40,6 +40,12 @@ class NotificationTest {
         openEngine()
     }
 
+    /** A barrier: the engine's threads and the main queue have run everything given to them so far. */
+    private fun quiet() {
+        engineIdle()
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+    }
+
     private fun posted() = manager.activeNotifications.filter { it.id == Notifier.CHAT_NOTIFICATION }
     private fun tags() = posted().map { it.tag }.sorted()
     private fun summaries() = manager.activeNotifications.count { it.id == Notifier.SUMMARY }
@@ -61,6 +67,76 @@ class NotificationTest {
         assertTrue(notification.contentIntent.isImmutable)
         assertTrue(notification.contentIntent.isActivity)
         eventually { assertEquals(1, summaries()) }
+    }
+
+    @Test
+    fun theLockScreenShowsNoTextByDefault() {
+        fake.deliver("c1", "m1", "secret plan", 1000)
+        expect(BOB)
+
+        val notification = posted().single().notification
+        assertEquals(Notification.VISIBILITY_PRIVATE, notification.visibility)
+        val public = notification.publicVersion
+        assertTrue("a public version", public != null)
+        val shown = listOf(Notification.EXTRA_TITLE, Notification.EXTRA_TEXT, Notification.EXTRA_CONVERSATION_TITLE, Notification.EXTRA_MESSAGES)
+            .joinToString(" ") { public!!.extras.get(it)?.toString() ?: "" }
+        assertTrue(shown, !shown.contains("secret") && !shown.contains("Bob"))
+        assertTrue(notification.flags and Notification.FLAG_LOCAL_ONLY != 0)
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, manager.getNotificationChannel("messages").importance)
+        // Typing a reply is a way in too: it asks for the unlock.
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            assertTrue(notification.actions.single { it.remoteInputs != null }.isAuthenticationRequired)
+        }
+    }
+
+    @Test
+    fun theOwnerCanAskForTheTextOnTheLockScreen() {
+        AppSettings(context).lockScreenText = true
+        try {
+            fake.deliver("c1", "m1", "secret plan", 1000)
+            expect(BOB)
+            val notification = posted().single().notification
+            assertEquals("messages_text", notification.channelId)
+            assertEquals(Notification.VISIBILITY_PUBLIC, notification.visibility)
+            assertEquals(null, notification.publicVersion)
+            assertEquals("secret plan", notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+        } finally {
+            AppSettings(context).clear()
+        }
+    }
+
+    @Test
+    fun remindersAndScheduledMessagesAreHiddenOnTheLockScreenToo() {
+        val organise = OrganiseNotifier(context)
+        organise.reminder(ChatKey("messenger", "c1"), "Bob Example")
+        organise.waiting(ScheduledMessage(ChatKey("messenger", "c1"), "s1", "private words", 1000, ScheduleState.LATE, "too late"), "Bob Example", "Messenger")
+        eventually {
+            val shown = manager.activeNotifications.filter { it.id == 5 || it.id == 6 }
+            assertEquals(2, shown.size)
+            for (it in shown) {
+                assertEquals(Notification.VISIBILITY_PRIVATE, it.notification.visibility)
+                val public = it.notification.publicVersion
+                assertTrue(public != null)
+                assertTrue(!(public!!.extras.get(Notification.EXTRA_TITLE)?.toString() ?: "").contains("Bob"))
+            }
+        }
+    }
+
+    /** Android 17 reads a channel's lock-screen value back as unset for an app's own channels, so the notification carries it too; here only the twin's existence is checked. */
+    @Test
+    fun theTextTwinOfAChannelExistsOnlyOnceTheOwnerAsks() {
+        val spec = LockScreen.Spec("lock_test_${System.nanoTime()}", "Test", NotificationManager.IMPORTANCE_LOW)
+        try {
+            assertEquals(spec.id, LockScreen.channel(context, manager, spec))
+            assertEquals(null, manager.getNotificationChannel(spec.id + "_text"))
+            AppSettings(context).lockScreenText = true
+            assertEquals(spec.id + "_text", LockScreen.channel(context, manager, spec))
+            assertTrue(manager.getNotificationChannel(spec.id + "_text") != null)
+        } finally {
+            AppSettings(context).clear()
+            manager.deleteNotificationChannel(spec.id)
+            manager.deleteNotificationChannel(spec.id + "_text")
+        }
     }
 
     @Test
@@ -118,6 +194,8 @@ class NotificationTest {
             fake.deliver("c2", "m2", "meanwhile", 2000)
             expect(DAN)
         }
+        // The screen closes on its own time: the notifier must have been told the thread is not on screen any more.
+        eventually { assertEquals(null, Engine.onScreen); assertTrue(Engine.onScreenPerson.isEmpty()) }
         fake.deliver("c1", "m3", "after you left", 3000)
         expect(BOB, DAN)
     }
@@ -233,7 +311,7 @@ class NotificationTest {
         fun lines() = shownFor(CAROL).extras.getParcelableArray(Notification.EXTRA_MESSAGES)!!
             .map { (it as Bundle).getCharSequence("text").toString() }
         eventually { assertEquals(listOf("from elsewhere", "ok", "are you there?"), lines()) }
-        SystemClock.sleep(1000)
+        quiet()
         expect(CAROL, BOB)
         assertTrue(other.markedRead.isEmpty())
     }
@@ -258,7 +336,7 @@ class NotificationTest {
 
         eventually { assertEquals("Not sent (still connecting): ok", textOf(CAROL)) }
         other.sendError = null
-        SystemClock.sleep(2000)
+        quiet()
         assertTrue(other.sent.isEmpty())
     }
 
@@ -358,6 +436,20 @@ class NotificationTest {
         assertEquals(before + 1, fake.chatReads)
     }
 
+    @Test
+    fun aMessageWithOnlyAFileSaysWhatItCarriesNotNothing() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val notifier = Notifier(context)
+            fun line(body: String, media: Media?) = notifier.lineText(Message("m", "Bob", body, "sent", 1, false, media))
+            assertEquals("hello", line("hello", Media(MediaKind.PHOTO, "p.jpg", "image/jpeg", 1, "")))
+            assertEquals("Photo", line("", Media(MediaKind.PHOTO, "p.jpg", "image/jpeg", 1, "")))
+            assertEquals("Video", line("", Media(MediaKind.VIDEO, "c.mp4", "video/mp4", 1, "")))
+            assertEquals("Voice message", line("", Media(MediaKind.VOICE, "v.ogg", "audio/ogg", 1, "")))
+            assertEquals("notes.pdf", line("", Media(MediaKind.FILE, "notes.pdf", "application/pdf", 1, "")))
+            assertEquals("Message", line("", null))
+        }
+    }
+
     /** A post taken back must not leave its turn behind for the next one to jump. */
     @Test
     fun postsStayApartAfterOneIsTakenBack() {
@@ -391,7 +483,7 @@ class NotificationTest {
         stops().single().notification.contentIntent.send()
 
         eventually { assertEquals(1, fake.reconnects) }
-        SystemClock.sleep(1000)
+        quiet()
         assertEquals(1, fake.reconnects)
         // Running again.
         fake.halt("")
@@ -402,7 +494,7 @@ class NotificationTest {
     fun anAccountWarningOffersNoReconnect() {
         fake.halt("checkpoint_required")
 
-        expectStop("Messenger stopped: checkpoint_required. Check the account.")
+        expectStop("Messenger stopped. Nothing more is sent. Try Reconnect or log in again, or open Log for details.")
         assertTrue(stops().single().notification.contentIntent.isActivity)
         assertEquals(0, fake.reconnects)
     }
@@ -414,7 +506,7 @@ class NotificationTest {
         useFake(fake)
         openEngine()
 
-        expectStop("Messenger stopped: checkpoint_required. Check the account.")
+        expectStop("Messenger stopped. Nothing more is sent. Try Reconnect or log in again, or open Log for details.")
     }
 
     @Test

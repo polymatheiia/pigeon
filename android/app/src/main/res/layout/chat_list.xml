@@ -4,169 +4,232 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
-    <include layout="@layout/banner" />
+    <!-- Everything above the lists scrolls and is capped at 35% of the screen, so that the list always has room:
+         at a large font, with the prompts and banners showing, the header would otherwise take the whole screen. -->
+    <dev.quemachine.unifiedmessenger.HeaderScrollView
+        android:id="@+id/header_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <include layout="@layout/banner" />
+
+            <TextView
+                android:id="@+id/notice"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:padding="@dimen/space_m"
+                android:text="Encrypted history is not set up."
+                android:visibility="gone" />
+
+            <!-- Wraps onto more lines instead of scrolling sideways, so that no action is hidden. -->
+            <dev.quemachine.unifiedmessenger.FlowRow
+                android:id="@+id/toolbar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingStart="@dimen/space_s"
+                android:paddingEnd="@dimen/space_s">
+
+            <Button
+                android:id="@+id/log_in"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Log in"
+                android:visibility="gone" />
+            <Button
+                android:id="@+id/new_chat"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="New chat" />
+            <Button
+                android:id="@+id/new_chat_telegram"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="New Telegram chat"
+                android:visibility="gone" />
+            <Button
+                android:id="@+id/suggestions"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Same person?" />
+            <Button
+                android:id="@+id/more_open"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="More" />
+            </dev.quemachine.unifiedmessenger.FlowRow>
+
+            <dev.quemachine.unifiedmessenger.FlowRow
+                android:id="@+id/more_panel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingStart="@dimen/space_s"
+                android:paddingEnd="@dimen/space_s"
+                android:visibility="gone">
+
+            <Button
+                android:id="@+id/backup_open"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Backup" />
+            <Button
+                android:id="@+id/show_log"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Log" />
+            <Button
+                android:id="@+id/folders_open"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Folders" />
+            <Button
+                android:id="@+id/settings_open"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Settings" />
+            </dev.quemachine.unifiedmessenger.FlowRow>
+
+            <dev.quemachine.unifiedmessenger.FlowRow
+                android:id="@+id/prompts"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingStart="@dimen/space_s"
+                android:paddingEnd="@dimen/space_s">
+
+            <Button
+                android:id="@+id/log_in_telegram"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Log in to Telegram"
+                android:visibility="gone" />
+            <Button
+                android:id="@+id/add_instagram"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Add Instagram"
+                android:visibility="gone" />
+            <Button
+                android:id="@+id/log_in_instagram"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Log in to Instagram"
+                android:visibility="gone" />
+            <Button
+                android:id="@+id/add_whatsapp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Add WhatsApp account"
+                android:visibility="gone" />
+            <Button
+                android:id="@+id/allow_background"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Allow running in the background"
+                android:visibility="gone" />
+
+                <dev.quemachine.unifiedmessenger.FlowRow
+                    android:id="@+id/whatsapp_links"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </dev.quemachine.unifiedmessenger.FlowRow>
+
+            <LinearLayout
+                android:id="@+id/source_banners"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
+            <EditText
+                android:id="@+id/search"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="@dimen/space_l"
+                android:hint="Search people, groups and messages"
+                android:imeOptions="actionSearch"
+                android:inputType="text"
+                android:maxLines="1" />
+
+            <dev.quemachine.unifiedmessenger.FolderTabBar
+                android:id="@+id/folder_tabs"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:visibility="gone" />
+
+            <!-- The last chip is cut by the edge when there are more than fit: a fade says so. -->
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fadingEdgeLength="@dimen/space_xl"
+                android:paddingHorizontal="@dimen/space_s"
+                android:requiresFadingEdge="horizontal"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/filters"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/filter_all"
+                style="@style/App.Chip"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="@dimen/space_xs"
+                android:text="Everything" />
+            <Button
+                android:id="@+id/filter_unread"
+                style="@style/App.Chip"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="@dimen/space_xs"
+                android:text="Unread" />
+            <Button
+                android:id="@+id/filter_snoozed"
+                style="@style/App.Chip"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="@dimen/space_xs"
+                android:text="Snoozed" />
+            <Button
+                android:id="@+id/filter_requests"
+                style="@style/App.Chip"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="@dimen/space_xs"
+                android:text="Requests" />
+            <Button
+                android:id="@+id/filter_scheduled"
+                style="@style/App.Chip"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="@dimen/space_xs"
+                android:text="Scheduled" />
+                </LinearLayout>
+            </HorizontalScrollView>
+
+            <TextView
+                android:id="@+id/search_note"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingHorizontal="@dimen/space_l"
+                android:paddingVertical="@dimen/space_s"
+                android:textAppearance="@style/TextAppearance.App.Body"
+                android:visibility="gone" />
+        </LinearLayout>
+    </dev.quemachine.unifiedmessenger.HeaderScrollView>
 
     <TextView
-        android:id="@+id/notice"
+        android:id="@+id/empty"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:padding="12dp"
-        android:text="Encrypted history is not set up."
-        android:visibility="gone" />
-
-    <HorizontalScrollView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:scrollbars="none">
-
-    <LinearLayout
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal">
-
-        <Button
-            android:id="@+id/log_in"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Log in"
-            android:visibility="gone" />
-
-        <Button
-            android:id="@+id/new_chat"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="New chat" />
-
-        <Button
-            android:id="@+id/suggestions"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Same person?" />
-
-        <Button
-            android:id="@+id/backup_open"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Backup" />
-
-        <Button
-            android:id="@+id/show_log"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Log" />
-
-        <Button
-            android:id="@+id/allow_background"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Allow running in the background"
-            android:visibility="gone" />
-    </LinearLayout>
-    </HorizontalScrollView>
-
-    <Button
-        android:id="@+id/log_in_telegram"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Log in to Telegram"
-        android:visibility="gone" />
-
-    <Button
-        android:id="@+id/add_instagram"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Add Instagram"
-        android:visibility="gone" />
-
-    <Button
-        android:id="@+id/log_in_instagram"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Log in to Instagram"
-        android:visibility="gone" />
-
-    <Button
-        android:id="@+id/new_chat_telegram"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="New Telegram chat"
-        android:visibility="gone" />
-
-    <LinearLayout
-        android:id="@+id/source_banners"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical" />
-
-    <Button
-        android:id="@+id/add_whatsapp"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Add WhatsApp account"
-        android:visibility="gone" />
-
-    <LinearLayout
-        android:id="@+id/whatsapp_links"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical" />
-
-    <EditText
-        android:id="@+id/search"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:hint="Search people, groups and messages"
-        android:imeOptions="actionSearch"
-        android:inputType="text"
-        android:maxLines="1" />
-
-    <LinearLayout
-        android:id="@+id/filters"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal">
-
-        <Button
-            android:id="@+id/filter_all"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="All" />
-
-        <Button
-            android:id="@+id/filter_unread"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="Unread" />
-
-        <Button
-            android:id="@+id/filter_snoozed"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="Snoozed" />
-
-        <Button
-            android:id="@+id/filter_requests"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="Requests" />
-
-        <Button
-            android:id="@+id/filter_scheduled"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="Scheduled" />
-    </LinearLayout>
-
-    <TextView
-        android:id="@+id/search_note"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:padding="8dp"
+        android:accessibilityLiveRegion="polite"
+        android:padding="@dimen/space_l"
+        android:textAppearance="@style/TextAppearance.App.Body"
         android:visibility="gone" />
 
     <ListView

@@ -233,4 +233,44 @@ class TdClientTest {
     fun unconfiguredWithoutApiId() {
         assertFalse(Telegram.configured)
     }
+
+    private class Receiving : TdWire {
+        val got = java.util.concurrent.LinkedBlockingQueue<String>()
+        override var receiver: (String) -> Unit = { got.put(it) }
+        override fun send(json: String) {}
+        override fun close() {}
+    }
+
+    @Test
+    fun theReceiveLoopSurvivesAThrowAndGoesOnWithTheNextUpdate() {
+        val failures = java.util.concurrent.atomic.AtomicInteger()
+        val texts = java.util.concurrent.LinkedBlockingQueue<String>().apply { put("""{"@client_id":7,"a":1}""") }
+        val hub = TdHub(receive = {
+            if (failures.getAndIncrement() < 3) throw IllegalStateException("native hiccup")
+            texts.poll(50, java.util.concurrent.TimeUnit.MILLISECONDS)
+        }, pause = {})
+        val wire = Receiving()
+        hub.add(7, wire)
+        assertEquals("""{"@client_id":7,"a":1}""", wire.got.poll(5, java.util.concurrent.TimeUnit.SECONDS))
+        hub.remove(7)
+    }
+
+    @Test
+    fun aLoopThatCannotReceiveAtAllStopsAndStartsAgainWithTheNextClient() {
+        val fail = java.util.concurrent.atomic.AtomicBoolean(true)
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val gaveUp = java.util.concurrent.CountDownLatch(1)
+        val hub = TdHub(receive = {
+            calls.incrementAndGet()
+            if (fail.get()) throw IllegalStateException("gone")
+            Thread.sleep(20); null
+        }, pause = {}, onGiveUp = { gaveUp.countDown() })
+        hub.add(1, Receiving())
+        assertTrue(gaveUp.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        fail.set(false)
+        val before = calls.get()
+        hub.add(2, Receiving())
+        eventually { assertTrue(calls.get() > before + 1) }
+        hub.remove(1); hub.remove(2)
+    }
 }

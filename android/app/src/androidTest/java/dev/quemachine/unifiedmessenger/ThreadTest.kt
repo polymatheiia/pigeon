@@ -57,6 +57,24 @@ class ThreadTest {
     }
 
     @Test
+    fun aSendThatFailsAfterTheScreenWasRecreatedKeepsTheTextAndSaysWhy() {
+        fake.hang = java.util.concurrent.CountDownLatch(1)
+        fake.sendFailure = "no network"
+        openThread().use { scenario ->
+            shows("hello there")
+            onView(withId(R.id.text)).perform(replaceText("keep me"))
+            onView(withId(R.id.send)).perform(click())
+            onView(withId(R.id.text)).check(matches(withText("")))
+            scenario.recreate()
+            fake.hang!!.countDown()
+            eventually {
+                onView(withId(R.id.text)).check(matches(withText("keep me")))
+                onView(withId(R.id.error)).check(matches(withText(org.hamcrest.Matchers.containsString("no network"))))
+            }
+        }
+    }
+
+    @Test
     fun showsFailedAndUnknownSends() {
         fake.add("c1", "m2", "lost", 2000, fromMe = true, status = "failed")
         fake.add("c1", "m3", "who knows", 3000, fromMe = true, status = "unknown")
@@ -75,6 +93,21 @@ class ThreadTest {
             onView(withId(R.id.send)).perform(click())
             shows("no connection")
             onView(withId(R.id.text)).check(matches(withText("yo")))
+        }
+    }
+
+    @Test
+    fun aSendTheEngineHoldsBackForSpeedKeepsTheTextAndSaysToWait() {
+        fake.sendFailure = "${dev.quemachine.unifiedmessenger.mobile.Mobile.ErrCodeSendRate}: sending too fast: wait a moment"
+        openThread().use {
+            shows("hello there")
+            onView(withId(R.id.text)).perform(replaceText("again"))
+            onView(withId(R.id.send)).perform(click())
+            shows("Sending too fast. Wait a moment, then send again.")
+            onView(withId(R.id.text)).check(matches(withText("again")))
+            // Not the generic failure, and the engine's own words are not a second line.
+            onView(withText(org.hamcrest.Matchers.containsString("Something went wrong"))).check(doesNotExist())
+            onView(withText(org.hamcrest.Matchers.containsString("Details"))).check(doesNotExist())
         }
     }
 
@@ -141,7 +174,7 @@ class ThreadTest {
         fake.haltedCode = "checkpoint"
         openThread().use {
             shows("hello there")
-            shows("Stopped: checkpoint. Nothing more is sent to Messenger.")
+            shows(Halts.banner("checkpoint", "Messenger").toString())
             onView(withId(R.id.send_box)).check(matches(withEffectiveVisibility(Visibility.GONE)))
             onView(withId(R.id.messages)).perform(swipeDown())
             assertEquals(0, fake.olderRequests)

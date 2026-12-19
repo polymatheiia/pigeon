@@ -3,142 +3,180 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:paddingHorizontal="12dp"
-    android:paddingVertical="4dp">
+    android:paddingHorizontal="@dimen/space_m">
 
+    <!-- The day, once, before its first message. A heading for a screen reader. -->
     <TextView
-        android:id="@+id/network_label"
+        android:id="@+id/day_separator"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:textSize="11sp"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginVertical="@dimen/space_s"
+        android:paddingHorizontal="@dimen/space_m"
+        android:paddingVertical="@dimen/space_xs"
+        android:textAppearance="@style/TextAppearance.App.Caption"
+        android:textStyle="bold"
         android:visibility="gone" />
 
-    <TextView
-        android:id="@+id/sender"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:textSize="12sp"
-        android:textStyle="bold" />
-
-    <!-- What this replies to, read from the original: tap to go to it. -->
-    <TextView
-        android:id="@+id/quote"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:background="#1F808080"
-        android:ellipsize="end"
-        android:maxLines="2"
-        android:maxWidth="280dp"
-        android:padding="6dp"
-        android:textSize="13sp"
-        android:visibility="gone" />
-
-    <TextView
-        android:id="@+id/body"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:textSize="16sp" />
-
-    <Button
-        android:id="@+id/open_in_instagram"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Open in Instagram"
-        android:visibility="gone" />
-
-    <LinearLayout
-        android:id="@+id/media"
+    <dev.quemachine.unifiedmessenger.BubbleLayout
+        android:id="@+id/bubble"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:visibility="gone">
+        android:paddingHorizontal="@dimen/space_m"
+        android:paddingVertical="@dimen/space_s">
 
-        <ImageView
-            android:id="@+id/photo"
+        <TextView
+            android:id="@+id/network_label"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:adjustViewBounds="true"
-            android:contentDescription="Photo"
-            android:maxWidth="240dp"
-            android:maxHeight="240dp"
+            android:textAppearance="@style/TextAppearance.App.Caption"
             android:visibility="gone" />
 
-        <!-- Only a label: one line, however long or odd the name is. -->
         <TextView
-            android:id="@+id/media_name"
+            android:id="@+id/sender"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textAppearance="@style/TextAppearance.App.Caption"
+            android:textStyle="bold" />
+
+        <!-- What this replies to, read from the original: tap to go to it. -->
+        <TextView
+            android:id="@+id/quote"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:ellipsize="end"
-            android:maxLines="1"
-            android:maxWidth="260dp"
-            android:singleLine="true"
-            android:textSize="16sp" />
+            android:maxLines="2"
+            android:maxWidth="@dimen/content_max_width"
+            android:padding="@dimen/space_s"
+            android:textAppearance="@style/TextAppearance.App.Secondary"
+            android:visibility="gone" />
 
         <TextView
-            android:id="@+id/media_status"
+            android:id="@+id/body"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textSize="12sp" />
+            android:textAppearance="@style/TextAppearance.App.Body" />
 
-        <ProgressBar
-            android:id="@+id/media_progress"
-            style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="200dp"
+        <Button
+            android:id="@+id/open_in_instagram"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:max="100"
+            android:text="Open in Instagram"
             android:visibility="gone" />
 
         <LinearLayout
+            android:id="@+id/media"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/photo"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:adjustViewBounds="true"
+                android:contentDescription="Photo"
+                android:maxWidth="@dimen/photo_max_size"
+                android:maxHeight="@dimen/photo_max_size"
+                android:visibility="gone" />
+
+            <!-- Only a label: one line, however long or odd the name is. -->
+            <TextView
+                android:id="@+id/media_name"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:maxWidth="@dimen/content_max_width"
+                android:singleLine="true"
+                android:textAppearance="@style/TextAppearance.App.Body" />
+
+            <TextView
+                android:id="@+id/media_status"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textAppearance="@style/TextAppearance.App.Caption" />
+
+            <ProgressBar
+                android:id="@+id/media_progress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="@dimen/progress_width"
+                android:layout_height="wrap_content"
+                android:max="100"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/media_action"
+                    style="?android:attr/buttonBarButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+
+                <Button
+                    android:id="@+id/media_cancel"
+                    style="?android:attr/buttonBarButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Cancel" />
+
+                <Button
+                    android:id="@+id/media_save"
+                    style="?android:attr/buttonBarButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Save" />
+
+                <Button
+                    android:id="@+id/media_share"
+                    style="?android:attr/buttonBarButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Share" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/reactions"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textAppearance="@style/TextAppearance.App.Secondary"
+            android:visibility="gone" />
+
+        <!-- The time in figures of one width, then how it went. -->
+        <LinearLayout
+            android:id="@+id/meta"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <Button
-                android:id="@+id/media_action"
-                style="?android:attr/buttonBarButtonStyle"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content" />
-
-            <Button
-                android:id="@+id/media_cancel"
-                style="?android:attr/buttonBarButtonStyle"
+            <TextView
+                android:id="@+id/time"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Cancel" />
+                android:fontFeatureSettings="tnum"
+                android:textAppearance="@style/TextAppearance.App.Caption" />
 
-            <Button
-                android:id="@+id/media_save"
-                style="?android:attr/buttonBarButtonStyle"
+            <TextView
+                android:id="@+id/status"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Save" />
-
-            <Button
-                android:id="@+id/media_share"
-                style="?android:attr/buttonBarButtonStyle"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Share" />
+                android:layout_marginStart="@dimen/space_s"
+                android:gravity="center_vertical"
+                android:textAppearance="@style/TextAppearance.App.Caption" />
         </LinearLayout>
-    </LinearLayout>
 
-    <TextView
-        android:id="@+id/reactions"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:textSize="14sp"
-        android:visibility="gone" />
-
-    <TextView
-        android:id="@+id/status"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:textSize="11sp" />
-
-    <Button
-        android:id="@+id/retry"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Retry"
-        android:visibility="gone" />
+        <Button
+            android:id="@+id/retry"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Retry"
+            android:visibility="gone" />
+    </dev.quemachine.unifiedmessenger.BubbleLayout>
 </LinearLayout>

@@ -22,43 +22,48 @@ class ScheduledActivity : Screen<List<ScheduledRow>>() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        column.addView(TextView(this).apply { id = R.id.error; visibility = View.GONE })
-        column.addView(TextView(this).apply { text = "Scheduled messages"; textSize = 20f; setPadding(24, 24, 24, 24) })
-        column.addView(TextView(this).apply { id = R.id.scheduled_empty; text = "Nothing is scheduled."; setPadding(24, 0, 24, 0) })
+        content(R.layout.scheduled)
         adapter = object : ArrayAdapter<ScheduledRow>(this, 0) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val row = getItem(position)!!
-                val view = convertView as? TextView ?: TextView(context).apply { setPadding(24, 24, 24, 24) }
+                val p = Look.of(context).palette
+                val view = convertView as? TextView ?: TextView(context).apply {
+                    setTextAppearance(R.style.TextAppearance_App_Body)
+                    minimumHeight = resources.getDimensionPixelSize(R.dimen.row_min_height)
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    val h = resources.getDimensionPixelSize(R.dimen.space_l)
+                    val v = resources.getDimensionPixelSize(R.dimen.space_m)
+                    setPaddingRelative(h, v, h, v)
+                }
+                view.setTextColor(p.onSurface)
                 view.text = describe(row)
                 return view
             }
         }
-        column.addView(
-            ListView(this).apply {
-                id = R.id.scheduled
-                this.adapter = this@ScheduledActivity.adapter
-                setOnItemClickListener { _, _, position, _ -> choose(this@ScheduledActivity.adapter.getItem(position)!!) }
-            },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
-        )
-        content(column)
+        findViewById<ListView>(R.id.scheduled).apply {
+            this.adapter = this@ScheduledActivity.adapter
+            setOnItemClickListener { _, _, position, _ -> choose(this@ScheduledActivity.adapter.getItem(position)!!) }
+        }
     }
 
-    private fun describe(row: ScheduledRow): String {
-        val time = SimpleDateFormat("EEE d MMM HH:mm", Locale.getDefault()).format(Date(row.message.sendAtMS))
+    private fun describe(row: ScheduledRow): CharSequence {
+        val time = Times.dayClock(row.message.sendAtMS, java.util.TimeZone.getDefault(), Locale.getDefault(), Times.hour24(this))
         val state = when (row.message.state) {
             ScheduleState.SCHEDULED -> time
             ScheduleState.SENDING -> "sending"
-            ScheduleState.LATE -> "not sent, was due $time: ${row.message.detail}"
+            ScheduleState.LATE ->
+                if (row.message.restored) "restored, was due $time: ${row.message.detail.removePrefix(RESTORED)}"
+                else "not sent, was due $time: ${row.message.detail}"
             ScheduleState.FAILED -> "not sent: ${row.message.detail}"
             ScheduleState.UNKNOWN -> "may not have gone, due $time"
         }
-        return "${row.chatName.ifEmpty { UNNAMED }} on ${row.label}\n$state\n${row.message.body}"
+        val head = "${row.chatName.ifEmpty { UNNAMED }} on ${row.label}"
+        return android.text.SpannableString("$head\n$state\n${row.message.body}").apply {
+            setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, head.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
     }
 
-    override fun load(api: EngineApi, halted: String): List<ScheduledRow> {
-        val inbox = Engine.inbox(api)
+    override fun load(inbox: Inbox, halted: String): List<ScheduledRow> {
         val rows = mutableListOf<ScheduledRow>()
         for (source in inbox.sources) {
             val messages = runCatching { source.schedules?.scheduled().orEmpty() }.getOrDefault(emptyList())
@@ -85,18 +90,33 @@ class ScheduledActivity : Screen<List<ScheduledRow>>() {
                 "Edit" -> edit(row)
                 "Move" -> TimePick.pick(this, "Send at") { at -> act(row) { it.moveScheduled(row.message.id, at) } }
                 "Send now" -> act(row) { it.sendScheduledNow(row.message.id) }
-                "Delete" -> act(row) { it.cancelScheduled(row.message.id) }
+                "Delete" -> confirmDelete(row)
             }
-        }.show()
+        }.showThemed()
+    }
+
+    /** Deleting cannot be undone: it is asked once, with the words of what is lost. */
+    private fun confirmDelete(row: ScheduledRow) {
+        AlertDialog.Builder(this)
+            .setMessage("Delete this scheduled message? It will not be sent.")
+            .setNegativeButton("Keep", null)
+            .setPositiveButton("Delete") { _, _ -> act(row) { it.cancelScheduled(row.message.id) } }
+            .showThemed()
     }
 
     private fun edit(row: ScheduledRow) {
         val input = EditText(this).apply { setText(row.message.body) }
-        AlertDialog.Builder(this).setView(input).setNegativeButton("Cancel", null)
+        val box = android.widget.FrameLayout(this).apply {
+            val side = resources.getDimensionPixelSize(R.dimen.space_l)
+            setPadding(side, side, side, 0)
+            addView(input)
+        }
+        look.paintDialogContent(box)
+        AlertDialog.Builder(this).setView(box).setNegativeButton("Cancel", null)
             .setPositiveButton("Save") { _, _ ->
                 val text = input.text.toString()
                 act(row) { it.editScheduled(row.message.id, text) }
-            }.show()
+            }.showThemed()
     }
 
     /** One call to the network's source; the list is loaded again whether it worked or not. */

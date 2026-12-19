@@ -24,7 +24,7 @@ internal fun confirmLink(context: Context, a: Chat, b: Chat, labels: Map<String,
         .setPositiveButton("Link") { _, _ ->
             Engine.call(context, { api -> api.linkChats(a.key.network, a.key.id, b.key.network, b.key.id) }, done)
         }
-        .show()
+        .showThemed()
 }
 
 /** The suggestions: both chats with their pictures and last messages, to link or to turn down for good. */
@@ -44,9 +44,8 @@ class SuggestionsActivity : Screen<Pair<List<Suggestion>, Map<String, String>>>(
         Pictures.listen(this) { adapter.notifyDataSetChanged() }
     }
 
-    override fun load(api: EngineApi, halted: String): Pair<List<Suggestion>, Map<String, String>> {
-        val inbox = Engine.inbox(api)
-        return inbox.suggestions(api) to inbox.sources.associate { it.network to it.label }
+    override fun load(inbox: Inbox, halted: String): Pair<List<Suggestion>, Map<String, String>> {
+        return inbox.suggestions() to inbox.sources.associate { it.network to it.label }
     }
 
     override fun show(data: Pair<List<Suggestion>, Map<String, String>>) {
@@ -112,7 +111,18 @@ class LinkActivity : Screen<Pair<List<PersonRow>, Map<String, String>>>() {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val view = super.getView(position, convertView, parent)
                 val row = getItem(position)!!
-                view.findViewById<TextView>(android.R.id.text1).text = row.name.ifEmpty { UNNAMED }
+                val p = Look.of(context).palette
+                view.minimumHeight = resources.getDimensionPixelSize(R.dimen.row_min_height)
+                view.setPaddingRelative(resources.getDimensionPixelSize(R.dimen.space_l), resources.getDimensionPixelSize(R.dimen.space_s), resources.getDimensionPixelSize(R.dimen.space_l), resources.getDimensionPixelSize(R.dimen.space_s))
+                view.findViewById<TextView>(android.R.id.text1).apply {
+                    setTextAppearance(R.style.TextAppearance_App_Body)
+                    setTextColor(p.onSurface)
+                    text = row.name.ifEmpty { UNNAMED }
+                }
+                view.findViewById<TextView>(android.R.id.text2).apply {
+                    setTextAppearance(R.style.TextAppearance_App_Secondary)
+                    setTextColor(p.muted)
+                }
                 view.findViewById<TextView>(android.R.id.text2).text =
                     row.shown.map { labels[it.key.network] ?: networkLabel(it.key.network) }.distinct().joinToString(", ")
                 return view
@@ -131,9 +141,8 @@ class LinkActivity : Screen<Pair<List<PersonRow>, Map<String, String>>>() {
     }
 
     /** One-to-one chats of people, other than the chat's own person. */
-    override fun load(api: EngineApi, halted: String): Pair<List<PersonRow>, Map<String, String>> {
-        val inbox = Engine.inbox(api)
-        val rows = inbox.rows(api).first
+    override fun load(inbox: Inbox, halted: String): Pair<List<PersonRow>, Map<String, String>> {
+        val rows = inbox.rows().first
         val own = rows.firstOrNull { row -> row.members.any { it.key == from } }
         fromChat = own?.members?.firstOrNull { it.key == from }
         val others = rows.filter { it !== own && it.personID != 0L && !it.request && it.members.none { m -> m.isGroup } }

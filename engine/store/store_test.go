@@ -351,7 +351,7 @@ func TestDeleteChatRemovesEverything(t *testing.T) {
 func cached(t *testing.T, s *Store, chatID, id, status, path string, usedMS int64) {
 	t.Helper()
 	insert(t, s, Message{ID: id, ChatID: chatID, Status: status, TimestampMS: 1,
-		Media: &Media{Kind: "file", Name: "a.bin", MIME: "application/octet-stream", Size: 400}})
+		Media: &Media{Kind: "file", Name: "a.bin", MIME: "application/octet-stream", Size: 400, Ref: []byte("net-ref")}})
 	if path != "" {
 		require.True(t, setPath(t, s, id, path, 0, usedMS))
 	}
@@ -519,11 +519,16 @@ func TestEvictSkipsPendingSends(t *testing.T) {
 	require.Empty(t, paths)
 	require.Equal(t, map[string]string{"pending": "/cache/pending", "failed": "/cache/failed",
 		"sent": "", "received": ""}, mediaPaths(t, s, "c1"))
+	// What cannot be evicted is told, so that a cache over its limit does not go unnoticed.
+	require.EqualValues(t, 800, s.CacheOverLimit())
+	_, err = s.EvictMedia(ctx, 1000)
+	require.NoError(t, err)
+	require.Zero(t, s.CacheOverLimit())
 }
 
 func TestSetMediaPathKeepsSizeOnDisk(t *testing.T) {
 	s := open(t)
-	sticker := Message{ID: "m1", ChatID: "c1", TimestampMS: 1, Media: &Media{Kind: "photo"}}
+	sticker := Message{ID: "m1", ChatID: "c1", TimestampMS: 1, Media: &Media{Kind: "photo", Ref: []byte("r")}}
 	insert(t, s, sticker)
 	require.True(t, setPath(t, s, "m1", "/cache/m1", 400, 1))
 	require.EqualValues(t, 400, messages(t, s, "c1")[0].Media.Size)
@@ -574,7 +579,7 @@ func TestRedeliveryKeepsLastUse(t *testing.T) {
 
 func TestRedeliveryWithAPathKeepsSizeOnDisk(t *testing.T) {
 	s := open(t)
-	sticker := Message{ID: "m1", ChatID: "c1", TimestampMS: 1, Media: &Media{Kind: "photo"}}
+	sticker := Message{ID: "m1", ChatID: "c1", TimestampMS: 1, Media: &Media{Kind: "photo", Ref: []byte("r")}}
 	insert(t, s, sticker)
 	require.True(t, setPath(t, s, "m1", "/cache/m1", 400, 1))
 	redeliver := func(path string, size int64) Media {
@@ -664,4 +669,17 @@ func TestAbsorbUnknownSendLeavesFilesAlone(t *testing.T) {
 	removed, err := s.AbsorbUnknownSend(ctx, "c1", "a.jpg", 1_500, "echo", 60_000)
 	require.NoError(t, err)
 	require.Empty(t, removed)
+}
+
+// A file with no network reference (one we sent, or one a restore brought back) cannot be fetched again.
+func TestEvictKeepsFilesThatCannotBeFetchedAgain(t *testing.T) {
+	s := open(t)
+	cached(t, s, "c1", "received", "", "/cache/received", 5)
+	insert(t, s, Message{ID: "sent", ChatID: "c1", Status: "sent", TimestampMS: 1,
+		Media: &Media{Kind: "file", Name: "a.bin", MIME: "application/octet-stream", Size: 400}})
+	require.True(t, setPath(t, s, "sent", "/cache/sent", 0, 1)) // the oldest
+	paths, err := s.EvictMedia(ctx, 0)
+	require.NoError(t, err)
+	require.Equal(t, []string{"/cache/received"}, paths, "the only copy of a sent file stays")
+	require.Equal(t, "/cache/sent", mediaPaths(t, s, "c1")["sent"])
 }

@@ -77,7 +77,7 @@ func (e *Engine) WaitLogin(ctx context.Context) (Step, error) {
 	step, err := e.nextStep(next)
 	if err == nil && step.Type == string(bridgev2.LoginStepTypeComplete) {
 		// The network connected the new login itself.
-		if _, err = reserveConnect(e.cfg.DataDir, e.cfg.ConnectWindow, time.Now()); err != nil {
+		if err = recordConnect(e.cfg.DataDir, e.cfg.ConnectWindow, time.Now()); err != nil {
 			e.log.Err(err).Msg("Cannot record the connect")
 			e.haltUntilRestart("connects-unrecorded")
 		}

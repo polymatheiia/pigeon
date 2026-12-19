@@ -32,8 +32,7 @@ class BackupRunTest {
     fun tearDown() {
         settings.clear()
         Backup.keyStore(context).delete()
-        Backup.clock = System::currentTimeMillis
-        Backup.extras = { emptyMap() }
+        TestHooks.resetAll()
         Backup.unschedule(context)
         context.getSystemService(NotificationManager::class.java).cancelAll()
         Engine.reset()
@@ -76,6 +75,36 @@ class BackupRunTest {
     }
 
     @Test
+    fun aFolderThatCannotBeOpenedIsAFailureNotACrash() {
+        configure()
+        Backup.folderFactory = { _, _ -> throw SecurityException("tree permission revoked for secret-folder") }
+        assertEquals("SecurityException", run())
+        assertEquals("SecurityException", settings.lastFailure)
+        Backup.folderFactory = { _, _ -> SafFolder(MemoryDocuments()) }
+        Backup.extras = { throw IllegalStateException("bad extra") }
+        assertEquals("IllegalStateException", run())
+    }
+
+    @Test
+    fun aSecondRunWhileOneIsGoingIsRefusedNotQueued() {
+        configure()
+        val inside = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        Backup.extras = { inside.countDown(); release.await(20, TimeUnit.SECONDS); emptyMap() }
+        var first: String? = "unset"
+        val done = CountDownLatch(1)
+        Thread { first = Backup.runNow(context); done.countDown() }.start()
+        assertTrue(inside.await(10, TimeUnit.SECONDS))
+        val began = System.nanoTime()
+        assertEquals(Backup.ALREADY_RUNNING, Backup.runNow(context))
+        assertTrue("the second run waited", System.nanoTime() - began < 2_000_000_000L)
+        release.countDown()
+        assertTrue(done.await(20, TimeUnit.SECONDS))
+        assertNull(first)
+        assertEquals(listOf("run:messenger"), fake.backupCalls)
+    }
+
+    @Test
     fun withoutAKeyNothingRuns() {
         settings.configure("content://tree/backup", now)
         assertEquals("key missing", run())
@@ -91,6 +120,43 @@ class BackupRunTest {
         Engine.open = { _, _ -> FakeEngineApiSpy { passed = it } }
         assertNull(run())
         assertEquals("""{"note":"value"}""", passed)
+    }
+
+    @Test
+    fun aRunTheSystemStopsStopsInTheEngineAndTheNextEngineIsNotStarted() {
+        configure()
+        val started = CountDownLatch(1)
+        val cancelled = java.util.concurrent.atomic.AtomicInteger()
+        val release = CountDownLatch(1)
+        val api = object : EngineApi by FakeEngineApi() {
+            override fun backupRun(folder: dev.quemachine.unifiedmessenger.mobile.BackupFolder, key: ByteArray, extra: String, scope: String): String {
+                started.countDown()
+                // The engine's run ends only when it is told to: the job stop is the only way out.
+                if (!release.await(20, TimeUnit.SECONDS)) return "{}"
+                throw IllegalStateException("context canceled")
+            }
+
+            override fun backupCancel() {
+                cancelled.incrementAndGet()
+                release.countDown()
+            }
+        }
+        Engine.open = { _, _ -> api }
+        var out: String? = "unset"
+        val done = CountDownLatch(1)
+        Thread {
+            out = Backup.runNow(context)
+            done.countDown()
+        }.start()
+        assertTrue(started.await(10, TimeUnit.SECONDS))
+        Backup.stop()
+        assertTrue("a stopped run ends", done.await(10, TimeUnit.SECONDS))
+        assertEquals(1, cancelled.get())
+        assertEquals("stopped", out)
+        assertEquals("stopped", settings.lastFailure)
+        // Nothing running: a stop does nothing.
+        Backup.stop()
+        assertEquals(1, cancelled.get())
     }
 
     @Test

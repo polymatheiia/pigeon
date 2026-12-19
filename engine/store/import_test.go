@@ -176,7 +176,9 @@ func TestImportAppAddsChatsAndOrganisingThatAreMissing(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, list, 2)
 	require.Equal(t, "m", list[0].ReplyTo)
-	require.Equal(t, StateScheduled, list[0].State)
+	require.Equal(t, StateLate, list[0].State, "a restored message is held: the old phone may still send it")
+	require.Equal(t, "restored: check before sending", list[0].Detail)
+	require.False(t, list[0].Notified, "the owner is told about it")
 	require.Equal(t, StateUnknown, list[1].State, "a send in flight is never sent again")
 
 	res, err = s.ImportApp(ctx, app)

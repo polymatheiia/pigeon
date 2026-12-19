@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"go.mau.fi/util/dbutil"
 )
@@ -203,10 +204,46 @@ func (s *Store) exportFolders(ctx context.Context) ([]FolderRow, error) {
 // was never sent or may not have been (pending, failed or unknown). It stops at
 // the first error fn returns. fn must not use the store.
 func (s *Store) ExportMessages(ctx context.Context, fn func(MessageRow) error) error {
-	reactions, err := s.exportReactions(ctx)
+	reactions, err := s.exportReactions(ctx, "", "")
 	if err != nil {
 		return err
 	}
+	return s.exportRows(ctx, "", nil, reactions, fn)
+}
+
+// ChatMonth names the messages of one chat in one UTC month, "2006-01".
+type ChatMonth struct{ ChatID, Month string }
+
+// ExportMonths lists the chat-months ExportMessages would cover, in order.
+func (s *Store) ExportMonths(ctx context.Context) ([]ChatMonth, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT DISTINCT m.chat_id, strftime('%Y-%m', m.timestamp_ms / 1000, 'unixepoch') AS month
+		FROM um_message m
+		JOIN um_chat c ON c.id = m.chat_id AND NOT c.request
+		WHERE m.status NOT IN ('pending', 'failed', 'unknown')
+		ORDER BY m.chat_id, month`)
+	return dbutil.NewRowIterWithError(rows, func(r dbutil.Scannable) (cm ChatMonth, err error) {
+		err = r.Scan(&cm.ChatID, &cm.Month)
+		return
+	}, err).AsList()
+}
+
+// ExportMonth is ExportMessages for one chat-month, so that a backup holds one
+// piece's messages at a time. fn must not use the store.
+func (s *Store) ExportMonth(ctx context.Context, cm ChatMonth, fn func(MessageRow) error) error {
+	from, err := time.Parse("2006-01", cm.Month)
+	if err != nil {
+		return err
+	}
+	fromMS, toMS := from.UnixMilli(), from.AddDate(0, 1, 0).UnixMilli()
+	reactions, err := s.exportReactions(ctx, cm.ChatID, "AND m.timestamp_ms >= $2 AND m.timestamp_ms < $3", fromMS, toMS)
+	if err != nil {
+		return err
+	}
+	return s.exportRows(ctx, "AND m.chat_id = $1 AND m.timestamp_ms >= $2 AND m.timestamp_ms < $3", []any{cm.ChatID, fromMS, toMS}, reactions, fn)
+}
+
+func (s *Store) exportRows(ctx context.Context, where string, args []any, reactions map[string][]ReactionRow, fn func(MessageRow) error) error {
 	rows, err := s.db.Query(ctx, `
 		SELECT m.chat_id, m.id, m.sender_id, m.sender_name, m.body, m.timestamp_ms, m.from_me,
 			m.reply_to, m.reply_gone, m.edited, m.unsent,
@@ -215,8 +252,8 @@ func (s *Store) ExportMessages(ctx context.Context, fn func(MessageRow) error) e
 		FROM um_message m
 		JOIN um_chat c ON c.id = m.chat_id AND NOT c.request
 		LEFT JOIN um_media x ON x.message_id = m.id
-		WHERE m.status NOT IN ('pending', 'failed', 'unknown')
-		ORDER BY m.chat_id, m.timestamp_ms, m.id`)
+		WHERE m.status NOT IN ('pending', 'failed', 'unknown') `+where+`
+		ORDER BY m.chat_id, m.timestamp_ms, m.id`, args...)
 	if err != nil {
 		return err
 	}
@@ -243,10 +280,17 @@ func (s *Store) ExportMessages(ctx context.Context, fn func(MessageRow) error) e
 	return rows.Err()
 }
 
-func (s *Store) exportReactions(ctx context.Context) (map[string][]ReactionRow, error) {
-	rows, err := s.db.Query(ctx, `
-		SELECT message_id, event_id, sender_id, sender_name, emoji, from_me, timestamp_ms
-		FROM um_reaction ORDER BY timestamp_ms, event_id`)
+// exportReactions returns the reactions by message: all of them for chatID "",
+// else those of the chat's messages that match where (placeholders $2, $3).
+func (s *Store) exportReactions(ctx context.Context, chatID, where string, args ...any) (map[string][]ReactionRow, error) {
+	q := `SELECT r.message_id, r.event_id, r.sender_id, r.sender_name, r.emoji, r.from_me, r.timestamp_ms
+		FROM um_reaction r`
+	var qargs []any
+	if chatID != "" {
+		q += ` JOIN um_message m ON m.id = r.message_id WHERE r.chat_id = $1 ` + where
+		qargs = append([]any{chatID}, args...)
+	}
+	rows, err := s.db.Query(ctx, q+` ORDER BY r.timestamp_ms, r.event_id`, qargs...)
 	if err != nil {
 		return nil, err
 	}

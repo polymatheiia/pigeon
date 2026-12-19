@@ -45,8 +45,7 @@ func TestExportMessagesInOrderWithMediaReactionsAndMarks(t *testing.T) {
 	insert(t, s, Message{ID: "p", ChatID: "c1", TimestampMS: 3, Media: &Media{Kind: "photo", Name: "P.jpg", MIME: "image/jpeg",
 		Size: 9, Path: "/m/p", MediaInfo: MediaInfo{Width: 4, Height: 3, DurationMS: 7}}})
 	require.NoError(t, s.SetReplyTo(ctx, "a", "p"))
-	require.NoError(t, s.EditMessage(ctx, "z", "edited"))
-	require.NoError(t, s.MarkEdited(ctx, "z"))
+	require.NoError(t, s.EditMessageMarked(ctx, "z", "edited"))
 	_, err := s.SetReaction(ctx, Reaction{EventID: "r2", MessageID: "p", SenderID: "me", SenderName: "Me", Emoji: "x", FromMe: true, TimestampMS: 9})
 	require.NoError(t, err)
 	_, err = s.SetReaction(ctx, Reaction{EventID: "r1", MessageID: "p", SenderID: "u", SenderName: "U", Emoji: "y", TimestampMS: 9})
@@ -172,4 +171,37 @@ func TestEveryTableIsCoveredOrLeftOutOnPurpose(t *testing.T) {
 			t.Errorf("table %s is neither backed up nor left out on purpose", name)
 		}
 	}
+}
+
+func TestExportMonthsListsChatMonthsAndRangeGivesOnlyThatMonthWithItsReactions(t *testing.T) {
+	s := open(t)
+	require.NoError(t, s.UpsertChat(ctx, Chat{ID: "c1", Name: "A"}))
+	require.NoError(t, s.UpsertChat(ctx, Chat{ID: "c2", Name: "B"}))
+	require.NoError(t, s.UpsertChat(ctx, Chat{ID: "req", Name: "Stranger"}))
+	require.NoError(t, s.SetRequest(ctx, "req", true))
+	const dec, jan = int64(1_765_000_000_000), int64(1_768_000_000_000) // 2025-12-06, 2026-01-09
+	insert(t, s, Message{ID: "a", ChatID: "c1", Body: "x", TimestampMS: dec})
+	insert(t, s, Message{ID: "b", ChatID: "c1", Body: "y", TimestampMS: dec + 5})
+	insert(t, s, Message{ID: "c", ChatID: "c1", Body: "z", TimestampMS: jan})
+	insert(t, s, Message{ID: "d", ChatID: "c2", Body: "w", TimestampMS: dec})
+	insert(t, s, Message{ID: "r", ChatID: "req", Body: "w", TimestampMS: dec})
+	insert(t, s, Message{ID: "p", ChatID: "c2", Body: "w", Status: "pending", TimestampMS: jan})
+	_, err := s.DB().Exec(ctx, `INSERT INTO um_reaction (message_id, chat_id, event_id, sender_id, sender_name, emoji, from_me, timestamp_ms)
+		VALUES ('b', 'c1', 'e1', 'u', 'U', 'x', false, 1), ('c', 'c1', 'e2', 'u', 'U', 'y', false, 2)`)
+	require.NoError(t, err)
+
+	months, err := s.ExportMonths(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []ChatMonth{{"c1", "2025-12"}, {"c1", "2026-01"}, {"c2", "2025-12"}}, months)
+
+	var got []MessageRow
+	require.NoError(t, s.ExportMonth(ctx, ChatMonth{"c1", "2025-12"}, func(m MessageRow) error {
+		got = append(got, m)
+		return nil
+	}))
+	require.Len(t, got, 2)
+	require.Equal(t, "a", got[0].ID)
+	require.Equal(t, "b", got[1].ID)
+	require.Len(t, got[1].Reactions, 1)
+	require.Equal(t, "e1", got[1].Reactions[0].EventID)
 }

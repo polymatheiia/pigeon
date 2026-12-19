@@ -267,7 +267,7 @@ class TelegramActionsTest {
         w.history(1, said(1, 10, "theirs"))
         w.reactionUpdate(1, 10, reaction("❤️", 1, false, 1))
         eventually { assertTrue(events("reaction").isNotEmpty()) }
-        Thread.sleep(200)
+        settle(w.td, w.source)
         assertTrue(events("reaction").none { it.notify })
     }
 
@@ -284,7 +284,7 @@ class TelegramActionsTest {
         // Alice takes hers back, and the same report again says nothing new.
         w.reactionUpdate(1, 12, reaction("❤️", 1, false, 2))
         w.reactionUpdate(1, 12, reaction("❤️", 1, false, 2))
-        Thread.sleep(300)
+        settle(w.td, w.source)
         assertEquals(2, events("reaction").count { it.notify })
     }
 
@@ -294,7 +294,7 @@ class TelegramActionsTest {
         w.history(1, said(1, 12, "mine", outgoing = true))
         w.reactionUpdate(1, 12, reaction("❤️", 2, false, 2, 1))
         eventually { assertTrue(events("reaction").isNotEmpty()) }
-        Thread.sleep(200)
+        settle(w.td, w.source)
         assertTrue(events("reaction").none { it.notify })
     }
 
@@ -304,7 +304,7 @@ class TelegramActionsTest {
         w.history(1, said(1, 12, "mine", outgoing = true))
         w.reactionUpdate(1, 12, reaction("👍", 1, true, me))
         eventually { assertTrue(events("reaction").isNotEmpty()) }
-        Thread.sleep(200)
+        settle(w.td, w.source)
         assertTrue(events("reaction").none { it.notify })
     }
 }

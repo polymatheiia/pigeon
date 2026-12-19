@@ -222,7 +222,7 @@ func (c *Connector) outgoingFile(uri id.ContentURIString) (string, error) {
 	// Not Stat: a link could point anywhere.
 	info, err := os.Lstat(path)
 	if err != nil {
-		return "", fmt.Errorf("find the file being sent: %w", errors.Unwrap(err))
+		return "", fmt.Errorf("find the file being sent: %w", withoutPath(err))
 	} else if !info.Mode().IsRegular() {
 		return "", errors.New("not the URI of a file being sent")
 	}

@@ -3,6 +3,8 @@ package core
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -354,4 +356,44 @@ func TestProfileWithoutRulesKeepsMessengersRules(t *testing.T) {
 	require.NoError(t, net.AddLogin(ctx))
 	net.SetState(status.BridgeState{StateEvent: status.StateBadCredentials, Error: "fb-checkpoint"})
 	require.Eventually(t, func() bool { return halted(e) }, 5*time.Second, 10*time.Millisecond)
+}
+
+// A halt that could not be written is written again when the disk allows, so a restart stays stopped.
+func TestHaltThatCouldNotBeWrittenIsWrittenLater(t *testing.T) {
+	dir, net, c, s := t.TempDir(), fakenet.New(), newClock(), &sink{}
+	e := openClock(t, dir, net, c, s)
+	require.NoError(t, net.AddLogin(ctx))
+	net.Deliver("c1", "m1", "bob", "hi")
+	chatID := onlyChat(t, e).ID
+	require.NoError(t, os.Mkdir(filepath.Join(dir, haltFile), 0o700)) // the record cannot be written
+	net.SetState(status.BridgeState{StateEvent: status.StateBadCredentials, Error: "fb-checkpoint"})
+	require.Eventually(t, func() bool {
+		return s.has(localmatrix.Event{Type: "state", Status: "halted", Detail: "fb-checkpoint"})
+	}, 5*time.Second, 10*time.Millisecond)
+	requireRefusesEverything(t, e, chatID)
+	require.False(t, e.Reconnectable(), "an account warning is not lifted by Reconnect")
+	require.NoError(t, os.Remove(filepath.Join(dir, haltFile)))
+	// Not tried on every call: each try is two fsyncs under the engine's lock.
+	_, err := e.Send(ctx, chatID, "yo")
+	require.ErrorIs(t, err, ErrHalted)
+	require.NoFileExists(t, filepath.Join(dir, haltFile), "tried again too soon")
+	c.Advance(haltWriteRetry)
+	_, err = e.Send(ctx, chatID, "yo") // the next use after the wait writes the record
+	require.ErrorIs(t, err, ErrHalted)
+	require.FileExists(t, filepath.Join(dir, haltFile))
+	e = requireStaysHalted(t, e, net, dir, "fb-checkpoint")
+	require.Empty(t, net.Sent())
+}
+
+// A restart that fails to lift the halt leaves the engine as it was, down to the connector it answers through.
+func TestFailedResumeKeepsTheCurrentConnector(t *testing.T) {
+	e, net, dir := loggedIn(t)
+	net.FailSendsWith(httpclient.ErrCheckpointRequired)
+	sendTo(t, e, net, "yo")
+	require.True(t, halted(e))
+	before := e.matrix()
+	require.NoError(t, os.Remove(filepath.Join(dir, haltFile)))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, haltFile, "x"), 0o700)) // the record cannot be removed
+	require.Error(t, e.Resume(resumeConfirmation))
+	require.Same(t, before, e.matrix())
 }

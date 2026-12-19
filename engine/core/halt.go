@@ -23,6 +23,9 @@ const (
 	resumeConfirmation = "I checked the account"
 )
 
+// haltWriteRetry is how long to wait before writing an unwritten halt again.
+const haltWriteRetry = 5 * time.Second
+
 // ErrHalted means the engine stopped because of an account warning. Stored
 // chats stay readable; Resume starts it again.
 var ErrHalted = errors.New("stopped after an account warning")
@@ -50,6 +53,13 @@ func (e *Engine) Halted() (bool, string) {
 func (e *Engine) bridge() (*bridgev2.Bridge, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	// Not on every call: a try is two fsyncs, made under e.mu that the app's polls need too.
+	if now := e.now(); e.haltUnwritten && e.haltCode != "" && !e.haltInMemory && now.Sub(e.haltWriteTried) >= haltWriteRetry {
+		e.haltWriteTried = now
+		if writeHalt(e.cfg.DataDir, e.haltCode) == nil {
+			e.haltUnwritten = false
+		}
+	}
 	switch {
 	case e.haltCode == "":
 		return e.br, nil
@@ -146,6 +156,8 @@ func (e *Engine) stopFor(code string, record bool) {
 		writeErr = writeHalt(e.cfg.DataDir, code)
 	}
 	e.haltCode, e.haltInMemory = code, !record
+	// Stopped for the account, but not on disk yet: written again when the disk allows.
+	e.haltUnwritten = writeErr != nil
 	stop := e.stopBridge
 	e.mu.Unlock()
 	// At once, and without waiting: the caller may be inside a download.
@@ -211,11 +223,11 @@ func (e *Engine) restart(temporary bool) error {
 	stop := e.stopBridge
 	e.mu.Unlock()
 	stop()
-	br, err := e.newBridge(context.Background())
+	br, matrix, err := e.newBridge(context.Background())
 	if err != nil {
 		return err
 	}
-	if err = e.clearHalt(br, temporary); err != nil {
+	if err = e.clearHalt(br, matrix, temporary); err != nil {
 		return err
 	}
 	if err = e.start(); err != nil && !errors.Is(err, ErrHalted) {
@@ -227,7 +239,7 @@ func (e *Engine) restart(temporary bool) error {
 
 // clearHalt installs br and lifts the halt, in one step so that no warning is
 // lost in between.
-func (e *Engine) clearHalt(br *bridgev2.Bridge, temporary bool) error {
+func (e *Engine) clearHalt(br *bridgev2.Bridge, matrix *localmatrix.Connector, temporary bool) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	// A recorded warning replaced the temporary halt while the bridge stopped.
@@ -240,7 +252,7 @@ func (e *Engine) clearHalt(br *bridgev2.Bridge, temporary bool) error {
 			return fmt.Errorf("remove halt record: %w", err)
 		}
 	}
-	e.br, e.haltCode, e.haltInMemory = br, "", false
+	e.br, e.mx, e.haltCode, e.haltInMemory, e.haltUnwritten = br, matrix, "", false, false
 	return nil
 }
 

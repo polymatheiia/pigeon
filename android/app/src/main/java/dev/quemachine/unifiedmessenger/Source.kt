@@ -50,6 +50,9 @@ interface Source {
     val network: String
     val label: String
 
+    /** The engine behind this network, for what only an engine does (linking, backup); null for a source that has none. */
+    val engine: EngineNetwork? get() = null
+
     /** The one voice format its chats take without conversion. */
     val voice: VoiceFormat get() = VoiceFormat.M4A
     fun chats(): List<Chat>
@@ -182,8 +185,14 @@ fun Source.scheduler(): Schedulable = schedules ?: throw UnsupportedOperationExc
  * All networks as one list. [registry] is the engine that keeps what the owner pinned and snoozed, for every
  * network: Messenger's. Without it nothing is pinned or snoozed.
  */
-class Inbox(val sources: List<Source>, internal val registry: EngineRegistry? = null, private val snapshot: Snapshot = Snapshot.NONE) {
-    fun source(network: String): Source = sources.first { it.network == network }
+class Inbox(
+    val sources: List<Source>,
+    internal val registry: EngineRegistry? = null,
+    private val snapshot: Snapshot = Snapshot.NONE,
+    private val folderBook: EngineFolders? = registry as? EngineFolders,
+) {
+    fun source(network: String): Source =
+        sources.firstOrNull { it.network == network } ?: throw NoSuchElementException("No account for the network \"$network\".")
 
     /** A network's chats, from the snapshot. Throws what the network throws. */
     fun chatsOf(network: String): List<Chat> = read(source(network), null)
@@ -254,10 +263,25 @@ class Inbox(val sources: List<Source>, internal val registry: EngineRegistry? = 
         return Triple(rows.map { decorated(it, state) }, failures, true)
     }
 
+    /** The rows of a folder as the engine lists them, with the pins and snoozes the list shows. Fails for a folder that is not there. */
+    fun folderRows(api: EngineFolders, folderID: Long): List<PersonRow> {
+        val state = organise()
+        return parsePeopleRows(api.folderPeople(folderID)).map { decorated(it, state) }
+    }
+
     private fun decorated(row: PersonRow, state: OrganiseState) = row.copy(members = row.members.map(state::apply))
 
     private fun <T> newestFirst(items: List<T>, woken: (T) -> Boolean, pinned: (T) -> Boolean, activity: (T) -> Long): List<T> =
         items.sortedWith(compareByDescending(woken).thenByDescending(pinned).thenByDescending(activity))
+
+    // What a screen asks of the inbox it is given: the engine behind it is the inbox's own, not passed in again.
+    fun rows(): Pair<List<PersonRow>, List<String>> = rows(registryOrThrow())
+    fun suggestions(): List<Suggestion> = suggestions(registryOrThrow())
+    fun replyTargets(personID: Long): ReplyTargets = replyTargets(registryOrThrow(), personID)
+    fun folderRows(folderID: Long): List<PersonRow> = folderRows(folderBook ?: throw IllegalStateException("This inbox has no folders."), folderID)
+    fun folders(): List<Folder> = parseFolders((folderBook ?: throw IllegalStateException("This inbox has no folders.")).folders())
+
+    private fun registryOrThrow() = registry ?: throw IllegalStateException("This inbox has no registry.")
 
     fun suggestions(api: EngineRegistry): List<Suggestion> {
         outside(api)
