@@ -3,9 +3,13 @@ package localmatrix
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"maunium.net/go/mautrix"
@@ -197,9 +201,35 @@ func (i *intent) SetDisplayName(ctx context.Context, name string) error {
 	return err
 }
 
-func (i *intent) SetAvatarURL(context.Context, id.ContentURIString) error { return nil }
-func (i *intent) SetExtraProfileMeta(context.Context, any) error          { return nil }
-func (i *intent) SetProfile(context.Context, any) error                   { return nil }
+// SetAvatarURL records which picture the network gave this person, so it can be read again when the network
+// answers nothing about them. A picture it replaces is dropped unless another person has it.
+func (i *intent) SetAvatarURL(ctx context.Context, uri id.ContentURIString) error {
+	if !strings.HasPrefix(string(uri), avatarURIPrefix) {
+		uri = ""
+	}
+	return i.c.db.DoTxn(ctx, nil, func(ctx context.Context) error {
+		var old string
+		err := i.c.db.QueryRow(ctx, "SELECT avatar_uri FROM um_mx_profile WHERE user_id = $1", i.mxid).Scan(&old)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if _, err = i.c.db.Exec(ctx, `
+			INSERT INTO um_mx_profile (user_id, name, avatar_uri) VALUES ($1, '', $2)
+			ON CONFLICT (user_id) DO UPDATE SET avatar_uri = excluded.avatar_uri
+		`, i.mxid, string(uri)); err != nil {
+			return err
+		}
+		if old == "" || old == string(uri) {
+			return nil
+		}
+		_, err = i.c.db.Exec(ctx, `
+			DELETE FROM um_mx_avatar WHERE uri = $1 AND NOT EXISTS (SELECT 1 FROM um_mx_profile WHERE avatar_uri = $1)
+		`, old)
+		return err
+	})
+}
+func (i *intent) SetExtraProfileMeta(context.Context, any) error { return nil }
+func (i *intent) SetProfile(context.Context, any) error          { return nil }
 
 // MarkRead records the owner reading on another device. Other people's
 // receipts are not kept in this milestone.
@@ -252,10 +282,21 @@ func (i *intent) DownloadMediaToFile(_ context.Context, uri id.ContentURIString,
 	return callback(file)
 }
 
-// UploadMedia stores nothing: the engine keeps received and sent files itself,
-// in its media directory, and an attachment here is only a reference.
-func (i *intent) UploadMedia(context.Context, id.RoomID, []byte, string, string) (id.ContentURIString, *event.EncryptedFileInfo, error) {
-	return placeholderURI, nil, nil
+// UploadMedia stores nothing for an attachment: the engine keeps received and sent files itself, in its
+// media directory, and an attachment here is only a reference. A picture of a person (no room) is kept
+// under a URI of its own, for SetAvatarURL to record.
+func (i *intent) UploadMedia(ctx context.Context, roomID id.RoomID, data []byte, _, _ string) (id.ContentURIString, *event.EncryptedFileInfo, error) {
+	if roomID != "" || len(data) == 0 || len(data) > maxAvatarBytes || i.c.db == nil {
+		return placeholderURI, nil, nil
+	}
+	sum := sha256.Sum256(data)
+	uri := id.ContentURIString(avatarURIPrefix + hex.EncodeToString(sum[:]))
+	if _, err := i.c.db.Exec(ctx, "INSERT OR IGNORE INTO um_mx_avatar (uri, data) VALUES ($1, $2)", string(uri), data); err != nil {
+		// Not kept: the person simply has no stored picture.
+		i.c.log.Err(err).Msg("Failed to keep a profile picture")
+		return placeholderURI, nil, nil
+	}
+	return uri, nil, nil
 }
 
 // UploadMediaStream does not call cb, so the media is never downloaded.

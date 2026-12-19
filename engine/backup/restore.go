@@ -249,7 +249,7 @@ func importApp(app appPiece) store.ImportApp {
 		out.Folders = append(out.Folders, row)
 	}
 	for _, m := range app.Scheduled {
-		out.Scheduled = append(out.Scheduled, store.Scheduled{ID: m.ID, Network: m.Network, ChatID: m.ChatID, Body: m.Body, ReplyTo: m.ReplyTo,
+		out.Scheduled = append(out.Scheduled, store.Scheduled{ID: m.ID, Network: m.Network, ChatID: m.ChatID, Body: m.Body,
 			SendAtMS: m.SendAtMS, State: m.State, Detail: m.Detail, Notified: m.Notified, CreatedMS: m.CreatedMS})
 	}
 	return out

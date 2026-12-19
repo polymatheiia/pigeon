@@ -23,7 +23,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:padding="@dimen/space_m"
-                android:text="Encrypted history is not set up."
+                android:text="@string/notice"
                 android:visibility="gone" />
 
             <!-- Wraps onto more lines instead of scrolling sideways, so that no action is hidden. -->
@@ -36,31 +36,35 @@
 
             <Button
                 android:id="@+id/log_in"
+                style="@style/App.Button.Tonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Log in"
+                android:text="@string/log_in"
                 android:visibility="gone" />
             <Button
                 android:id="@+id/new_chat"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="New chat" />
+                android:text="@string/new_chat" />
             <Button
                 android:id="@+id/new_chat_telegram"
+                style="@style/App.Button.Tonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="New Telegram chat"
+                android:text="@string/new_chat_telegram"
                 android:visibility="gone" />
             <Button
                 android:id="@+id/suggestions"
+                style="@style/App.Button.Tonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Same person?" />
+                android:text="@string/suggestions" />
             <Button
                 android:id="@+id/more_open"
+                style="@style/App.Button.Tonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="More" />
+                android:text="@string/more_open" />
             </dev.quemachine.unifiedmessenger.FlowRow>
 
             <dev.quemachine.unifiedmessenger.FlowRow
@@ -73,24 +77,28 @@
 
             <Button
                 android:id="@+id/backup_open"
+                style="@style/App.Button.Tonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Backup" />
+                android:text="@string/backup_open" />
             <Button
                 android:id="@+id/show_log"
+                style="@style/App.Button.Tonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Log" />
+                android:text="@string/show_log" />
             <Button
                 android:id="@+id/folders_open"
+                style="@style/App.Button.Tonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Folders" />
+                android:text="@string/folders_open" />
             <Button
                 android:id="@+id/settings_open"
+                style="@style/App.Button.Tonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Settings" />
+                android:text="@string/settings_open" />
             </dev.quemachine.unifiedmessenger.FlowRow>
 
             <dev.quemachine.unifiedmessenger.FlowRow
@@ -102,33 +110,38 @@
 
             <Button
                 android:id="@+id/log_in_telegram"
+                style="@style/App.Button.Tonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Log in to Telegram"
+                android:text="@string/log_in_telegram"
                 android:visibility="gone" />
             <Button
                 android:id="@+id/add_instagram"
+                style="@style/App.Button.Tonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Add Instagram"
+                android:text="@string/add_instagram"
                 android:visibility="gone" />
             <Button
                 android:id="@+id/log_in_instagram"
+                style="@style/App.Button.Tonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Log in to Instagram"
+                android:text="@string/log_in_instagram"
                 android:visibility="gone" />
             <Button
                 android:id="@+id/add_whatsapp"
+                style="@style/App.Button.Tonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Add WhatsApp account"
+                android:text="@string/add_whatsapp"
                 android:visibility="gone" />
             <Button
                 android:id="@+id/allow_background"
+                style="@style/App.Button.Tonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Allow running in the background"
+                android:text="@string/allow_background"
                 android:visibility="gone" />
 
                 <dev.quemachine.unifiedmessenger.FlowRow
@@ -148,7 +161,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="@dimen/space_l"
-                android:hint="Search people, groups and messages"
+                android:hint="@string/hint_search"
                 android:imeOptions="actionSearch"
                 android:inputType="text"
                 android:maxLines="1" />
@@ -180,37 +193,50 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="@dimen/space_xs"
-                android:text="Everything" />
+                android:text="@string/filter_all" />
             <Button
                 android:id="@+id/filter_unread"
                 style="@style/App.Chip"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="@dimen/space_xs"
-                android:text="Unread" />
+                android:text="@string/filter_unread" />
             <Button
                 android:id="@+id/filter_snoozed"
                 style="@style/App.Chip"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="@dimen/space_xs"
-                android:text="Snoozed" />
+                android:text="@string/filter_snoozed" />
             <Button
                 android:id="@+id/filter_requests"
                 style="@style/App.Chip"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="@dimen/space_xs"
-                android:text="Requests" />
+                android:text="@string/filter_requests" />
             <Button
                 android:id="@+id/filter_scheduled"
                 style="@style/App.Chip"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="@dimen/space_xs"
-                android:text="Scheduled" />
+                android:text="@string/filter_scheduled" />
                 </LinearLayout>
             </HorizontalScrollView>
+
+            <!-- Said once, on the first run: tap it to put it away. -->
+            <TextView
+                android:id="@+id/row_hint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/touch_min"
+                android:gravity="center_vertical"
+                android:paddingHorizontal="@dimen/space_l"
+                android:paddingVertical="@dimen/space_s"
+                android:text="@string/row_hint"
+                android:textAppearance="@style/TextAppearance.App.Caption"
+                android:visibility="gone" />
 
             <TextView
                 android:id="@+id/search_note"

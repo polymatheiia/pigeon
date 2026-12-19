@@ -31,7 +31,7 @@ func (s *Store) LinkChat(ctx context.Context, network, chatID string, isGroup bo
 					return err
 				}
 				personID = 0
-				return s.UnlinkChat(ctx, network, chatID)
+				return s.unlinkChat(ctx, network, chatID)
 			}
 			personID = 0
 			return nil
@@ -69,8 +69,40 @@ func (s *Store) newPerson(ctx context.Context, chats ...ChatRef) (personID int64
 // UnlinkChat removes the chat from its person, and the person if that was
 // their last chat, with its pin and snooze. A chat taken off a person who has
 // other chats keeps the pin and snooze as its own. A chat that was never linked
-// changes nothing.
+// changes nothing. The owner's choice is kept (see Unlinked) until ForgetUnlinked.
 func (s *Store) UnlinkChat(ctx context.Context, network, chatID string) error {
+	return s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
+		if _, err := s.db.Exec(ctx, "INSERT OR IGNORE INTO um_unlinked (network, chat_id) VALUES ($1, $2)", network, chatID); err != nil {
+			return err
+		}
+		return s.unlinkChat(ctx, network, chatID)
+	})
+}
+
+// Unlinked returns the chats the owner took off their person: nothing gives them one by itself.
+func (s *Store) Unlinked(ctx context.Context) (map[ChatRef]bool, error) {
+	rows, err := s.db.Query(ctx, "SELECT network, chat_id FROM um_unlinked")
+	refs, err := dbutil.NewRowIterWithError(rows, func(row dbutil.Scannable) (c ChatRef, err error) {
+		err = row.Scan(&c.Network, &c.ChatID)
+		return
+	}, err).AsList()
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[ChatRef]bool, len(refs))
+	for _, c := range refs {
+		out[c] = true
+	}
+	return out, nil
+}
+
+// ForgetUnlinked ends the owner's choice: the owner links the chat again.
+func (s *Store) ForgetUnlinked(ctx context.Context, network, chatID string) error {
+	_, err := s.db.Exec(ctx, "DELETE FROM um_unlinked WHERE network = $1 AND chat_id = $2", network, chatID)
+	return err
+}
+
+func (s *Store) unlinkChat(ctx context.Context, network, chatID string) error {
 	return s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
 		person, found, err := s.Person(ctx, network, chatID)
 		if err != nil {

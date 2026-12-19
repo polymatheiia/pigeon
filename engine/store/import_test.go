@@ -150,7 +150,7 @@ func TestImportAppAddsChatsAndOrganisingThatAreMissing(t *testing.T) {
 		Pins:    []ChatRef{{Network: NetworkMessenger, ChatID: "c1"}, {Network: NetworkMessenger, ChatID: "c2"}},
 		Snoozes: []SnoozeRow{{Network: NetworkMessenger, ChatID: "c2", UntilMS: 50, Woken: true, Reminded: true}},
 		Scheduled: []Scheduled{
-			{ID: "s1", Network: NetworkMessenger, ChatID: "c2", Body: "b", ReplyTo: "m", SendAtMS: 5, State: StateScheduled, CreatedMS: 1},
+			{ID: "s1", Network: NetworkMessenger, ChatID: "c2", Body: "b", SendAtMS: 5, State: StateScheduled, CreatedMS: 1},
 			{ID: "s2", Network: NetworkMessenger, ChatID: "c2", Body: "c", SendAtMS: 6, State: StateSending, CreatedMS: 2},
 		},
 	}
@@ -175,7 +175,6 @@ func TestImportAppAddsChatsAndOrganisingThatAreMissing(t *testing.T) {
 	list, err := s.ScheduledMessages(ctx)
 	require.NoError(t, err)
 	require.Len(t, list, 2)
-	require.Equal(t, "m", list[0].ReplyTo)
 	require.Equal(t, StateLate, list[0].State, "a restored message is held: the old phone may still send it")
 	require.Equal(t, "restored: check before sending", list[0].Detail)
 	require.False(t, list[0].Notified, "the owner is told about it")

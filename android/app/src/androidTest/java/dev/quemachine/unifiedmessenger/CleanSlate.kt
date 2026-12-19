@@ -19,6 +19,8 @@ class CleanSlate : RunListener() {
     override fun testStarted(description: Description) {
         val dirty = mutableListOf<String>()
         TestHooks.resetAll().let { if (it.isNotEmpty()) dirty += "hooks $it" }
+        // The first-run lines are not what a test is about; the test of one clears it first.
+        Hints(context).markSeen(Hints.LONG_PRESS)
         val prefs = context.getSharedPreferences(AppSettings.FILE, android.content.Context.MODE_PRIVATE)
         if (prefs.all.isNotEmpty()) dirty += "look settings ${prefs.all.keys}"
         if (BackgroundPicture.exists(context)) dirty += "background picture"

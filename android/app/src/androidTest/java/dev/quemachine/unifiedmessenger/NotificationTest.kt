@@ -310,7 +310,10 @@ class NotificationTest {
 
         fun lines() = shownFor(CAROL).extras.getParcelableArray(Notification.EXTRA_MESSAGES)!!
             .map { (it as Bundle).getCharSequence("text").toString() }
-        eventually { assertEquals(listOf("from elsewhere", "ok", "are you there?"), lines()) }
+        // The reply line is added when the send answers and the new message when its event is read: which comes first
+        // in the notification depends on which of the two threads is first, so the order is not what this pins.
+        eventually { assertEquals(setOf("from elsewhere", "ok", "are you there?"), lines().toSet()) }
+        assertEquals(3, lines().size)
         quiet()
         expect(CAROL, BOB)
         assertTrue(other.markedRead.isEmpty())

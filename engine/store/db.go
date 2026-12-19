@@ -7,10 +7,17 @@ import (
 
 	// Do not add mattn/go-sqlite3 or dbutil/litestream anywhere in this module:
 	// mattn registers the same "sqlite3" driver name and the program panics at start.
+	"github.com/ncruces/go-sqlite3"
 	_ "github.com/ncruces/go-sqlite3/driver"
+	"github.com/ncruces/go-sqlite3/ext/fts5"
 	_ "github.com/ncruces/go-sqlite3/vfs/adiantum"
 	"go.mau.fi/util/dbutil"
 )
+
+func init() {
+	// The search index (migration 17) is an FTS5 table: every connection must have the module.
+	sqlite3.AutoExtension(fts5.Register)
+}
 
 const keyLength = 32
 

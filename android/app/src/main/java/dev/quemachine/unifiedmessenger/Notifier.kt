@@ -93,6 +93,61 @@ class Notifier(context: Context) {
     private val postNext = Runnable(::flush)
     private var nextAt = 0L
 
+    /** A notification the system showed when it was last asked, or that this notifier posted since. */
+    internal class Active(val id: Int, val tag: String?, val notification: Notification)
+
+    /** What the system showed, read on a worker thread, and the changes made here since that read began. */
+    internal class Fresh(val seq: Long, val list: List<Active>)
+
+    private class Patch(val seq: Long, val id: Int, val tag: String?, val notification: Notification?)
+
+    /**
+     * The notifications that are shown, as of the last read of the system (one per burst of events, on the thread
+     * that looks at the chats) and the posts and cancels made here since. Asking the system on the main thread is a
+     * round trip to another process; the price is that a notification the owner swiped away is noticed at the next
+     * burst, not at once.
+     */
+    private var active: List<Active> = emptyList()
+    private val patches = ArrayDeque<Patch>()
+    private val patchSeq = java.util.concurrent.atomic.AtomicLong()
+
+    /** Reads the system. Never called on the main thread: [mainThreadReads] says so. */
+    internal fun readSystem(): Fresh {
+        if (Looper.myLooper() == Looper.getMainLooper()) mainThreadReads++
+        val seq = patchSeq.get()
+        return Fresh(seq, manager.activeNotifications.map { Active(it.id, it.tag, it.notification) })
+    }
+
+    /** Takes a read of the system in, with what was posted or cancelled while it was made. Main thread. */
+    internal fun adopt(fresh: Fresh) {
+        var list = fresh.list
+        for (patch in patches) if (patch.seq > fresh.seq) list = withPatch(list, patch)
+        active = list
+        while (patches.size > MAX_PATCHES) patches.removeFirst()
+    }
+
+    private fun withPatch(list: List<Active>, patch: Patch): List<Active> {
+        val rest = list.filterNot { it.id == patch.id && it.tag == patch.tag }
+        return if (patch.notification == null) rest else rest + Active(patch.id, patch.tag, patch.notification)
+    }
+
+    private fun patch(id: Int, tag: String?, notification: Notification?) {
+        val patch = Patch(patchSeq.incrementAndGet(), id, tag, notification)
+        patches.addLast(patch)
+        while (patches.size > MAX_PATCHES) patches.removeFirst()
+        active = withPatch(active, patch)
+    }
+
+    private fun post(tag: String?, id: Int, notification: Notification) {
+        manager.notify(tag, id, notification)
+        patch(id, tag, notification)
+    }
+
+    private fun take(tag: String?, id: Int) {
+        manager.cancel(tag, id)
+        patch(id, tag, null)
+    }
+
     /** New messages whose read has not answered yet. */
     private val arriving = mutableSetOf<Pair<ChatKey, String>>()
 
@@ -132,6 +187,8 @@ class Notifier(context: Context) {
         val changed: Changed?,
         /** The people with more than one chat, by the slot their notification is under. */
         val people: Map<Slot, PersonRow>,
+        /** What the system showed when this was read. */
+        val fresh: Fresh,
         val reacted: Reacted? = null,
         /** Chats put off: no notification, mentions and reactions included. */
         val snoozed: Set<ChatKey> = emptySet(),
@@ -146,6 +203,8 @@ class Notifier(context: Context) {
     init {
         for (spec in listOf(MESSAGES_SPEC, REACTIONS_SPEC)) LockScreen.channel(context, manager, spec, mayShowText = false)
         LockScreen.channel(context, manager, STOPPED_SPEC, mayShowText = false)
+        // What an earlier process posted, for the first thing that needs to know.
+        Thread { runCatching { readSystem() }.onSuccess { fresh -> main.post { if (!closed) adopt(fresh) } } }.start()
     }
 
     fun onEvent(event: SourceEvent) {
@@ -166,16 +225,18 @@ class Notifier(context: Context) {
 
     /** Says which networks have stopped, and takes it back for those that run. */
     fun checkStops() {
-        Engine.read(context, { api -> Engine.inbox(api).sources.map { it to it.state() } }) { result ->
-            if (!closed) result.onSuccess { states -> states.forEach { (source, state) -> showStop(source, state) } }
+        Engine.read(context, { api -> readSystem() to Engine.inbox(api).sources.map { it to it.state() } }) { result ->
+            if (!closed) result.onSuccess { (fresh, states) ->
+                adopt(fresh)
+                states.forEach { (source, state) -> showStop(source, state) }
+            }
         }
     }
 
     private fun showStop(source: Source, state: SourceState) {
-        val shown = manager.activeNotifications
-            .firstOrNull { it.id == STATE_NOTIFICATION && it.tag == source.network }
+        val shown = active.firstOrNull { it.id == STATE_NOTIFICATION && it.tag == source.network }
         if (state.stopped == "") {
-            if (shown != null) manager.cancel(source.network, STATE_NOTIFICATION)
+            if (shown != null) take(source.network, STATE_NOTIFICATION)
             return
         }
         val text = if (state.reconnectable) {
@@ -201,7 +262,7 @@ class Notifier(context: Context) {
                 PendingIntent.FLAG_IMMUTABLE,
             )
         }
-        manager.notify(
+        post(
             source.network,
             STATE_NOTIFICATION,
             LockScreen.protect(context, Notification.Builder(context, STOPPED), STOPPED, "Connection stopped")
@@ -217,7 +278,7 @@ class Notifier(context: Context) {
     /** The reply went out, which reads the chat. */
     fun replySent(key: Slot, text: String) {
         // Android 15 and later hold a replied-to notification against cancel until it is updated.
-        shown(key)?.let { manager.notify(slotUri(key).toString(), CHAT_NOTIFICATION, withLine(it, text, null)) }
+        shown(key)?.let { post(slotUri(key).toString(), CHAT_NOTIFICATION, withLine(it, text, null)) }
         drop(key)
     }
 
@@ -254,7 +315,7 @@ class Notifier(context: Context) {
     }
 
     /** The chat's notification as it is, or is about to be. */
-    private fun shown(key: Slot): Notification? = waiting[key] ?: manager.activeNotifications
+    private fun shown(key: Slot): Notification? = waiting[key] ?: active
         .firstOrNull { it.id == CHAT_NOTIFICATION && it.tag == slotUri(key).toString() }
         ?.notification
 
@@ -274,10 +335,11 @@ class Notifier(context: Context) {
     private fun flush() {
         val (key, notification) = waiting.entries.firstOrNull()?.toPair() ?: return
         waiting.remove(key)
-        manager.notify(slotUri(key).toString(), CHAT_NOTIFICATION, notification)
+        post(slotUri(key).toString(), CHAT_NOTIFICATION, notification)
         // Posted again, it would use up the allowance for nothing.
-        if (manager.activeNotifications.none { it.id == SUMMARY }) {
-            manager.notify(
+        if (active.none { it.id == SUMMARY }) {
+            post(
+                null,
                 SUMMARY,
                 builder().setGroupSummary(true).setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN).build(),
             )
@@ -292,17 +354,17 @@ class Notifier(context: Context) {
         waiting.remove(key)
         // Left behind, the next turn would let one post follow another too closely.
         if (waiting.isEmpty()) main.removeCallbacks(postNext)
-        manager.cancel(slotUri(key).toString(), CHAT_NOTIFICATION)
+        take(slotUri(key).toString(), CHAT_NOTIFICATION)
     }
 
     /** Cancels one chat's notification, and the summary if it was the last. */
     private fun drop(key: Slot) {
         cancel(key)
-        if (waiting.isEmpty() && manager.activeNotifications.none {
+        if (waiting.isEmpty() && active.none {
                 it.id == CHAT_NOTIFICATION && it.tag != slotUri(key).toString()
             }
         ) {
-            manager.cancel(SUMMARY)
+            take(null, SUMMARY)
         }
     }
 
@@ -312,6 +374,8 @@ class Notifier(context: Context) {
     }
 
     private fun look(api: EngineRegistry, inbox: Inbox, event: SourceEvent): Seen {
+        // The system is asked here, off the main thread, once for the event: update() works from this answer.
+        val fresh = readSystem()
         val chats = mutableMapOf<String, Map<ChatKey, Chat>>()
         for (source in inbox.sources) {
             runCatching { inbox.chatsOf(source.network) }.onSuccess { found -> chats[source.network] = found.associateBy { it.key } }
@@ -335,10 +399,11 @@ class Notifier(context: Context) {
             .filter { it.personID != 0L && it.members.size > 1 && !it.request }
             .associateBy { Slot.Person(it.personID) }
         val snoozed = inbox.organise().snoozed.filterValues { !it.second }.keys
-        return Seen(inbox.sources.associate { it.network to it.label }, chats, arrived, changed, people, reacted, snoozed, found?.third == true)
+        return Seen(inbox.sources.associate { it.network to it.label }, chats, arrived, changed, people, fresh, reacted, snoozed, found?.third == true)
     }
 
     private fun update(seen: Seen) {
+        adopt(seen.fresh)
         labels.putAll(seen.labels)
         seen.arrived?.let { (chat, message) ->
             // Muted is per network: another network of the same person still notifies.
@@ -454,7 +519,7 @@ class Notifier(context: Context) {
                 seen.people[key]?.members?.any { it.key in Engine.onScreenPerson } == true
             open.also { if (it) cancel(key) }
         }
-        val shown = manager.activeNotifications
+        val shown = active
             .filter { it.id == CHAT_NOTIFICATION }
             .mapNotNull { slotOf(Uri.parse(it.tag)) }
             .toSet() + lines.keys + waiting.keys
@@ -470,7 +535,7 @@ class Notifier(context: Context) {
             }
         }
         read.forEach(::cancel)
-        if (read.isNotEmpty() && read.size == shown.size) manager.cancel(SUMMARY)
+        if (read.isNotEmpty() && read.size == shown.size) take(null, SUMMARY)
     }
 
     private fun post(chat: Chat, message: Message, seen: Seen) {
@@ -564,6 +629,10 @@ class Notifier(context: Context) {
 
     companion object {
         const val REACTION_QUOTE = 60
+        private const val MAX_PATCHES = 200
+
+        /** How many times the system was asked what is shown from the main thread: it should stay 0. Tests read it. */
+        @Volatile internal var mainThreadReads = 0
 
         /** The engine's page: a message that is not in a full newest page may only be older. */
         const val PAGE = 50

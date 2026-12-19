@@ -169,3 +169,49 @@ func TestSearchFollowsARenamedFile(t *testing.T) {
 	require.Empty(t, messageHits(t, s, "draft"))
 	require.Equal(t, []string{"m1"}, messageHits(t, s, "contract"))
 }
+
+func TestUpgradeFromVersion16IndexesWhatWasStored(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "um.db")
+	db := openOld(t, path, "testdata/v16")
+	_, err := db.Exec(ctx, `
+		INSERT INTO um_chat (id, name, preview, network, account_id, is_group, last_activity_ms, folded_name)
+		VALUES ('dm', 'Zed', 'hi', 'facebook', 'me', false, 100, 'zed');
+		INSERT INTO um_message (id, chat_id, sender_id, sender_name, body, status, timestamp_ms, from_me, folded)
+		VALUES ('m1', 'dm', 'x', 'Zed', 'Żółty parasol', '', 100, false, 'zolty parasol'),
+		       ('m2', 'dm', 'x', 'Zed', '', '', 200, false, '');
+		INSERT INTO um_media (message_id, kind, name, mime, size, path, used_ms, folded_name)
+		VALUES ('m2', 'photo', 'Zdjęcie.jpg', 'image/jpeg', 1, '', 100, 'zdjecie jpg')`)
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+
+	s := openAt(t, path)
+	require.Equal(t, schema(t, open(t)), schema(t, s))
+	require.Equal(t, []string{"m1"}, messageHits(t, s, "parasol"))
+	require.Equal(t, []string{"m2"}, messageHits(t, s, "zdjec"))
+	require.Equal(t, 2, count(t, s, "um_message_fts"))
+}
+
+func TestTheIndexFollowsEditsUnsendsAndDeletes(t *testing.T) {
+	s := open(t)
+	insert(t, s, Message{ID: "m1", ChatID: "c1", Body: "first draft", TimestampMS: 100})
+	insert(t, s, Message{ID: "m2", ChatID: "c1", Body: "keep this", TimestampMS: 200})
+	insert(t, s, Message{ID: "m3", ChatID: "c1", Body: "going away", TimestampMS: 300})
+	require.NoError(t, s.EditMessageMarked(ctx, "m1", "second version"))
+	require.Empty(t, messageHits(t, s, "draft"))
+	require.Equal(t, []string{"m1"}, messageHits(t, s, "second"))
+	_, _, err := s.MarkUnsent(ctx, "m2")
+	require.NoError(t, err)
+	require.Empty(t, messageHits(t, s, "keep"))
+	_, err = s.DeleteMessage(ctx, "m3")
+	require.NoError(t, err)
+	require.Empty(t, messageHits(t, s, "going"))
+	require.Equal(t, 2, count(t, s, "um_message_fts"), "one row for each message that is left")
+}
+
+func TestASearchWithNoLetterOrDigitReadsTheMessagesAndMatchesNothingSpecial(t *testing.T) {
+	s := open(t)
+	insert(t, s, Message{ID: "m1", ChatID: "c1", Body: "a \"quoted\" word", TimestampMS: 100})
+	require.Equal(t, []string{"m1"}, messageHits(t, s, `"quo`), "quotes in a term do not break the query")
+	require.Empty(t, messageHits(t, s, `"`))
+	require.Empty(t, messageHits(t, s, "* OR 1"))
+}

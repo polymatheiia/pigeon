@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"go.mau.fi/util/dbutil"
 )
@@ -60,6 +61,19 @@ func wordStarts(text string, terms []string, args []any) (string, []any) {
 	return strings.Join(conds, " AND "), args
 }
 
+// ftsMatch is the index query for the terms: each one a prefix of a word. It says false when a term has no
+// letter or digit, which the index does not hold: that search reads the messages as before.
+func ftsMatch(terms []string) (string, bool) {
+	parts := make([]string, len(terms))
+	for i, term := range terms {
+		if !strings.ContainsFunc(term, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
+			return "", false
+		}
+		parts[i] = `"` + strings.ReplaceAll(term, `"`, `""`) + `"*`
+	}
+	return strings.Join(parts, " AND "), true
+}
+
 // Search finds chats by name and messages by text, caption or file name,
 // newest first, at most limit. Every word of the query must begin a word, and
 // case and accents do not matter. Message requests are not searched.
@@ -81,10 +95,19 @@ func (s *Store) Search(ctx context.Context, query string, limit int) ([]SearchHi
 	if err != nil {
 		return nil, err
 	}
-	messageCond, args := wordStarts("COALESCE(um_message.folded, '') || ' ' || COALESCE(um_media.folded_name, '')", terms, nil)
+	var from, messageCond string
+	if match, ok := ftsMatch(terms); ok {
+		// The index holds the folded text and the folded file name of every message.
+		args = []any{match}
+		from = "um_message_fts JOIN um_message ON um_message.rowid = um_message_fts.rowid"
+		messageCond = "um_message_fts MATCH $1"
+	} else {
+		from = "um_message"
+		messageCond, args = wordStarts("COALESCE(um_message.folded, '') || ' ' || COALESCE(um_media.folded_name, '')", terms, nil)
+	}
 	rows, err = s.db.Query(ctx, `
 		SELECT um_message.id, chat_id, um_chat.name, um_chat.is_group, body, COALESCE(um_media.name, ''), timestamp_ms, from_me
-		FROM um_message JOIN um_chat ON um_chat.id = chat_id LEFT JOIN um_media ON message_id = um_message.id
+		FROM `+from+` JOIN um_chat ON um_chat.id = chat_id LEFT JOIN um_media ON message_id = um_message.id
 		WHERE NOT um_chat.request AND `+messageCond+` ORDER BY timestamp_ms DESC, um_message.id DESC LIMIT $`+strconv.Itoa(len(args)+1),
 		append(args, limit)...)
 	messages, err := dbutil.NewRowIterWithError(rows, func(row dbutil.Scannable) (h SearchHit, err error) {
