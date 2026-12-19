@@ -32,6 +32,7 @@
     <item name="settings_accent_note" type="id" />
     <item name="settings_accent_preview" type="id" />
     <item name="settings_network_colours" type="id" />
+    <item name="settings_lock_text" type="id" />
     <item name="settings_radius" type="id" />
     <item name="settings_bubble_preview" type="id" />
     <item name="settings_picture_choose" type="id" />
@@ -58,7 +59,12 @@
     <item name="settings_net_note_whatsapp" type="id" />
     <item name="folders_open" type="id" />
     <item name="folder_new" type="id" />
+    <item name="long_press_action" type="id" />
     <item name="folder_name" type="id" />
+    <item name="folder_rule_groups" type="id" />
+    <item name="folder_rule_unread" type="id" />
+    <item name="folder_rule_requests" type="id" />
+    <item name="folder_rule_muted" type="id" />
     <item name="folder_form_error" type="id" />
     <item name="day_separator" type="id" />
     <item name="bubble" type="id" />

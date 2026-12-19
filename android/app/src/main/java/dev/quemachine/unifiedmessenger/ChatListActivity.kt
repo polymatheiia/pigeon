@@ -52,7 +52,7 @@ class OtherState(val network: String, val label: String, val state: SourceState)
 class WhatsAppView(val slot: String, val label: String, val linked: Boolean)
 
 private enum class Filter(val button: Int, val title: String, val shows: (PersonRow) -> Boolean) {
-    ALL(R.id.filter_all, "All", { !it.request && !it.snoozed }),
+    ALL(R.id.filter_all, "Everything", { !it.request && !it.snoozed }),
     UNREAD(R.id.filter_unread, "Unread", { it.unread && !it.request && !it.snoozed }),
     SNOOZED(R.id.filter_snoozed, "Snoozed", { it.snoozed && !it.request }),
     REQUESTS(R.id.filter_requests, "Requests", { it.request }),
@@ -60,6 +60,7 @@ private enum class Filter(val button: Int, val title: String, val shows: (Person
 
 private const val FILTER = "filter"
 private const val FOLDER = "folder"
+private const val MORE = "more"
 private const val SEARCH_PAUSE_MS = 250L
 
 class ChatListActivity : Screen<ChatListState>() {
@@ -73,6 +74,17 @@ class ChatListActivity : Screen<ChatListState>() {
     @Volatile private var folderId = 0L
     private var freeSlot: String? = null
 
+    /** Whether the less used actions (Backup, Log, Folders, Settings) are shown. */
+    private var more = false
+
+    private fun showMore() {
+        findViewById<View>(R.id.more_panel).visibility = if (more) View.VISIBLE else View.GONE
+        findViewById<Button>(R.id.more_open).apply {
+            text = if (more) "Less" else "More"
+            androidx.core.view.ViewCompat.setStateDescription(this, if (more) "Backup, Log, Folders and Settings are shown" else "Backup, Log, Folders and Settings are hidden")
+        }
+    }
+
     override fun onDestroy() {
         Pictures.unlisten(this)
         super.onDestroy()
@@ -84,9 +96,10 @@ class ChatListActivity : Screen<ChatListState>() {
         // A login that was killed midway must not leave its cookies behind.
         if (Engine.pendingStep == null && Engine.pendingStepFor("instagram") == null) LoginWeb.wipe(null)
 
-        chats = PersonRowAdapter(this)
+        chats = PersonRowAdapter(this).also { it.more = ::organise }
         Pictures.listen(this) { chats.notifyDataSetChanged() }
         findViewById<ListView>(R.id.chats).apply {
+            emptyView = this@ChatListActivity.findViewById(R.id.empty)
             adapter = chats
             setOnItemClickListener { _, _, position, _ ->
                 val row = (chats.getItem(position) as? ListItem.Row)?.row ?: return@setOnItemClickListener
@@ -109,6 +122,8 @@ class ChatListActivity : Screen<ChatListState>() {
         findViewById<Button>(R.id.filter_scheduled).setOnClickListener {
             startActivity(Intent(this, ScheduledActivity::class.java))
         }
+        more = state?.getBoolean(MORE) ?: false
+        showMore()
         filter = state?.getString(FILTER)?.let(Filter::valueOf) ?: Filter.ALL
         folderId = state?.getLong(FOLDER) ?: 0L
         for (choice in Filter.entries) {
@@ -166,33 +181,41 @@ class ChatListActivity : Screen<ChatListState>() {
         findViewById<Button>(R.id.suggestions).setOnClickListener {
             startActivity(Intent(this, SuggestionsActivity::class.java))
         }
+        findViewById<Button>(R.id.more_open).setOnClickListener {
+            more = !more
+            showMore()
+        }
         findViewById<Button>(R.id.backup_open).setOnClickListener {
             startActivity(Intent(this, BackupActivity::class.java))
         }
-        Backup.schedule(this)
         findViewById<Button>(R.id.folders_open).setOnClickListener {
             startActivity(FolderEditorActivity.intent(this))
         }
         findViewById<Button>(R.id.settings_open).setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
-        AppIcons.sync(this, AppSettings(this))
         findViewById<Button>(R.id.show_log).setOnClickListener {
             startActivity(Intent(this, LogActivity::class.java))
         }
 
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 0)
+        // Once per start of the app, not again at every rotation or theme change; and the service may be refused from the background.
+        if (state == null) {
+            Backup.schedule(this)
+            AppIcons.sync(this, AppSettings(this))
+            if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 0)
+            }
+            runCatching { startForegroundService(Intent(this, EngineService::class.java)) }
         }
-        startForegroundService(Intent(this, EngineService::class.java))
     }
 
     override fun onSaveInstanceState(state: Bundle) {
         super.onSaveInstanceState(state)
         state.putString(FILTER, filter.name)
         state.putLong(FOLDER, folderId)
+        state.putBoolean(MORE, more)
     }
 
     override fun load(api: EngineApi, halted: String): ChatListState {
@@ -203,7 +226,7 @@ class ChatListActivity : Screen<ChatListState>() {
         val (rows, failures) = inbox.rows(api)
         val labels = inbox.sources.associate { it.network to it.label }
         val accounts = inbox.whatsAppSources().map { source ->
-            WhatsAppView(source.network, source.label, runCatching { source.api.loggedIn() }.getOrDefault(true))
+            WhatsAppView(source.network, source.label, runCatching { source.engine!!.loggedIn() }.getOrDefault(true))
         }
         val added = WhatsAppAccounts.added(applicationContext)
         val free = WhatsAppAccounts.slots.firstOrNull { it !in added }
@@ -252,8 +275,7 @@ class ChatListActivity : Screen<ChatListState>() {
         showFiltered()
         findViewById<TextView>(R.id.connection).apply {
             val until = data.messenger.waitingUntilMS
-            val time = SimpleDateFormat("HH:mm", Locale.US).format(Date(until))
-            text = "Messenger connects again at $time. It connected 3 times in the last hour."
+            text = "Messenger connects again at ${clock(until)}."
             visibility = if (until > 0) View.VISIBLE else View.GONE
         }
         findViewById<View>(R.id.reconnect).visibility =
@@ -266,7 +288,7 @@ class ChatListActivity : Screen<ChatListState>() {
         freeSlot = data.freeSlot
         showOthers(data.others)
         findViewById<Button>(R.id.add_whatsapp).visibility = if (data.freeSlot != null) View.VISIBLE else View.GONE
-        findViewById<LinearLayout>(R.id.whatsapp_links).apply {
+        findViewById<ViewGroup>(R.id.whatsapp_links).apply {
             removeAllViews()
             // An account that was added and not linked yet: the way back to its screen.
             for (account in data.whatsApp.filter { !it.linked }) {
@@ -294,6 +316,9 @@ class ChatListActivity : Screen<ChatListState>() {
         findViewById<TextView>(R.id.notice).visibility = if (data.noHistory) View.VISIBLE else View.GONE
     }
 
+    /** A time of day as the owner's phone writes it: 12 or 24 hours, in their language. */
+    private fun clock(ms: Long) = android.text.format.DateFormat.getTimeFormat(this).format(Date(ms))
+
     /** Why each network beside Messenger is stopped or waiting, if it is. Each has its own: one does not stop the others. */
     private fun showOthers(others: List<OtherState>) {
         findViewById<LinearLayout>(R.id.source_banners).apply {
@@ -302,13 +327,12 @@ class ChatListActivity : Screen<ChatListState>() {
                 val state = other.state
                 if (state.stopped != "") {
                     addView(TextView(context, null, 0, R.style.App_Banner_Danger).apply {
-                        text = "Stopped: ${state.stopped}. Nothing more is sent to ${other.label}."
+                        text = Halts.banner(state.stopped, other.label)
                         setTypeface(typeface, android.graphics.Typeface.BOLD)
                     })
                 }
                 if (state.waitingUntilMS > 0) {
-                    val time = SimpleDateFormat("HH:mm", Locale.US).format(Date(state.waitingUntilMS))
-                    addView(TextView(context, null, 0, R.style.App_Banner).apply { text = "${other.label} connects again at $time." })
+                    addView(TextView(context, null, 0, R.style.App_Banner).apply { text = "${other.label} connects again at ${clock(state.waitingUntilMS)}." })
                 }
                 if (state.reconnectable) {
                     addView(
@@ -364,7 +388,7 @@ class ChatListActivity : Screen<ChatListState>() {
         }) { result ->
             result.fold({ list ->
                 val title = row.name.ifEmpty { row.primary.name }.ifEmpty { UNNAMED }
-                val dialog = android.app.AlertDialog.Builder(this).setTitle("Add $title to a folder")
+                val dialog = android.app.AlertDialog.Builder(this).setTitle("Folders for $title")
                 if (list.isEmpty()) {
                     dialog.setMessage("No folders yet.")
                 } else {
@@ -425,8 +449,9 @@ class ChatListActivity : Screen<ChatListState>() {
         showSearch(typed.isNotEmpty())
         if (typed.isEmpty()) return
         searchHandler.postDelayed({
-            Engine.read(this, { api -> Engine.inbox(api).search(typed) }) { result ->
-                if (seq != searchSeq || isDestroyed) return@read
+            // Not on the reading thread: a network that is slow to search must not hold up the screens and the notifier.
+            Engine.call(this, { api -> Engine.inbox(api).search(typed) }) { result ->
+                if (seq != searchSeq || isDestroyed) return@call
                 result.fold({ (hits, failures) ->
                     results.labels = labels
                     results.setNotifyOnChange(false)
@@ -450,7 +475,13 @@ class ChatListActivity : Screen<ChatListState>() {
 
     private fun showSearch(on: Boolean) {
         findViewById<View>(R.id.search_results).visibility = if (on) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.chats).visibility = if (on) View.GONE else View.VISIBLE
+        // A list that is empty while it is searched is not what the owner is looking at.
+        findViewById<ListView>(R.id.chats).apply {
+            visibility = if (on) View.GONE else View.VISIBLE
+            // Last: it hides the list again when there is nothing to list.
+            emptyView = if (on) null else this@ChatListActivity.findViewById(R.id.empty)
+        }
+        if (on) findViewById<View>(R.id.empty).visibility = View.GONE
         if (!on) findViewById<TextView>(R.id.search_note).apply {
             text = ""
             visibility = View.GONE
@@ -474,6 +505,19 @@ class ChatListActivity : Screen<ChatListState>() {
         results.look = look
         results.notifyDataSetChanged()
         chats.show(ChatRows.sections(all.filter(filter.shows), requests = filter == Filter.REQUESTS))
+        showEmpty()
+    }
+
+    /** What an empty list says, and what to do about it: the list shows it in its place when it has no rows. */
+    private fun showEmpty() {
+        val folder = folders.firstOrNull { it.id == folderId }
+        findViewById<TextView>(R.id.empty).text = when {
+            filter == Filter.UNREAD -> "Nothing unread."
+            filter == Filter.SNOOZED -> "Nothing is snoozed."
+            filter == Filter.REQUESTS -> "No message requests."
+            folder != null -> "Nobody is in ${folder.name}. Long-press a chat and choose Add to folder."
+            else -> "No chats yet. Log in to a network above."
+        }
     }
 
     /** A filter chip: the chosen one is filled with the accent, in bold; the others are outlined. Not colour alone. */

@@ -46,6 +46,18 @@ internal object Ui {
         }
     }
 
+    /**
+     * A long press opens something: a screen reader is told so by name, as an action of its own beside the others, since a
+     * long press is not something it can be asked for in words. The same call again on a reused row replaces the action.
+     */
+    fun longPressAction(view: View, label: String, run: () -> Unit) {
+        androidx.core.view.ViewCompat.replaceAccessibilityAction(
+            view,
+            androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat(R.id.long_press_action, label),
+            label,
+        ) { _, _ -> run(); true }
+    }
+
     fun keep(button: Button) = button.setTag(R.id.look_kind, Kind.KEEP)
 
     private fun shape(context: Context, fill: Int, stroke: Int? = null) = GradientDrawable().apply {
@@ -95,7 +107,6 @@ internal object Ui {
 
     /** A button that is one of a few choices: the chosen one filled and bold, the others outlined, and the state said in words too. */
     fun choice(button: Button, chosen: Boolean, p: Palette) {
-        keep(button)
         if (chosen) {
             filled(button, p)
         } else {
@@ -113,8 +124,8 @@ internal object Ui {
         val touch = button.resources.getDimensionPixelSize(R.dimen.touch_min)
         button.minHeight = Math.max(button.minHeight, touch)
         button.minimumHeight = Math.max(button.minimumHeight, touch)
-        val floor = sp(button.context, 12f)
-        if (button.textSize < floor) button.setTextSize(TypedValue.COMPLEX_UNIT_PX, floor)
+        val smallest = sp(button.context, 12f)
+        if (button.textSize < smallest) button.setTextSize(TypedValue.COMPLEX_UNIT_PX, smallest)
     }
 
     /** Puts every button under [root] on the palette, by what kind of button it is. */
@@ -144,10 +155,10 @@ internal object Ui {
     }
 
     /** The views one under the other with room between them, buttons across the width, all on the owner's palette. */
-    fun form(context: Context, views: List<View>): android.widget.LinearLayout {
+    fun form(context: Context, views: List<View>): View {
         val p = palette(context)
         val gap = space(context, R.dimen.space_m)
-        return android.widget.LinearLayout(context).apply {
+        val column = android.widget.LinearLayout(context).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             val side = space(context, R.dimen.space_l)
             setPadding(side, side, side, side)
@@ -156,6 +167,21 @@ internal object Ui {
             }
             restyle(this, p)
         }
+        // A form taller than the room it has (a large font, the keyboard up) scrolls: its last button can be reached.
+        return android.widget.ScrollView(context).apply {
+            isFillViewport = true
+            addView(column, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+    }
+
+    /** The screen a context belongs to, through the wrappers a dialog builder puts around it. */
+    fun activityOf(context: Context): ThemedActivity? {
+        var c: Context? = context
+        while (c is android.content.ContextWrapper) {
+            if (c is ThemedActivity) return c
+            c = c.baseContext
+        }
+        return null
     }
 
     fun withAlpha(colour: Int, alpha: Int) = (colour and 0xFFFFFF) or (alpha shl 24)
@@ -169,6 +195,16 @@ internal object Ui {
             cornerRadius = context.resources.getDimension(R.dimen.radius_l)
             setColor(p.surfaceContainerHigh)
         })
+        paintDialogViews(window.decorView, p)
+        // A list makes its rows as it scrolls, long after the first paint: each new row is painted when it is added.
+        dialog.listView?.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
+            override fun onChildViewAdded(parent: View, child: View) = paintDialogViews(child, p)
+            override fun onChildViewRemoved(parent: View, child: View) {}
+        })
+    }
+
+    private fun paintDialogViews(root: View, p: Palette) {
+        val context = root.context
         fun paint(view: View) {
             when {
                 view is Button -> {
@@ -187,7 +223,7 @@ internal object Ui {
             }
             if (view is ViewGroup) for (i in 0 until view.childCount) paint(view.getChildAt(i))
         }
-        paint(window.decorView)
+        paint(root)
     }
 }
 
@@ -208,6 +244,8 @@ internal fun AlertDialog.Builder.showThemed(): AlertDialog {
             }
         })
     }
+    // A dialog left open when its screen goes would sit on a dead window.
+    Ui.activityOf(context)?.track(dialog)
     dialog.show()
     return dialog
 }

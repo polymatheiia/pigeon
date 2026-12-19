@@ -61,4 +61,28 @@ class LookChoicesTest {
         s.setNetworkColour("telegram", 0xFFFFFFFF.toInt())
         assertEquals(LookChoices.palette(s, false).networkTelegram, LookChoices.resolved(s, false).networkTelegram)
     }
+
+    @Test
+    fun theSameSettingsGiveThePaletteWithoutMakingItAgain() {
+        val settings = AppSettings(context).apply { clear(); networkColours = true; setNetworkColour("telegram", 0xFFE0A000.toInt()) }
+        try {
+            val first = LookChoices.resolved(settings, false)
+            val made = LookChoices.computations.get()
+            repeat(200) { assertEquals(first, LookChoices.resolved(settings, false)) }
+            assertEquals("a row does not make the palette again", made, LookChoices.computations.get())
+            // Another choice, or the other theme, is another palette.
+            settings.accent = 0xFF0F766E.toInt()
+            assertTrue(LookChoices.resolved(settings, false) != first)
+            assertEquals(false, LookChoices.resolved(settings, true) == LookChoices.resolved(settings, false))
+        } finally {
+            settings.clear()
+        }
+    }
+
+    @Test
+    fun aNetworksLetterIsOwnForTheKnownOnesWAndTheFirstLetterOtherwise() {
+        assertEquals("W", LookChoices.markLetter("whatsapp2", "WhatsApp 2 +48"))
+        assertEquals("S", LookChoices.markLetter("signal", "signal"))
+        assertEquals(LookChoices.MARKS["telegram"], LookChoices.markLetter("telegram", "Telegram"))
+    }
 }

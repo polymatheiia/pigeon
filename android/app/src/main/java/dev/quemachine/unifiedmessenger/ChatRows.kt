@@ -59,14 +59,14 @@ object ChatRows {
     fun hitMarks(hit: SearchHit, labels: Map<String, String>, palette: Palette, coloursOn: Boolean): List<NetworkMark> {
         val network = hit.key.network
         val label = labels[network] ?: networkLabel(network)
-        val letter = LookChoices.MARKS[network] ?: if (network.startsWith("whatsapp")) "W" else label.take(1).uppercase()
+        val letter = LookChoices.markLetter(network, label)
         return listOf(NetworkMark(network, label, letter, if (coloursOn) colourOf(network, palette) else null))
     }
 
     fun marks(row: PersonRow, labels: Map<String, String>, palette: Palette, coloursOn: Boolean): List<NetworkMark> =
         networks(row).map { network ->
             val label = labels[network] ?: networkLabel(network)
-            val letter = LookChoices.MARKS[network] ?: if (network.startsWith("whatsapp")) "W" else label.take(1).uppercase()
+            val letter = LookChoices.markLetter(network, label)
             NetworkMark(network, label, letter, if (coloursOn) colourOf(network, palette) else null)
         }
 

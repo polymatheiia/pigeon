@@ -61,9 +61,14 @@ internal object BackupWork {
 
 /**
  * Backup settings: the folder, the passphrase, when the last backup finished, and the restore. The passphrase is
- * typed here only to set up or to restore, goes to the engine and is not kept; the key it makes is kept protected.
+ * typed here only to set up or to restore, goes to the engine and is not kept by the app's own state; the key it makes
+ * is kept protected. Kept in memory as a Kotlin String is, though: a String cannot be zeroed, so the passphrase lives in
+ * the process (the dialog listener and the engine callback) until the garbage collector takes it. The risk is a read of
+ * the process's memory; the field is cleared and the screen is FLAG_SECURE, but that is all a String allows.
  */
 class BackupActivity : ThemedActivity() {
+    override val secure get() = true
+
     private var chosen: String? = null
     private lateinit var settings: BackupSettings
 
@@ -125,7 +130,9 @@ class BackupActivity : ThemedActivity() {
             add(folderView)
             pass = password(R.id.backup_pass, "Passphrase")
             pass2 = password(R.id.backup_pass2, "Passphrase again")
+            add(fieldLabel("Passphrase", R.id.backup_pass))
             add(pass)
+            add(fieldLabel("Passphrase again", R.id.backup_pass2))
             add(pass2)
             setup = Button(this).apply {
                 id = R.id.backup_setup
@@ -168,6 +175,13 @@ class BackupActivity : ThemedActivity() {
             }
         })
         show()
+    }
+
+    /** The name of a field, which stays when its hint is gone. */
+    private fun fieldLabel(text: String, field: Int) = TextView(this).apply {
+        this.text = text
+        labelFor = field
+        setTextAppearance(R.style.TextAppearance_App_Caption)
     }
 
     private fun password(viewId: Int, label: String) = EditText(this).apply {
@@ -279,7 +293,7 @@ class BackupActivity : ThemedActivity() {
     private fun backUpNow(app: android.content.Context) {
         BackupWork.begin("Backing up...")
         thread {
-            val note = Backup.runNow(app)
+            val note = try { Backup.runNow(app) } catch (t: Throwable) { t.javaClass.simpleName }
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 BackupWork.end(note?.let { "The backup did not finish: $it." })
             }

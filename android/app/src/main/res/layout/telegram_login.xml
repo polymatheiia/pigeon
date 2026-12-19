@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:fillViewport="true">
+
+<LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
     android:orientation="vertical"
     android:padding="@dimen/space_m">
 
@@ -30,6 +35,15 @@
         android:visibility="gone" />
 
     <!-- Nothing typed here is saved with the screen's state, offered to autofill or suggested by the keyboard. -->
+    <TextView
+        android:id="@+id/tg_phone_label"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:labelFor="@id/tg_phone"
+        android:text="Phone number"
+        android:textAppearance="@style/TextAppearance.App.Caption"
+        android:visibility="gone" />
+
     <EditText
         android:id="@+id/tg_phone"
         android:layout_width="match_parent"
@@ -37,6 +51,15 @@
         android:hint="Phone number with country code"
         android:importantForAutofill="no"
         android:inputType="phone"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/tg_code_label"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:labelFor="@id/tg_code"
+        android:text="Code"
+        android:textAppearance="@style/TextAppearance.App.Caption"
         android:visibility="gone" />
 
     <EditText
@@ -47,6 +70,15 @@
         android:importantForAutofill="no"
         android:inputType="numberPassword"
         android:saveEnabled="false"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/tg_password_label"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:labelFor="@id/tg_password"
+        android:text="Password"
+        android:textAppearance="@style/TextAppearance.App.Caption"
         android:visibility="gone" />
 
     <EditText
@@ -83,3 +115,4 @@
         android:text="Log out of Telegram"
         android:visibility="gone" />
 </LinearLayout>
+</ScrollView>

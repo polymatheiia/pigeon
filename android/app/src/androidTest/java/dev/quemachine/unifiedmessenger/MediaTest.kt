@@ -87,7 +87,8 @@ class MediaTest {
 
     private val notShown = ViewAssertion { view, _ -> assertFalse(view?.isShown == true) }
 
-    private fun settles() = SystemClock.sleep(600)
+    /** Nothing more is on its way: the engine queues are drained (a barrier, not a sleep). */
+    private fun settles() = engineIdle()
 
     @Test
     fun photoAndVoiceFetchWhenShown() {
@@ -315,6 +316,30 @@ class MediaTest {
             assertEquals(5, source.fetched.size)
             assertTrue("${source.mostFetching} at once", source.mostFetching <= 2)
         }
+    }
+
+    @Test
+    fun aDownloadThatOutlivesItsScreenDoesNotKeepTheScreenAlive() {
+        source.fetchGate = CountDownLatch(1)
+        deliver("f0", 1000L, file.copy(name = "one.pdf"))
+        val screen = open()
+        shows("one.pdf")
+        onView(inRow("one.pdf", R.id.media_action)).perform(click())
+        eventually { assertEquals(1, source.fetched.size) }
+        screen.close()
+        // The fetch goes on, and what it leaves in the process (the job, the rows slot) points at no screen.
+        val pinned = onMain {
+            Fetches.rows != null || Fetches.jobs.values.any { job ->
+                generateSequence<Class<*>>(job.javaClass) { it.superclass }.flatMap { it.declaredFields.asSequence() }.any { f ->
+                    f.isAccessible = true
+                    val v = f.get(job)
+                    v is android.app.Activity || v is MediaRows
+                }
+            }
+        }
+        assertFalse("a running download pins the closed screen", pinned)
+        source.fetchGate!!.countDown()
+        eventually { assertEquals(0, onMain { Fetches.running }) }
     }
 
     @Test

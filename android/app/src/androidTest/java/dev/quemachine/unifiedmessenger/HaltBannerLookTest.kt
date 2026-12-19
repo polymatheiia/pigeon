@@ -45,7 +45,7 @@ class HaltBannerLookTest {
                 screen.onActivity { activity ->
                     val halt = activity.findViewById<TextView>(R.id.halt)
                     assertTrue(halt.isShown)
-                    assertTrue(halt.text.toString(), halt.text.startsWith("Stopped: meta-block."))
+                    assertTrue(halt.text.toString(), halt.text.endsWith("Details: meta-block"))
                     assertEquals(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 16f, halt.resources.displayMetrics), halt.textSize, 0.5f)
                     assertTrue(PaletteGenerator.contrast(halt.currentTextColor, fillOf(halt)) >= PaletteGenerator.TEXT)
                     assertEquals(palette().dangerContainer, fillOf(halt))
@@ -84,7 +84,7 @@ class HaltBannerLookTest {
         launch<ChatListActivity>().use { screen ->
             eventually {
                 screen.onActivity { activity ->
-                    val banner = ScreenRules.views(activity.window.decorView).filterIsInstance<TextView>().first { it.text.startsWith("Stopped: ban.") }
+                    val banner = ScreenRules.views(activity.window.decorView).filterIsInstance<TextView>().first { it.text.endsWith("Details: ban") }
                     assertEquals(palette().dangerContainer, fillOf(banner))
                     assertTrue(PaletteGenerator.contrast(banner.currentTextColor, fillOf(banner)) >= PaletteGenerator.TEXT)
                 }

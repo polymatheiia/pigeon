@@ -52,4 +52,32 @@ object BackgroundPicture {
         while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxEdge) sample *= 2
         return BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample })
     }
+
+    private data class Key(val edge: Int, val modified: Long, val length: Long)
+
+    private val cache = object : android.util.LruCache<Key, Bitmap>(4) {}
+    private val decoder = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "background-picture").apply { isDaemon = true } }
+
+    private fun key(context: Context, edge: Int): Key? =
+        file(context).takeIf { it.isFile }?.let { Key(edge, it.lastModified(), it.length()) }
+
+    /** The decoded picture if it is decoded already, for the file as it is now; null if there is none or it is not yet. Cheap: main thread. */
+    fun cached(context: Context, maxEdge: Int = 800): Bitmap? = key(context, maxEdge)?.let { synchronized(cache) { cache.get(it) } }
+
+    /**
+     * The picture, decoded off the main thread and kept for the same file (a new picture is a new modification time), so
+     * that painting a screen again does not read and decode it again. [done] is called on the main thread, with null if
+     * there is no picture or it cannot be read.
+     */
+    fun loadAsync(context: Context, maxEdge: Int = 800, done: (Bitmap?) -> Unit) {
+        val app = context.applicationContext
+        val wanted = key(app, maxEdge)
+        if (wanted == null) return done(null)
+        synchronized(cache) { cache.get(wanted) }?.let { return done(it) }
+        decoder.execute {
+            val bitmap = runCatching { load(app, maxEdge) }.getOrNull()
+            if (bitmap != null) synchronized(cache) { cache.put(wanted, bitmap) }
+            android.os.Handler(android.os.Looper.getMainLooper()).post { done(bitmap) }
+        }
+    }
 }

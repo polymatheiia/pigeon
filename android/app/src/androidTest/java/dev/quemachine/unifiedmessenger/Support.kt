@@ -26,6 +26,22 @@ fun useFake(fake: FakeEngineApi, vararg others: FakeSource) {
     Engine.extraSources = others.map { other -> { emit -> other.also { it.emit = emit } } }
 }
 
+/**
+ * A barrier instead of a sleep: returns when everything the engine's two work queues were given before this call has run
+ * and its answers have been handled on the main thread. It does not wait for work on threads of its own (a share's copy,
+ * a recorder); a test of those keeps a bounded wait for the thing it expects.
+ */
+fun engineIdle() {
+    repeat(2) {
+        val read = java.util.concurrent.CountDownLatch(1)
+        val call = java.util.concurrent.CountDownLatch(1)
+        Engine.read(context, {}) { read.countDown() }
+        Engine.call(context, {}) { call.countDown() }
+        check(read.await(10, java.util.concurrent.TimeUnit.SECONDS) && call.await(10, java.util.concurrent.TimeUnit.SECONDS)) { "the engine did not go idle" }
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+    }
+}
+
 /** Opens the session, for a test that uses it without a screen. */
 fun openEngine() {
     val opened = java.util.concurrent.CountDownLatch(1)

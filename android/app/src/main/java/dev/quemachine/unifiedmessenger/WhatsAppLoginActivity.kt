@@ -19,6 +19,8 @@ private const val FLOW = "phone"
  * here asks for a code by itself, and no call has a timeout of its own: the engine paces and ends them.
  */
 class WhatsAppLoginActivity : Screen<Boolean>() {
+    override val secure get() = true
+
     companion object {
         fun intent(context: Context, slot: String): Intent =
             Intent(context, WhatsAppLoginActivity::class.java).putExtra(SLOT, slot)
@@ -32,11 +34,11 @@ class WhatsAppLoginActivity : Screen<Boolean>() {
         super.onCreate(state)
         content(R.layout.whatsapp_login)
         container = findViewById(R.id.login_container)
-        val pending = Engine.pendingWhatsApp[slot]
+        val pending = Engine.pendingStep(slot)
         if (pending != null) {
             showCode(pending)
             // A wait that is running goes on: a second one would be refused, and ending it ends the login.
-            if (slot !in Engine.waitingWhatsApp) waitForCode()
+            if (!Engine.waitingForCode(slot)) waitForCode()
         } else {
             showNumber(null)
         }
@@ -46,13 +48,13 @@ class WhatsAppLoginActivity : Screen<Boolean>() {
     override fun load(api: EngineApi, halted: String): Boolean = account(api).loggedIn()
 
     /** The account's own engine; the one the screen is given is Messenger's. */
-    private fun account(api: EngineApi): EngineNetwork = (Engine.inbox(api).source(slot) as EngineSource).api
+    private fun account(api: EngineApi): EngineNetwork = Engine.engineOf(Engine.inbox(api), slot)
 
     override fun show(data: Boolean) {
         if (data) {
-            Engine.pendingWhatsApp.remove(slot)
+            Engine.dropPendingStep(slot)
             finish()
-        } else if (showingCode && Engine.pendingWhatsApp[slot] == null && slot !in Engine.waitingWhatsApp) {
+        } else if (showingCode && Engine.pendingStep(slot) == null && !Engine.waitingForCode(slot)) {
             // The wait ended while this screen was not the one that started it: its code is spent.
             showNumber(null)
         }
@@ -105,7 +107,7 @@ class WhatsAppLoginActivity : Screen<Boolean>() {
             parseStep(account.submitInput(JSONObject().put("phone_number", number).toString()))
         }) { result ->
             // Kept even if the screen is gone by now.
-            result.onSuccess { step -> if (step.type == "display_and_wait") Engine.pendingWhatsApp[slot] = step }
+            result.onSuccess { step -> if (step.type == "display_and_wait") Engine.keepPendingStep(slot, step) }
             if (isDestroyed) return@call
             showProgress(null)
             result.fold({ step ->

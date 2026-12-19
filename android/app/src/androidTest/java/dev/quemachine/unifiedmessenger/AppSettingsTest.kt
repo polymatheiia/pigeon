@@ -24,6 +24,20 @@ class AppSettingsTest {
         assertEquals(Density.COMFORTABLE, settings.density)
         assertEquals(BackgroundKind.NONE, settings.backgroundKind)
         assertEquals(AppIcon.BLUE, settings.icon)
+        assertFalse(settings.lockScreenText)
+    }
+
+    @Test
+    fun theLockScreenChoiceIsBackedUpAsABoolean() {
+        settings.lockScreenText = true
+        val exported = settings.export()
+        settings.clear()
+        settings.import(exported)
+        assertEquals(true, settings.lockScreenText)
+        settings.clear()
+        settings.import(mapOf(AppSettings.BACKUP_KEY to """{"lockScreenText":"true"}"""))
+        assertFalse(settings.lockScreenText)
+        assertEquals(emptyMap<String, String>(), settings.export())
     }
 
     @Test
@@ -89,5 +103,28 @@ class AppSettingsTest {
         settings.import(mapOf(AppSettings.BACKUP_KEY to "not json"))
         settings.import(mapOf("other" to "x"))
         assertEquals(ThemeChoice.SYSTEM, settings.theme)
+    }
+
+    @Test
+    fun aBackupEntryOfTheWrongTypeIsDroppedAndNoGetterThrows() {
+        settings.import(mapOf(AppSettings.BACKUP_KEY to """{"text":"x","accent":"y","net_telegram":"z","radius":true,"bgDim":"9","networkColours":3,"theme":4,"density":false,"unknown":1}"""))
+        assertDefaults()
+        // a value that is already stored in the wrong type (an older build, a hand edit) is not fatal either
+        val prefs = context.getSharedPreferences(AppSettings.FILE, android.content.Context.MODE_PRIVATE)
+        prefs.edit().putString("text", "130").putString("accent", "red").putString("net_telegram", "z").putString("radius", "5")
+            .putString("bgDim", "5").putString("bgColour", "1").putString("networkColours", "yes").commit()
+        assertDefaults()
+    }
+
+    private fun assertDefaults() {
+        assertEquals(ThemeChoice.SYSTEM, settings.theme)
+        assertEquals(PaletteGenerator.DEFAULT_ACCENT, settings.accent)
+        assertFalse(settings.networkColours)
+        assertNull(settings.networkColour("telegram"))
+        assertEquals(100, settings.textPercent)
+        assertEquals(AppSettings.DEFAULT_RADIUS, settings.bubbleRadiusDp)
+        assertEquals(Density.COMFORTABLE, settings.density)
+        assertEquals(0, settings.backgroundColour)
+        assertEquals(AppSettings.DEFAULT_DIM, settings.dimPercent)
     }
 }

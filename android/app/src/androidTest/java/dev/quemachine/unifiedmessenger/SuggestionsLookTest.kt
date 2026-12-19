@@ -60,7 +60,7 @@ class SuggestionsLookTest {
                 assertEquals(palette().accent, ScreenRules.fillOf(activity.findViewById<Button>(R.id.link)))
                 assertEquals("Same person", activity.findViewById<Button>(R.id.link).text.toString())
                 assertEquals(sp(activity, 16f), activity.findViewById<TextView>(R.id.side_a).textSize, 0.5f)
-                assertEquals(sp(activity, 12f), activity.findViewById<TextView>(R.id.reason).textSize, 0.5f)
+                assertEquals(sp(activity, 13f), activity.findViewById<TextView>(R.id.reason).textSize, 0.5f)
                 assertEquals(Ui.Kind.TEXT, Ui.kindOf(activity.findViewById(R.id.dismiss)))
                 val dismiss = activity.findViewById<Button>(R.id.dismiss)
                 assertTrue(PaletteGenerator.contrast(dismiss.textColors.defaultColor, palette().surface) >= PaletteGenerator.TEXT)

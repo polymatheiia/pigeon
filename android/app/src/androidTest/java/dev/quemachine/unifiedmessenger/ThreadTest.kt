@@ -57,6 +57,24 @@ class ThreadTest {
     }
 
     @Test
+    fun aSendThatFailsAfterTheScreenWasRecreatedKeepsTheTextAndSaysWhy() {
+        fake.hang = java.util.concurrent.CountDownLatch(1)
+        fake.sendFailure = "no network"
+        openThread().use { scenario ->
+            shows("hello there")
+            onView(withId(R.id.text)).perform(replaceText("keep me"))
+            onView(withId(R.id.send)).perform(click())
+            onView(withId(R.id.text)).check(matches(withText("")))
+            scenario.recreate()
+            fake.hang!!.countDown()
+            eventually {
+                onView(withId(R.id.text)).check(matches(withText("keep me")))
+                onView(withId(R.id.error)).check(matches(withText(org.hamcrest.Matchers.containsString("no network"))))
+            }
+        }
+    }
+
+    @Test
     fun showsFailedAndUnknownSends() {
         fake.add("c1", "m2", "lost", 2000, fromMe = true, status = "failed")
         fake.add("c1", "m3", "who knows", 3000, fromMe = true, status = "unknown")
@@ -141,7 +159,7 @@ class ThreadTest {
         fake.haltedCode = "checkpoint"
         openThread().use {
             shows("hello there")
-            shows("Stopped: checkpoint. Nothing more is sent to Messenger.")
+            shows(Halts.banner("checkpoint", "Messenger").toString())
             onView(withId(R.id.send_box)).check(matches(withEffectiveVisibility(Visibility.GONE)))
             onView(withId(R.id.messages)).perform(swipeDown())
             assertEquals(0, fake.olderRequests)

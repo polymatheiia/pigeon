@@ -12,6 +12,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.LinearLayout
@@ -47,7 +48,10 @@ private fun iconLabel(name: String) = name.replaceFirstChar { it.uppercase() }
  * The folders: the first tab (All, always there), then each folder with buttons to move it up or down, edit it
  * and delete it. Moving is by buttons, so it needs no drag. Built in code from the tokens.
  */
-class FolderEditorActivity : Screen<List<Folder>>() {
+/** The folders, and the networks a rule can name: the ones this install has. */
+class EditorData(val folders: List<Folder>, val networks: List<Pair<String, String>>)
+
+class FolderEditorActivity : Screen<EditorData>() {
     private lateinit var column: LinearLayout
     private lateinit var list: LinearLayout
     private var folders = emptyList<Folder>()
@@ -77,9 +81,14 @@ class FolderEditorActivity : Screen<List<Folder>>() {
         )
     }
 
-    override fun load(api: EngineApi, halted: String): List<Folder> = parseFolders(api.folders())
+    override fun load(api: EngineApi, halted: String): EditorData =
+        EditorData(parseFolders(api.folders()), Engine.inbox(api).sources.map { it.network to it.label })
 
-    override fun show(data: List<Folder>) {
+    private var networks = emptyList<Pair<String, String>>()
+
+    override fun show(loaded: EditorData) {
+        networks = loaded.networks
+        val data = loaded.folders
         folders = data
         look = ListLook.of(this)
         list.removeAllViews()
@@ -117,18 +126,14 @@ class FolderEditorActivity : Screen<List<Folder>>() {
                     }
                 })
                 addView(TextView(context).apply {
-                    text = when (folder.people) {
-                        0 -> "Nobody in it"
-                        1 -> "1 chat"
-                        else -> "${folder.people} chats"
-                    }
+                    text = if (folder.people == 0) "Nobody in it" else resources.getQuantityString(R.plurals.people_count, folder.people, folder.people)
                     setTextAppearance(R.style.TextAppearance_App_Caption)
                     setTextColor(look.palette.muted)
                 })
                 addView(FlowRow(context).apply {
                     setPadding(0, px(R.dimen.space_xs), 0, 0)
-                    addView(small("Move up", "Move ${folder.name} up", index > 0) { move(folder, true) })
-                    addView(small("Move down", "Move ${folder.name} down", index < data.size - 1) { move(folder, false) })
+                    if (index > 0) addView(small("Move up", "Move ${folder.name} up", true) { move(folder, true) })
+                    if (index < data.size - 1) addView(small("Move down", "Move ${folder.name} down", true) { move(folder, false) })
                     addView(small("Edit", "Edit ${folder.name}", true) { form(folder) })
                     addView(small("Delete", "Delete ${folder.name}", true) { confirmDelete(folder) })
                 })
@@ -225,6 +230,12 @@ class FolderEditorActivity : Screen<List<Folder>>() {
             val pad = px(R.dimen.space_l)
             setPadding(pad, pad, pad, 0)
         }
+        view.addView(TextView(this).apply {
+            text = "Name"
+            labelFor = R.id.folder_name
+            setTextAppearance(R.style.TextAppearance_App_Caption)
+            setTextColor(look.palette.muted)
+        })
         val name = EditText(this).apply {
             id = R.id.folder_name
             hint = "Folder name"
@@ -275,12 +286,52 @@ class FolderEditorActivity : Screen<List<Folder>>() {
         mark()
         view.addView(choices)
 
+        // Rules: who goes into the folder without being added by hand. Every rule that is ticked has to hold.
+        val rules = editing?.rules ?: FolderRules()
+        view.addView(TextView(this).apply {
+            text = "Put people in automatically"
+            setTextAppearance(R.style.TextAppearance_App_Body)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(look.palette.onSurface)
+            isAccessibilityHeading = true
+            setPadding(0, px(R.dimen.space_l), 0, 0)
+        })
+        view.addView(TextView(this).apply {
+            text = "Nothing ticked: only the chats you add by hand. Everything ticked has to hold."
+            setTextAppearance(R.style.TextAppearance_App_Caption)
+            setTextColor(look.palette.muted)
+        })
+        fun tick(label: String, checked: Boolean, id: Int = View.NO_ID) = CheckBox(this).apply {
+            this.id = id
+            text = label
+            isChecked = checked
+            setTextAppearance(R.style.TextAppearance_App_Body)
+            minHeight = px(R.dimen.touch_min)
+            view.addView(this)
+        }
+        val groups = tick("Only groups", rules.groupsOnly, R.id.folder_rule_groups)
+        val unread = tick("Only people with something unread", rules.unreadOnly, R.id.folder_rule_unread)
+        val requests = tick("Message requests", rules.requests, R.id.folder_rule_requests)
+        val muted = tick("Leave out muted chats", rules.excludeMuted, R.id.folder_rule_muted)
+        view.addView(TextView(this).apply {
+            text = "On these networks"
+            setTextAppearance(R.style.TextAppearance_App_Caption)
+            setTextColor(look.palette.muted)
+            setPadding(0, px(R.dimen.space_s), 0, 0)
+        })
+        val onNetwork = networks.map { (network, label) -> network to tick(label, network in rules.networks) }
+        fun chosenRules() = FolderRules(
+            networks = onNetwork.filter { it.second.isChecked }.map { it.first },
+            groupsOnly = groups.isChecked, unreadOnly = unread.isChecked, requests = requests.isChecked, excludeMuted = muted.isChecked,
+        )
+
         val dialog = AlertDialog.Builder(this)
             .setTitle(if (editing == null) "New folder" else "Edit folder")
-            .setView(view)
+            .setView(ScrollView(this).apply { addView(view) })
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Save", null)
             .create()
+        track(dialog)
         dialog.show(); Ui.dialog(dialog)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { save ->
             fun refuse(message: String) {
@@ -291,7 +342,14 @@ class FolderEditorActivity : Screen<List<Folder>>() {
             FolderNames.problem(wanted, folders, editing?.id ?: 0)?.let { return@setOnClickListener refuse(it) }
             save.isEnabled = false
             Engine.call(this, { api ->
-                if (editing == null) api.createFolder(wanted, icon, FolderRules()) else api.renameFolder(editing.id, wanted, icon)
+                val chosen = chosenRules()
+                if (editing == null) {
+                    api.createFolder(wanted, icon, chosen)
+                } else {
+                    api.renameFolder(editing.id, wanted, icon)
+                    if (chosen != editing.rules) api.setFolderRules(editing.id, chosen)
+                    0L
+                }
             }) { result ->
                 save.isEnabled = true
                 result.fold({
@@ -299,7 +357,7 @@ class FolderEditorActivity : Screen<List<Folder>>() {
                     refresh()
                 }, { error ->
                     // The engine may know of a folder that this screen does not yet.
-                    refuse(error.message?.takeIf { "exists" in it }?.let { "Another folder has that name." } ?: (error.message ?: error.toString()))
+                    refuse(error.message?.takeIf { "exists" in it }?.let { "Another folder has that name." } ?: Halts.error(error).toString())
                     refresh()
                 })
             }

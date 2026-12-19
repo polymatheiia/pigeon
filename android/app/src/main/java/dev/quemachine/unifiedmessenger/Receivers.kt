@@ -9,8 +9,30 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 
-/** Under the 10 s a receiver is given. */
-private const val GIVE_UP_MS = 8000L
+object ReceiverWork {
+    /** Under the 10 s a receiver is given. */
+    const val GIVE_UP_MS = 8000L
+
+    /** Tests shorten it. */
+    @Volatile var giveUpMs = GIVE_UP_MS
+}
+
+/**
+ * Runs [work] after [BroadcastReceiver.onReceive] has returned, and lets the system go at the latest after the give-up:
+ * a network that does not answer must not hold the receiver until the process is killed. [work] calls the finish it is
+ * given when it is done; a throw ends it too.
+ */
+fun BroadcastReceiver.async(work: (finish: () -> Unit) -> Unit) {
+    val pending = goAsync()
+    val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+    val finish = { if (finished.compareAndSet(false, true)) pending.finish() }
+    Handler(Looper.getMainLooper()).postDelayed(finish, ReceiverWork.giveUpMs)
+    try {
+        work(finish)
+    } catch (t: Throwable) {
+        finish()
+    }
+}
 
 /** How long a reply waits for the network to say whether it was sent. */
 private const val ANSWER_WAIT_MS = 3000L
@@ -23,20 +45,12 @@ fun reconnectUri(network: String): Uri = Uri.Builder().scheme("um").authority(RE
 class ReconnectReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val network = intent.data?.takeIf { it.authority == RECONNECT }?.lastPathSegment ?: return
-        val pending = goAsync()
-        var finished = false
-        val finish = Runnable {
-            if (!finished) {
-                finished = true
-                pending.finish()
+        async { finish ->
+            Engine.call(context, { Engine.inbox(it).source(network).reconnect() }) {
+                // Whether it worked shows in the state, with or without an event.
+                Engine.notifier?.checkStops()
+                finish()
             }
-        }
-        val main = Handler(Looper.getMainLooper())
-        main.postDelayed(finish, GIVE_UP_MS)
-        Engine.call(context, { Engine.inbox(it).source(network).reconnect() }) {
-            // Whether it worked shows in the state, with or without an event.
-            Engine.notifier?.checkStops()
-            finish.run()
         }
     }
 }
@@ -45,7 +59,7 @@ class ReconnectReceiver : BroadcastReceiver() {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-            context.startForegroundService(Intent(context, EngineService::class.java))
+            runCatching { context.startForegroundService(Intent(context, EngineService::class.java)) }
         }
     }
 }
@@ -61,17 +75,10 @@ class ReplyReceiver : BroadcastReceiver() {
         val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notifier.REPLY)?.toString()
         if (text.isNullOrBlank()) return
 
-        val pending = goAsync()
-        var finished = false
-        val finish = Runnable {
-            if (!finished) {
-                finished = true
-                pending.finish()
-            }
-        }
-        val main = Handler(Looper.getMainLooper())
-        main.postDelayed(finish, GIVE_UP_MS)
+        async { finish -> reply(context, key, to, person, text, finish) }
+    }
 
+    private fun reply(context: Context, key: Slot, to: ChatKey, person: Long, text: String, finish: () -> Unit) {
         Engine.call(context, { api ->
             val inbox = Engine.inbox(api)
             // The engine refuses a chat that is not the person's before anything is sent.
@@ -117,7 +124,7 @@ class ReplyReceiver : BroadcastReceiver() {
                     { notifier.replyFailed(key, text, "Not sent (${it.message ?: it})") },
                 )
             }
-            finish.run()
+            finish()
         }
     }
 }

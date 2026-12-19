@@ -23,7 +23,10 @@ class MemoryDocuments : Documents {
     /** Fails the write of the file with this name after half of it, as a cut run does. */
     var cutWriteOf: String? = null
 
-    override fun children(): Map<String, String> = names.entries.associate { it.value to it.key }
+    /** How often the folder was listed: each listing is a query to the provider, which may be a slow cloud one. */
+    var listings = 0
+
+    override fun children(): Map<String, String> = names.entries.also { listings++ }.associate { it.value to it.key }
     override fun create(name: String): String = "d${next++}".also { names[it] = name; files[it] = ByteArray(0) }
     override fun input(id: String): InputStream = ByteArrayInputStream(files[id] ?: throw FileNotFoundException())
     override fun output(id: String): OutputStream = object : ByteArrayOutputStream() {
@@ -47,6 +50,17 @@ class MemoryDocuments : Documents {
 
 class BackupStorageTest {
     private fun local(content: String) = File.createTempFile("src", null, context.cacheDir).apply { writeText(content) }
+
+    @Test
+    fun aFileIsPutWithOneListingOfTheFolder() {
+        val docs = MemoryDocuments()
+        val folder = SafFolder(docs)
+        folder.put("a.um", local("one").path)
+        docs.listings = 0
+        folder.put("a.um", local("two").path)
+        assertEquals(1, docs.listings)
+        assertEquals("a.um", folder.list())
+    }
 
     @Test
     fun aFileIsWrittenWholeAndReplaced() {

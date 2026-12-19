@@ -81,9 +81,9 @@ class WhatsAppInboxTest {
         wa1.currentState = SourceState(stopped = "checkpoint")
         useFake(messenger, wa1, wa2)
         launch<ChatListActivity>().use {
-            shows("Stopped: checkpoint. Nothing more is sent to WhatsApp 1.")
+            shows(Halts.banner("checkpoint", "WhatsApp 1").toString())
             // Nothing is said about the others.
-            onView(withText("Stopped: checkpoint. Nothing more is sent to WhatsApp 2.")).check(doesNotExist())
+            onView(withText(Halts.banner("checkpoint", "WhatsApp 2").toString())).check(doesNotExist())
             shows("Bob Messenger")
             shows("Ann One")
             shows("Cy Two")

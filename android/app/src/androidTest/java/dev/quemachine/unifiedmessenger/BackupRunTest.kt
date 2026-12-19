@@ -32,8 +32,7 @@ class BackupRunTest {
     fun tearDown() {
         settings.clear()
         Backup.keyStore(context).delete()
-        Backup.clock = System::currentTimeMillis
-        Backup.extras = { emptyMap() }
+        TestHooks.resetAll()
         Backup.unschedule(context)
         context.getSystemService(NotificationManager::class.java).cancelAll()
         Engine.reset()
@@ -73,6 +72,17 @@ class BackupRunTest {
         assertEquals("IllegalStateException", run())
         assertEquals(0, settings.lastOkMS)
         assertEquals("IllegalStateException", settings.lastFailure)
+    }
+
+    @Test
+    fun aFolderThatCannotBeOpenedIsAFailureNotACrash() {
+        configure()
+        Backup.folderFactory = { _, _ -> throw SecurityException("tree permission revoked for secret-folder") }
+        assertEquals("SecurityException", run())
+        assertEquals("SecurityException", settings.lastFailure)
+        Backup.folderFactory = { _, _ -> SafFolder(MemoryDocuments()) }
+        Backup.extras = { throw IllegalStateException("bad extra") }
+        assertEquals("IllegalStateException", run())
     }
 
     @Test
