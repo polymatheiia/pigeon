@@ -67,9 +67,9 @@ class FolderEditorActivity : Screen<EditorData>() {
             setPadding(pad, pad, pad, pad)
         }
         layoutInflater.inflate(R.layout.banner, column, true)
-        text(column, "Folders", R.style.TextAppearance_App_Title).isAccessibilityHeading = true
-        text(column, "A folder is a tab above the chat list. Long press a chat to put it in a folder.", R.style.TextAppearance_App_Secondary)
-        button(column, "New folder", R.id.folder_new, filled = true) { form(null) }
+        text(column, getString(R.string.folders_open), R.style.TextAppearance_App_Title).isAccessibilityHeading = true
+        text(column, getString(R.string.folders_a_folder_is_a_tab), R.style.TextAppearance_App_Secondary)
+        button(column, getString(R.string.folders_new_folder), R.id.folder_new, filled = true) { form(null) }
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(list)
         content(
@@ -93,19 +93,19 @@ class FolderEditorActivity : Screen<EditorData>() {
         list.removeAllViews()
         card(list).apply {
             addView(TextView(context).apply {
-                text = "All"
+                text = getString(R.string.folders_all)
                 setTextAppearance(R.style.TextAppearance_App_Body)
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(listLook.palette.onSurface)
             })
             addView(TextView(context).apply {
-                text = "First tab, always there."
+                text = getString(R.string.folders_first_tab_always_there)
                 setTextAppearance(R.style.TextAppearance_App_Caption)
                 setTextColor(listLook.palette.muted)
             })
         }
         if (data.isEmpty()) {
-            text(list, "No folders yet.", R.style.TextAppearance_App_Secondary).setPadding(0, px(R.dimen.space_m), 0, 0)
+            text(list, getString(R.string.folders_no_folders_yet), R.style.TextAppearance_App_Secondary).setPadding(0, px(R.dimen.space_m), 0, 0)
         }
         data.forEachIndexed { index, folder ->
             card(list).apply {
@@ -125,16 +125,16 @@ class FolderEditorActivity : Screen<EditorData>() {
                     }
                 })
                 addView(TextView(context).apply {
-                    text = if (folder.people == 0) "Nobody in it" else resources.getQuantityString(R.plurals.people_count, folder.people, folder.people)
+                    text = if (folder.people == 0) getString(R.string.folders_nobody_in_it) else resources.getQuantityString(R.plurals.people_count, folder.people, folder.people)
                     setTextAppearance(R.style.TextAppearance_App_Caption)
                     setTextColor(listLook.palette.muted)
                 })
                 addView(FlowRow(context).apply {
                     setPadding(0, px(R.dimen.space_xs), 0, 0)
-                    if (index > 0) addView(small("Move up", "Move ${folder.name} up", true) { move(folder, true) })
-                    if (index < data.size - 1) addView(small("Move down", "Move ${folder.name} down", true) { move(folder, false) })
-                    addView(small("Edit", "Edit ${folder.name}", true) { form(folder) })
-                    addView(small("Delete", "Delete ${folder.name}", true) { confirmDelete(folder) })
+                    if (index > 0) addView(small(getString(R.string.folders_move_up), getString(R.string.folders_move_up2, folder.name), true) { move(folder, true) })
+                    if (index < data.size - 1) addView(small(getString(R.string.folders_move_down), getString(R.string.folders_move_down2, folder.name), true) { move(folder, false) })
+                    addView(small(getString(R.string.folders_edit), getString(R.string.folders_edit2, folder.name), true) { form(folder) })
+                    addView(small(getString(R.string.delete_request), getString(R.string.folders_delete, folder.name), true) { confirmDelete(folder) })
                 })
             }
         }
@@ -209,10 +209,10 @@ class FolderEditorActivity : Screen<EditorData>() {
 
     private fun confirmDelete(folder: Folder) {
         AlertDialog.Builder(this)
-            .setTitle("Delete folder")
-            .setMessage("Delete the folder ${folder.name}? The chats stay where they are.")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Delete") { _, _ ->
+            .setTitle(getString(R.string.folders_delete_folder))
+            .setMessage(getString(R.string.folders_delete_the_folder_the_chats, folder.name))
+            .setNegativeButton(getString(R.string.action_cancel), null)
+            .setPositiveButton(getString(R.string.delete_request)) { _, _ ->
                 showError(null)
                 Engine.call(this, { api -> api.deleteFolder(folder.id) }) { result ->
                     result.onFailure(::showError)
@@ -230,14 +230,14 @@ class FolderEditorActivity : Screen<EditorData>() {
             setPadding(pad, pad, pad, 0)
         }
         view.addView(TextView(this).apply {
-            text = "Name"
+            text = getString(R.string.folders_name)
             labelFor = R.id.folder_name
             setTextAppearance(R.style.TextAppearance_App_Caption)
             setTextColor(listLook.palette.muted)
         })
         val name = EditText(this).apply {
             id = R.id.folder_name
-            hint = "Folder name"
+            hint = getString(R.string.folders_folder_name)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             setSingleLine()
             setText(editing?.name.orEmpty())
@@ -253,7 +253,7 @@ class FolderEditorActivity : Screen<EditorData>() {
         }
         view.addView(problem)
         view.addView(TextView(this).apply {
-            text = "Icon"
+            text = getString(R.string.folders_icon)
             setTextAppearance(R.style.TextAppearance_App_Caption)
             setTextColor(listLook.palette.muted)
             setPadding(0, px(R.dimen.space_m), 0, px(R.dimen.space_xs))
@@ -264,7 +264,7 @@ class FolderEditorActivity : Screen<EditorData>() {
         for (key in listOf("") + FolderIcons.names) {
             val choice: View = if (key.isEmpty()) {
                 Button(this).apply {
-                    text = "No icon"
+                    text = getString(R.string.folders_no_icon)
                     setOnClickListener { icon = ""; mark() }
                 }
             } else {
@@ -288,7 +288,7 @@ class FolderEditorActivity : Screen<EditorData>() {
         // Rules: who goes into the folder without being added by hand. Every rule that is ticked has to hold.
         val rules = editing?.rules ?: FolderRules()
         view.addView(TextView(this).apply {
-            text = "Put people in automatically"
+            text = getString(R.string.folders_put_people_in_automatically)
             setTextAppearance(R.style.TextAppearance_App_Body)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(listLook.palette.onSurface)
@@ -296,7 +296,7 @@ class FolderEditorActivity : Screen<EditorData>() {
             setPadding(0, px(R.dimen.space_l), 0, 0)
         })
         view.addView(TextView(this).apply {
-            text = "Nothing ticked: only the chats you add by hand. Everything ticked has to hold."
+            text = getString(R.string.folders_nothing_ticked_only_the_chats)
             setTextAppearance(R.style.TextAppearance_App_Caption)
             setTextColor(listLook.palette.muted)
         })
@@ -308,12 +308,12 @@ class FolderEditorActivity : Screen<EditorData>() {
             minHeight = px(R.dimen.touch_min)
             view.addView(this)
         }
-        val groups = tick("Only groups", rules.groupsOnly, R.id.folder_rule_groups)
-        val unread = tick("Only people with something unread", rules.unreadOnly, R.id.folder_rule_unread)
-        val requests = tick("Message requests", rules.requests, R.id.folder_rule_requests)
-        val muted = tick("Leave out muted chats", rules.excludeMuted, R.id.folder_rule_muted)
+        val groups = tick(getString(R.string.folders_only_groups), rules.groupsOnly, R.id.folder_rule_groups)
+        val unread = tick(getString(R.string.folders_only_people_with_something_unread), rules.unreadOnly, R.id.folder_rule_unread)
+        val requests = tick(getString(R.string.folders_message_requests), rules.requests, R.id.folder_rule_requests)
+        val muted = tick(getString(R.string.folders_leave_out_muted_chats), rules.excludeMuted, R.id.folder_rule_muted)
         view.addView(TextView(this).apply {
-            text = "On these networks"
+            text = getString(R.string.folders_on_these_networks)
             setTextAppearance(R.style.TextAppearance_App_Caption)
             setTextColor(listLook.palette.muted)
             setPadding(0, px(R.dimen.space_s), 0, 0)
@@ -325,10 +325,10 @@ class FolderEditorActivity : Screen<EditorData>() {
         )
 
         val dialog = AlertDialog.Builder(this)
-            .setTitle(if (editing == null) "New folder" else "Edit folder")
+            .setTitle(if (editing == null) getString(R.string.folders_new_folder) else getString(R.string.folders_edit_folder))
             .setView(ScrollView(this).apply { addView(view) })
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Save", null)
+            .setNegativeButton(getString(R.string.action_cancel), null)
+            .setPositiveButton(getString(R.string.media_save), null)
             .create()
         look.paintDialogContent(view)
         look.show(dialog)
@@ -373,7 +373,7 @@ class FolderEditorActivity : Screen<EditorData>() {
         }
         if (view is ImageButton) view.setColorFilter(if (chosen) p.onAccent else p.onSurface) else (view as Button).setTextColor(if (chosen) p.onAccent else p.onSurface)
         (view as? Button)?.typeface = if (chosen) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-        ViewCompat.setStateDescription(view, if (chosen) "Selected" else null)
+        ViewCompat.setStateDescription(view, if (chosen) getString(R.string.folders_selected) else null)
     }
 
     companion object {

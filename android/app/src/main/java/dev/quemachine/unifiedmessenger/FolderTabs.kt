@@ -92,7 +92,7 @@ class FolderTabBar @JvmOverloads constructor(context: Context, attrs: AttributeS
         isHorizontalFadingEdgeEnabled = true
         setFadingEdgeLength(resources.getDimensionPixelSize(R.dimen.space_xl))
         addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        contentDescription = "Folders"
+        contentDescription = context.getString(R.string.folders_open)
         ViewCompat.setAccessibilityDelegate(this, object : androidx.core.view.AccessibilityDelegateCompat() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
                 super.onInitializeAccessibilityNodeInfo(host, info)
@@ -150,7 +150,7 @@ class FolderTabBar @JvmOverloads constructor(context: Context, attrs: AttributeS
                 ViewCompat.setAccessibilityDelegate(this, object : androidx.core.view.AccessibilityDelegateCompat() {
                     override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
                         super.onInitializeAccessibilityNodeInfo(host, info)
-                        info.roleDescription = "Tab"
+                        info.roleDescription = context.getString(R.string.folders_tab)
                         info.isSelected = host.isSelected
                         info.setCollectionItemInfo(
                             AccessibilityNodeInfoCompat.CollectionItemInfoCompat.obtain(0, 1, index, 1, false, host.isSelected),

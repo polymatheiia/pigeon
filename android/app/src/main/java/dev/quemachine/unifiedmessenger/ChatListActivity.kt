@@ -61,8 +61,8 @@ class ChatListActivity : Screen<ChatListState>() {
     private fun showMore() {
         findViewById<View>(R.id.more_panel).visibility = if (model.more) View.VISIBLE else View.GONE
         findViewById<Button>(R.id.more_open).apply {
-            text = if (model.more) "Less" else "More"
-            androidx.core.view.ViewCompat.setStateDescription(this, if (model.more) "Backup, Log, Folders and Settings are shown" else "Backup, Log, Folders and Settings are hidden")
+            text = if (model.more) getString(R.string.folders_less) else getString(R.string.more)
+            androidx.core.view.ViewCompat.setStateDescription(this, if (model.more) getString(R.string.folders_backup_log_folders_and_settings) else getString(R.string.folders_backup_log_folders_and_settings2))
         }
     }
 
@@ -219,7 +219,7 @@ class ChatListActivity : Screen<ChatListState>() {
             when {
                 source.session.auth.auth == TgAuth.READY -> null
                 stopped != "" -> "Telegram stopped. Log in again"
-                else -> "Log in to Telegram"
+                else -> getString(R.string.tg_title)
             }
         }
         val ready = inbox.sources.filterIsInstance<TelegramSource>().any { it.session.auth.auth == TgAuth.READY }
@@ -227,8 +227,8 @@ class ChatListActivity : Screen<ChatListState>() {
             val unfinished = LoginProgress.pendingStepFor(source.network) != null
             when {
                 source.state().stopped != "" -> null
-                unfinished -> "Continue login to Instagram"
-                !runCatching { source.api.loggedIn() }.getOrDefault(true) -> "Log in to Instagram"
+                unfinished -> getString(R.string.folders_continue_login_to_instagram)
+                !runCatching { source.api.loggedIn() }.getOrDefault(true) -> getString(R.string.log_in_instagram)
                 else -> null
             }
         }
@@ -278,9 +278,9 @@ class ChatListActivity : Screen<ChatListState>() {
         show(R.id.log_in, chrome.logIn)
         show(R.id.add_whatsapp, chrome.addWhatsApp)
         show(R.id.add_instagram, chrome.addInstagram)
-        findViewById<Button>(R.id.log_in_instagram).text = chrome.logInInstagram ?: "Log in to Instagram"
+        findViewById<Button>(R.id.log_in_instagram).text = chrome.logInInstagram ?: getString(R.string.log_in_instagram)
         show(R.id.log_in_instagram, chrome.logInInstagram != null)
-        findViewById<Button>(R.id.log_in_telegram).text = chrome.logInTelegram ?: "Log in to Telegram"
+        findViewById<Button>(R.id.log_in_telegram).text = chrome.logInTelegram ?: getString(R.string.tg_title)
         show(R.id.log_in_telegram, chrome.logInTelegram != null)
         show(R.id.new_chat_telegram, chrome.newChatTelegram)
         show(R.id.allow_background, chrome.allowBackground)
@@ -364,7 +364,7 @@ class ChatListActivity : Screen<ChatListState>() {
         button.setTextColor(if (chosen) palette.onAccent else palette.onSurface)
         button.typeface = if (chosen) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         button.isSelected = chosen
-        androidx.core.view.ViewCompat.setStateDescription(button, if (chosen) "Selected" else null)
+        androidx.core.view.ViewCompat.setStateDescription(button, if (chosen) getString(R.string.folders_selected) else null)
     }
 
     private fun showFolderTabs(palette: Palette) {
