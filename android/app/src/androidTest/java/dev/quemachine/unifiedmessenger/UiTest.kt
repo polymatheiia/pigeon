@@ -142,4 +142,21 @@ class UiTest {
             }
         }
     }
+
+    @Test
+    fun aScreenThatPaintsItsOwnButtonsKeepsThem() {
+        fake.createFolder("Work", "", FolderRules())
+        fake.createFolder("Family", "", FolderRules())
+        launch<FolderEditorActivity>().use { screen ->
+            shows("Work")
+            screen.onActivity { activity ->
+                val p = LookChoices.resolved(AppSettings(context), night)
+                val buttons = views(activity.window.decorView).filterIsInstance<Button>()
+                val move = buttons.first { it.contentDescription?.toString()?.startsWith("Move") == true }
+                assertEquals(Ui.Kind.KEEP, Ui.kindOf(move))
+                assertEquals(p.surface, (move.background as GradientDrawable).color!!.defaultColor)
+                assertEquals(p.accent, (activity.findViewById<Button>(R.id.folder_new).background as GradientDrawable).color!!.defaultColor)
+            }
+        }
+    }
 }
