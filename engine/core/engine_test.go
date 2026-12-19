@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -256,6 +257,7 @@ func TestSendsAreCappedPerMinuteAcrossChats(t *testing.T) {
 	}
 	_, err := e.Send(ctx, chatID, "one too many")
 	require.ErrorIs(t, err, ErrSendRate)
+	require.True(t, strings.HasPrefix(err.Error(), CodeSendRate), "the app tells it by its code: %v", err)
 	_, err = e.Reply(ctx, messages(t, e, chatID)[0].ID, "also counted")
 	require.ErrorIs(t, err, ErrSendRate)
 	_, err = e.SendFile(ctx, chatID, "/nonexistent", "file", "text/plain", "a.txt", store.MediaInfo{})

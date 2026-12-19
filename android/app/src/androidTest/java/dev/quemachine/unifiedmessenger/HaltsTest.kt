@@ -1,5 +1,6 @@
 package dev.quemachine.unifiedmessenger
 
+import dev.quemachine.unifiedmessenger.mobile.Mobile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -40,9 +41,13 @@ class HaltsTest {
 
     @Test
     fun theEnginesSendRateLimitIsAShortNoticeToWait() {
-        val text = Halts.error(IllegalStateException("sending too fast: wait a moment")).toString()
+        val text = Halts.error(IllegalStateException("${Mobile.ErrCodeSendRate}: sending too fast: wait a moment")).toString()
         assertEquals("Sending too fast. Wait a moment, then send again.", text)
-        // The same words inside a wrapped chain are still found.
-        assertEquals(text, Halts.error(RuntimeException("core: send: sending too fast: wait a moment")).toString())
+        // The code inside a wrapped chain is still found, and the words around it do not matter.
+        assertEquals(text, Halts.error(RuntimeException("core: send: ${Mobile.ErrCodeSendRate}: wait a moment")).toString())
+        // The words alone are not the engine's code: they are an unknown error.
+        assertTrue(Halts.error(IllegalStateException("sending too fast: wait a moment")).toString().startsWith("sending too fast"))
+        assertEquals(EngineFault.SEND_RATE, EngineFault.of(IllegalStateException("x ${Mobile.ErrCodeSendRate}")))
+        assertEquals(null, EngineFault.of(IllegalStateException("sending too fast")))
     }
 }

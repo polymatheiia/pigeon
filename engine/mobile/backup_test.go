@@ -163,3 +163,14 @@ func TestBackupRestoreWithTheKeyNeedsNoPassphrase(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, out, `"messages":0`)
 }
+
+// The app tells "sending too fast" by the code the engine's error leads with, through the real session.
+func TestSendRateErrorCarriesItsCodeAcrossTheBoundary(t *testing.T) {
+	s, _, _, chatID := loggedInWithChat(t)
+	var err error
+	for i := 0; i < 100 && err == nil; i++ {
+		_, err = s.Send(chatID, "x")
+	}
+	require.Error(t, err)
+	require.Contains(t, err.Error(), ErrCodeSendRate)
+}

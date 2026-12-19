@@ -36,6 +36,9 @@ var errNoInfo = errors.New("the network knows nothing more of this person")
 // network was not asked again.
 var ErrPictureFailed = errors.New("the profile picture could not be fetched")
 
+// ErrPictureRate is the part of ErrPictureFailed that is only the pace: the picture was not asked for, and may be asked again.
+var ErrPictureRate = errors.New(CodePictureRate + ": asked too fast, try later")
+
 // ProfilePicture returns the path of the picture of the person in a one-to-one
 // chat, or "" when there is none. The network is asked only here, which the app
 // calls for a picture that is on screen, and once for each picture: the file
@@ -56,7 +59,7 @@ func (e *Engine) ProfilePicture(ctx context.Context, chatID string) (string, err
 	}
 	if !e.pictures.take(e.now()) {
 		// Not remembered as a failure: the app asks again when the picture is on screen again.
-		return "", fmt.Errorf("%w: asked too fast, try later", ErrPictureFailed)
+		return "", fmt.Errorf("%w: %w", ErrPictureFailed, ErrPictureRate)
 	}
 	path, err := e.fetchPicture(ctx, chatID)
 	if errors.Is(err, errNoInfo) {
