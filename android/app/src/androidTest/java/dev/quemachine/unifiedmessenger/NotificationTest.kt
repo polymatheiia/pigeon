@@ -40,6 +40,12 @@ class NotificationTest {
         openEngine()
     }
 
+    /** A barrier: the engine's threads and the main queue have run everything given to them so far. */
+    private fun quiet() {
+        engineIdle()
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+    }
+
     private fun posted() = manager.activeNotifications.filter { it.id == Notifier.CHAT_NOTIFICATION }
     private fun tags() = posted().map { it.tag }.sorted()
     private fun summaries() = manager.activeNotifications.count { it.id == Notifier.SUMMARY }
@@ -188,6 +194,8 @@ class NotificationTest {
             fake.deliver("c2", "m2", "meanwhile", 2000)
             expect(DAN)
         }
+        // The screen closes on its own time: the notifier must have been told the thread is not on screen any more.
+        eventually { assertEquals(null, Engine.onScreen); assertTrue(Engine.onScreenPerson.isEmpty()) }
         fake.deliver("c1", "m3", "after you left", 3000)
         expect(BOB, DAN)
     }
@@ -303,7 +311,7 @@ class NotificationTest {
         fun lines() = shownFor(CAROL).extras.getParcelableArray(Notification.EXTRA_MESSAGES)!!
             .map { (it as Bundle).getCharSequence("text").toString() }
         eventually { assertEquals(listOf("from elsewhere", "ok", "are you there?"), lines()) }
-        SystemClock.sleep(1000)
+        quiet()
         expect(CAROL, BOB)
         assertTrue(other.markedRead.isEmpty())
     }
@@ -328,7 +336,7 @@ class NotificationTest {
 
         eventually { assertEquals("Not sent (still connecting): ok", textOf(CAROL)) }
         other.sendError = null
-        SystemClock.sleep(2000)
+        quiet()
         assertTrue(other.sent.isEmpty())
     }
 
@@ -475,7 +483,7 @@ class NotificationTest {
         stops().single().notification.contentIntent.send()
 
         eventually { assertEquals(1, fake.reconnects) }
-        SystemClock.sleep(1000)
+        quiet()
         assertEquals(1, fake.reconnects)
         // Running again.
         fake.halt("")

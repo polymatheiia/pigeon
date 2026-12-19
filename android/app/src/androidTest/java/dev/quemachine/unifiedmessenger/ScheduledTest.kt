@@ -71,6 +71,18 @@ class ScheduledTest {
 
     private fun posted(id: Int) = manager.activeNotifications.filter { it.id == id }
 
+    /** The one notification of [id]: it is posted after the run's callback, so it is waited for, not read at once. */
+    private fun postedOne(id: Int): android.service.notification.StatusBarNotification {
+        eventually { assertEquals(1, posted(id).size) }
+        return posted(id).single()
+    }
+
+    /** A barrier: the engine's threads and the main queue have run everything given to them so far. */
+    private fun quiet() {
+        engineIdle()
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+    }
+
     // The thread
 
     @Test
@@ -95,7 +107,7 @@ class ScheduledTest {
         thread().use {
             shows("hello there")
             onView(withId(R.id.send)).perform(longClick())
-            android.os.SystemClock.sleep(300)
+            quiet()
             assertTrue(fake.scheduledRows.isEmpty())
         }
     }
@@ -123,7 +135,7 @@ class ScheduledTest {
         thread(ChatKey("plain", "p1"), "Pat").use {
             onView(withId(R.id.text)).perform(replaceText("x"))
             onView(withId(R.id.send)).perform(longClick())
-            android.os.SystemClock.sleep(300)
+            quiet()
             assertTrue(fake.scheduledRows.isEmpty())
             onView(withId(R.id.text)).check(matches(withText("x")))
         }
@@ -277,7 +289,7 @@ class ScheduledTest {
         assertTrue("not yet", posted(5).isEmpty())
         fake.nowMS += 120_000
         runDue()
-        val shown = posted(5).single()
+        val shown = postedOne(5)
         assertEquals("um://chat/messenger/c1", shown.tag)
         assertEquals("Bob Example", shown.notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
         assertEquals("reminders", shown.notification.channelId)
@@ -291,7 +303,7 @@ class ScheduledTest {
         row("a", "c1", "too late", System.currentTimeMillis() - 7_200_000, state = "late", detail = "it is over an hour late")
         useFake(fake)
         runDue()
-        val shown = posted(6).single()
+        val shown = postedOne(6)
         assertEquals("a", shown.tag)
         assertEquals(listOf("Send now", "Move", "Delete"), shown.notification.actions.map { it.title.toString() })
         assertTrue(shown.notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("over an hour late"))
@@ -305,7 +317,7 @@ class ScheduledTest {
         row("r", "c1", "from the backup", System.currentTimeMillis() - 7_200_000, state = "late", detail = "restored: check before sending")
         useFake(fake)
         runDue()
-        val shown = posted(6).single()
+        val shown = postedOne(6)
         assertEquals(listOf("Send now", "Move", "Delete"), shown.notification.actions.map { it.title.toString() })
         val text = shown.notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
         assertEquals("Restored from a backup: check before sending.", text)
@@ -322,7 +334,7 @@ class ScheduledTest {
         row("a", "c1", "maybe", System.currentTimeMillis() - 1000, state = "unknown")
         useFake(fake)
         runDue()
-        val shown = posted(6).single()
+        val shown = postedOne(6)
         assertEquals(listOf("Delete"), shown.notification.actions.map { it.title.toString() })
         assertTrue(shown.notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("not be sent again"))
     }
@@ -357,7 +369,7 @@ class ScheduledTest {
                 .setData(Uri.parse("um://scheduled/messenger/a/send")).setPackage(context.packageName),
         )
         eventually {
-            val text = posted(6).single().notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+            val text = postedOne(6).notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
             assertTrue(text, text.contains("no network"))
         }
         assertTrue(fake.scheduledSent.isEmpty())
