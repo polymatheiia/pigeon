@@ -217,6 +217,20 @@ func (s *Store) NewestIncomingID(ctx context.Context, chatID string) (id string,
 	return id, err
 }
 
+// UnseenFloorMS is the time of the oldest incoming message that the owner can
+// not have seen yet in an unread chat: the oldest one that came after the
+// newest message of the owner's own, leaving out the message skipID. ok is false
+// when there is none.
+func (s *Store) UnseenFloorMS(ctx context.Context, chatID, skipID string) (ms int64, ok bool, err error) {
+	var floor sql.NullInt64
+	err = s.db.QueryRow(ctx, `
+		SELECT MIN(timestamp_ms) FROM um_message
+		WHERE chat_id = $1 AND NOT from_me AND timestamp_ms > COALESCE(
+			(SELECT MAX(timestamp_ms) FROM um_message WHERE chat_id = $1 AND from_me AND id <> $2), 0)`,
+		chatID, skipID).Scan(&floor)
+	return floor.Int64, floor.Valid, err
+}
+
 // MarkReadUpTo clears unread only if no incoming message is newer than
 // messageID. An unknown messageID changes nothing.
 func (s *Store) MarkReadUpTo(ctx context.Context, chatID, messageID string) (changed bool, err error) {

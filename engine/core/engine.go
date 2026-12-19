@@ -524,9 +524,25 @@ func (e *Engine) queue(ctx context.Context, portal *bridgev2.Portal, m store.Mes
 		Type:      event.EventMessage,
 		Sender:    owner,
 		RoomID:    id.RoomID(m.ChatID),
-		Timestamp: m.TimestampMS,
+		Timestamp: e.eventTime(ctx, m),
 		Content:   content(m),
 	})
+}
+
+// eventTime is the time a sent message carries to the bridge. Before it handles
+// an event the bridge tells the network that everything older was read, so in a
+// chat with unread messages the time is held just before the oldest of them: a
+// message sent without looking at the chat, such as a scheduled one, must not
+// read what the owner has not seen.
+func (e *Engine) eventTime(ctx context.Context, m store.Message) int64 {
+	if chat, found, err := e.st.Chat(ctx, m.ChatID); err != nil || !found || !chat.Unread {
+		return m.TimestampMS
+	}
+	floor, ok, err := e.st.UnseenFloorMS(ctx, m.ChatID, m.ID)
+	if err != nil || !ok || floor > m.TimestampMS {
+		return m.TimestampMS
+	}
+	return floor - 1
 }
 
 // notSent marks a message that the bridge never got, so it can be sent again.
