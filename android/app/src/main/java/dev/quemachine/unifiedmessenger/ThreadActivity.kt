@@ -636,10 +636,17 @@ class ThreadActivity : Screen<ThreadState>() {
         return if (choices.count { it.key.network == chat.key.network } > 1) "$network, ${chat.name}" else network
     }
 
+    private var chipShown: String? = null
+
     private fun showTarget() {
         val chip = findViewById<TextView>(R.id.target)
         val label = choices.firstOrNull { it.key == target }?.let(::targetLabel)
-        chip.text = label ?: "No reply"
+        val text = label ?: "No reply"
+        // The chip changing networks is the one thing here worth a movement; the first showing is not a change.
+        val moved = label != null && chipShown != null && chipShown != label
+        if (label != null) chipShown = label
+        chip.text = text
+        if (moved) ThreadMotion.chipChanged(chip, Motion.reduced(this))
         // Said as it reads, so a screen reader and voice control both get the network.
         chip.contentDescription = if (label != null) "Reply on $label" else "Reply on: no chat takes a reply"
     }
@@ -948,7 +955,11 @@ class ThreadActivity : Screen<ThreadState>() {
     }
 
     private fun display(all: List<Message>) {
+        val last = shown.lastOrNull()?.id
         shown = all.filter { it.id !in replaced }
+        // What came in after the newest message that was already here; the first showing and older pages are not "new".
+        val at = if (last == null) -1 else shown.indexOfFirst { it.id == last }
+        messages.fresh = if (at >= 0) shown.drop(at + 1).map { it.id }.toSet() else emptySet()
         shown.forEach { message -> message.chat?.let { owners[message.id] = it.network } }
         messages.setNotifyOnChange(false)
         messages.clear()
@@ -1130,6 +1141,9 @@ private class MessageAdapter(
     /** The look the rows are painted on; the screen sets it before it shows anything. */
     var look: ThreadLook = ThreadLook.of(context)
 
+    /** Messages that arrived while the screen was open: each one moves in once, when its row is first drawn. */
+    var fresh = emptySet<String>()
+
     override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
         val view = (convertView ?: View.inflate(context, R.layout.message, null)) as LinearLayout
         val message = getItem(position)!!
@@ -1172,6 +1186,12 @@ private class MessageAdapter(
         }
         media.bind(view, message)
         Bubbles.style(view, item, look, labels)
+        if (message.id in fresh) {
+            fresh = fresh - message.id
+            ThreadMotion.arrive(view, Motion.reduced(context))
+        } else {
+            ThreadMotion.rest(view)
+        }
         return view
     }
 }
