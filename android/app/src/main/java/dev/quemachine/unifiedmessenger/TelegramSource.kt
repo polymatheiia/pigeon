@@ -984,6 +984,9 @@ class TelegramSource(
      * when the name is known.
      */
     private fun askForUser(user: Long, chat: Long): String {
+        val now = System.currentTimeMillis()
+        // A lookup that failed is not repeated for a minute; and while the network is slow no reader waits for a name.
+        if (now - (failedLookups[user] ?: 0L) < LOOKUP_PAUSE_MS) return ""
         val future = asking.computeIfAbsent(user) {
             lookups.submit<String> {
                 try {
@@ -991,18 +994,24 @@ class TelegramSource(
                     locked { handle(obj("updateUser", "user" to found)) }
                     tgUser(found).name.also { announce("chat", chat.toString(), "") }
                 } catch (e: Exception) {
+                    failedLookups[user] = System.currentTimeMillis()
                     ""
                 } finally {
                     asking.remove(user)
                 }
             }
         }
+        if (now < slowUntil) return ""
         return try {
             future.get(NAME_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
         } catch (e: Exception) {
+            if (e is java.util.concurrent.TimeoutException) slowUntil = System.currentTimeMillis() + LOOKUP_PAUSE_MS
             ""
         }
     }
+
+    private val failedLookups = java.util.concurrent.ConcurrentHashMap<Long, Long>()
+    @Volatile private var slowUntil = 0L
 
     private fun mayWriteTo(chat: Long) {
         if (session.stoppedReason().isNotEmpty()) throw IllegalStateException("Telegram stopped: ${session.stoppedReason()}")
@@ -1136,6 +1145,7 @@ class TelegramSource(
 
         /** How long a read waits for an unknown sender's name. */
         const val NAME_WAIT_MS = 1000L
+        const val LOOKUP_PAUSE_MS = 60_000L
 
         const val OUTBOX = "outbox"
         const val OUTBOX_DAYS = 7L
