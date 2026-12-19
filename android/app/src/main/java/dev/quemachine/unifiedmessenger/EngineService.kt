@@ -140,7 +140,14 @@ object Engine {
 
     /** A failure to open stays: trying again could not go better. */
     @Synchronized
-    private fun api(context: Context): EngineApi = (
+    internal fun api(context: Context): EngineApi {
+        // Opening the database and the networks blocks, so never on the main thread. Checked before the try that
+        // remembers a failure, or this one would be remembered as the engine's own.
+        check(session != null || Looper.myLooper() != Looper.getMainLooper()) { "The engine is opened off the main thread." }
+        return openSession(context)
+    }
+
+    private fun openSession(context: Context): EngineApi = (
         session ?: runCatching {
             notifier = Notifier(context)
             open(context.applicationContext, emit).also {
