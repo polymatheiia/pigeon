@@ -192,26 +192,46 @@ internal object ThreadMotion {
     private const val RISE_DP = 8f
     private const val CHIP_FROM = 0.35f
 
+    /** One curve for both movements: quick start, long settle (ease-out quint-like). */
+    val CURVE: android.view.animation.Interpolator = android.view.animation.PathInterpolator(0.23f, 1f, 0.32f, 1f)
+    const val CUE_MS = 100L
+    private const val CUE_FROM = 0.6f
+
     /** A row at rest: a recycled row may still be mid-way in an animation of its last message. */
     fun rest(view: View) {
         view.animate().cancel()
+        view.setTag(R.id.arriving, null)
         view.alpha = 1f
         view.translationY = 0f
     }
 
-    fun arrive(view: View, reduced: Boolean) {
+    /** Whether [view] is still moving in with the message [id]: a refresh that rebinds the same row must not cut it short. */
+    fun arriving(view: View, id: String): Boolean = view.getTag(R.id.arriving) == id
+
+    /**
+     * A new row comes in: it fades in, and rises a little when it is someone else's message ([rise]); the owner's own
+     * message is where they just typed it. With animations off a short fade (100 ms) is the only cue.
+     */
+    fun arrive(view: View, reduced: Boolean, rise: Boolean = true, id: String? = null) {
         rest(view)
-        if (reduced) return
+        if (reduced) {
+            view.alpha = CUE_FROM
+            if (id != null) view.setTag(R.id.arriving, id)
+            view.animate().alpha(1f).setDuration(CUE_MS).setInterpolator(CURVE).withEndAction { view.setTag(R.id.arriving, null) }.start()
+            return
+        }
         view.alpha = 0f
-        view.translationY = RISE_DP * view.resources.displayMetrics.density
-        view.animate().alpha(1f).translationY(0f).setDuration(ARRIVE_MS).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        if (rise) view.translationY = RISE_DP * view.resources.displayMetrics.density
+        if (id != null) view.setTag(R.id.arriving, id)
+        view.animate().alpha(1f).translationY(0f).setDuration(ARRIVE_MS).setInterpolator(CURVE)
+            .withEndAction { view.setTag(R.id.arriving, null) }.start()
     }
 
     fun chipChanged(view: View, reduced: Boolean) {
         rest(view)
         if (reduced) return
         view.alpha = CHIP_FROM
-        view.animate().alpha(1f).setDuration(CHIP_MS).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        view.animate().alpha(1f).setDuration(CHIP_MS).setInterpolator(CURVE).start()
     }
 }
 
@@ -284,8 +304,8 @@ internal class MessageAdapter(
         Bubbles.style(view, item, look, labels)
         if (message.id in fresh) {
             fresh = fresh - message.id
-            ThreadMotion.arrive(view, Motion.reduced(context))
-        } else {
+            ThreadMotion.arrive(view, Motion.reduced(context), rise = !message.fromMe, id = message.id)
+        } else if (!ThreadMotion.arriving(view, message.id)) {
             ThreadMotion.rest(view)
         }
         return view

@@ -75,4 +75,5 @@
     <item name="load_older" type="id" />
     <item name="action_strip" type="id" />
     <item name="composer_row" type="id" />
+    <item name="arriving" type="id" />
 </resources>

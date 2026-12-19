@@ -77,13 +77,62 @@ class ThreadMotionTest {
     }
 
     @Test
-    fun withAnimationsOffNothingStartsHiddenOrMoves() {
+    fun withAnimationsOffANewRowGetsAShortFadeAndNeverMoves() {
+        scale("1")
         val view = View(context)
         onMain { ThreadMotion.arrive(view, reduced = true) }
-        assertEquals(1f, view.alpha, 0f)
+        assertEquals(0.6f, view.alpha, 0.001f)
         assertEquals(0f, view.translationY, 0f)
+        eventually { assertEquals(1f, view.alpha, 0f) }
         onMain { ThreadMotion.chipChanged(view, reduced = true) }
         assertEquals(1f, view.alpha, 0f)
+    }
+
+    @Test
+    fun bothMovementsShareOnePathInterpolator() {
+        scale("1")
+        assertTrue(ThreadMotion.CURVE is android.view.animation.PathInterpolator)
+        val arriving = View(context)
+        val chip = View(context)
+        onMain { ThreadMotion.arrive(arriving, reduced = false); ThreadMotion.chipChanged(chip, reduced = false) }
+        assertTrue(arriving.animate().interpolator === ThreadMotion.CURVE)
+        assertTrue(chip.animate().interpolator === ThreadMotion.CURVE)
+    }
+
+    @Test
+    fun theOwnersOwnMessageFadesButDoesNotRise() {
+        scale("1")
+        val mine = View(context)
+        onMain { ThreadMotion.arrive(mine, reduced = false, rise = false) }
+        assertEquals(0f, mine.alpha, 0f)
+        assertEquals(0f, mine.translationY, 0f)
+    }
+
+    /** A refresh binds the same row again while it moves in: the arrival must go on, not be reset to rest. */
+    @Test
+    fun aRefreshThatRebindsTheRowDoesNotCutTheArrivalShort() {
+        scale("1")
+        val screen = open()
+        screen.use {
+            rowOf(it, "hello there")
+            it.onActivity { a ->
+                val list = a.findViewById<ListView>(R.id.messages)
+                val adapter = MessageAdapter(a, a.media, {}, {}, {})
+                val message = Message("mx", "Bob", "newcomer", "", 5000, false)
+                adapter.add(message)
+                adapter.fresh = setOf("mx")
+                val row = adapter.getView(0, null, list)
+                assertEquals(0f, row.alpha, 0f)
+                // The refresh: the same message, the same row, no longer "fresh".
+                adapter.getView(0, row, list)
+                assertEquals("arrival was reset by the rebind", 0f, row.alpha, 0f)
+                assertTrue(row.translationY > 0f)
+                // Another message in the same row is a different matter.
+                adapter.add(Message("my", "Bob", "other", "", 6000, false))
+                adapter.getView(1, row, list)
+                assertEquals(1f, row.alpha, 0f)
+            }
+        }
     }
 
     @Test
@@ -94,10 +143,9 @@ class ThreadMotionTest {
             rowOf(screen, "hello there")
             fake.deliver("c1", "m2", "still there?", 2000)
             val arrived = rowOf(screen, "still there?")
-            var alpha = -1f
             var rise = -1f
-            onMain { alpha = arrived.alpha; rise = arrived.translationY }
-            assertEquals(1f, alpha, 0f)
+            onMain { rise = arrived.translationY }
+            eventually { var a = -1f; onMain { a = arrived.alpha }; assertEquals(1f, a, 0f) }
             assertEquals(0f, rise, 0f)
         }
     }
