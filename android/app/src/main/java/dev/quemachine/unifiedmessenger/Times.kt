@@ -27,6 +27,10 @@ object Times {
     /** The weekday and the clock: "Sat 21:05". */
     fun weekdayClock(ms: Long, zone: TimeZone, locale: Locale, hour24: Boolean) = format("EEE", ms, zone, locale) + " " + clock(ms, zone, locale, hour24)
 
+    /** The weekday, the day and the clock: "Sat 19 Dec 21:05", or with [year] "19 Dec 2026 21:05" (no weekday). */
+    fun dayClock(ms: Long, zone: TimeZone, locale: Locale, hour24: Boolean, year: Boolean = false) =
+        format(if (year) "d MMM yyyy" else "EEE d MMM", ms, zone, locale) + " " + clock(ms, zone, locale, hour24)
+
     private fun dayStart(t: Long, zone: TimeZone) = Calendar.getInstance(zone).apply {
         timeInMillis = t
         set(Calendar.HOUR_OF_DAY, 0)

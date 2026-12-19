@@ -61,7 +61,7 @@ object TimePick {
 
     private fun dialogs(activity: Activity, title: String, done: (Long) -> Unit) {
         val choices = SnoozeTimes.choices(System.currentTimeMillis())
-        val labels = choices.map { "${it.label} (${SimpleDateFormat("EEE HH:mm", Locale.getDefault()).format(Date(it.atMS))})" } +
+        val labels = choices.map { "${it.label} (${Times.weekdayClock(it.atMS, java.util.TimeZone.getDefault(), Locale.getDefault(), Times.hour24(activity))})" } +
             "Pick a time"
         AlertDialog.Builder(activity).setTitle(title).setItems(labels.toTypedArray()) { _, which ->
             if (which < choices.size) done(choices[which].atMS) else custom(activity, done)
