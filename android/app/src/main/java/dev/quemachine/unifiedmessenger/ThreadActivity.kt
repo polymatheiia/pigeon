@@ -673,33 +673,18 @@ class ThreadActivity : Screen<ThreadState>() {
         if (items.isEmpty() && emoji.isEmpty()) return
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(24, 24, 24, 8)
+            setPadding(
+                resources.getDimensionPixelSize(R.dimen.space_xl), resources.getDimensionPixelSize(R.dimen.space_xl),
+                resources.getDimensionPixelSize(R.dimen.space_xl), resources.getDimensionPixelSize(R.dimen.space_s),
+            )
         }
         val dialog = AlertDialog.Builder(this).setView(box).create()
         if (emoji.isNotEmpty()) {
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            for (e in emoji) {
-                row.addView(
-                    TextView(this).apply {
-                        text = e
-                        textSize = 26f
-                        setPadding(12, 8, 12, 8)
-                        contentDescription = "React $e"
-                        tag = "react"
-                        setOnClickListener { dialog.dismiss(); react(message, e) }
-                    },
-                )
-            }
+            // A row that wraps: at a large font or a narrow screen the reactions go on to a second line.
+            val row = FlowRow(this)
+            for (e in emoji) row.addView(reactionCell(e, "React $e", "react") { dialog.dismiss(); react(message, e) })
             if (MessageActions.more(message.actions).isNotEmpty()) {
-                row.addView(
-                    TextView(this).apply {
-                        text = "\u2026"
-                        textSize = 26f
-                        setPadding(12, 8, 12, 8)
-                        contentDescription = "More reactions"
-                        setOnClickListener { dialog.dismiss(); showMoreReactions(message) }
-                    },
-                )
+                row.addView(reactionCell("\u2026", "More reactions", null) { dialog.dismiss(); showMoreReactions(message) })
             }
             box.addView(row)
         }
@@ -725,6 +710,19 @@ class ThreadActivity : Screen<ThreadState>() {
             )
         }
         dialog.show()
+    }
+
+    /** One emoji to tap: sized by the type scale, at least a finger wide and high, and reachable with a keyboard. */
+    private fun reactionCell(text: String, description: String, tag: String?, onClick: () -> Unit) = TextView(this).apply {
+        this.text = text
+        setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.text_emoji))
+        gravity = android.view.Gravity.CENTER
+        minWidth = resources.getDimensionPixelSize(R.dimen.touch_min)
+        minHeight = resources.getDimensionPixelSize(R.dimen.touch_min)
+        contentDescription = description
+        this.tag = tag
+        isFocusable = true
+        setOnClickListener { onClick() }
     }
 
     private fun showMoreReactions(message: Message) {
