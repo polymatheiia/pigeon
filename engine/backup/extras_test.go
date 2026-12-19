@@ -112,7 +112,7 @@ func TestExtrasRoundTrip(t *testing.T) {
 	}
 	list, err := g.st.ScheduledMessages(ctx)
 	must(t, err)
-	if len(list) != 2 || list[0].ID != "s1" || list[0].Body != "later text" || list[0].ReplyTo != "m1" || list[0].State != store.StateScheduled {
+	if len(list) != 2 || list[0].ID != "s1" || list[0].Body != "later text" || list[0].ReplyTo != "m1" || list[0].State != store.StateLate {
 		t.Fatalf("scheduled %+v", list)
 	}
 	if list[1].ID != "s2" || list[1].State != store.StateUnknown {

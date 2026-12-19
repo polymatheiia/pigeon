@@ -69,12 +69,17 @@ func (s *Store) ImportApp(ctx context.Context, app ImportApp) (res ImportResult,
 		}
 		for _, m := range app.Scheduled {
 			state := m.State
-			if state == StateSending {
+			detail, notified := m.Detail, m.Notified
+			switch state {
+			case StateSending:
 				state = StateUnknown
+			case StateScheduled:
+				// The old phone may still send it: the owner confirms each one.
+				state, detail, notified = StateLate, "restored: check before sending", false
 			}
 			if _, err := s.db.Exec(ctx, `INSERT INTO um_scheduled (`+scheduledColumns+`)
 				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT DO NOTHING`,
-				m.ID, m.Network, m.ChatID, m.Body, m.ReplyTo, m.SendAtMS, state, m.Detail, m.Notified, m.CreatedMS); err != nil {
+				m.ID, m.Network, m.ChatID, m.Body, m.ReplyTo, m.SendAtMS, state, detail, notified, m.CreatedMS); err != nil {
 				return err
 			}
 		}
