@@ -235,6 +235,11 @@ func (e *Engine) deliver(ctx context.Context, id string) (string, error) {
 		if setErr := e.st.SetScheduledState(ctx, id, store.StateSending, store.StateLate, err.Error()); setErr != nil {
 			err = errors.Join(err, setErr)
 		}
+	case errors.Is(err, ErrSendRate):
+		// Nothing was sent and the valve opens again: it waits for the next run.
+		if setErr := e.st.SetScheduledState(ctx, id, store.StateSending, store.StateScheduled, ""); setErr != nil {
+			err = errors.Join(err, setErr)
+		}
 	default:
 		if setErr := e.st.SetScheduledState(ctx, id, store.StateSending, store.StateFailed, err.Error()); setErr != nil {
 			err = errors.Join(err, setErr)

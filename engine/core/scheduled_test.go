@@ -1,6 +1,8 @@
 package core
 
 import (
+	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -436,4 +438,28 @@ func TestSendNowDoesNotWaitForARunsGaps(t *testing.T) {
 	require.Less(t, time.Since(start), 300*time.Millisecond, "waited for the run's gaps")
 	require.NoError(t, <-done)
 	require.Len(t, net.Sent(), 4)
+}
+
+// The valve refuses before anything is sent, and a refusal that passes is not a failure of the message.
+func TestScheduledUnderAFullSendValveStaysScheduledAndGoesLater(t *testing.T) {
+	e, net, _, c, _ := loggedInClock(t)
+	chatID := scheduledChat(t, e, net, "c1")
+	for i := range sendsPerMinute {
+		_, err := e.Send(ctx, chatID, fmt.Sprintf("m%d", i))
+		require.NoError(t, err)
+	}
+	m := schedule(t, e, chatID, "due", c.MS()+1000)
+	c.Advance(2 * time.Second)
+	require.NoError(t, e.RunDue(ctx), "a full valve is no error of the run")
+	got, found, err := e.st.ScheduledByID(ctx, m.ID)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, store.StateScheduled, got.State)
+	require.False(t, slices.Contains(net.Sent(), "due"))
+	notices, err := e.ScheduledNotices(ctx)
+	require.NoError(t, err)
+	require.Empty(t, notices)
+	c.Advance(time.Minute)
+	require.NoError(t, e.RunDue(ctx))
+	require.True(t, slices.Contains(net.Sent(), "due"))
 }
