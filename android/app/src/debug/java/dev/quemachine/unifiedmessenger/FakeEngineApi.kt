@@ -580,6 +580,8 @@ class FakeEngineApi : EngineApi {
 
     /** Makes a restore without confirm fail as an engine with chats does. */
     var chatsPresent = false
+    /** Holds a restore until the test opens it, so that the screen can be turned or closed while the engine works. */
+    @Volatile var restoreGate: java.util.concurrent.CountDownLatch? = null
     var restoreResult = """{"chats":1,"messages":2,"files":0,"missing":[],"damaged":[],"extra":{}}"""
 
     override fun backupSetup(folder: dev.quemachine.unifiedmessenger.mobile.BackupFolder, passphrase: String): ByteArray {
@@ -596,6 +598,7 @@ class FakeEngineApi : EngineApi {
 
     override fun backupRestore(folder: dev.quemachine.unifiedmessenger.mobile.BackupFolder, passphrase: String, scope: String, confirm: Boolean): String {
         backupCalls += "restore:$scope:$confirm"
+        restoreGate?.let { check(it.await(10, java.util.concurrent.TimeUnit.SECONDS)) { "the restore was never released" } }
         backupFailure?.let { throw IllegalStateException(it) }
         if (chatsPresent && !confirm) throw IllegalStateException(BackupNeedsConfirm)
         return restoreResult
