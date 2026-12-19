@@ -69,4 +69,17 @@ class SmallFixesTest {
         assertTrue(with.source("whatsapp1").engine != null)
         assertEquals(listOf("whatsapp1"), with.whatsAppSources().map { it.network })
     }
+
+    @Test
+    fun theEngineIsNeverOpenedOnTheMainThread() {
+        useFake(FakeEngineApi())
+        var failure: Throwable? = null
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            failure = runCatching { Engine.api(context) }.exceptionOrNull()
+        }
+        assertTrue(failure.toString(), failure is IllegalStateException)
+        // And it is not remembered as the engine's own failure: the next call, off the main thread, opens it.
+        openEngine()
+        Engine.reset()
+    }
 }
