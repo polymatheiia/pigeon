@@ -54,6 +54,9 @@ class ThreadLayoutTest {
     private val night get() = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
     private fun palette() = LookChoices.resolved(AppSettings(context), night)
 
+    /** The surface of the default accent, literally (colors.xml), not what the screen's own code computes. */
+    private val surface get() = if (night) 0xFF14161A.toInt() else 0xFFFBFBFC.toInt()
+
     private fun <T> ActivityScenario<ThreadActivity>.read(block: (ThreadActivity) -> T): T {
         var out: T? = null
         onActivity { out = block(it) }
@@ -73,7 +76,7 @@ class ThreadLayoutTest {
         open().use { screen ->
             shows("four")
             // Literal colours of the default accent (colors.xml), not what the screen's own code computes: a wrong palette must fail.
-            assertEquals(if (night) 0xFF14161A.toInt() else 0xFFFBFBFC.toInt(), screen.read { colourOf(it.findViewById(R.id.thread_area)) })
+            assertEquals(surface, screen.read { colourOf(it.findViewById(R.id.thread_area)) })
             assertEquals(View.GONE, screen.read { it.findViewById<View>(R.id.thread_background).visibility })
         }
     }
@@ -85,7 +88,8 @@ class ThreadLayoutTest {
             shows("four")
             val p = palette()
             val shown = screen.read { colourOf(it.findViewById(R.id.thread_area)) }
-            assertEquals(Backgrounds.colour(1, night, p) ?: p.surface, shown)
+            // Literal Sky of the default accent: the first tint that keeps every text colour of the palette readable.
+            assertEquals(if (night) 0xFF162C3B.toInt() else 0xFFE1ECF4.toInt(), shown)
             assertTrue(PaletteGenerator.contrast(p.onSurface, shown) >= PaletteGenerator.TEXT)
             assertTrue(PaletteGenerator.contrast(p.muted, shown) >= PaletteGenerator.TEXT)
         }
@@ -108,7 +112,7 @@ class ThreadLayoutTest {
             // The picture is white: after the cover the text still reads on the worst pixel.
             val alpha = Color.alpha(cover) * 100 / 255
             assertTrue("cover $alpha", alpha >= Backgrounds.minimumCover(p) - 1)
-            assertEquals(p.surface and 0xFFFFFF, cover and 0xFFFFFF)
+            assertEquals(surface and 0xFFFFFF, cover and 0xFFFFFF)
         }
     }
 
@@ -119,7 +123,7 @@ class ThreadLayoutTest {
             shows("four")
             assertFalse(BackgroundPicture.exists(context))
             assertEquals(View.GONE, screen.read { it.findViewById<View>(R.id.thread_background).visibility })
-            assertEquals(palette().surface, screen.read { colourOf(it.findViewById(R.id.thread_area)) })
+            assertEquals(surface, screen.read { colourOf(it.findViewById(R.id.thread_area)) })
         }
     }
 
