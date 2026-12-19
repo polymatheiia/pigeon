@@ -164,3 +164,12 @@ func TestSuggestingAmongThousandsOfChatsDoesNotCompareEveryPair(t *testing.T) {
 	require.Empty(t, suggest(members, links, nil))
 	require.Less(t, time.Since(start), time.Second)
 }
+
+func TestNamesThatDifferOnlyInPolishLettersOrPunctuationAreSuggested(t *testing.T) {
+	e, _, _ := loggedIn(t)
+	wa := linkedExternal(t, e, "whatsapp1", "w1", Member{Name: "Łukasz Żółw"})
+	tg := linkedExternal(t, e, "telegram", "t1", Member{Name: "Lukasz Zolw."})
+	got := suggestions(t, e, wa, tg)
+	require.Len(t, got, 1)
+	require.Equal(t, "name", got[0].Reason)
+}
