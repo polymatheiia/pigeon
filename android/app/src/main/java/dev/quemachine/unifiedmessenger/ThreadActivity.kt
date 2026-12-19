@@ -73,6 +73,7 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
     /** The chats of the person, as the last load said. */
     private var rowMembers = emptyList<Chat>()
     private lateinit var messages: MessageAdapter
+    private val messageMenu by lazy { ThreadMessageMenu(this, key.network, ::sourceOf, ::showError, ::refresh, ::startReply, ::startEdit) }
     private lateinit var threadLook: ThreadLook
     private val background = ThreadBackgroundController(this)
     private lateinit var list: ListView
@@ -141,7 +142,7 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
         findViewById<Button>(R.id.delete_request).setOnClickListener { confirmDelete() }
 
         media = MediaRows(this, { id -> owners[id] ?: key.network }, ::showError, ::refresh, ::dropReplaced)
-        messages = MessageAdapter(this, media, ::openLink, ::scrollTo, ::showMessageMenu)
+        messages = MessageAdapter(this, media, ::openLink, ::scrollTo, messageMenu::show)
         list = findViewById(R.id.messages)
         threadLook = ThreadLook.of(this)
         messages.look = threadLook
@@ -619,14 +620,6 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
     private fun sourceOf(api: EngineApi, message: Message) =
         Engine.inbox(api).source(message.chat?.network ?: key.network)
 
-    private fun act(message: Message, call: (Source) -> Unit) {
-        showError(null)
-        Engine.call(this, { call(sourceOf(it, message)) }) { result ->
-            result.onFailure(::showError)
-            refresh()
-        }
-    }
-
     private fun choosePicture() {
         AlertDialog.Builder(this)
             .setTitle("Picture from")
@@ -679,82 +672,6 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
             .showThemed()
     }
 
-    private fun react(message: Message, emoji: String) {
-        if (MessageActions.toggle(message, emoji)) act(message) { it.unreact(message.id, emoji) } else act(message) { it.react(message.id, emoji) }
-    }
-
-    /** The long-press menu: the reactions the chat takes, then what can be done with the message. */
-    private fun showMessageMenu(message: Message) {
-        val items = MessageActions.items(message)
-        val emoji = MessageActions.quick(message.actions)
-        if (items.isEmpty() && emoji.isEmpty()) return
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(
-                resources.getDimensionPixelSize(R.dimen.space_xl), resources.getDimensionPixelSize(R.dimen.space_xl),
-                resources.getDimensionPixelSize(R.dimen.space_xl), resources.getDimensionPixelSize(R.dimen.space_s),
-            )
-        }
-        val dialog = AlertDialog.Builder(this).setView(box).create()
-        if (emoji.isNotEmpty()) {
-            // A row that wraps: at a large font or a narrow screen the reactions go on to a second line.
-            val row = FlowRow(this)
-            for (e in emoji) row.addView(reactionCell(e, "React $e", "react") { dialog.dismiss(); react(message, e) })
-            if (MessageActions.more(message.actions).isNotEmpty()) {
-                row.addView(reactionCell("\u2026", "More reactions", null) { dialog.dismiss(); showMoreReactions(message) })
-            }
-            box.addView(row)
-        }
-        for (item in items) {
-            box.addView(
-                Button(this).apply {
-                    text = when (item) {
-                        MessageActions.Item.REPLY -> "Reply"
-                        MessageActions.Item.COPY -> "Copy"
-                        MessageActions.Item.EDIT -> "Edit"
-                        MessageActions.Item.UNSEND -> "Unsend"
-                    }
-                    setOnClickListener {
-                        dialog.dismiss()
-                        when (item) {
-                            MessageActions.Item.REPLY -> startReply(message)
-                            MessageActions.Item.COPY -> copy(message.body)
-                            MessageActions.Item.EDIT -> startEdit(message)
-                            MessageActions.Item.UNSEND -> confirmUnsend(message)
-                        }
-                    }
-                },
-            )
-        }
-        look.paintDialogContent(box)
-        look.show(dialog)
-    }
-
-    /** One emoji to tap: sized by the type scale, at least a finger wide and high, and reachable with a keyboard. */
-    private fun reactionCell(text: String, description: String, tag: String?, onClick: () -> Unit) = TextView(this).apply {
-        this.text = text
-        setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.text_emoji))
-        gravity = android.view.Gravity.CENTER
-        minWidth = resources.getDimensionPixelSize(R.dimen.touch_min)
-        minHeight = resources.getDimensionPixelSize(R.dimen.touch_min)
-        contentDescription = description
-        this.tag = tag
-        isFocusable = true
-        setOnClickListener { onClick() }
-    }
-
-    private fun showMoreReactions(message: Message) {
-        val all = MessageActions.more(message.actions)
-        AlertDialog.Builder(this)
-            .setItems(all.toTypedArray()) { _, which -> react(message, all[which]) }
-            .showThemed()
-    }
-
-    private fun copy(text: String) {
-        getSystemService(android.content.ClipboardManager::class.java)
-            .setPrimaryClip(android.content.ClipData.newPlainText("message", text))
-    }
-
     private fun startEdit(message: Message) {
         replyTo = null
         editing = message
@@ -762,16 +679,6 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
         input.setText(message.body)
         input.setSelection(input.text.length)
         showAction()
-    }
-
-    private fun confirmUnsend(message: Message) {
-        val network = message.chat?.network ?: key.network
-        val leaves = if (network == "telegram" || network == InstagramAccount.NETWORK) "It is removed for everyone." else "Everyone sees that you unsent it."
-        AlertDialog.Builder(this)
-            .setMessage("Unsend this message? $leaves")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Unsend") { _, _ -> act(message) { it.unsend(message.id) } }
-            .showThemed()
     }
 
     // Sending a file, a picture or a recording
