@@ -2,7 +2,18 @@ package dev.quemachine.unifiedmessenger
 
 import android.app.Activity
 import android.content.Context
+import android.app.AlertDialog
+import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.drawable.GradientDrawable
+import android.util.AttributeSet
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.AbsListView
+import android.widget.Button
+import android.widget.EditText
+import android.widget.TextView
 
 /**
  * The owner's look as one screen sees it: the palette it draws with and whether it is dark. A screen has one (its
@@ -23,17 +34,17 @@ class Look private constructor(private val context: Context) {
     private class Paint(val kind: Kind, val ground: Int?)
 
     /** The buttons this screen has painted and how, so a new accent can reach them. Weak: a recycled row is not kept alive. */
-    private val painted = java.util.WeakHashMap<android.widget.Button, Paint>()
+    private val painted = java.util.WeakHashMap<Button, Paint>()
 
     /** Paints [button] as [kind] on the palette and remembers it. A text button sits on [ground] (the surface by default). */
-    fun <B : android.widget.Button> paint(button: B, kind: Kind, ground: Int? = null): B {
+    fun <B : Button> paint(button: B, kind: Kind, ground: Int? = null): B {
         val how = Paint(kind, ground)
         painted[button] = how
         apply(button, how)
         return button
     }
 
-    private fun apply(button: android.widget.Button, how: Paint) {
+    private fun apply(button: Button, how: Paint) {
         when (how.kind) {
             Kind.FILLED -> Ui.filled(button, palette)
             Kind.TEXT -> Ui.text(button, palette, how.ground ?: palette.surface)
@@ -42,13 +53,13 @@ class Look private constructor(private val context: Context) {
     }
 
     /** A new button of this screen, painted as [kind]. */
-    fun button(kind: Kind = Kind.FILLED, ground: Int? = null) = paint(android.widget.Button(context), kind, ground)
+    fun button(kind: Kind = Kind.FILLED, ground: Int? = null) = paint(Button(context), kind, ground)
 
     /** How [button] was painted here, or null if it was not. */
-    fun kindOf(button: android.widget.Button): Kind? = painted[button]?.kind
+    fun kindOf(button: Button): Kind? = painted[button]?.kind
 
     /** One of a few choices (see [Ui.choice]); its screen keeps it painted as the choice changes. */
-    fun choice(button: android.widget.Button, chosen: Boolean) {
+    fun choice(button: Button, chosen: Boolean) {
         Ui.choice(button, chosen, palette)
         painted[button] = Paint(Kind.KEEP, null)
     }
@@ -58,22 +69,84 @@ class Look private constructor(private val context: Context) {
         for ((button, how) in painted.entries.map { it.key to it.value }) apply(button, how)
     }
 
-    /** Puts a button on the palette the way its layout says (the style's lookKind) as the layout inflater makes it. */
-    internal val factory = object : android.view.LayoutInflater.Factory2 {
-        override fun onCreateView(parent: android.view.View?, name: String, context: Context, attrs: android.util.AttributeSet): android.view.View? {
-            if (name != "Button" || floating(context)) return null
+    /**
+     * The layout inflater of this screen: a button takes its kind from the style's lookKind as it is made, and in a
+     * dialog (a floating window, which the framework inflates with this same inflater) every button, text and field
+     * is made on the palette, the rows of a list too as they are made.
+     */
+    internal val factory = object : LayoutInflater.Factory2 {
+        override fun onCreateView(parent: View?, name: String, context: Context, attrs: AttributeSet): View? {
+            if (floating(context)) {
+                val made: View = when (name) {
+                    "Button" -> Button(context, attrs)
+                    "TextView" -> TextView(context, attrs)
+                    "EditText" -> EditText(context, attrs)
+                    "CheckedTextView" -> android.widget.CheckedTextView(context, attrs)
+                    // The dialog's title is a class of the framework's own.
+                    TITLE -> LayoutInflater.from(context).createView(context, name, null, attrs) ?: return null
+                    else -> return null
+                }
+                paintInDialog(made, parent)
+                return made
+            }
+            if (name != "Button") return null
             val styled = context.obtainStyledAttributes(attrs, R.styleable.Look, android.R.attr.buttonStyle, 0)
             val kind = Kind.entries[styled.getInt(R.styleable.Look_lookKind, Kind.FILLED.ordinal)]
             styled.recycle()
-            return paint(android.widget.Button(context, attrs), kind)
+            return paint(Button(context, attrs), kind)
         }
 
-        override fun onCreateView(name: String, context: Context, attrs: android.util.AttributeSet): android.view.View? = onCreateView(null, name, context, attrs)
+        override fun onCreateView(name: String, context: Context, attrs: AttributeSet): View? = onCreateView(null, name, context, attrs)
     }
 
-    private fun floating(context: Context): Boolean = false
+    private fun floating(context: Context): Boolean {
+        val styled = context.theme.obtainStyledAttributes(intArrayOf(android.R.attr.windowIsFloating))
+        return styled.getBoolean(0, false).also { styled.recycle() }
+    }
+
+    /** A view of a dialog on the palette: buttons as text on the dialog's surface, words in the text colour, a list's rows a finger high. */
+    private fun paintInDialog(view: View, parent: View?) {
+        val p = palette
+        val touch = context.resources.getDimensionPixelSize(R.dimen.touch_min)
+        when {
+            view is Button -> {
+                paint(view, Kind.TEXT, p.surfaceContainerHigh)
+                view.minHeight = touch
+            }
+            view is EditText -> {
+                view.setTextColor(p.onSurface)
+                view.setHintTextColor(p.muted)
+            }
+            view is TextView -> {
+                view.setTextColor(p.onSurface)
+                (view as? android.widget.CheckedTextView)?.checkMarkTintList = ColorStateList.valueOf(p.accent)
+                if (parent is AbsListView) view.minimumHeight = touch
+            }
+        }
+    }
+
+    /** Views a screen builds in code for a dialog are not inflated, so the screen has them put on the palette once, as built. */
+    fun paintDialogContent(root: View) {
+        paintInDialog(root, root.parent as? View)
+        if (root is ViewGroup) for (i in 0 until root.childCount) paintDialogContent(root.getChildAt(i))
+    }
+
+    /** Shows the dialog on the palette: its surface is the palette's, and it is dismissed with its screen. */
+    fun show(dialog: AlertDialog): AlertDialog {
+        dialog.window?.setBackgroundDrawable(GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = context.resources.getDimension(R.dimen.radius_l)
+            setColor(palette.surfaceContainerHigh)
+        })
+        // A dialog left open when its screen goes would sit on a dead window.
+        Ui.activityOf(context)?.track(dialog)
+        dialog.show()
+        return dialog
+    }
 
     companion object {
+        private const val TITLE = "com.android.internal.widget.DialogTitle"
+
         /** The look of the screen [context] belongs to, through the wrappers a dialog builder puts around it. */
         fun of(context: Context): Look = Ui.activityOf(context)?.look ?: Look(context)
 

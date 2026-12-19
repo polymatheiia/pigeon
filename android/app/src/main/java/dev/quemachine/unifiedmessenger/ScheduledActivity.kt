@@ -103,6 +103,7 @@ class ScheduledActivity : Screen<List<ScheduledRow>>() {
             setPadding(side, side, side, 0)
             addView(input)
         }
+        look.paintDialogContent(box)
         AlertDialog.Builder(this).setView(box).setNegativeButton("Cancel", null)
             .setPositiveButton("Save") { _, _ ->
                 val text = input.text.toString()

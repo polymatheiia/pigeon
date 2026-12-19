@@ -331,8 +331,8 @@ class FolderEditorActivity : Screen<EditorData>() {
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Save", null)
             .create()
-        track(dialog)
-        dialog.show(); Ui.dialog(dialog)
+        look.paintDialogContent(view)
+        look.show(dialog)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { save ->
             fun refuse(message: String) {
                 problem.text = message
