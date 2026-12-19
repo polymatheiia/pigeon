@@ -1,0 +1,323 @@
+package dev.quemachine.unifiedmessenger
+
+import android.app.AlertDialog
+import android.content.Context
+import android.content.Intent
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Bundle
+import android.text.InputType
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.widget.Button
+import android.widget.EditText
+import android.widget.ImageButton
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.core.view.ViewCompat
+
+/** What a folder's name must be, said before the engine is asked: it refuses the same names. */
+object FolderNames {
+    fun problem(name: String, others: List<Folder>, editing: Long): String? {
+        val trimmed = name.trim()
+        return when {
+            trimmed.isEmpty() -> "Give the folder a name."
+            trimmed.equals("all", ignoreCase = true) -> "\"All\" is the first tab already. Pick another name."
+            others.any { it.id != editing && it.name.trim().equals(trimmed, ignoreCase = true) } -> "Another folder has that name."
+            else -> null
+        }
+    }
+}
+
+/** Which folders a row is in, from each folder's rows. A person is in a folder if any of their chats is. */
+object FolderMembership {
+    fun contains(folderRows: List<PersonRow>, row: PersonRow): Boolean {
+        val keys = row.members.map { it.key }.toSet()
+        return folderRows.any { listed -> listed.members.any { it.key in keys } }
+    }
+}
+
+/** The names the icons have for a person who cannot see them. */
+private fun iconLabel(name: String) = name.replaceFirstChar { it.uppercase() }
+
+/**
+ * The folders: the first tab (All, always there), then each folder with buttons to move it up or down, edit it
+ * and delete it. Moving is by buttons, so it needs no drag. Built in code from the tokens.
+ */
+class FolderEditorActivity : Screen<List<Folder>>() {
+    private lateinit var column: LinearLayout
+    private lateinit var list: LinearLayout
+    private var folders = emptyList<Folder>()
+    private lateinit var look: ListLook
+
+    private fun px(dimen: Int) = resources.getDimensionPixelSize(dimen)
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        look = ListLook.of(this)
+        column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = px(R.dimen.space_l)
+            setPadding(pad, pad, pad, pad)
+        }
+        layoutInflater.inflate(R.layout.banner, column, true)
+        text(column, "Folders", R.style.TextAppearance_App_Title).isAccessibilityHeading = true
+        text(column, "A folder is a tab above the chat list. Long press a chat to put it in a folder.", R.style.TextAppearance_App_Secondary)
+        button(column, "New folder", R.id.folder_new, filled = true) { form(null) }
+        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(list)
+        content(
+            ScrollView(this).apply {
+                setBackgroundColor(look.palette.surface)
+                addView(column)
+            },
+        )
+    }
+
+    override fun load(api: EngineApi, halted: String): List<Folder> = parseFolders(api.folders())
+
+    override fun show(data: List<Folder>) {
+        folders = data
+        look = ListLook.of(this)
+        list.removeAllViews()
+        card(list).apply {
+            addView(TextView(context).apply {
+                text = "All"
+                setTextAppearance(R.style.TextAppearance_App_Body)
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(look.palette.onSurface)
+            })
+            addView(TextView(context).apply {
+                text = "First tab, always there."
+                setTextAppearance(R.style.TextAppearance_App_Caption)
+                setTextColor(look.palette.muted)
+            })
+        }
+        if (data.isEmpty()) {
+            text(list, "No folders yet.", R.style.TextAppearance_App_Secondary).setPadding(0, px(R.dimen.space_m), 0, 0)
+        }
+        data.forEachIndexed { index, folder ->
+            card(list).apply {
+                addView(TextView(context).apply {
+                    text = folder.name
+                    setTextAppearance(R.style.TextAppearance_App_Body)
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(look.palette.onSurface)
+                    val picture = FolderIcons.drawable(folder.icon)
+                    if (picture != 0) {
+                        val icon = context.getDrawable(picture)!!.mutate()
+                        val size = Math.round(textSize * 1.2f)
+                        icon.setBounds(0, 0, size, size)
+                        icon.setTint(look.palette.onSurface)
+                        setCompoundDrawablesRelative(icon, null, null, null)
+                        compoundDrawablePadding = px(R.dimen.space_s)
+                    }
+                })
+                addView(TextView(context).apply {
+                    text = when (folder.people) {
+                        0 -> "Nobody in it"
+                        1 -> "1 chat"
+                        else -> "${folder.people} chats"
+                    }
+                    setTextAppearance(R.style.TextAppearance_App_Caption)
+                    setTextColor(look.palette.muted)
+                })
+                addView(FlowRow(context).apply {
+                    setPadding(0, px(R.dimen.space_xs), 0, 0)
+                    addView(small("Move up", "Move ${folder.name} up", index > 0) { move(folder, true) })
+                    addView(small("Move down", "Move ${folder.name} down", index < data.size - 1) { move(folder, false) })
+                    addView(small("Edit", "Edit ${folder.name}", true) { form(folder) })
+                    addView(small("Delete", "Delete ${folder.name}", true) { confirmDelete(folder) })
+                })
+            }
+        }
+    }
+
+    private fun text(parent: ViewGroup, value: String, appearance: Int) = TextView(this).also {
+        it.text = value
+        it.setTextAppearance(appearance)
+        it.setTextColor(if (appearance == R.style.TextAppearance_App_Secondary) look.palette.muted else look.palette.onSurface)
+        it.setPadding(0, px(R.dimen.space_xs), 0, px(R.dimen.space_xs))
+        parent.addView(it)
+    }
+
+    private fun card(parent: ViewGroup) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        val pad = px(R.dimen.space_m)
+        setPadding(pad, pad, pad, pad)
+        background = GradientDrawable().apply {
+            cornerRadius = resources.getDimension(R.dimen.radius_m)
+            setColor(look.palette.surfaceContainerLow)
+        }
+        parent.addView(this, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = px(R.dimen.space_s)
+        })
+    }
+
+    private fun button(parent: ViewGroup, label: String, id: Int, filled: Boolean, onClick: () -> Unit) =
+        Button(this).also {
+            it.id = id
+            it.text = label
+            style(it, filled, true)
+            it.setOnClickListener { onClick() }
+            parent.addView(it)
+        }
+
+    /** An outlined button (or a filled one), 48 dp at least, a disabled one drawn flat and dimmed in words as well. */
+    private fun style(button: Button, filled: Boolean, enabled: Boolean) {
+        button.isAllCaps = false
+        button.minHeight = px(R.dimen.touch_min)
+        button.minimumHeight = px(R.dimen.touch_min)
+        button.minWidth = px(R.dimen.touch_min)
+        button.minimumWidth = px(R.dimen.touch_min)
+        button.setPadding(px(R.dimen.space_m), 0, px(R.dimen.space_m), 0)
+        button.setTextAppearance(R.style.TextAppearance_App_Body)
+        button.isEnabled = enabled
+        val p = look.palette
+        button.background = GradientDrawable().apply {
+            cornerRadius = resources.getDimension(R.dimen.radius_l)
+            setColor(if (filled && enabled) p.accent else p.surface)
+            setStroke(Math.max(1, resources.displayMetrics.density.toInt()), if (enabled) (if (filled) p.accent else p.outline) else p.surfaceContainerHigh)
+        }
+        button.setTextColor(if (!enabled) p.muted else if (filled) p.onAccent else p.onSurface)
+    }
+
+    private fun small(label: String, description: String, enabled: Boolean, onClick: () -> Unit) = Button(this).apply {
+        text = label
+        contentDescription = description
+        style(this, false, enabled)
+        setOnClickListener { onClick() }
+        layoutParams = ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    }
+
+    private fun move(folder: Folder, up: Boolean) {
+        showError(null)
+        Engine.call(this, { api -> api.moveFolder(folder.id, up) }) { result ->
+            result.onFailure(::showError)
+            refresh()
+        }
+    }
+
+    private fun confirmDelete(folder: Folder) {
+        AlertDialog.Builder(this)
+            .setTitle("Delete folder")
+            .setMessage("Delete the folder ${folder.name}? The chats stay where they are.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Delete") { _, _ ->
+                showError(null)
+                Engine.call(this, { api -> api.deleteFolder(folder.id) }) { result ->
+                    result.onFailure(::showError)
+                    refresh()
+                }
+            }.show()
+    }
+
+    /** The name and icon of a new folder, or of [editing]. The dialog stays open until the name is accepted. */
+    private fun form(editing: Folder?) {
+        var icon = editing?.icon.orEmpty()
+        val view = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = px(R.dimen.space_l)
+            setPadding(pad, pad, pad, 0)
+        }
+        val name = EditText(this).apply {
+            id = R.id.folder_name
+            hint = "Folder name"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setSingleLine()
+            setText(editing?.name.orEmpty())
+            setSelection(text.length)
+        }
+        view.addView(name)
+        val problem = TextView(this).apply {
+            id = R.id.folder_form_error
+            setTextAppearance(R.style.TextAppearance_App_Body)
+            setTextColor(look.palette.danger)
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            visibility = View.GONE
+        }
+        view.addView(problem)
+        view.addView(TextView(this).apply {
+            text = "Icon"
+            setTextAppearance(R.style.TextAppearance_App_Caption)
+            setTextColor(look.palette.muted)
+            setPadding(0, px(R.dimen.space_m), 0, px(R.dimen.space_xs))
+        })
+        val choices = FlowRow(this)
+        val picks = mutableListOf<Pair<String, View>>()
+        fun mark() = picks.forEach { (key, v) -> paintChoice(v, key == icon) }
+        for (key in listOf("") + FolderIcons.names) {
+            val choice: View = if (key.isEmpty()) {
+                Button(this).apply {
+                    text = "No icon"
+                    setOnClickListener { icon = ""; mark() }
+                }
+            } else {
+                ImageButton(this).apply {
+                    setImageResource(FolderIcons.drawable(key))
+                    contentDescription = iconLabel(key)
+                    scaleType = android.widget.ImageView.ScaleType.CENTER
+                    setOnClickListener { icon = key; mark() }
+                }
+            }
+            choice.minimumHeight = px(R.dimen.touch_min)
+            choice.minimumWidth = px(R.dimen.touch_min)
+            (choice as? Button)?.apply { isAllCaps = false; setTextAppearance(R.style.TextAppearance_App_Body); setPadding(px(R.dimen.space_m), 0, px(R.dimen.space_m), 0) }
+            choice.layoutParams = ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, px(R.dimen.touch_min)).apply { marginEnd = px(R.dimen.space_xs) }
+            picks += key to choice
+            choices.addView(choice)
+        }
+        mark()
+        view.addView(choices)
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(if (editing == null) "New folder" else "Edit folder")
+            .setView(view)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save", null)
+            .create()
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { save ->
+            fun refuse(message: String) {
+                problem.text = message
+                problem.visibility = View.VISIBLE
+            }
+            val wanted = name.text.toString().trim()
+            FolderNames.problem(wanted, folders, editing?.id ?: 0)?.let { return@setOnClickListener refuse(it) }
+            save.isEnabled = false
+            Engine.call(this, { api ->
+                if (editing == null) api.createFolder(wanted, icon, FolderRules()) else api.renameFolder(editing.id, wanted, icon)
+            }) { result ->
+                save.isEnabled = true
+                result.fold({
+                    dialog.dismiss()
+                    refresh()
+                }, { error ->
+                    // The engine may know of a folder that this screen does not yet.
+                    refuse(error.message?.takeIf { "exists" in it }?.let { "Another folder has that name." } ?: (error.message ?: error.toString()))
+                    refresh()
+                })
+            }
+        }
+    }
+
+    /** The chosen icon is filled with the accent; the others are outlined, and the choice is spoken as "Selected". */
+    private fun paintChoice(view: View, chosen: Boolean) {
+        val p = look.palette
+        view.background = GradientDrawable().apply {
+            cornerRadius = resources.getDimension(R.dimen.radius_m)
+            setColor(if (chosen) p.accent else p.surface)
+            setStroke(Math.max(1, resources.displayMetrics.density.toInt()), if (chosen) p.accent else p.outline)
+        }
+        if (view is ImageButton) view.setColorFilter(if (chosen) p.onAccent else p.onSurface) else (view as Button).setTextColor(if (chosen) p.onAccent else p.onSurface)
+        (view as? Button)?.typeface = if (chosen) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        ViewCompat.setStateDescription(view, if (chosen) "Selected" else null)
+    }
+
+    companion object {
+        fun intent(context: Context) = Intent(context, FolderEditorActivity::class.java)
+    }
+}
