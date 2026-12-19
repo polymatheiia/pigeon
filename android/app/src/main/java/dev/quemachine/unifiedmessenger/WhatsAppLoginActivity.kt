@@ -86,8 +86,8 @@ class WhatsAppLoginActivity : Screen<Boolean>() {
             }
         }
         show(
-            TextView(this).apply { text = "Link one new account at a time and leave two quiet weeks between them." },
-            TextView(this).apply { text = "The phone number of the WhatsApp account, with its country code:" },
+            Ui.label(this, "Link one new account at a time and leave two quiet weeks between them."),
+            Ui.label(this, "The phone number of the WhatsApp account, with its country code:"),
             number,
             get,
         )
@@ -123,13 +123,9 @@ class WhatsAppLoginActivity : Screen<Boolean>() {
         showError(null)
         showingCode = true
         show(
-            TextView(this).apply { text = "On the phone: WhatsApp > Settings > Linked devices > Link a device > Link with phone number instead, then type this code." },
-            TextView(this).apply {
-                id = R.id.wa_code
-                text = grouped(step.displayData)
-                textSize = 40f
-            },
-            TextView(this).apply { text = "The code works for a few minutes. This screen closes when the account is linked." },
+            Ui.label(this, "On the phone: WhatsApp > Settings > Linked devices > Link a device > Link with phone number instead, then type this code."),
+            Ui.code(this, R.id.wa_code, grouped(step.displayData)),
+            Ui.label(this, "The code works for a few minutes. This screen closes when the account is linked."),
         )
     }
 
@@ -151,7 +147,7 @@ class WhatsAppLoginActivity : Screen<Boolean>() {
     private fun showFailure(message: String) {
         showingCode = false
         show(
-            TextView(this).apply { text = message },
+            Ui.label(this, message),
             Button(this).apply {
                 id = R.id.wa_try_again
                 text = "Try again"
@@ -162,13 +158,7 @@ class WhatsAppLoginActivity : Screen<Boolean>() {
 
     private fun show(vararg views: android.view.View) {
         container.removeAllViews()
-        container.addView(
-            LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(32, 32, 32, 32)
-                views.forEach(::addView)
-            },
-        )
+        container.addView(Ui.form(this, views.toList()))
     }
 
     private fun showProgress(text: String?) {

@@ -9,22 +9,24 @@
         android:id="@+id/tg_title"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:accessibilityHeading="true"
         android:text="Log in to Telegram"
-        android:textAppearance="@style/TextAppearance.App.Title"
-        android:textStyle="bold" />
+        android:textAppearance="@style/TextAppearance.App.Title" />
 
     <TextView
         android:id="@+id/tg_notice"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:paddingTop="@dimen/space_s"
-        android:text="Unofficial client. Uses the Telegram API." />
+        android:text="Unofficial client. Uses the Telegram API."
+        android:textAppearance="@style/TextAppearance.App.Secondary" />
 
     <TextView
         android:id="@+id/tg_status"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:paddingTop="@dimen/space_m"
+        android:textAppearance="@style/TextAppearance.App.Body"
         android:visibility="gone" />
 
     <!-- Nothing typed here is saved with the screen's state, offered to autofill or suggested by the keyboard. -->
@@ -59,9 +61,10 @@
 
     <TextView
         android:id="@+id/tg_error"
+        style="@style/App.Banner.Danger"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingTop="@dimen/space_s"
+        android:layout_marginTop="@dimen/space_s"
         android:textIsSelectable="true"
         android:visibility="gone" />
 
@@ -73,6 +76,8 @@
 
     <Button
         android:id="@+id/tg_logout"
+        android:tag="text"
+        style="?android:attr/buttonBarButtonStyle"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="Log out of Telegram"
