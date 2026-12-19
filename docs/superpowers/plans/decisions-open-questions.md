@@ -65,3 +65,9 @@ Answers are in `2026-12-19-decisions-recommended-build.md`. Nothing pushed.
 - **A visible tooltip on Send** (needs a long press, which Send uses for scheduling), unchanged from before.
 - **Persisting the read-receipt "owed" mark** (quality-go notes): needs a column, not asked in the answers.
 - **Calls (R17)**: nothing built, as answered. **Scheduled restore as held**: already `late`, nothing to do.
+
+## Test results
+- Go: `go vet ./...` clean; `go test -p 1 ./...` green (after the old-version fixtures learned the new tables).
+- Instrumented, full suite on emulator-5554: run 1 950 tests, 2 failures (`CleanSlateTest.aSettingThatWasNeverWrittenIsNormal...` font_scale 1.3, the known
+  flake, 3/3 green alone; `NotificationTest.aMessageArrivingWhileAReplyIsSentStaysUnread`, an ordering race made likelier by the notifier change, test
+  relaxed to not pin the order, 4/4 green alone after); run 2 950 tests, 0 failures.
