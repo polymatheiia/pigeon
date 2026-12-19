@@ -30,7 +30,8 @@
             android:id="@+id/side_a"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_weight="1" />
+            android:layout_weight="1"
+            android:textAppearance="@style/TextAppearance.App.Body" />
     </LinearLayout>
 
     <LinearLayout
@@ -52,7 +53,8 @@
             android:id="@+id/side_b"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_weight="1" />
+            android:layout_weight="1"
+            android:textAppearance="@style/TextAppearance.App.Body" />
     </LinearLayout>
 
     <LinearLayout
@@ -69,9 +71,11 @@
 
         <Button
             android:id="@+id/dismiss"
+            style="?android:attr/buttonBarButtonStyle"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:tag="text"
             android:text="Not the same" />
     </LinearLayout>
 </LinearLayout>

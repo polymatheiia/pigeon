@@ -92,6 +92,7 @@ private class SuggestionAdapter(
         Pictures.show(context, view.findViewById<ImageView>(R.id.picture_b), suggestion.b.key)
         view.findViewById<Button>(R.id.link).setOnClickListener { onLink(suggestion) }
         view.findViewById<Button>(R.id.dismiss).setOnClickListener { onDismiss(suggestion) }
+        Ui.restyle(view, Ui.palette(context))
         return view
     }
 }
@@ -112,7 +113,18 @@ class LinkActivity : Screen<Pair<List<PersonRow>, Map<String, String>>>() {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val view = super.getView(position, convertView, parent)
                 val row = getItem(position)!!
-                view.findViewById<TextView>(android.R.id.text1).text = row.name.ifEmpty { UNNAMED }
+                val p = Ui.palette(context)
+                view.minimumHeight = resources.getDimensionPixelSize(R.dimen.row_min_height)
+                view.setPaddingRelative(resources.getDimensionPixelSize(R.dimen.space_l), resources.getDimensionPixelSize(R.dimen.space_s), resources.getDimensionPixelSize(R.dimen.space_l), resources.getDimensionPixelSize(R.dimen.space_s))
+                view.findViewById<TextView>(android.R.id.text1).apply {
+                    setTextAppearance(R.style.TextAppearance_App_Body)
+                    setTextColor(p.onSurface)
+                    text = row.name.ifEmpty { UNNAMED }
+                }
+                view.findViewById<TextView>(android.R.id.text2).apply {
+                    setTextAppearance(R.style.TextAppearance_App_Secondary)
+                    setTextColor(p.muted)
+                }
                 view.findViewById<TextView>(android.R.id.text2).text =
                     row.shown.map { labels[it.key.network] ?: networkLabel(it.key.network) }.distinct().joinToString(", ")
                 return view
