@@ -32,8 +32,7 @@ class BackupRunTest {
     fun tearDown() {
         settings.clear()
         Backup.keyStore(context).delete()
-        Backup.clock = System::currentTimeMillis
-        Backup.extras = { emptyMap() }
+        TestHooks.resetAll()
         Backup.unschedule(context)
         context.getSystemService(NotificationManager::class.java).cancelAll()
         Engine.reset()
