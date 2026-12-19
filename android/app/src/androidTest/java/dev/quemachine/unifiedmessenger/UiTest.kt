@@ -81,6 +81,22 @@ class UiTest {
     }
 
     @Test
+    fun aRowWithoutAPictureKeepsTheRoomForOneSoTheNameDoesNotMoveWhenItArrives() {
+        launch<ChatListActivity>().use { screen ->
+            eventually {
+                screen.onActivity { activity ->
+                    val pictures = views(activity.findViewById<View>(R.id.chats)).filter { it.id == R.id.picture }
+                    assertTrue("a row is shown", pictures.isNotEmpty())
+                    for (picture in pictures) {
+                        assertEquals(View.INVISIBLE, picture.visibility)
+                        assertEquals(activity.resources.getDimensionPixelSize(R.dimen.avatar_size), picture.width)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun theChipsAreLeftToTheListToPaint() {
         AppSettings(context).accent = teal
         launch<ChatListActivity>().use { screen ->
