@@ -123,6 +123,43 @@ class BackupRunTest {
     }
 
     @Test
+    fun aRunTheSystemStopsStopsInTheEngineAndTheNextEngineIsNotStarted() {
+        configure()
+        val started = CountDownLatch(1)
+        val cancelled = java.util.concurrent.atomic.AtomicInteger()
+        val release = CountDownLatch(1)
+        val api = object : EngineApi by FakeEngineApi() {
+            override fun backupRun(folder: dev.quemachine.unifiedmessenger.mobile.BackupFolder, key: ByteArray, extra: String, scope: String): String {
+                started.countDown()
+                // The engine's run ends only when it is told to: the job stop is the only way out.
+                if (!release.await(20, TimeUnit.SECONDS)) return "{}"
+                throw IllegalStateException("context canceled")
+            }
+
+            override fun backupCancel() {
+                cancelled.incrementAndGet()
+                release.countDown()
+            }
+        }
+        Engine.open = { _, _ -> api }
+        var out: String? = "unset"
+        val done = CountDownLatch(1)
+        Thread {
+            out = Backup.runNow(context)
+            done.countDown()
+        }.start()
+        assertTrue(started.await(10, TimeUnit.SECONDS))
+        Backup.stop()
+        assertTrue("a stopped run ends", done.await(10, TimeUnit.SECONDS))
+        assertEquals(1, cancelled.get())
+        assertEquals("stopped", out)
+        assertEquals("stopped", settings.lastFailure)
+        // Nothing running: a stop does nothing.
+        Backup.stop()
+        assertEquals(1, cancelled.get())
+    }
+
+    @Test
     fun threeDaysWithoutABackupPostsAnAnnouncementAndABackupTakesItBack() {
         configure()
         val manager = context.getSystemService(NotificationManager::class.java)

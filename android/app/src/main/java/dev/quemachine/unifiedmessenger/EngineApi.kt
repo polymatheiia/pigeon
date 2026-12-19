@@ -108,6 +108,9 @@ interface EngineBackup {
     fun backupRun(folder: BackupFolder, key: ByteArray, extra: String, scope: String): String =
         throw UnsupportedOperationException()
 
+    /** Stops the backup run or restore that is going, between two pieces; does nothing when none is. Does not block. */
+    fun backupCancel() {}
+
     /** Adds the backup to what is here; with chats here it fails with [BackupNeedsConfirm] unless confirmed. Returns JSON. */
     fun backupRestore(folder: BackupFolder, passphrase: String, scope: String, confirm: Boolean): String =
         throw UnsupportedOperationException()

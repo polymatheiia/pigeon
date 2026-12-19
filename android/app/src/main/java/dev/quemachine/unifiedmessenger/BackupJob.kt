@@ -103,6 +103,22 @@ object Backup {
     }
 
     const val ALREADY_RUNNING = "already running"
+    const val STOPPED = "stopped"
+
+    /** The engines of the run that is going, or empty. */
+    @Volatile private var running: List<EngineBackup> = emptyList()
+    @Volatile private var stopRequested = false
+
+    /**
+     * Stops the run that is going: each engine ends its call between two pieces, and the engines not yet started are
+     * not started. Does not block, so the system's stop callback can call it. Does nothing when no run is going.
+     */
+    fun stop() {
+        val engines = running
+        if (engines.isEmpty()) return
+        stopRequested = true
+        engines.forEach { runCatching { it.backupCancel() } }
+    }
 
     private fun runLocked(context: Context): String? = run {
         check(Looper.myLooper() != Looper.getMainLooper()) { "a backup run blocks" }
@@ -120,11 +136,18 @@ object Backup {
         val note = java.util.concurrent.atomic.AtomicReference<String?>("did not finish")
         Engine.call(app, { api ->
             val engines = engines(api)
-            // One engine failing leaves the others backed up.
-            val failure = engines.mapNotNull { (scope, engine) ->
-                runCatching { engine.backupRun(folder, key, if (scope == "messenger") extra else "", scope) }.exceptionOrNull()
-            }.firstOrNull()
-            failure?.let { describe(it) }
+            stopRequested = false
+            running = engines.map { it.second }
+            try {
+                // One engine failing leaves the others backed up; a stop leaves the rest alone.
+                val failure = engines.mapNotNull { (scope, engine) ->
+                    if (stopRequested) return@mapNotNull IllegalStateException(STOPPED)
+                    runCatching { engine.backupRun(folder, key, if (scope == "messenger") extra else "", scope) }.exceptionOrNull()
+                }.firstOrNull()
+                if (stopRequested) STOPPED else failure?.let { describe(it) }
+            } finally {
+                running = emptyList()
+            }
         }) { result ->
             note.set(result.getOrElse { describe(it) })
             done.countDown()
@@ -214,6 +237,9 @@ class BackupJobService : JobService() {
         return true
     }
 
-    // Stopped by the system, for example when the charger came out: the next period tries again.
-    override fun onStopJob(params: JobParameters) = false
+    // Stopped by the system, for example when the charger came out: the Go run is told to end, and the next period tries again.
+    override fun onStopJob(params: JobParameters): Boolean {
+        Backup.stop()
+        return false
+    }
 }
