@@ -106,7 +106,7 @@ func TestEditMarksTheMessageEdited(t *testing.T) {
 	require.False(t, annotated(t, s, "c1")[0].Edited)
 	require.NoError(t, s.EditMessage(ctx, "m1", "the"))
 	require.False(t, annotated(t, s, "c1")[0].Edited, "an edit made without the mark does not show one")
-	require.NoError(t, s.MarkEdited(ctx, "m1"))
+	require.NoError(t, s.EditMessageMarked(ctx, "m1", "the"))
 	require.True(t, annotated(t, s, "c1")[0].Edited)
 }
 
@@ -115,7 +115,7 @@ func TestRedeliveryKeepsTheFacts(t *testing.T) {
 	insert(t, s, Message{ID: "m1", ChatID: "c1", Body: "a", TimestampMS: 100})
 	insert(t, s, Message{ID: "m2", ChatID: "c1", Body: "b", TimestampMS: 200})
 	require.NoError(t, s.SetReplyTo(ctx, "m2", "m1"))
-	require.NoError(t, s.MarkEdited(ctx, "m2"))
+	require.NoError(t, s.EditMessageMarked(ctx, "m2", "b"))
 	insert(t, s, Message{ID: "m2", ChatID: "c1", Body: "b2", TimestampMS: 200})
 	got := annotated(t, s, "c1")[1]
 	require.True(t, got.Edited)
