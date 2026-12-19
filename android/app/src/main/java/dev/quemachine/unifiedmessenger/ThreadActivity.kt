@@ -1,34 +1,16 @@
 package dev.quemachine.unifiedmessenger
 
-import android.Manifest
-import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
-import android.content.ClipData
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.provider.MediaStore
-import android.view.MotionEvent
 import android.view.View
-import android.view.ViewConfiguration
-import android.view.Gravity
-import android.view.ViewGroup
-import android.widget.AbsListView
-import android.widget.ArrayAdapter
 import android.widget.Button
-import android.widget.EditText
-import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
-import androidx.core.content.FileProvider
 import org.json.JSONObject
-import java.io.File
 
 /** What a thread screen shows: [chat] is null once it is gone. [complete] means [messages] reaches back over everything the screen has loaded, so nothing older is kept. */
 class ThreadState(
@@ -49,7 +31,7 @@ class ThreadState(
     val stops: Map<String, String> = emptyMap(),
 )
 
-class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
+class ThreadActivity : Screen<ThreadState>() {
     private lateinit var key: ChatKey
 
     /** The person whose merged thread this is, 0 for the thread of one chat. */
@@ -64,28 +46,27 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
     /** Which network each shown message of a person's thread came in on, for what is asked of it. */
     private val owners = mutableMapOf<String, String>()
 
-    /** Where a send goes in a person's thread, and the choices. It does not move while a draft is typed. */
-    private var target: ChatKey? = null
-    private var choices = emptyList<Chat>()
-    private var chosen = false
     private var labels = emptyMap<String, String>()
 
     /** The chats of the person, as the last load said. */
     private var rowMembers = emptyList<Chat>()
     private lateinit var messages: MessageAdapter
-    private val personMenu by lazy {
+    private val personMenu: ThreadPersonMenu by lazy {
         ThreadPersonMenu(this, key, { intent.getStringExtra(NAME).orEmpty() }, person, { rowMembers }, { labels }, ::showError, ::refresh, ::finish)
     }
-    private val attachments by lazy {
-        ThreadAttachments(this, key, { target ?: key }, ::sendSource, { canSend }, { voice }, ::showError, ::refresh)
+    private val composer: ThreadComposer by lazy {
+        ThreadComposer(this, key, person, ::sendSource, ::sourceOf, { canSend }, { scheduling }, ::showError, ::refresh, { attachments.updateComposer() })
     }
-    private val paging by lazy {
+    private val attachments: ThreadAttachments by lazy {
+        ThreadAttachments(this, key, { composer.target ?: key }, ::sendSource, { canSend }, { voice }, ::showError, ::refresh)
+    }
+    private val paging: ThreadPaging by lazy {
         ThreadPaging(
             this, list, thread, media, { shown }, ::display, { halted }, { id -> owners[id] ?: key.network }, ::showError,
             { rereadLoaded = true; refresh() },
         )
     }
-    private val messageMenu by lazy { ThreadMessageMenu(this, key.network, ::sourceOf, ::showError, ::refresh, ::startReply, ::startEdit) }
+    private val messageMenu: ThreadMessageMenu by lazy { ThreadMessageMenu(this, key.network, ::sourceOf, ::showError, ::refresh, { composer.startReply(it) }, { composer.startEdit(it) }) }
     private lateinit var threadLook: ThreadLook
     private val background = ThreadBackgroundController(this)
     private lateinit var list: ListView
@@ -115,8 +96,8 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
         super.onCreate(state)
         content(R.layout.thread)
         key = ChatKey(intent.getStringExtra(NETWORK) ?: return finish(), intent.getStringExtra(CHAT_ID) ?: return finish())
-        fitComposer()
         person = intent.getLongExtra(PERSON, 0)
+        composer.fit()
         thread = if (person != 0L) ChatThread(emptyList()) else ChatThread(listOf(key), stamped = false)
         findViewById<TextView>(R.id.title).text = intent.getStringExtra(NAME).orEmpty().ifEmpty { UNNAMED }
         focusID = intent.getStringExtra(FOCUS_ID).orEmpty()
@@ -142,108 +123,11 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
         list.adapter = messages
         paging.bind()
         attachments.bind(state)
-        if (state != null) {
-            editing = state.getBundle(EDITING)?.let(::messageOf)
-            replyTo = state.getBundle(REPLYING)?.let(::messageOf)
-            state.getString(TARGET_NETWORK)?.let { target = ChatKey(it, state.getString(TARGET_ID).orEmpty()) }
-            chosen = state.getBoolean(CHOSEN)
-            showAction()
-        }
+        composer.bind(state)
         findViewById<View>(R.id.more).setOnClickListener { personMenu.show() }
-        findViewById<View>(R.id.target).apply {
-            visibility = if (person != 0L) View.VISIBLE else View.GONE
-            setOnClickListener { chooseTarget() }
-        }
-        findViewById<View>(R.id.action_cancel).setOnClickListener {
-            if (editing != null) findViewById<EditText>(R.id.text).text.clear()
-            clearAction()
-        }
-
-        val input = findViewById<EditText>(R.id.text)
-        Drafts.attach(slot, this)
-        // Read now: opening the thread reads the chat, which takes the notification away.
-        Notifier.unsentText(this, if (person != 0L) Slot.Person(person) else Slot.Chat(key))?.let(input::append)
-        findViewById<Button>(R.id.send).setOnClickListener {
-            val text = input.text.toString()
-            if (text.isBlank()) return@setOnClickListener
-            // Cleared at once, so that a second tap cannot send it again.
-            input.text.clear()
-            showError(null)
-            val replying = replyTo
-            val editing = editing
-            val to = target ?: key
-            clearAction()
-            Engine.call(this, { api ->
-                when {
-                    editing != null -> { sourceOf(api, editing).edit(editing.id, text); "" }
-                    replying != null -> {
-                        // The reply goes to the chat of the message it answers, so that chat is the one checked and woken.
-                        val at = replying.chat ?: to
-                        if (person != 0L) api.checkReplyTarget(person, at.network, at.id)
-                        sourceOf(api, replying).reply(replying.id, text).also { Engine.inbox(api).sent(at) }
-                    }
-                    else -> sendSource(api, to).send(to.id, text).also { Engine.inbox(api).sent(to) }
-                }
-            }) { result ->
-                // The answer may come after this screen is gone: the draft goes to whichever shows the chat now.
-                result.onFailure { Drafts.failed(slot, Drafts.Draft(text, replying, editing, it)) }
-                // Sent, the draft is gone: the next message may move the chip again.
-                if (result.isSuccess && input.text.isEmpty()) chosen = false
-                if (!isDestroyed) refresh()
-            }
-        }
-        // A long press on Send is not seen by a screen reader: it is named as an action of the button.
-        Ui.longPressAction(findViewById<Button>(R.id.send), "Send at a chosen time") { scheduleFromSend() }
-        findViewById<Button>(R.id.send).setOnLongClickListener { scheduleFromSend(); true }
-    }
-
-    /** A long press on Send picks the time: the message goes to this chat, on this network, then. */
-    private fun scheduleFromSend() {
-        val input = findViewById<EditText>(R.id.text)
-        val text = input.text.toString()
-        if (text.isBlank() || !canSend || !scheduling) return
-        TimePick.pick(this, "Send at") { at ->
-            // Cleared at once, so that a second tap cannot schedule it twice.
-            if (input.text.toString() != text) return@pick
-            input.text.clear()
-            showError(null)
-            val to = target ?: key
-            Engine.call(this, { api -> sendSource(api, to).scheduler().schedule(to.id, text, at) }) { result ->
-                result.fold({
-                    android.widget.Toast.makeText(this, "Scheduled", android.widget.Toast.LENGTH_SHORT).show()
-                }, { Drafts.failed(slot, Drafts.Draft(text, null, null, it)) })
-            }
-        }
     }
 
     override val network get() = key.network
-
-    /** At a large font the three buttons would leave the box no room: they go under it, and the box takes the width. */
-    private fun fitComposer() {
-        if (resources.configuration.fontScale < 1.3f) return
-        val row = findViewById<LinearLayout>(R.id.composer_row)
-        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        for (id in listOf(R.id.attach, R.id.mic, R.id.send)) {
-            val button = findViewById<View>(id)
-            row.removeView(button)
-            if (id == R.id.mic) buttons.addView(android.widget.Space(this), LinearLayout.LayoutParams(0, 0, 1f))
-            buttons.addView(button)
-        }
-        row.orientation = LinearLayout.VERTICAL
-        findViewById<View>(R.id.text).layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        row.addView(buttons, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-    }
-
-    private val slot get() = if (person != 0L) Slot.Person(person) else Slot.Chat(key)
-
-    override fun giveBack(draft: Drafts.Draft) {
-        val input = findViewById<EditText>(R.id.text)
-        if (input.text.isEmpty()) input.setText(draft.text)
-        this.replyTo = draft.replyTo
-        this.editing = draft.editing
-        showAction()
-        showError(draft.error)
-    }
 
     /** The owner may have changed the look on the settings screen since this one was left. */
     private fun refreshLook() {
@@ -261,9 +145,7 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
     private fun applyLook() {
         val p = threadLook.palette
         background.apply(threadLook)
-        findViewById<View>(R.id.action_bar).setBackgroundColor(p.surfaceContainer)
-        findViewById<View>(R.id.action_strip).setBackgroundColor(p.accent)
-        findViewById<TextView>(R.id.action_text).setTextColor(p.onSurface)
+        composer.paint(p)
     }
 
     override fun onResume() {
@@ -284,28 +166,8 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         attachments.save(outState)
-        // What the next send is: an edit sent as a new message would be a duplicate.
-        editing?.let { outState.putBundle(EDITING, it.toBundle()) }
-        replyTo?.let { outState.putBundle(REPLYING, it.toBundle()) }
-        target?.let { outState.putString(TARGET_NETWORK, it.network); outState.putString(TARGET_ID, it.id) }
-        outState.putBoolean(CHOSEN, chosen)
+        composer.save(outState)
     }
-
-    /** Enough of a message to name it and to send an action to it. */
-    private fun Message.toBundle() = Bundle().apply {
-        putString("id", id)
-        putString("senderName", senderName)
-        putString("body", body)
-        putLong("timestampMS", timestampMS)
-        putBoolean("fromMe", fromMe)
-        chat?.let { putString("network", it.network); putString("chatID", it.id) }
-    }
-
-    private fun messageOf(bundle: Bundle) = Message(
-        bundle.getString("id").orEmpty(), bundle.getString("senderName").orEmpty(), bundle.getString("body").orEmpty(), "",
-        bundle.getLong("timestampMS"), bundle.getBoolean("fromMe"),
-        chat = bundle.getString("network")?.let { ChatKey(it, bundle.getString("chatID").orEmpty()) },
-    )
 
     override fun onStop() {
         media.stopPlayback()
@@ -315,7 +177,7 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
     }
 
     override fun onDestroy() {
-        Drafts.detach(slot, this)
+        composer.close()
         attachments.stop()
         media.close()
         super.onDestroy()
@@ -441,8 +303,8 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
         paging.updateOlder()
         val request = chat?.request == true
         // A person's thread obeys the stop of the network the reply goes to, not of the chat it was opened from.
-        val stopped = if (person != 0L) stops[target?.network].orEmpty() else halted
-        canSend = stopped == "" && !request && (person == 0L || target != null)
+        val stopped = if (person != 0L) stops[composer.target?.network].orEmpty() else halted
+        canSend = stopped == "" && !request && (person == 0L || composer.target != null)
         attachments.discardIfCannotSend()
         attachments.updateComposer()
         findViewById<View>(R.id.request_box).visibility = if (halted == "" && request) View.VISIBLE else View.GONE
@@ -458,111 +320,18 @@ class ThreadActivity : Screen<ThreadState>(), Drafts.Screen {
         members = row.members.map { it.key }
         rowMembers = row.members
         labels = data.labels
+        composer.labels = data.labels
         messages.labels = data.labels
         findViewById<TextView>(R.id.title).text = row.name.ifEmpty { UNNAMED }
         if (resumed) Engine.onScreenPerson = members.toSet()
         val targets = data.targets ?: return
-        choices = targets.choices
         stops = data.stops
-        // A chip that was moved by hand, or has a draft behind it, stays where it is while its chat still takes replies.
-        val kept = target?.takeIf { current ->
-            choices.any { it.key == current } && (chosen || findViewById<EditText>(R.id.text).text.isNotEmpty())
-        }
-        // Not a network that has stopped, while another one of the person's takes a reply.
-        fun runs(key: ChatKey?) = key != null && stops[key.network].orEmpty() == ""
-        target = kept ?: targets.default?.takeIf(::runs) ?: choices.firstOrNull { runs(it.key) }?.key ?: targets.default
-        showTarget()
-    }
-
-    // Reactions, replies, editing and unsending
-
-    /** The message the next one replies to, or the one being edited. */
-    private var replyTo: Message? = null
-    private var editing: Message? = null
-
-    private fun clearAction() {
-        replyTo = null
-        editing = null
-        showAction()
-    }
-
-    /** Reply on a message: in a person's thread the chip moves to its chat, draft or not, and shows the change. */
-    private fun startReply(message: Message) {
-        editing = null
-        replyTo = message
-        val chat = message.chat
-        if (person != 0L && chat != null) {
-            MessageActions.chipForReply(choices.map { it.key }, chat)?.let {
-                target = it
-                chosen = true
-                showTarget()
-            }
-        }
-        showAction()
-    }
-
-    private fun showAction() {
-        val bar = findViewById<View>(R.id.action_bar)
-        val text = findViewById<TextView>(R.id.action_text)
-        val target = editing ?: replyTo
-        bar.visibility = if (target == null) View.GONE else View.VISIBLE
-        text.text = when {
-            editing != null -> "Editing: ${editing?.body.orEmpty()}"
-            target != null -> "Replying to ${target.senderName.ifEmpty { "yourself" }}: ${target.body}"
-            else -> ""
-        }
+        composer.setTargets(targets, stops)
     }
 
     /** An action goes to the network of the message it is on. */
     private fun sourceOf(api: EngineApi, message: Message) =
         Engine.inbox(api).source(message.chat?.network ?: key.network)
-
-    private fun targetLabel(chat: Chat): String {
-        val network = labels[chat.key.network] ?: networkLabel(chat.key.network)
-        return if (choices.count { it.key.network == chat.key.network } > 1) "$network, ${chat.name}" else network
-    }
-
-    private var chipShown: String? = null
-
-    private fun showTarget() {
-        val chip = findViewById<TextView>(R.id.target)
-        val label = choices.firstOrNull { it.key == target }?.let(::targetLabel)
-        val text = label ?: "No reply"
-        // The chip changing networks is the one thing here worth a movement; the first showing is not a change.
-        val moved = label != null && chipShown != null && chipShown != label
-        if (label != null) chipShown = label
-        chip.text = text
-        if (moved) ThreadMotion.chipChanged(chip, Motion.reduced(this))
-        // Said as it reads, so a screen reader and voice control both get the network.
-        chip.contentDescription = if (label != null) "Reply on $label" else "Reply on: no chat takes a reply"
-    }
-
-    private fun chooseTarget() {
-        if (choices.size < 2) return
-        AlertDialog.Builder(this)
-            .setTitle("Reply on")
-            .setItems(choices.map(::targetLabel).toTypedArray()) { _, which ->
-                target = choices[which].key
-                chosen = true
-                // A reply stays only on the chat it was made on.
-                if (replyTo != null && (MessageActions.replyAfterChip(replyTo?.chat, target?.network.orEmpty()) == null || replyTo?.chat != target)) {
-                    replyTo = null
-                    showAction()
-                }
-                showTarget()
-                attachments.updateComposer()
-            }
-            .showThemed()
-    }
-
-    private fun startEdit(message: Message) {
-        replyTo = null
-        editing = message
-        val input = findViewById<EditText>(R.id.text)
-        input.setText(message.body)
-        input.setSelection(input.text.length)
-        showAction()
-    }
 
     /** Sends what the owner picked, once however often it is asked for. */
     internal fun sendUri(uri: Uri, asFile: Boolean) = attachments.sendUri(uri, asFile)
