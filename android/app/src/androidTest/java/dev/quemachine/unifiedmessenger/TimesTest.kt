@@ -44,8 +44,8 @@ class TimesTest {
     fun theYearIsWrittenOnlyForAnotherYear_inTheListAndInTheThread() {
         val thisYear = at(2026, Calendar.MARCH, 3, 8)
         val lastYear = at(2025, Calendar.MARCH, 3, 8)
-        assertEquals("3 Mar", ChatRows.time(thisYear, now, Locale.UK, zone))
-        assertEquals("3 Mar 2025", ChatRows.time(lastYear, now, Locale.UK, zone))
+        assertEquals("3 Mar", ChatRows.time(thisYear, now, Locale.UK, zone, hour24 = true))
+        assertEquals("3 Mar 2025", ChatRows.time(lastYear, now, Locale.UK, zone, hour24 = true))
         assertEquals("3 March", ThreadRows.dayLabel(thisYear, now, zone, Locale.UK))
         assertEquals("3 March 2025", ThreadRows.dayLabel(lastYear, now, zone, Locale.UK))
     }

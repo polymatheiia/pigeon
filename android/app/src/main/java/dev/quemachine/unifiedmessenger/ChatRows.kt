@@ -29,7 +29,7 @@ object ChatRows {
     /** The networks of the row, each once, in the order of its chats. */
     private fun networks(row: PersonRow) = row.shown.map { it.key.network }.distinct()
 
-    fun networkText(row: PersonRow, labels: Map<String, String>, locale: Locale = Locale.getDefault(), zone: TimeZone = TimeZone.getDefault(), hour24: Boolean = true): String {
+    fun networkText(row: PersonRow, labels: Map<String, String>, locale: Locale = Locale.getDefault(), zone: TimeZone = TimeZone.getDefault(), hour24: Boolean): String {
         val until = row.members.filter { it.snoozed }.maxOfOrNull { it.snoozedUntilMS } ?: 0L
         return networks(row).joinToString(", ") { labels[it] ?: networkLabel(it) } + when {
             row.snoozed -> ", snoozed until " + Times.weekdayClock(until, zone, locale, hour24)
@@ -66,7 +66,7 @@ object ChatRows {
         networks(row).map { mark(it, labels, palette, coloursOn) }
 
     /** The clock for today, the weekday for the last six days, the date before that (with the year if it is another one). */
-    fun time(ms: Long, now: Long, locale: Locale = Locale.getDefault(), zone: TimeZone = TimeZone.getDefault(), hour24: Boolean = true): String {
+    fun time(ms: Long, now: Long, locale: Locale = Locale.getDefault(), zone: TimeZone = TimeZone.getDefault(), hour24: Boolean): String {
         if (ms <= 0) return ""
         val days = Times.daysAgo(ms, now, zone)
         return when {

@@ -68,7 +68,7 @@ class ThreadRowsTest {
 
     @Test
     fun theClockHasTwoDigitsSoTabularFiguresLineUp() {
-        assertEquals("09:05", ThreadRows.clock(at(19, 9, 5), zone, locale))
+        assertEquals("09:05", ThreadRows.clock(at(19, 9, 5), zone, locale, hour24 = true))
     }
 
     @Test
