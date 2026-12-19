@@ -93,6 +93,21 @@ internal object Ui {
         else if (PaletteGenerator.contrast(p.onSurface, ground) >= PaletteGenerator.TEXT) p.onSurface
         else if (PaletteGenerator.contrast(0xFF000000.toInt(), ground) >= PaletteGenerator.contrast(0xFFFFFFFF.toInt(), ground)) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
 
+    /** A button that is one of a few choices: the chosen one filled and bold, the others outlined, and the state said in words too. */
+    fun choice(button: Button, chosen: Boolean, p: Palette) {
+        keep(button)
+        if (chosen) {
+            filled(button, p)
+        } else {
+            val outline = shape(button.context, p.surface, p.outline)
+            button.background = RippleDrawable(ColorStateList.valueOf(withAlpha(p.accent, 0x30)), outline, null)
+            button.setTextColor(p.onSurface)
+        }
+        keep(button)
+        button.typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, if (chosen) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+        if (android.os.Build.VERSION.SDK_INT >= 30) button.stateDescription = if (chosen) "Selected" else "Not selected"
+    }
+
     /** A button is at least 48 dp each way and its text at least 12 sp. */
     private fun floor(button: Button) {
         val touch = button.resources.getDimensionPixelSize(R.dimen.touch_min)
