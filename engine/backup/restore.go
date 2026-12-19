@@ -119,8 +119,8 @@ func Restore(ctx context.Context, st *store.Store, f Folder, passphrase, mediaDi
 			if name == HeaderName || name == r.name("index") {
 				continue
 			}
-			sealed, gerr := getBytes(f, name, tmp)
-			if gerr != nil || len(sealed) > maxScanSize {
+			sealed, gerr := getBytesUpTo(f, name, tmp, maxScanSize)
+			if gerr != nil {
 				continue
 			}
 			plain, oerr := keys.openBytes(sealed, name)
