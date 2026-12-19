@@ -446,3 +446,42 @@ func TestLinksAreBackedUpAndUnlinkRemoves(t *testing.T) {
 		t.Fatalf("links after unlink %+v", got.Links)
 	}
 }
+
+// has says whether the folder holds the file of a logical piece.
+func (e *env) has(logical string) bool {
+	e.t.Helper()
+	r := &runner{keys: e.keys()}
+	_, err := os.Stat(filepath.Join(e.dir, r.name(logical)))
+	return err == nil
+}
+
+// A run that finds the index gone must track the pieces it skips, or a later delete never reaches them.
+func TestPiecesAfterALostIndexStillLeaveWhenTheirChatIsDeleted(t *testing.T) {
+	for _, damage := range []string{"removed", "garbled"} {
+		t.Run(damage, func(t *testing.T) {
+			e := newEnv(t)
+			e.chat("c1", "A")
+			e.chat("c2", "B")
+			e.msg("m1", "c1", "one", dec2026)
+			e.file("m2", "c2", "photo", dec2026)
+			e.run(nil)
+			r := &runner{keys: e.keys()}
+			idx := filepath.Join(e.dir, r.name("index"))
+			if damage == "removed" {
+				must(t, os.Remove(idx))
+			} else {
+				must(t, os.WriteFile(idx, []byte("garbage"), 0o600))
+			}
+			e.run(nil) // nothing changed, the index is rebuilt
+			_, err := e.st.DeleteChat(ctx, "c1")
+			must(t, err)
+			e.run(nil)
+			if e.has(logicalMonth("c1", monthOf(dec2026))) {
+				t.Fatal("the deleted chat's text is still in the backup folder")
+			}
+			if !e.has(logicalMonth("c2", monthOf(dec2026))) {
+				t.Fatal("the other chat is gone")
+			}
+		})
+	}
+}
