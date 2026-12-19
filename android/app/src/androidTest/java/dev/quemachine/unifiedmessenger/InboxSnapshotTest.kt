@@ -107,7 +107,7 @@ class InboxSnapshotTest {
     // What the engine is told
 
     private val api = FakeEngineApi()
-    private fun toldInbox() = Inbox(listOf(MessengerSource(api), a, b, c), api, snapshot)
+    private fun toldInbox() = Inbox(listOf(EngineSource.messenger(api), a, b, c), api, snapshot)
 
     @Test
     fun aNetworkIsToldOfItsChatsOnceForEachReadAndNotAgainFromTheCopy() {
@@ -157,7 +157,7 @@ class InboxSnapshotTest {
         val oddly = object : EngineApi by engine {
             override fun people(): String = JSONArray(JSONArray(engine.people()).let { rows -> (0 until rows.length()).map { rows.get(it) }.reversed() }).toString()
         }
-        val inbox = Inbox(listOf(MessengerSource(oddly), a, b, c), oddly, snapshot)
+        val inbox = Inbox(listOf(EngineSource.messenger(oddly), a, b, c), oddly, snapshot)
         val names = inbox.rows(oddly).first.map { it.name }
         assertEquals("the newest is last because the engine said so", "Mia", names.last())
         assertEquals(JSONArray(oddly.people()).let { rows -> (0 until rows.length()).map { rows.getJSONObject(it).getString("name") } }, names)

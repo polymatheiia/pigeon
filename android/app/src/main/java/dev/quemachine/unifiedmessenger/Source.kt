@@ -137,92 +137,52 @@ interface Source {
     /** True while a screen of the app is shown, false once none is: for a network that shows the owner as online. */
     fun foreground(on: Boolean) {}
 
-    // Search and scheduled messages. A source with an engine gets them from it; Telegram brings its own.
+    /** What this network can search; null when it cannot. */
+    val searches: Searchable? get() = null
 
+    /** What this network does with scheduled messages; null when it takes none. */
+    val schedules: Schedulable? get() = null
+}
+
+/** Searching what a network holds. Telegram asks its servers too; an engine searches its store. */
+interface Searchable {
     /** Chats by name and messages by text, caption or file name, newest first. Requests are not searched. */
-    fun searchMessages(query: String): List<SearchHit> =
-        (this as? EngineBacked)?.api?.let { parseHits(it.searchAll(query), network) } ?: emptyList()
+    fun searchMessages(query: String): List<SearchHit>
+}
 
+/** A network that sends a message at a time the owner chose. */
+interface Schedulable {
     /** Writes a message now to be sent to the chat at atMS. */
-    fun schedule(chatID: String, text: String, atMS: Long): ScheduledMessage =
-        parseScheduled("[" + engine().schedule(chatID, text, atMS) + "]", network).single()
+    fun schedule(chatID: String, text: String, atMS: Long): ScheduledMessage
 
     /** The scheduled messages of this network, soonest first. */
-    fun scheduled(): List<ScheduledMessage> =
-        (this as? EngineBacked)?.api?.let { parseScheduled(it.scheduledMessages(), network) } ?: emptyList()
-    fun editScheduled(id: String, text: String) = engine().editScheduled(id, text)
-    fun moveScheduled(id: String, atMS: Long) = engine().moveScheduled(id, atMS)
-    fun cancelScheduled(id: String) = engine().cancelScheduled(id)
+    fun scheduled(): List<ScheduledMessage>
+    fun editScheduled(id: String, text: String)
+    fun moveScheduled(id: String, atMS: Long)
+    fun cancelScheduled(id: String)
 
     /** Sends it now and returns the sent message's ID. */
-    fun sendScheduledNow(id: String): String = engine().sendScheduledNow(id)
+    fun sendScheduledNow(id: String): String
 
     /** Sends what is due. Called by the app's timer; a network that holds its own scheduled messages does nothing. */
-    fun runDue() {
-        (this as? EngineBacked)?.api?.runDue()
-    }
+    fun runDue()
 
     /** Messages that wait for the owner and that the owner was not told about. */
-    fun scheduledNotices(): List<ScheduledMessage> =
-        (this as? EngineBacked)?.api?.let { parseScheduled(it.scheduledNotices(), network) } ?: emptyList()
-    fun scheduledNoticed(id: String) {
-        (this as? EngineBacked)?.api?.scheduledNoticed(id)
-    }
+    fun scheduledNotices(): List<ScheduledMessage>
+    fun scheduledNoticed(id: String)
 
     /** When this network's next snooze or scheduled message is due, in unix milliseconds, or 0. */
-    fun nextDueMS(): Long = (this as? EngineBacked)?.api?.nextDueMS() ?: 0
-
-    /** Whether this source takes scheduled messages. */
-    val schedules: Boolean get() = this is EngineBacked
-
-    private fun engine(): EngineApi = (this as? EngineBacked)?.api ?: throw UnsupportedOperationException("$label cannot schedule")
+    fun nextDueMS(): Long
 }
 
-/** Logging in stays on the engine. */
-class MessengerSource(override val api: EngineApi) : Source, EngineBacked {
-    override val network = MESSENGER
-    override val label = "Messenger"
-    override fun chats() = parseChats(api.chats(), network)
-    override fun messages(chatID: String, beforeMS: Long, beforeID: String) = parseMessages(api.messages(chatID, beforeMS, beforeID))
-    override fun loadOlder(chatID: String) = api.loadOlder(chatID)
-    override fun send(chatID: String, text: String) = api.send(chatID, text)
-    override fun react(messageID: String, emoji: String) = api.react(messageID, emoji)
-    override fun unreact(messageID: String, emoji: String) = api.unreact(messageID, emoji)
-    override fun reply(messageID: String, text: String) = api.reply(messageID, text)
-    override fun edit(messageID: String, text: String) = api.edit(messageID, text)
-    override fun unsend(messageID: String) = api.unsend(messageID)
-    override fun sendFile(
-        chatID: String,
-        path: String,
-        kind: MediaKind,
-        mime: String,
-        name: String,
-        width: Int,
-        height: Int,
-        durationMS: Long,
-    ) = api.sendFile(chatID, path, kind.name.lowercase(), mime, name, width.toLong(), height.toLong(), durationMS)
-    override fun retry(messageID: String) = api.retry(messageID)
-    override fun fetch(messageID: String) = api.fetch(messageID)
-    override fun cancel(messageID: String) = api.cancel(messageID)
-    override fun touch(messageIDs: List<String>) = api.touch(JSONArray(messageIDs).toString())
-    override fun search(query: String) = parsePeople(api.search(query))
-    override fun startChat(personID: String) = api.startChat(personID)
-    override fun createGroup(name: String, personIDs: List<String>) = api.createGroup(name, JSONArray(personIDs).toString())
-    override val groupNotice = "not end-to-end encrypted"
-    override val maxFileBytes = 100_000_000L
-    override fun markRead(chatID: String) = api.markRead(chatID)
-    override fun profilePicture(chatID: String) = api.profilePicture(chatID)
-    override fun acceptRequest(chatID: String) = api.acceptRequest(chatID)
-    override fun deleteRequest(chatID: String) = api.deleteRequest(chatID)
-    override fun state() = SourceState(api.halted(), api.reconnectable(), api.waitingUntil())
-    override fun reconnect() = api.reconnect()
-}
+/** The scheduling of a source, or an error that says it has none. */
+fun Source.scheduler(): Schedulable = schedules ?: throw UnsupportedOperationException("$label cannot schedule")
 
 /**
  * All networks as one list. [registry] is the engine that keeps what the owner pinned and snoozed, for every
  * network: Messenger's. Without it nothing is pinned or snoozed.
  */
-class Inbox(val sources: List<Source>, internal val registry: EngineApi? = null, private val snapshot: Snapshot = Snapshot.NONE) {
+class Inbox(val sources: List<Source>, internal val registry: EngineRegistry? = null, private val snapshot: Snapshot = Snapshot.NONE) {
     fun source(network: String): Source = sources.first { it.network == network }
 
     /** A network's chats, from the snapshot. Throws what the network throws. */
@@ -254,7 +214,7 @@ class Inbox(val sources: List<Source>, internal val registry: EngineApi? = null,
      * A network's chats from the snapshot. A network that is not Messenger is told to the engine when it is read, once
      * for each read, and told to have none when it fails: the engine links its chats and answers from what it was told.
      */
-    private fun read(source: Source, api: EngineApi?): List<Chat> {
+    private fun read(source: Source, api: EngineRegistry?): List<Chat> {
         val engine = api ?: registry
         if (engine == null || source.network == MESSENGER) return snapshot.chats(source)
         return snapshot.chats(source, engine) { chats ->
@@ -263,7 +223,7 @@ class Inbox(val sources: List<Source>, internal val registry: EngineApi? = null,
     }
 
     /** The chats of every network but Messenger, read (so that the engine is told of them), and what went wrong with the others. */
-    private fun outside(api: EngineApi): Pair<List<Chat>, List<String>> {
+    private fun outside(api: EngineRegistry): Pair<List<Chat>, List<String>> {
         val failures = mutableListOf<String>()
         val chats = mutableListOf<Chat>()
         for (source in sources.filter { it.network != MESSENGER }) {
@@ -276,10 +236,10 @@ class Inbox(val sources: List<Source>, internal val registry: EngineApi? = null,
      * One row per person, in the order the engine gives (woken, pinned, then newest). api is Messenger's engine, which keeps who is who for every network.
      * The second list says what went wrong with the networks that are missing.
      */
-    fun rows(api: EngineApi): Pair<List<PersonRow>, List<String>> = rowsKnown(api).let { it.first to it.second }
+    fun rows(api: EngineRegistry): Pair<List<PersonRow>, List<String>> = rowsKnown(api).let { it.first to it.second }
 
     /** [rows], and whether the engine said who the people are: false when its answer failed and no chat is grouped. */
-    fun rowsKnown(api: EngineApi): Triple<List<PersonRow>, List<String>, Boolean> {
+    fun rowsKnown(api: EngineRegistry): Triple<List<PersonRow>, List<String>, Boolean> {
         val (outside, failures) = outside(api)
         val state = organise()
         // Only the engine failing leaves the others in view: a payload the app cannot read is a bug, not "down".
@@ -299,12 +259,12 @@ class Inbox(val sources: List<Source>, internal val registry: EngineApi? = null,
     private fun <T> newestFirst(items: List<T>, woken: (T) -> Boolean, pinned: (T) -> Boolean, activity: (T) -> Long): List<T> =
         items.sortedWith(compareByDescending(woken).thenByDescending(pinned).thenByDescending(activity))
 
-    fun suggestions(api: EngineApi): List<Suggestion> {
+    fun suggestions(api: EngineRegistry): List<Suggestion> {
         outside(api)
         return parseSuggestions(api.suggestions())
     }
 
-    fun replyTargets(api: EngineApi, personID: Long): ReplyTargets {
+    fun replyTargets(api: EngineRegistry, personID: Long): ReplyTargets {
         outside(api)
         return parseReplyTargets(api.replyTargets(personID))
     }
@@ -314,7 +274,7 @@ class Inbox(val sources: List<Source>, internal val registry: EngineApi? = null,
         val hits = mutableListOf<SearchHit>()
         val failures = mutableListOf<String>()
         for (source in sources) {
-            runCatching { source.searchMessages(query) }.fold({ hits += it }, { failures += it.message ?: it.toString() })
+            runCatching { source.searches?.searchMessages(query).orEmpty() }.fold({ hits += it }, { failures += it.message ?: it.toString() })
         }
         return hits.sortedWith(compareByDescending<SearchHit> { it.timestampMS }.thenBy { !it.isChat }) to failures
     }

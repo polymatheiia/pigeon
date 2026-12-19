@@ -99,7 +99,7 @@ class SearchOrganiseScreenTest {
 
     @Test
     fun aMessageResultOpensTheThreadAtThatMessage() {
-        for (i in 1..120) fake.add("c1", "old$i", "old message $i", 10_000L + i)
+        for (i in 1..120) fake.add("c1", "old$i", if (i == 3) "old message 3" else "filler $i", 10_000L + i)
         fake.searchHits = listOf(SearchHit(ChatKey("messenger", "c1"), "Bob Example", false, "old3", "old message 3", 10_003, false))
         useFake(fake)
         launch<ChatListActivity>().use {

@@ -142,7 +142,7 @@ class InstagramSourceTest {
             { emit ->
                 instagram.listener = emit
                 instagram.network = "instagram"
-                InstagramSource(instagram)
+                instagramSource(instagram)
             }
         }
         openEngine()

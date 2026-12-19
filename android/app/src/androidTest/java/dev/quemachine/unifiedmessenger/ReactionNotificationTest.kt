@@ -59,7 +59,7 @@ class ReactionNotificationTest {
     fun itDoesNotMarkTheChatUnread() {
         fake.deliverReaction("c1", "m1", "❤️", "Anna")
         expect(BOB_CHAT)
-        assertFalse(Inbox(listOf(MessengerSource(fake))).chats().first.single().unread)
+        assertFalse(Inbox(listOf(EngineSource.messenger(fake))).chats().first.single().unread)
         assertEquals(0L, 0L)
     }
 
