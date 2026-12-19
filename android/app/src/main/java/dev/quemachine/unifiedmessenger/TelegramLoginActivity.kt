@@ -54,13 +54,7 @@ class TelegramLoginActivity : ThemedActivity() {
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
         setContentView(R.layout.telegram_login)
-        if (Build.VERSION.SDK_INT >= 30) {
-            findViewById<View>(android.R.id.content).setOnApplyWindowInsetsListener { view, insets ->
-                val used = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
-                view.setPadding(used.left, used.top, used.right, used.bottom)
-                WindowInsets.CONSUMED
-            }
-        }
+        fitSystemBars(findViewById(android.R.id.content))
         saved?.getString(WAITING)?.let { waiting = TgAuth.valueOf(it) }
         awaitClear = saved?.getBoolean(AWAIT_CLEAR) ?: false
 
