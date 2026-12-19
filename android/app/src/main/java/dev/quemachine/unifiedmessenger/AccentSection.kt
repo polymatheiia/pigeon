@@ -19,8 +19,8 @@ internal class AccentSection(
     private lateinit var preview: TextView
 
     override fun build(column: LinearLayout) {
-        kit.heading(column, "Accent colour")
-        kit.text(column, "One colour drives the rest. It is checked in the light and the dark theme; a colour that cannot be read in both is not used.", R.style.TextAppearance_App_Secondary)
+        kit.heading(column, kit.string(R.string.settings_accent_colour))
+        kit.text(column, kit.string(R.string.settings_one_colour_drives_the_rest), R.style.TextAppearance_App_Secondary)
         val presets = LinearLayout(kit.screen).apply { orientation = LinearLayout.HORIZONTAL }
         val scroll = HorizontalScrollView(kit.screen).apply {
             isHorizontalScrollBarEnabled = false
@@ -30,16 +30,16 @@ internal class AccentSection(
             addView(presets)
         }
         for ((name, colour) in ACCENT_PRESETS) {
-            kit.button(presets, name, description = "Use $name as the accent colour") { tryAccent(colour) }
+            kit.button(presets, name, description = kit.string(R.string.settings_use_as_the_accent_colour, name)) { tryAccent(colour) }
         }
         column.addView(scroll)
-        hex = kit.field(column, R.id.settings_accent_hex, "Accent colour as hex, like #2F5DA8", colourText(settings.accent))
+        hex = kit.field(column, R.id.settings_accent_hex, kit.string(R.string.settings_accent_colour_as_hex_like), colourText(settings.accent))
         val row = LinearLayout(kit.screen).apply { orientation = LinearLayout.HORIZONTAL }
-        kit.button(row, "Use this colour", R.id.settings_accent_apply) {
+        kit.button(row, kit.string(R.string.settings_use_this_colour), R.id.settings_accent_apply) {
             val colour = parseColour(hex.text.toString())
-            if (colour == null) note.text = "Type six hex digits, like #2F5DA8." else tryAccent(colour)
+            if (colour == null) note.text = kit.string(R.string.settings_type_six_hex_digits_like) else tryAccent(colour)
         }
-        kit.button(row, "Reset", R.id.settings_accent_reset) { tryAccent(PaletteGenerator.DEFAULT_ACCENT) }
+        kit.button(row, kit.string(R.string.settings_reset), R.id.settings_accent_reset) { tryAccent(PaletteGenerator.DEFAULT_ACCENT) }
         column.addView(row)
         note = kit.note(column, R.id.settings_accent_note)
         preview = kit.text(column, "").also { it.id = R.id.settings_accent_preview }
@@ -48,11 +48,11 @@ internal class AccentSection(
     private fun tryAccent(colour: Int) {
         when (val check = LookChoices.checkAccent(colour)) {
             // Nothing is saved, and the preview keeps showing what is in use.
-            is AccentCheck.Refused -> note.text = "Not used. ${check.reason}"
+            is AccentCheck.Refused -> note.text = kit.string(R.string.settings_not_used, check.reason)
             is AccentCheck.Ok -> {
                 settings.accent = colour
                 hex.setText(colourText(colour))
-                note.text = if (check.adjusted) "Saved. It is lightened or darkened a little in one theme to stay readable." else "Saved."
+                note.text = if (check.adjusted) kit.string(R.string.settings_saved_it_is_lightened_or) else kit.string(R.string.settings_saved)
                 onSaved()
             }
         }
@@ -63,7 +63,7 @@ internal class AccentSection(
         val check = LookChoices.checkAccent(settings.accent) as? AccentCheck.Ok ?: return
         val dark = kit.dark
         val shown = if (dark) check.dark else check.light
-        preview.text = "Preview in the ${if (dark) "dark" else "light"} theme: this is how an outgoing message looks."
+        preview.text = kit.string(if (dark) R.string.settings_preview_dark else R.string.settings_preview_light)
         kit.bubble(preview, shown.bubbleOut, shown.onBubbleOut, settings.bubbleRadiusDp)
         preview.contentDescription = preview.text
     }

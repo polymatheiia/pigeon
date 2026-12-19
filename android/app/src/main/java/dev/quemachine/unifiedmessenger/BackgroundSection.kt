@@ -37,9 +37,9 @@ internal class BackgroundSection(
 
     override fun build(column: LinearLayout) {
         val screen = kit.screen
-        kit.heading(column, "Chat background")
-        kit.text(column, "Behind the messages in a chat. Pictures are copied into the app, so no storage permission is needed, and they are covered so the text stays readable.", R.style.TextAppearance_App_Secondary)
-        val kinds = listOf("Plain", "Colour", "Picture")
+        kit.heading(column, kit.string(R.string.settings_chat_background))
+        kit.text(column, kit.string(R.string.settings_behind_the_messages_in_a), R.style.TextAppearance_App_Secondary)
+        val kinds = listOf(kit.string(R.string.settings_plain), kit.string(R.string.settings_colour), kit.string(R.string.settings_picture))
         kit.radios(column, kinds, settings.backgroundKind.ordinal) {
             settings.backgroundKind = BackgroundKind.entries[it]
             refresh()
@@ -48,10 +48,10 @@ internal class BackgroundSection(
         column.addView(colourGroup)
         pictureGroup = LinearLayout(screen).apply { orientation = LinearLayout.VERTICAL }
         column.addView(pictureGroup)
-        kit.button(pictureGroup, "Choose picture", R.id.settings_picture_choose) {
+        kit.button(pictureGroup, kit.string(R.string.settings_choose_picture), R.id.settings_picture_choose) {
             pick(Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE))
         }
-        kit.button(pictureGroup, "Remove picture", R.id.settings_picture_remove) {
+        kit.button(pictureGroup, kit.string(R.string.settings_remove_picture), R.id.settings_picture_remove) {
             BackgroundPicture.remove(screen)
             settings.backgroundKind = BackgroundKind.NONE
             removed()
@@ -62,7 +62,7 @@ internal class BackgroundSection(
             it.max = 95
             it.progress = settings.dimPercent
             it.minimumHeight = kit.px(R.dimen.touch_min)
-            it.contentDescription = "How much the picture is covered"
+            it.contentDescription = kit.string(R.string.settings_how_much_the_picture_is)
             it.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
                     val least = Backgrounds.minimumCover(kit.palette)
@@ -81,7 +81,7 @@ internal class BackgroundSection(
         previewPicture = ImageView(screen).apply { scaleType = ImageView.ScaleType.CENTER_CROP; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
         previewScrim = View(screen).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
         previewText = TextView(screen).apply {
-            text = "Sample text on this background"
+            text = kit.string(R.string.settings_sample_text_on_this_background)
             setTextAppearance(R.style.TextAppearance_App_Body)
             gravity = Gravity.CENTER
         }
@@ -103,7 +103,7 @@ internal class BackgroundSection(
             val shownIndex = if (offered.any { it.first == settings.backgroundColour }) settings.backgroundColour else offered.firstOrNull()?.first
             val labels = offered.map { Backgrounds.CHOICES[it.first].name }
             if (offered.isEmpty()) {
-                kit.text(colourGroup, "No plain colour keeps the text readable with this accent.", R.style.TextAppearance_App_Secondary)
+                kit.text(colourGroup, kit.string(R.string.settings_no_plain_colour_keeps_the), R.style.TextAppearance_App_Secondary)
             } else {
                 kit.radios(colourGroup, labels, offered.indexOfFirst { it.first == shownIndex }) {
                     settings.backgroundColour = offered[it].first
@@ -115,11 +115,11 @@ internal class BackgroundSection(
         val least = Backgrounds.minimumCover(p)
         val cover = Backgrounds.cover(settings.dimPercent, p, solid)
         if (dim.progress < least && kind == BackgroundKind.PICTURE) dim.progress = least
-        coverNote.text = "Cover: ${if (solid) 100 else maxOf(dim.progress, least)} percent (at least $least so that the text stays readable)."
+        coverNote.text = kit.string(R.string.settings_cover_percent_at_least_so, if (solid) 100 else maxOf(dim.progress, least), least)
         note.text = if (solid && kind == BackgroundKind.PICTURE) {
-            "The system's high contrast text is on, so the picture is not shown and the plain colour is used."
+            kit.string(R.string.settings_the_system_s_high_contrast)
         } else if (kind == BackgroundKind.PICTURE && !BackgroundPicture.exists(screen)) {
-            "No picture chosen yet."
+            kit.string(R.string.settings_no_picture_chosen_yet)
         } else {
             ""
         }
@@ -140,7 +140,7 @@ internal class BackgroundSection(
         preview.setBackgroundColor(base)
         previewScrim.setBackgroundColor(scrim)
         previewText.setTextColor(p.onSurface)
-        preview.contentDescription = "Preview of the chat background"
+        preview.contentDescription = kit.string(R.string.settings_preview_of_the_chat_background)
     }
 
     /** The owner picked a picture: it is copied into the app off the main thread, then chosen. */
@@ -154,7 +154,7 @@ internal class BackgroundSection(
                     settings.backgroundKind = BackgroundKind.PICTURE
                     refresh()
                 } else {
-                    note.text = "That picture could not be read."
+                    note.text = kit.string(R.string.settings_that_picture_could_not_be)
                 }
             }
         }
