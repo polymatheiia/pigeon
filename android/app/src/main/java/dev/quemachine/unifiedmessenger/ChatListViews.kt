@@ -1,0 +1,224 @@
+package dev.quemachine.unifiedmessenger
+
+import android.content.Context
+import android.content.res.Configuration
+import android.content.res.ColorStateList
+import android.graphics.Canvas
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.StateListDrawable
+import android.util.AttributeSet
+import android.view.View
+import android.view.ViewGroup
+import android.widget.BaseAdapter
+import android.widget.TextView
+
+/** The owner's look as the chat list draws it: the palette (accent and network colours), and the row density. */
+internal class ListLook(val palette: Palette, val networkColours: Boolean, val density: Density) {
+    companion object {
+        fun of(context: Context): ListLook {
+            val settings = AppSettings(context)
+            val dark = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+            return ListLook(LookChoices.resolved(settings, dark), settings.networkColours, settings.density)
+        }
+    }
+}
+
+/** Wraps its children onto more lines instead of clipping them: a row with five badges at a large font. */
+internal class FlowRow @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : ViewGroup(context, attrs) {
+    private val gap = resources.getDimensionPixelSize(R.dimen.space_xs)
+
+    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+        val limit = MeasureSpec.getSize(widthSpec) - paddingLeft - paddingRight
+        var x = 0
+        var y = 0
+        var line = 0
+        var widest = 0
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (child.visibility == GONE) continue
+            child.measure(MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST), MeasureSpec.UNSPECIFIED)
+            if (x > 0 && x + child.measuredWidth > limit) {
+                y += line + gap
+                x = 0
+                line = 0
+            }
+            x += child.measuredWidth + gap
+            line = maxOf(line, child.measuredHeight)
+            widest = maxOf(widest, x - gap)
+        }
+        setMeasuredDimension(
+            resolveSize(widest + paddingLeft + paddingRight, widthSpec),
+            resolveSize(y + line + paddingTop + paddingBottom, heightSpec),
+        )
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val limit = r - l - paddingLeft - paddingRight
+        var x = 0
+        var y = 0
+        var line = 0
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (child.visibility == GONE) continue
+            if (x > 0 && x + child.measuredWidth > limit) {
+                y += line + gap
+                x = 0
+                line = 0
+            }
+            val left = if (layoutDirection == LAYOUT_DIRECTION_RTL) r - l - paddingRight - x - child.measuredWidth else paddingLeft + x
+            child.layout(left, paddingTop + y, left + child.measuredWidth, paddingTop + y + child.measuredHeight)
+            x += child.measuredWidth + gap
+            line = maxOf(line, child.measuredHeight)
+        }
+    }
+}
+
+/**
+ * The marks of a row's networks, drawn beside the network's name: a ring with the network's letter in it, one
+ * per network. The ring and the letter take the network's colour only when [colours] has one; otherwise they are
+ * the plain text and outline colours, so the letter, not the colour, tells the networks apart.
+ */
+internal class MarksDrawable(private val context: Context, private val marks: List<NetworkMark>, private val look: ListLook) : Drawable() {
+    val colours: List<Int?> = marks.map { it.colour }
+
+    private val letterSize = context.resources.getDimension(R.dimen.text_caption)
+    private val diameter = Math.round(letterSize * 1.9f)
+    private val gap = context.resources.getDimensionPixelSize(R.dimen.space_xs)
+    private val stroke = context.resources.displayMetrics.density * 2f
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = look.palette.surfaceContainerHigh }
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = stroke }
+    private val letter = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = letterSize
+        typeface = Typeface.DEFAULT_BOLD
+        textAlign = Paint.Align.CENTER
+    }
+
+    override fun getIntrinsicWidth() = marks.size * diameter + maxOf(0, marks.size - 1) * gap
+    override fun getIntrinsicHeight() = diameter
+
+    override fun draw(canvas: Canvas) {
+        val radius = diameter / 2f
+        val baseline = bounds.top + radius - (letter.ascent() + letter.descent()) / 2f
+        marks.forEachIndexed { i, mark ->
+            val cx = bounds.left + i * (diameter + gap) + radius
+            val cy = bounds.top + radius
+            canvas.drawCircle(cx, cy, radius, fill)
+            ring.color = mark.colour ?: look.palette.outline
+            canvas.drawCircle(cx, cy, radius - stroke / 2f, ring)
+            letter.color = mark.colour ?: look.palette.onSurface
+            canvas.drawText(mark.letter, cx, baseline, letter)
+        }
+    }
+
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(filter: ColorFilter?) {}
+
+    @Deprecated("Required by Drawable")
+    override fun getOpacity() = PixelFormat.TRANSLUCENT
+}
+
+/** The rows of the chat list, and the headings between them; a heading is no row and takes no touch. */
+internal class PersonRowAdapter(private val context: Context) : BaseAdapter() {
+    var labels = emptyMap<String, String>()
+    var look: ListLook = ListLook.of(context)
+    private var items = emptyList<ListItem>()
+
+    fun show(list: List<ListItem>) {
+        items = list
+        notifyDataSetChanged()
+    }
+
+    override fun getCount() = items.size
+    override fun getItem(position: Int): ListItem = items[position]
+    override fun getItemId(position: Int) = position.toLong()
+    override fun getViewTypeCount() = 2
+    override fun getItemViewType(position: Int) = if (items[position] is ListItem.Header) 0 else 1
+    override fun isEnabled(position: Int) = items[position] is ListItem.Row
+
+    private fun px(dimen: Int) = context.resources.getDimensionPixelSize(dimen)
+
+    override fun getView(position: Int, convertView: View?, parent: ViewGroup): View = when (val item = items[position]) {
+        is ListItem.Header -> header(item, convertView)
+        is ListItem.Row -> row(item.row, convertView)
+    }
+
+    private fun header(item: ListItem.Header, convertView: View?): View =
+        ((convertView as? TextView) ?: TextView(context).apply {
+            setTextAppearance(R.style.TextAppearance_App_Caption)
+            typeface = Typeface.DEFAULT_BOLD
+            isAccessibilityHeading = true
+            isFocusable = false
+            setPadding(px(R.dimen.space_l), px(R.dimen.space_m), px(R.dimen.space_l), px(R.dimen.space_xs))
+        }).apply {
+            text = item.title
+            setTextColor(look.palette.accent)
+        }
+
+    private fun row(row: PersonRow, convertView: View?): View {
+        val view = convertView ?: View.inflate(context, R.layout.chat_row, null)
+        val weight = Typeface.defaultFromStyle(if (row.unread) Typeface.BOLD else Typeface.NORMAL)
+        val palette = look.palette
+        val density = look.density
+        val metrics = context.resources.displayMetrics
+        view.minimumHeight = Math.round(ChatRows.scaled(64, density) * metrics.density)
+        val pad = px(R.dimen.space_m) * density.percent / 100
+        view.setPadding(px(R.dimen.space_l), pad, px(R.dimen.space_l), pad)
+        view.background = RippleDrawable(ColorStateList.valueOf(palette.accentContainer), null, android.graphics.drawable.ColorDrawable(0xFF000000.toInt()))
+
+        view.findViewById<TextView>(R.id.name).apply {
+            text = row.name.ifEmpty { UNNAMED }
+            typeface = weight
+            setTextColor(palette.onSurface)
+        }
+        view.findViewById<TextView>(R.id.preview).apply {
+            text = row.preview
+            typeface = weight
+            setTextColor(palette.muted)
+        }
+        view.findViewById<TextView>(R.id.time).apply {
+            text = ChatRows.time(row.lastActivityMS, System.currentTimeMillis())
+            setTextColor(palette.muted)
+            fontFeatureSettings = "tnum"
+            visibility = View.VISIBLE
+        }
+        view.findViewById<TextView>(R.id.network).apply {
+            text = ChatRows.networkText(row, labels)
+            setTextColor(palette.muted)
+            val marks = MarksDrawable(context, ChatRows.marks(row, labels, palette, look.networkColours), look)
+            marks.setBounds(0, 0, marks.intrinsicWidth, marks.intrinsicHeight)
+            setCompoundDrawablesRelative(marks, null, null, null)
+            compoundDrawablePadding = px(R.dimen.space_xs)
+        }
+        view.findViewById<FlowRow>(R.id.badges).apply {
+            removeAllViews()
+            val badges = ChatRows.badges(row)
+            for (badge in badges) addView(pill(badge))
+            visibility = if (badges.isEmpty()) View.GONE else View.VISIBLE
+        }
+        Pictures.show(context, view.findViewById(R.id.picture), row.picture)
+        return view
+    }
+
+    /** Words in a small rounded box. Unread is filled with the accent; the rest are outlined, so the fill is not the only sign. */
+    private fun pill(badge: Badge) = TextView(context).apply {
+        text = badge.text
+        setTextAppearance(R.style.TextAppearance_App_Caption)
+        val unread = badge.kind == BadgeKind.UNREAD
+        setTextColor(if (unread) look.palette.onAccent else look.palette.onSurface)
+        typeface = if (unread) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        setPadding(px(R.dimen.space_s), px(R.dimen.space_xs) / 2, px(R.dimen.space_s), px(R.dimen.space_xs) / 2)
+        background = GradientDrawable().apply {
+            cornerRadius = px(R.dimen.radius_l).toFloat()
+            setColor(if (unread) look.palette.accent else look.palette.surfaceContainerHigh)
+            setStroke(Math.max(1, context.resources.displayMetrics.density.toInt()), if (unread) look.palette.accent else look.palette.outline)
+        }
+        // Pinned and snoozed are already said in the network line; the others are said only here.
+        importantForAccessibility = if (badge.kind == BadgeKind.PINNED || badge.kind == BadgeKind.SNOOZED) View.IMPORTANT_FOR_ACCESSIBILITY_NO else View.IMPORTANT_FOR_ACCESSIBILITY_YES
+    }
+}
