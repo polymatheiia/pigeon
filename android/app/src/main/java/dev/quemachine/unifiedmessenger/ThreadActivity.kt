@@ -52,7 +52,10 @@ class ThreadActivity : Screen<ThreadState>() {
     private var rowMembers = emptyList<Chat>()
     private lateinit var messages: MessageAdapter
     private val personMenu: ThreadPersonMenu by lazy {
-        ThreadPersonMenu(this, key, { intent.getStringExtra(NAME).orEmpty() }, person, { rowMembers }, { labels }, ::showError, ::refresh, ::finish)
+        ThreadPersonMenu(this, key, { intent.getStringExtra(NAME).orEmpty() }, person, { rowMembers }, { labels }, ::showError, ::refresh, ::finish, { callMenu.menuItems() })
+    }
+    private val callMenu: ThreadCallMenu by lazy {
+        ThreadCallMenu(this, person, { rowMembers.ifEmpty { listOfNotNull(chat) } }, { labels }, ::showError)
     }
     private val composer: ThreadComposer by lazy {
         ThreadComposer(this, key, person, ::sendSource, ::sourceOf, { canSend }, { scheduling }, ::showError, ::refresh, { attachments.updateComposer() })
@@ -125,6 +128,7 @@ class ThreadActivity : Screen<ThreadState>() {
         attachments.bind(state)
         composer.bind(state)
         findViewById<View>(R.id.more).setOnClickListener { personMenu.show() }
+        findViewById<View>(R.id.call).setOnClickListener { callMenu.press() }
     }
 
     override val network get() = key.network
@@ -277,6 +281,8 @@ class ThreadActivity : Screen<ThreadState>() {
         data.row?.let { showPerson(it, data) }
         // Groups are not linked; a request is first accepted or deleted.
         findViewById<View>(R.id.more).visibility = if (chat?.isGroup == false && chat?.request == false) View.VISIBLE else View.GONE
+        // A call is to a person: not to a group, and not to a stranger whose request is not accepted.
+        if (chat?.isGroup == false && chat?.request == false) callMenu.bind(findViewById(R.id.call)) else findViewById<View>(R.id.call).visibility = View.GONE
         findViewById<TextView>(R.id.via).apply {
             text = if (data.row != null) getString(R.string.thread_via, networksOf(data.row, data.labels)) else getString(R.string.thread_via, label)
             visibility = View.VISIBLE
