@@ -130,6 +130,18 @@ class CallButtonTest {
     }
 
     @Test
+    fun bothWhatsAppAccountsAreWhatsAppsApp() {
+        val options = CallTargets.options(
+            context,
+            listOf(Chat(ChatKey("whatsapp1", "a"), "Anna", "", 5, phone = "+1 555"), Chat(ChatKey("whatsapp2", "b"), "Anna", "", 4)),
+            mapOf("whatsapp1" to "WhatsApp 1", "whatsapp2" to "WhatsApp 2"),
+        )
+        assertEquals(listOf("WhatsApp 1", "WhatsApp 2"), options.map { it.label })
+        assertEquals(listOf("com.whatsapp", "com.whatsapp"), options.map { it.packageName })
+        assertEquals("https://wa.me/1555", options[0].intent!!.dataString)
+    }
+
+    @Test
     fun aNetworkWhoseAppIsNotInstalledIsStillListedButHasNoIntent() {
         installed -= "com.whatsapp"
         val options = CallTargets.options(context, listOf(Chat(ChatKey("whatsapp", "w1"), "Anna", "", 5), Chat(ChatKey("telegram", "7"), "Anna", "", 1)), emptyMap())

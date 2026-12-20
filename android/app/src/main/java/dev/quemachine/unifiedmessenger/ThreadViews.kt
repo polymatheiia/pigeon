@@ -252,6 +252,8 @@ internal class MessageAdapter(
     private val open: (String) -> Unit,
     private val goTo: (String) -> Unit = {},
     private val menu: (Message) -> Unit = {},
+    /** Turns down the call of a message; the screen says what came of it. */
+    private val decline: (Message) -> Unit = {},
 ) :
     ArrayAdapter<Message>(context, R.layout.message) {
     /** What each position says about its neighbours, in the order of the messages. */
@@ -300,6 +302,10 @@ internal class MessageAdapter(
             setTypeface(null, if (message.unsent) android.graphics.Typeface.ITALIC else android.graphics.Typeface.NORMAL)
             // A file's name is already shown with the file.
             visibility = if (!message.unsent && message.media != null && (message.body.isEmpty() || message.body == message.media.name)) View.GONE else View.VISIBLE
+        }
+        view.findViewById<Button>(R.id.call_decline).apply {
+            visibility = if (message.actions.decline && !message.unsent) View.VISIBLE else View.GONE
+            setOnClickListener { decline(message) }
         }
         view.findViewById<Button>(R.id.open_in_instagram).apply {
             val link = if (shares || message.chat?.network == InstagramAccount.NETWORK) instagramLink(message.body) else null

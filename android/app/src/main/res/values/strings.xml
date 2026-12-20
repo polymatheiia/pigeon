@@ -330,4 +330,5 @@
     <string name="call_ask_again">Ask which network to call on</string>
     <string name="call_not_installed">%1$s is not installed</string>
     <string name="call_row_not_installed">%1$s, not installed</string>
+    <string name="call_cannot_decline">Calls on this network cannot be declined here</string>
 </resources>
