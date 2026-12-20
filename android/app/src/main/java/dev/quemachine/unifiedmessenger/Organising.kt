@@ -204,10 +204,10 @@ class OrganiseNotifier(private val context: Context) {
         val channel = LockScreen.channel(context, manager, reminders)
         manager.notify(
             chatUri(key).toString(), REMINDER_NOTIFICATION,
-            LockScreen.protect(context, Notification.Builder(context, channel), channel, "Reminder")
+            LockScreen.protect(context, Notification.Builder(context, channel), channel, context.getString(R.string.notify_reminder))
                 .setSmallIcon(android.R.drawable.stat_notify_chat)
                 .setContentTitle(title)
-                .setContentText("You asked to be reminded")
+                .setContentText(context.getString(R.string.notify_you_asked_to_be_reminded))
                 .setCategory(Notification.CATEGORY_REMINDER)
                 .setAutoCancel(true)
                 .setContentIntent(
@@ -223,14 +223,14 @@ class OrganiseNotifier(private val context: Context) {
     /** A scheduled message that did not go and waits for the owner. */
     fun waiting(message: ScheduledMessage, chatName: String, label: String) {
         val text = when (message.state) {
-            ScheduleState.UNKNOWN -> "It may not have gone. It will not be sent again."
-            ScheduleState.FAILED -> "Not sent: ${message.detail}"
-            ScheduleState.LATE -> if (message.restored) "Restored from a backup: ${message.detail.removePrefix(RESTORED)}." else "Not sent: ${message.detail.ifEmpty { "too late" }}"
+            ScheduleState.UNKNOWN -> context.getString(R.string.notify_it_may_not_have_gone)
+            ScheduleState.FAILED -> context.getString(R.string.notify_not_sent2, message.detail)
+            ScheduleState.LATE -> if (message.restored) context.getString(R.string.notify_restored_from_a_backup, message.detail.removePrefix(RESTORED)) else "Not sent: ${message.detail.ifEmpty { "too late" }}"
             else -> "Not sent: ${message.detail.ifEmpty { "too late" }}"
         }
         val resendable = message.state == ScheduleState.LATE || message.state == ScheduleState.FAILED
         val channel = LockScreen.channel(context, manager, scheduled)
-        val builder = LockScreen.protect(context, Notification.Builder(context, channel), channel, "A scheduled message was not sent")
+        val builder = LockScreen.protect(context, Notification.Builder(context, channel), channel, context.getString(R.string.notify_a_scheduled_message_was_not))
             .setSmallIcon(android.R.drawable.stat_notify_error)
             .setContentTitle("Scheduled message to ${chatName.ifEmpty { UNNAMED }} on $label")
             .setContentText(text)
@@ -242,10 +242,10 @@ class OrganiseNotifier(private val context: Context) {
                 ),
             )
         if (resendable) {
-            builder.addAction(action(message, "send", "Send now"))
-            builder.addAction(action(message, "move", "Move"))
+            builder.addAction(action(message, "send", context.getString(R.string.notify_send_now)))
+            builder.addAction(action(message, "move", context.getString(R.string.notify_move)))
         }
-        builder.addAction(action(message, "delete", "Delete"))
+        builder.addAction(action(message, "delete", context.getString(R.string.delete_request)))
         manager.notify(message.id, SCHEDULED_NOTIFICATION, builder.build())
     }
 

@@ -155,12 +155,12 @@ class Notifier(context: Context) {
     internal fun lineText(message: Message): String = message.body.ifEmpty {
         val media = message.media
         when (media?.kind) {
-            null -> "Message"
-            MediaKind.PHOTO -> "Photo"
-            MediaKind.VIDEO -> "Video"
-            MediaKind.VOICE -> "Voice message"
-            MediaKind.AUDIO -> "Audio"
-            MediaKind.FILE -> media.name.ifEmpty { "File" }
+            null -> context.getString(R.string.hint_text)
+            MediaKind.PHOTO -> context.getString(R.string.desc_photo)
+            MediaKind.VIDEO -> context.getString(R.string.notify_video)
+            MediaKind.VOICE -> context.getString(R.string.notify_voice_message)
+            MediaKind.AUDIO -> context.getString(R.string.notify_audio)
+            MediaKind.FILE -> media.name.ifEmpty { context.getString(R.string.thread_file) }
         }
     }
 
@@ -240,7 +240,7 @@ class Notifier(context: Context) {
             return
         }
         val text = if (state.reconnectable) {
-            "${source.label} stopped, tap to reconnect"
+            context.getString(R.string.notify_stopped_tap_to_reconnect, source.label)
         } else {
             Halts.headline(state.stopped, source.label)
         }
@@ -265,9 +265,9 @@ class Notifier(context: Context) {
         post(
             source.network,
             STATE_NOTIFICATION,
-            LockScreen.protect(context, Notification.Builder(context, STOPPED), STOPPED, "Connection stopped")
+            LockScreen.protect(context, Notification.Builder(context, STOPPED), STOPPED, context.getString(R.string.notify_connection_stopped))
                 .setSmallIcon(android.R.drawable.stat_notify_error)
-                .setContentTitle("Unified messenger")
+                .setContentTitle(context.getString(R.string.notify_unified_messenger))
                 .setContentText(text)
                 .setStyle(Notification.BigTextStyle().bigText(text))
                 .setContentIntent(tap)
@@ -300,10 +300,10 @@ class Notifier(context: Context) {
         val name = shown?.extras?.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)
             ?: shown?.extras?.getCharSequence(Notification.EXTRA_TITLE)
             ?: names[key]
-            ?: "Unified messenger"
+            ?: context.getString(R.string.notify_unified_messenger)
         // It may be gone by now, and the failure has to be said all the same.
         val notification = shown ?: builder()
-            .setStyle(Notification.MessagingStyle(person("You")))
+            .setStyle(Notification.MessagingStyle(person(context.getString(R.string.notify_you))))
             .setContentIntent(open(key, name.toString()))
             .addAction(replyAction(key, replyTo[key], replyTo[key]?.let { labels[it.network] ?: networkLabel(it.network) }))
             .build()
@@ -452,7 +452,7 @@ class Notifier(context: Context) {
         // Under the person's notification when the chat has one, as messages are.
         val slot = seen.slot(chat.key)
         if (slot is Slot.Person) { if (shown(slot) == null) replyTo.remove(slot); replyTo.putIfAbsent(slot, chat.key) }
-        val who = event.name.ifEmpty { chat.name.ifEmpty { "Someone" } }
+        val who = event.name.ifEmpty { chat.name.ifEmpty { context.getString(R.string.notify_someone) } }
         val text = reactionText(who, event.emoji, reacted.message)
         val line = Line(
             Message("reaction|${event.messageID}|${event.emoji}|$who", who, text, "", System.currentTimeMillis(), false),
@@ -473,8 +473,8 @@ class Notifier(context: Context) {
     /** The words of a reaction line: who reacted, with what, and to what the message says now. */
     private fun reactionText(who: String, emoji: String, message: Message?): String {
         val original = message?.takeIf { !it.unsent }
-        val about = original?.body?.ifEmpty { original.media?.name }?.takeIf { it.isNotEmpty() } ?: "a message"
-        return "$who reacted $emoji to: ${about.take(REACTION_QUOTE)}"
+        val about = original?.body?.ifEmpty { original.media?.name }?.takeIf { it.isNotEmpty() } ?: context.getString(R.string.notify_a_message)
+        return context.getString(R.string.notify_reacted_to, who, emoji, about.take(REACTION_QUOTE))
     }
 
     /**
@@ -558,7 +558,7 @@ class Notifier(context: Context) {
     private fun render(slot: Slot, chat: Chat, quiet: Boolean, seen: Seen, channel: String = CHANNEL) {
         val row = seen.people[slot]
         val name = row?.name ?: chat.name
-        val style = Notification.MessagingStyle(person("You"))
+        val style = Notification.MessagingStyle(person(context.getString(R.string.notify_you)))
         if (chat.isGroup) {
             style.isGroupConversation = true
             style.conversationTitle = chat.name
@@ -611,7 +611,7 @@ class Notifier(context: Context) {
             // Mutable so that the typed text can be added; explicit, so it goes nowhere else.
             PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val title = if (label != null) "Reply on $label" else "Reply"
+        val title = if (label != null) context.getString(R.string.thread_reply_on, label) else context.getString(R.string.thread_reply)
         return Notification.Action.Builder(Icon.createWithResource(context, android.R.drawable.ic_menu_send), title, send)
             .addRemoteInput(RemoteInput.Builder(REPLY).setLabel(title).build())
             // Typing into a notification on a locked phone would be a way in: it asks for the unlock first.
