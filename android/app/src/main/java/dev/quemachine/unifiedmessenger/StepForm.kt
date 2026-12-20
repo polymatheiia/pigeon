@@ -59,6 +59,7 @@ fun stepForm(context: Context, step: Step, submit: (Map<String, String>) -> Unit
                 isSaveEnabled = false
                 importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
                 controls.add(this)
+                place(Ui.fieldLabel(context, context.getString(R.string.thread_pin), this))
                 place(this)
             }
             val send = button(context.getString(R.string.thread_submit_pin)) {
@@ -74,7 +75,7 @@ fun stepForm(context: Context, step: Step, submit: (Map<String, String>) -> Unit
                 override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {}
             })
-            button(context.getString(R.string.thread_skip_history)) { answer(mapOf("history" to "skip")) }
+            button(context.getString(R.string.thread_skip_history), Look.Kind.TONAL) { answer(mapOf("history" to "skip")) }
         }
         else -> place(Ui.label(context, context.getString(R.string.thread_this_step_is_not_supported)))
     }

@@ -159,6 +159,19 @@ internal object Ui {
         this.text = text
     }
 
+    /** The label of [field]: words that stay when the owner types (a hint does not), which a screen reader reads as the field's name. */
+    fun fieldLabel(context: Context, text: CharSequence, field: View) = label(context, text, R.style.TextAppearance_App_Secondary).apply {
+        if (field.id == View.NO_ID) field.id = View.generateViewId()
+        labelFor = field.id
+    }
+
+    /** [field] under its label, as one view: for a dialog, which takes one. */
+    fun labelled(context: Context, text: CharSequence, field: View): View = android.widget.LinearLayout(context).apply {
+        orientation = android.widget.LinearLayout.VERTICAL
+        addView(fieldLabel(context, text, field))
+        addView(field)
+    }
+
     /** A code to be typed on another device: large, selectable, wrapping. */
     fun code(context: Context, id: Int, text: CharSequence) = label(context, text, R.style.TextAppearance_App_Code).apply {
         this.id = id

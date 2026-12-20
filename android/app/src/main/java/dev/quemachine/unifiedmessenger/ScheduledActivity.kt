@@ -109,7 +109,7 @@ class ScheduledActivity : Screen<List<ScheduledRow>>() {
         val box = android.widget.FrameLayout(this).apply {
             val side = resources.getDimensionPixelSize(R.dimen.space_l)
             setPadding(side, side, side, 0)
-            addView(input)
+            addView(Ui.labelled(this@ScheduledActivity, getString(R.string.hint_text), input))
         }
         look.paintDialogContent(box)
         AlertDialog.Builder(this).setView(box).setNegativeButton(getString(R.string.action_cancel), null)
