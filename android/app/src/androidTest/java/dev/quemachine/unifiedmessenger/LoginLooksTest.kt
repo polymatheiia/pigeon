@@ -66,7 +66,8 @@ class LoginLooksTest {
                 assertEquals(sp(label, 16f), label.textSize, 0.5f)
                 assertEquals((label.parent as View).paddingLeft.toFloat(), dp(label, 16f), 1f)
                 val skip = ScreenRules.views(root).filterIsInstance<Button>().first { it.text == "Skip history" }
-                assertEquals(palette().accent, ScreenRules.fillOf(skip))
+                // Submit PIN is the step's one filled action; skipping sits beside it, tonal (see OneActionTest).
+                assertEquals(palette().accentContainer, ScreenRules.fillOf(skip))
                 // Submit starts off disabled: flat and muted, not just dimmed
                 val submit = ScreenRules.views(root).filterIsInstance<Button>().first { it.text == "Submit PIN" }
                 assertTrue(!submit.isEnabled)
