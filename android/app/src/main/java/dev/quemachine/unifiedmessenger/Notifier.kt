@@ -87,6 +87,9 @@ class Notifier(context: Context) {
     private val labels = mutableMapOf<String, String>()
     private var closed = false
 
+    /** The ring of an incoming call: its events do not go through the chats' notifications. */
+    val calls = CallRinger(this.context, manager)
+
     /** The newest version of each chat's notification that is still to be posted. */
     private val waiting = linkedMapOf<Slot, Notification>()
     private val main = Handler(Looper.getMainLooper())
@@ -208,6 +211,10 @@ class Notifier(context: Context) {
     }
 
     fun onEvent(event: SourceEvent) {
+        if (event.type == "call") {
+            calls.onEvent(event)
+            return
+        }
         if (event.type == "state") checkStops()
         // None of these can change what a notification says, and catching up is a flood of them.
         if (event.type == "send_status" || event.type == "progress") return
@@ -370,6 +377,7 @@ class Notifier(context: Context) {
 
     fun close() {
         closed = true
+        calls.close()
         main.removeCallbacks(postNext)
     }
 
@@ -639,6 +647,7 @@ class Notifier(context: Context) {
         const val CHAT_NOTIFICATION = 2
         const val SUMMARY = 3
         const val STATE_NOTIFICATION = 4
+        const val CALL_NOTIFICATION = 5
         const val REPLY = "reply"
 
         /** What was typed into this chat's notification and did not go out. */
