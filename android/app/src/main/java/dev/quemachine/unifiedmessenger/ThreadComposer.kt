@@ -84,7 +84,7 @@ internal class ThreadComposer(
         Notifier.unsentText(screen, if (person != 0L) Slot.Person(person) else Slot.Chat(key))?.let(input::append)
         screen.findViewById<Button>(R.id.send).setOnClickListener { send() }
         // A long press on Send is not seen by a screen reader: it is named as an action of the button.
-        Ui.longPressAction(screen.findViewById<Button>(R.id.send), "Send at a chosen time") { scheduleFromSend() }
+        Ui.longPressAction(screen.findViewById<Button>(R.id.send), screen.getString(R.string.thread_send_at_a_chosen_time)) { scheduleFromSend() }
         screen.findViewById<Button>(R.id.send).setOnLongClickListener { scheduleFromSend(); true }
     }
 
@@ -132,7 +132,7 @@ internal class ThreadComposer(
     private fun scheduleFromSend() {
         val text = input.text.toString()
         if (text.isBlank() || !canSend() || !canSchedule()) return
-        TimePick.pick(screen, "Send at") { at ->
+        TimePick.pick(screen, screen.getString(R.string.thread_send_at)) { at ->
             // Cleared at once, so that a second tap cannot schedule it twice.
             if (input.text.toString() != text) return@pick
             input.text.clear()
@@ -140,7 +140,7 @@ internal class ThreadComposer(
             val to = target ?: key
             Engine.call(screen, { api -> sendSource(api, to).scheduler().schedule(to.id, text, at) }) { result ->
                 result.fold({
-                    android.widget.Toast.makeText(screen, "Scheduled", android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(screen, screen.getString(R.string.filter_scheduled), android.widget.Toast.LENGTH_SHORT).show()
                 }, { Drafts.failed(slot, Drafts.Draft(text, null, null, it)) })
             }
         }
@@ -191,7 +191,7 @@ internal class ThreadComposer(
         val target = editing ?: replyTo
         bar.visibility = if (target == null) View.GONE else View.VISIBLE
         text.text = when {
-            editing != null -> "Editing: ${editing?.body.orEmpty()}"
+            editing != null -> screen.getString(R.string.thread_editing, editing?.body.orEmpty())
             target != null -> "Replying to ${target.senderName.ifEmpty { "yourself" }}: ${target.body}"
             else -> ""
         }
@@ -224,20 +224,20 @@ internal class ThreadComposer(
     private fun showTarget() {
         val chip = screen.findViewById<TextView>(R.id.target)
         val label = choices.firstOrNull { it.key == target }?.let(::targetLabel)
-        val text = label ?: "No reply"
+        val text = label ?: screen.getString(R.string.thread_no_reply)
         // The chip changing networks is the one thing here worth a movement; the first showing is not a change.
         val moved = label != null && chipShown != null && chipShown != label
         if (label != null) chipShown = label
         chip.text = text
         if (moved) ThreadMotion.chipChanged(chip, Motion.reduced(screen))
         // Said as it reads, so a screen reader and voice control both get the network.
-        chip.contentDescription = if (label != null) "Reply on $label" else "Reply on: no chat takes a reply"
+        chip.contentDescription = if (label != null) screen.getString(R.string.thread_reply_on, label) else screen.getString(R.string.thread_reply_on_no_chat_takes)
     }
 
     private fun chooseTarget() {
         if (choices.size < 2) return
         AlertDialog.Builder(screen)
-            .setTitle("Reply on")
+            .setTitle(screen.getString(R.string.thread_reply_on2))
             .setItems(choices.map(::targetLabel).toTypedArray()) { _, which ->
                 target = choices[which].key
                 chosen = true

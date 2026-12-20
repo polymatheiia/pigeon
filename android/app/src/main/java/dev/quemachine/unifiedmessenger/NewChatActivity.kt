@@ -397,8 +397,8 @@ class NewChatActivity : Screen<NewChatState>() {
         findViewById<View>(R.id.group_box).visibility = if (group) View.VISIBLE else View.GONE
         findViewById<TextView>(R.id.group_notice).text = notice?.let { "This group is $it" } ?: ""
         findViewById<TextView>(R.id.group_hint).text = when {
-            chat.locked -> "This group may exist already. It is not made again until you say so."
-            else -> "A group needs a name and at least two people. Picked: ${chat.picked.size}"
+            chat.locked -> getString(R.string.thread_this_group_may_exist_already)
+            else -> getString(R.string.thread_a_group_needs_a_name, chat.picked.size)
         }
         findViewById<Button>(R.id.make_again).visibility = if (chat.locked) View.VISIBLE else View.GONE
         findViewById<Button>(R.id.create_group).isEnabled =
@@ -406,9 +406,9 @@ class NewChatActivity : Screen<NewChatState>() {
         findViewById<Button>(R.id.search).isEnabled = !chat.searching
 
         findViewById<TextView>(R.id.status).text = when {
-            chat.making -> if (group) "Making the group..." else "Starting the chat..."
-            chat.searching -> "Searching..."
-            chat.searched != null && chat.results.isEmpty() -> "No one was found."
+            chat.making -> if (group) getString(R.string.thread_making_the_group) else getString(R.string.thread_starting_the_chat)
+            chat.searching -> getString(R.string.thread_searching)
+            chat.searched != null && chat.results.isEmpty() -> getString(R.string.thread_no_one_was_found)
             else -> ""
         }
         // Only a change is shown, so that what the screen's own load said is not wiped by a redraw.

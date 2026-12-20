@@ -91,11 +91,11 @@ class ReplyReceiver : BroadcastReceiver() {
                     { (status, unseen) ->
                         when (status) {
                             "sent" -> if (unseen) notifier.replyKept(key, text) else notifier.replySent(key, text)
-                            "failed" -> notifier.replyFailed(key, text, "Not sent")
-                            else -> notifier.replyFailed(key, text, "May not have been sent")
+                            "failed" -> notifier.replyFailed(key, text, context.getString(R.string.thread_not_sent))
+                            else -> notifier.replyFailed(key, text, context.getString(R.string.notify_may_not_have_been_sent))
                         }
                     },
-                    { notifier.replyFailed(key, text, "Not sent (${it.message ?: it})") },
+                    { notifier.replyFailed(key, text, context.getString(R.string.notify_not_sent, it.message ?: it)) },
                 )
             }
             finish()

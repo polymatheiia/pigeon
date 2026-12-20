@@ -37,7 +37,7 @@ fun stepForm(context: Context, step: Step, submit: (Map<String, String>) -> Unit
         controls.forEach { it.isEnabled = false }
         submit(input)
     }
-    fun button(label: String, onClick: () -> Unit) = Look.of(context).button().apply {
+    fun button(label: String, kind: Look.Kind = Look.Kind.FILLED, onClick: () -> Unit) = Look.of(context).button(kind).apply {
         text = label
         setOnClickListener { onClick() }
         controls.add(this)
@@ -46,21 +46,23 @@ fun stepForm(context: Context, step: Step, submit: (Map<String, String>) -> Unit
 
     val field = step.fields.firstOrNull()
     when (field?.id) {
-        "history" -> field.options.forEach { option ->
-            button(option.replaceFirstChar(Char::uppercase)) { answer(mapOf("history" to option)) }
+        "history" -> field.options.forEachIndexed { index, option ->
+            // The first is the main one; the others sit beside it.
+            button(option.replaceFirstChar(Char::uppercase), if (index == 0) Look.Kind.FILLED else Look.Kind.TONAL) { answer(mapOf("history" to option)) }
         }
         "pin" -> {
             val pin = EditText(context).apply {
                 id = R.id.pin
-                hint = "PIN"
+                hint = context.getString(R.string.thread_pin)
                 inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
                 filters = arrayOf(InputFilter.LengthFilter(PIN_LENGTH))
                 isSaveEnabled = false
                 importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
                 controls.add(this)
+                place(Ui.fieldLabel(context, context.getString(R.string.thread_pin), this))
                 place(this)
             }
-            val send = button("Submit PIN") {
+            val send = button(context.getString(R.string.thread_submit_pin)) {
                 val entered = pin.text.toString()
                 pin.text.clear()
                 answer(mapOf("pin" to entered))
@@ -73,9 +75,9 @@ fun stepForm(context: Context, step: Step, submit: (Map<String, String>) -> Unit
                 override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {}
             })
-            button("Skip history") { answer(mapOf("history" to "skip")) }
+            button(context.getString(R.string.thread_skip_history), Look.Kind.TONAL) { answer(mapOf("history" to "skip")) }
         }
-        else -> place(Ui.label(context, "This step is not supported."))
+        else -> place(Ui.label(context, context.getString(R.string.thread_this_step_is_not_supported)))
     }
     return android.widget.ScrollView(context).apply {
         isFillViewport = true

@@ -1,4 +1,4 @@
--- v0 -> v17: Latest schema
+-- v0 -> v18: Latest schema
 
 CREATE TABLE um_chat (
 	id               TEXT    PRIMARY KEY,
@@ -170,6 +170,10 @@ CREATE TABLE um_unlinked (
 	network TEXT NOT NULL,
 	chat_id TEXT NOT NULL,
 	PRIMARY KEY (network, chat_id)
+);
+
+CREATE TABLE um_receipt_owed (
+	chat_id TEXT PRIMARY KEY
 );
 
 CREATE VIRTUAL TABLE um_message_fts USING fts5(text, tokenize = 'unicode61 remove_diacritics 0', prefix = '2 3 4');

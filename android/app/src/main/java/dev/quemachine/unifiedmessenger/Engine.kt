@@ -58,7 +58,7 @@ object Engine {
     /** Told true when the first screen starts listening and false when the last one has stopped, as well as the sources. */
     var onForeground: (Boolean) -> Unit = {}
 
-    @Volatile private var others: List<Source> = emptyList()
+    @Volatile internal var others: List<Source> = emptyList()
     private val shown = Any()
     private var foreground = false
     var notifier: Notifier? = null
@@ -69,7 +69,7 @@ object Engine {
     /** Each network's chats, kept until an event of that network says they changed. */
     val snapshot = Snapshot()
 
-    private val emit: (String) -> Unit = { payload ->
+    internal val emit: (String) -> Unit = { payload ->
         // Once, here: a payload that is not an event is dropped, and no screen or listener sees it.
         val event = runCatching { parseEvent(payload) }.getOrNull()
         if (event != null) {
@@ -86,7 +86,7 @@ object Engine {
     // One thread for reading, so that a newer state is never overtaken by an
     // older one. Calls that wait for the network must not hold it up.
     private val reads = Executors.newSingleThreadExecutor()
-    private val calls = Executors.newCachedThreadPool()
+    internal val calls = Executors.newCachedThreadPool()
 
     fun dataDir(context: Context) = File(context.filesDir, "engine")
 
@@ -147,62 +147,9 @@ object Engine {
         }
         ).getOrThrow()
 
-    /** Adds the account and opens its engine now, as a start would. */
-    @Synchronized
-    fun addWhatsApp(context: Context, slot: String) {
-        val application = context.applicationContext
-        // The session first: a failure to open it stays.
-        api(application)
-        WhatsAppAccounts.add(application, slot)
-        if (others.none { it.network == slot }) {
-            others = others + whatsAppFactory(application, slot)(emit).also { inForeground(it); restoreOwed(application, it) }
-        }
-    }
-
-    /** Adds the Instagram account and opens its engine now, as a start would. */
-    @Synchronized
-    fun addInstagram(context: Context) {
-        val application = context.applicationContext
-        // The session first: a failure to open it stays.
-        api(application)
-        InstagramAccount.add(application)
-        if (others.none { it.network == InstagramAccount.NETWORK }) {
-            others = others + instagramFactory(application)(emit).also { inForeground(it); restoreOwed(application, it) }
-        }
-    }
-
-    /**
-     * A source's backup scope belongs to its account: when its engine is made, what a restore owed it is restored, off
-     * the caller's thread, and the screens are told the account's chats changed.
-     */
-    private fun restoreOwed(application: Context, source: Source) {
-        val engine = source.engine ?: return
-        if (source.network !in BackupSettings(application).owed) return
-        calls.execute {
-            if (runCatching { Backup.restoreOwed(application, source.network, engine) }.getOrDefault(false)) {
-                emit(org.json.JSONObject().put("type", "state").put("network", source.network).put("chatID", "").toString())
-            }
-        }
-    }
-
     /** A source made while a screen is shown starts in the foreground, as the ones made at start do. */
-    private fun inForeground(source: Source) {
+    internal fun inForeground(source: Source) {
         if (synchronized(shown) { foreground }) runCatching { source.foreground(true) }
-    }
-
-    /**
-     * Waits for the code that an account shows to be entered on the phone. The wait belongs to no screen: leaving
-     * one does not end it, and ending it would end the link. Screens are told when it is over, whatever its result.
-     * Only one wait runs for an account; a second call does nothing.
-     */
-    fun waitWhatsApp(context: Context, slot: String, done: (Result<Step>) -> Unit) {
-        if (!LoginProgress.startWaiting(slot)) return
-        call(context, { api -> parseStep(engineOf(inbox(api), slot).waitLogin()) }) { result ->
-            // The code is spent, entered or not.
-            LoginProgress.endWaiting(slot)
-            done(result)
-            emit(org.json.JSONObject().put("type", "state").put("network", slot).put("chatID", "").toString())
-        }
     }
 
     /** The engine of a network that has one; the error names the network that has none. */

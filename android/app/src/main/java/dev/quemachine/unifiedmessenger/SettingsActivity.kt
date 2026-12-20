@@ -27,7 +27,7 @@ class SettingsActivity : ThemedActivity() {
             val pad = kit.px(R.dimen.space_l)
             setPadding(pad, pad, pad, pad)
         }
-        kit.text(column, "Settings", R.style.TextAppearance_App_Title).isAccessibilityHeading = true
+        kit.text(column, kit.string(R.string.settings_open), R.style.TextAppearance_App_Title).isAccessibilityHeading = true
 
         lateinit var accent: AccentSection
         lateinit var bubbles: BubbleSection

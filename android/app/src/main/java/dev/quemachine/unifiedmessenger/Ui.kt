@@ -94,6 +94,30 @@ internal object Ui {
         floor(button)
     }
 
+    /**
+     * A radio or a switch: no fill, the words in the text colour on the screen's ground, the mark tinted. A checked mark is
+     * the accent where that reads (else the text colour) and an unchecked one the muted colour, and the state is also
+     * the mark's shape and place (the dot, the thumb's side), so it is not told by colour alone.
+     */
+    fun control(button: Button, p: Palette) {
+        button.background = RippleDrawable(ColorStateList.valueOf(withAlpha(p.accent, 0x30)), null, ColorDrawable(0xFF000000.toInt()))
+        button.setTextColor(ColorStateList(
+            arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+            intArrayOf(p.muted, p.onSurface),
+        ))
+        val on = textOn(p, p.surface)
+        val checked = intArrayOf(android.R.attr.state_checked)
+        val marks = ColorStateList(arrayOf(checked, intArrayOf()), intArrayOf(on, p.muted))
+        when (button) {
+            is android.widget.RadioButton -> button.buttonTintList = marks
+            is android.widget.Switch -> {
+                button.thumbTintList = marks
+                button.trackTintList = ColorStateList(arrayOf(checked, intArrayOf()), intArrayOf(withAlpha(on, 0x66), withAlpha(p.muted, 0x40)))
+            }
+        }
+        floor(button)
+    }
+
     /** The accent as text on [ground] if it has 4.5 to 1 there, else the plain text colour. */
     fun textOn(p: Palette, ground: Int): Int =
         if (PaletteGenerator.contrast(p.accent, ground) >= PaletteGenerator.TEXT) p.accent
@@ -135,6 +159,19 @@ internal object Ui {
         this.text = text
     }
 
+    /** The label of [field]: words that stay when the owner types (a hint does not), which a screen reader reads as the field's name. */
+    fun fieldLabel(context: Context, text: CharSequence, field: View) = label(context, text, R.style.TextAppearance_App_Secondary).apply {
+        if (field.id == View.NO_ID) field.id = View.generateViewId()
+        labelFor = field.id
+    }
+
+    /** [field] under its label, as one view: for a dialog, which takes one. */
+    fun labelled(context: Context, text: CharSequence, field: View): View = android.widget.LinearLayout(context).apply {
+        orientation = android.widget.LinearLayout.VERTICAL
+        addView(fieldLabel(context, text, field))
+        addView(field)
+    }
+
     /** A code to be typed on another device: large, selectable, wrapping. */
     fun code(context: Context, id: Int, text: CharSequence) = label(context, text, R.style.TextAppearance_App_Code).apply {
         this.id = id
@@ -143,16 +180,18 @@ internal object Ui {
         setHorizontallyScrolling(false)
     }
 
-    /** The views one under the other with room between them, buttons across the width, all on the owner's palette. */
-    fun form(context: Context, views: List<View>): View {
+    /** The views one under the other with room between them, buttons across the width, all on the owner's palette; the first button is the filled one unless [firstIsPrimary] is false. */
+    fun form(context: Context, views: List<View>, firstIsPrimary: Boolean = true): View {
         val look = Look.of(context)
         val gap = space(context, R.dimen.space_m)
         val column = android.widget.LinearLayout(context).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             val side = space(context, R.dimen.space_l)
             setPadding(side, side, side, side)
+            // One filled action: the first button, if it is the main one; the others sit beside it, tonal.
+            val primary = if (firstIsPrimary) views.firstOrNull { it is Button } else null
             for (view in views) {
-                if (view is Button) look.paint(view, Look.Kind.FILLED)
+                if (view is Button) look.paint(view, if (view === primary) Look.Kind.FILLED else Look.Kind.TONAL)
                 addView(view, android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = gap })
             }
         }
