@@ -51,9 +51,13 @@ internal class ThreadPersonMenu(
             .setItems(names.toTypedArray()) { _, which -> setName(names[which]) }
             .setNeutralButton(screen.getString(R.string.thread_typed_name)) { _, _ ->
                 val input = EditText(screen)
-                screen.look.paintDialogContent(input)
+                val box = Ui.labelled(screen, screen.getString(R.string.folders_name), input).apply {
+                    val side = screen.resources.getDimensionPixelSize(R.dimen.space_l)
+                    setPadding(side, side, side, 0)
+                }
+                screen.look.paintDialogContent(box)
                 AlertDialog.Builder(screen)
-                    .setView(input)
+                    .setView(box)
                     .setNegativeButton(screen.getString(R.string.action_cancel), null)
                     .setPositiveButton(screen.getString(R.string.media_save)) { _, _ -> setName(input.text.toString()) }
                     .showThemed()
