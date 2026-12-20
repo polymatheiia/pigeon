@@ -1,0 +1,91 @@
+package dev.polymatheiia.pigeon
+
+import android.widget.ImageView
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class PicturesTest {
+    private fun png(name: String) = java.io.File(context.cacheDir, name).also { file ->
+        android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888)
+            .apply { file.outputStream().use { compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }
+    }
+
+    @Test
+    fun everyScreenThatWantsAPictureIsToldWhenItArrivesAndOnlyWhileItListens() {
+        val other = FakeSource().apply {
+            addChat("f1", "Anna")
+            addChat("f2", "Bob")
+            pictures["f1"] = png("one.png").path
+            pictures["f2"] = png("two.png").path
+        }
+        useFake(FakeEngineApi(), other)
+        openEngine()
+        Pictures.reset()
+        var first = 0
+        var second = 0
+        Pictures.listen("first") { first++ }
+        Pictures.listen("second") { second++ }
+        try {
+            Pictures.show(context, ImageView(context), ChatKey("fake", "f1"))
+            eventually { assertEquals(1 to 1, first to second) }
+            Pictures.unlisten("first")
+            Pictures.show(context, ImageView(context), ChatKey("fake", "f2"))
+            eventually { assertEquals(1 to 2, first to second) }
+        } finally {
+            Pictures.unlisten("first")
+            Pictures.unlisten("second")
+        }
+    }
+
+    @Test
+    fun aPictureAskedForTooFastIsAskedAgainButAnotherFailureIsNot() {
+        val other = FakeSource().apply {
+            addChat("f1", "Anna")
+            addChat("f2", "Bob")
+            pictures["f1"] = png("one.png").path
+            pictures["f2"] = png("two.png").path
+        }
+        useFake(FakeEngineApi(), other)
+        openEngine()
+        Pictures.reset()
+        var arrived = 0
+        Pictures.listen("owner") { arrived++ }
+        try {
+            other.pictureError = "the profile picture could not be fetched: ${dev.polymatheiia.pigeon.mobile.Mobile.ErrCodePictureRate}: asked too fast, try later"
+            Pictures.show(context, ImageView(context), ChatKey("fake", "f1"))
+            eventually { assertEquals(listOf("f1"), other.pictureAsks.toList()) }
+            engineIdle()
+            // The engine's limiter is a wait, not a verdict on the picture: the next time it is on screen it is asked for.
+            other.pictureError = null
+            Pictures.show(context, ImageView(context), ChatKey("fake", "f1"))
+            eventually { assertEquals(1, arrived) }
+            assertEquals(listOf("f1", "f1"), other.pictureAsks.toList())
+
+            // A real failure is still remembered until the next start.
+            other.pictureError = "the profile picture could not be fetched"
+            Pictures.show(context, ImageView(context), ChatKey("fake", "f2"))
+            eventually { assertEquals(listOf("f1", "f1", "f2"), other.pictureAsks.toList()) }
+            engineIdle()
+            other.pictureError = null
+            Pictures.show(context, ImageView(context), ChatKey("fake", "f2"))
+            engineIdle()
+            assertEquals(listOf("f1", "f1", "f2"), other.pictureAsks.toList())
+
+            // The engine still connecting or halted gives its own error as it is: not a verdict on the picture either.
+            for (raw in listOf("still connecting", "stopped after an account warning")) {
+                other.pictureAsks.clear()
+                Pictures.reset()
+                other.pictureError = raw
+                Pictures.show(context, ImageView(context), ChatKey("fake", "f1"))
+                eventually { assertEquals(listOf("f1"), other.pictureAsks.toList()) }
+                engineIdle()
+                other.pictureError = null
+                Pictures.show(context, ImageView(context), ChatKey("fake", "f1"))
+                eventually { assertEquals(listOf("f1", "f1"), other.pictureAsks.toList()) }
+                engineIdle()
+            }
+        } finally {
+            Pictures.unlisten("owner")
+        }
+    }
+}

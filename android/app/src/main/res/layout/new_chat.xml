@@ -7,7 +7,7 @@
     <include layout="@layout/banner" />
 
     <!-- The form above the results scrolls and is capped, so that the results keep their room at a large font. -->
-    <dev.quemachine.unifiedmessenger.HeaderScrollView
+    <dev.polymatheiia.pigeon.HeaderScrollView
         android:id="@+id/search_box_scroll"
         android:layout_width="match_parent"
         android:layout_height="wrap_content">
@@ -135,7 +135,7 @@
         android:padding="@dimen/space_m" />
 
     </LinearLayout>
-    </dev.quemachine.unifiedmessenger.HeaderScrollView>
+    </dev.polymatheiia.pigeon.HeaderScrollView>
 
     <ListView
         android:id="@+id/results"

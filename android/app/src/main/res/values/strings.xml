@@ -300,12 +300,12 @@
     <string name="notify_audio">Audio</string>
     <string name="notify_stopped_tap_to_reconnect">%1$s stopped, tap to reconnect</string>
     <string name="notify_connection_stopped">Connection stopped</string>
-    <string name="notify_unified_messenger">Unified messenger</string>
+    <string name="notify_pigeon">Pigeon</string>
     <string name="notify_you">You</string>
     <string name="notify_someone">Someone</string>
     <string name="notify_a_message">a message</string>
     <string name="notify_reacted_to">%1$s reacted %2$s to: %3$s</string>
-    <string name="notify_unified_messenger_is_running">Unified messenger is running</string>
+    <string name="notify_pigeon_is_running">Pigeon is running</string>
     <string name="notify_may_not_have_been_sent">May not have been sent</string>
     <string name="notify_not_sent">Not sent (%1$s)</string>
     <string name="notify_reminder">Reminder</string>

@@ -1,0 +1,38 @@
+package dev.polymatheiia.pigeon
+
+/**
+ * What was typed and could not be sent. A send waits on the network, so its answer can arrive after the screen it was
+ * typed in is gone (a rotation, a font size change): the text is then handed to the screen that took its place, or kept
+ * for the next one. Main thread only.
+ */
+object Drafts {
+    class Draft(val text: String, val replyTo: Message?, val editing: Message?, val error: Throwable?)
+
+    interface Screen {
+        fun giveBack(draft: Draft)
+    }
+
+    private val live = mutableMapOf<Slot, Screen>()
+    private val kept = mutableMapOf<Slot, Draft>()
+
+    /** The screen showing [slot] now: it is given whatever came back while no screen was. */
+    fun attach(slot: Slot, screen: Screen) {
+        live[slot] = screen
+        kept.remove(slot)?.let(screen::giveBack)
+    }
+
+    fun detach(slot: Slot, screen: Screen) {
+        if (live[slot] === screen) live.remove(slot)
+    }
+
+    /** A send failed: to the screen that shows the chat now, which may not be the one it was typed in. */
+    fun failed(slot: Slot, draft: Draft) {
+        val screen = live[slot]
+        if (screen != null) screen.giveBack(draft) else kept[slot] = draft
+    }
+
+    fun reset() {
+        live.clear()
+        kept.clear()
+    }
+}

@@ -12,11 +12,11 @@ import (
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/networkid"
 
-	"unifiedmessenger/engine/core"
-	"unifiedmessenger/engine/fakewa"
-	"unifiedmessenger/engine/localmatrix"
-	"unifiedmessenger/engine/store"
-	"unifiedmessenger/engine/whatsapp"
+	"pigeon/engine/core"
+	"pigeon/engine/fakewa"
+	"pigeon/engine/localmatrix"
+	"pigeon/engine/store"
+	"pigeon/engine/whatsapp"
 )
 
 // inbox is a linked account that has the request policy.

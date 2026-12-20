@@ -12,10 +12,10 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/igconnector"
 	"maunium.net/go/mautrix/bridgev2/status"
 
-	"unifiedmessenger/engine/core"
-	"unifiedmessenger/engine/fakeig"
-	"unifiedmessenger/engine/instagram"
-	"unifiedmessenger/engine/localmatrix"
+	"pigeon/engine/core"
+	"pigeon/engine/fakeig"
+	"pigeon/engine/instagram"
+	"pigeon/engine/localmatrix"
 )
 
 func igParams(display, username string) igconnector.DisplaynameParams {

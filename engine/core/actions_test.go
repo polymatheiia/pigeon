@@ -12,8 +12,8 @@ import (
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/event"
 
-	"unifiedmessenger/engine/fakenet"
-	"unifiedmessenger/engine/store"
+	"pigeon/engine/fakenet"
+	"pigeon/engine/store"
 )
 
 // withMessage is a logged-in engine with one chat where bob said "hi" (network ID m1).

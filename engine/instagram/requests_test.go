@@ -9,10 +9,10 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
 
-	"unifiedmessenger/engine/core"
-	"unifiedmessenger/engine/fakenet"
-	"unifiedmessenger/engine/localmatrix"
-	"unifiedmessenger/engine/store"
+	"pigeon/engine/core"
+	"pigeon/engine/fakenet"
+	"pigeon/engine/localmatrix"
+	"pigeon/engine/store"
 )
 
 var request = fakenet.ChatSpec{Direct: true, Request: true}

@@ -2,7 +2,7 @@
 
 Read-only. Nothing built or run (no gradle, adb or emulator). Method: read the code and the 2026-12-18 review, then re-checked each old item against the current files with grep and reads. Lenses used: code-review, security-review, codebase-design, simplify and deslop, applied by hand.
 
-Paths are relative to `android/app/src/main/java/dev/quemachine/unifiedmessenger/` unless they start with `androidTest/`, `debug/`, `res/` or `AndroidManifest.xml`.
+Paths are relative to `android/app/src/main/java/dev/polymatheiia/pigeon/` unless they start with `androidTest/`, `debug/`, `res/` or `AndroidManifest.xml`.
 VERIFIED = I read the lines and the failure follows. SUSPECTED = needs a device or the Go side.
 
 Totals: critical 1, important 5, minor 12, nit 6. Of the 43 old items: 6 fixed, 4 partly fixed, 28 still open, 5 not re-checked (listed in section A).

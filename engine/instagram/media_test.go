@@ -9,9 +9,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"unifiedmessenger/engine/core"
-	"unifiedmessenger/engine/fakeig"
-	"unifiedmessenger/engine/store"
+	"pigeon/engine/core"
+	"pigeon/engine/fakeig"
+	"pigeon/engine/store"
 )
 
 func (a *account) waitMessages(t *testing.T, chatID string, n int) []store.Message {

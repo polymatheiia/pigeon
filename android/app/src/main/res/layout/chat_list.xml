@@ -6,7 +6,7 @@
 
     <!-- Everything above the lists scrolls and is capped at 35% of the screen, so that the list always has room:
          at a large font, with the prompts and banners showing, the header would otherwise take the whole screen. -->
-    <dev.quemachine.unifiedmessenger.HeaderScrollView
+    <dev.polymatheiia.pigeon.HeaderScrollView
         android:id="@+id/header_scroll"
         android:layout_width="match_parent"
         android:layout_height="wrap_content">
@@ -27,7 +27,7 @@
                 android:visibility="gone" />
 
             <!-- Wraps onto more lines instead of scrolling sideways, so that no action is hidden. -->
-            <dev.quemachine.unifiedmessenger.FlowRow
+            <dev.polymatheiia.pigeon.FlowRow
                 android:id="@+id/toolbar"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -65,9 +65,9 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/more_open" />
-            </dev.quemachine.unifiedmessenger.FlowRow>
+            </dev.polymatheiia.pigeon.FlowRow>
 
-            <dev.quemachine.unifiedmessenger.FlowRow
+            <dev.polymatheiia.pigeon.FlowRow
                 android:id="@+id/more_panel"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -99,9 +99,9 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/settings_open" />
-            </dev.quemachine.unifiedmessenger.FlowRow>
+            </dev.polymatheiia.pigeon.FlowRow>
 
-            <dev.quemachine.unifiedmessenger.FlowRow
+            <dev.polymatheiia.pigeon.FlowRow
                 android:id="@+id/prompts"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -144,11 +144,11 @@
                 android:text="@string/allow_background"
                 android:visibility="gone" />
 
-                <dev.quemachine.unifiedmessenger.FlowRow
+                <dev.polymatheiia.pigeon.FlowRow
                     android:id="@+id/whatsapp_links"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content" />
-            </dev.quemachine.unifiedmessenger.FlowRow>
+            </dev.polymatheiia.pigeon.FlowRow>
 
             <LinearLayout
                 android:id="@+id/source_banners"
@@ -166,7 +166,7 @@
                 android:inputType="text"
                 android:maxLines="1" />
 
-            <dev.quemachine.unifiedmessenger.FolderTabBar
+            <dev.polymatheiia.pigeon.FolderTabBar
                 android:id="@+id/folder_tabs"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -247,7 +247,7 @@
                 android:textAppearance="@style/TextAppearance.App.Body"
                 android:visibility="gone" />
         </LinearLayout>
-    </dev.quemachine.unifiedmessenger.HeaderScrollView>
+    </dev.polymatheiia.pigeon.HeaderScrollView>
 
     <TextView
         android:id="@+id/empty"

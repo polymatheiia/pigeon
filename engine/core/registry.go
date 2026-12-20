@@ -8,7 +8,7 @@ import (
 	"slices"
 	"sync"
 
-	"unifiedmessenger/engine/store"
+	"pigeon/engine/store"
 )
 
 // Registry knows who is who. It keeps the chats each network last told it of,

@@ -12,7 +12,7 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/dgw"
 	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
 
-	"unifiedmessenger/engine/fakenet"
+	"pigeon/engine/fakenet"
 )
 
 var (

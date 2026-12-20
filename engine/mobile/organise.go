@@ -3,7 +3,7 @@ package mobile
 import (
 	"context"
 
-	"unifiedmessenger/engine/store"
+	"pigeon/engine/store"
 )
 
 // SearchAll finds chats by name and messages by text, caption or file name in

@@ -14,8 +14,8 @@ import (
 	"maunium.net/go/mautrix/bridgev2/networkid"
 	"maunium.net/go/mautrix/id"
 
-	"unifiedmessenger/engine/localmatrix"
-	enginestore "unifiedmessenger/engine/store"
+	"pigeon/engine/localmatrix"
+	enginestore "pigeon/engine/store"
 )
 
 // historyLookback is how many of a chat's newest messages in the connector's

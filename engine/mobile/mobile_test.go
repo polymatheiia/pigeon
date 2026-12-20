@@ -17,8 +17,8 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/msgconv"
 	"maunium.net/go/mautrix/bridgev2/status"
 
-	"unifiedmessenger/engine/core"
-	"unifiedmessenger/engine/fakenet"
+	"pigeon/engine/core"
+	"pigeon/engine/fakenet"
 )
 
 const (

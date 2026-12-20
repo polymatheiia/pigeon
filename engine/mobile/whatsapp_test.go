@@ -10,8 +10,8 @@ import (
 	"go.mau.fi/mautrix-whatsapp/pkg/connector"
 	"maunium.net/go/mautrix/bridgev2/status"
 
-	"unifiedmessenger/engine/fakewa"
-	"unifiedmessenger/engine/whatsapp"
+	"pigeon/engine/fakewa"
+	"pigeon/engine/whatsapp"
 )
 
 // openWA opens a session on the fake WhatsApp network, as the given account.
