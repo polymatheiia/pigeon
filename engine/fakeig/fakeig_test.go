@@ -12,10 +12,10 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.mau.fi/mautrix-meta/pkg/igconnector"
 
-	"unifiedmessenger/engine/core"
-	"unifiedmessenger/engine/fakeig"
-	"unifiedmessenger/engine/fakenet"
-	"unifiedmessenger/engine/store"
+	"pigeon/engine/core"
+	"pigeon/engine/fakeig"
+	"pigeon/engine/fakenet"
+	"pigeon/engine/store"
 )
 
 var ctx = context.Background()

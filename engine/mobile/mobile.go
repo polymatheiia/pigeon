@@ -15,9 +15,9 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/useragent"
 	"maunium.net/go/mautrix/bridgev2"
 
-	"unifiedmessenger/engine/core"
-	"unifiedmessenger/engine/localmatrix"
-	"unifiedmessenger/engine/store"
+	"pigeon/engine/core"
+	"pigeon/engine/localmatrix"
+	"pigeon/engine/store"
 )
 
 // The codes that lead the engine's errors the app tells apart (see core.CodeSendRate). The app matches these, not words.

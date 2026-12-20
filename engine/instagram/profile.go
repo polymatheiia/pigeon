@@ -12,8 +12,8 @@ import (
 
 	"maunium.net/go/mautrix/bridgev2/status"
 
-	"unifiedmessenger/engine/core"
-	"unifiedmessenger/engine/localmatrix"
+	"pigeon/engine/core"
+	"pigeon/engine/localmatrix"
 )
 
 // Source tags the events of the Instagram engine, and is its network's name.

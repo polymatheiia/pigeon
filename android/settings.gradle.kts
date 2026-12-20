@@ -11,5 +11,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "unified-messenger"
+rootProject.name = "pigeon"
 include(":app")

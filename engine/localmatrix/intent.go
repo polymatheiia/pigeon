@@ -17,7 +17,7 @@ import (
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
-	"unifiedmessenger/engine/store"
+	"pigeon/engine/store"
 )
 
 // intent acts as one user: the owner, a ghost or the bridge bot.

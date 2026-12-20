@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"unifiedmessenger/engine/core"
-	"unifiedmessenger/engine/instagram"
+	"pigeon/engine/core"
+	"pigeon/engine/instagram"
 )
 
 var ctx = context.Background()

@@ -13,9 +13,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"maunium.net/go/mautrix/bridgev2/status"
 
-	"unifiedmessenger/engine/fakenet"
-	"unifiedmessenger/engine/localmatrix"
-	"unifiedmessenger/engine/store"
+	"pigeon/engine/fakenet"
+	"pigeon/engine/localmatrix"
+	"pigeon/engine/store"
 )
 
 var ctx = context.Background()

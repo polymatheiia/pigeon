@@ -47,7 +47,7 @@
             android:maxLines="1"
             android:textAppearance="@style/TextAppearance.App.Secondary" />
 
-        <dev.quemachine.unifiedmessenger.FlowRow
+        <dev.polymatheiia.pigeon.FlowRow
             android:id="@+id/badges"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

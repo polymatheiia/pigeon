@@ -16,8 +16,8 @@ import (
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
-	"unifiedmessenger/engine/localmatrix"
-	"unifiedmessenger/engine/store"
+	"pigeon/engine/localmatrix"
+	"pigeon/engine/store"
 )
 
 // sendKinds are the kinds of file that can be sent: the message type of each,

@@ -9,8 +9,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"unifiedmessenger/engine/fakenet"
-	"unifiedmessenger/engine/store"
+	"pigeon/engine/fakenet"
+	"pigeon/engine/store"
 )
 
 func chatWithPicture(t *testing.T, data []byte) (*Engine, *fakenet.Network, store.Chat) {

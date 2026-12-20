@@ -220,7 +220,7 @@ func OpenInstagram(dataDir string, key []byte, l Listener) (*Session, error)
 ### Task 10: Android: the Instagram source
 
 **Files:**
-- Create: `android/app/src/main/java/dev/quemachine/unifiedmessenger/Instagram.kt`, `android/app/src/androidTest/java/dev/quemachine/unifiedmessenger/InstagramSourceTest.kt`, `.../InstagramSupport.kt`
+- Create: `android/app/src/main/java/dev/polymatheiia/pigeon/Instagram.kt`, `android/app/src/androidTest/java/dev/polymatheiia/pigeon/InstagramSourceTest.kt`, `.../InstagramSupport.kt`
 - Modify: `EngineService.kt` (`Engine`: `instagramFactory`, `addInstagram`, `callFor`; reset), `Networks.kt` (`networkLabel` knows `instagram`)
 
 **Interfaces:**
@@ -240,7 +240,7 @@ fun <T> callFor(context, network: String, work: (EngineApi) -> T, done: (Result<
 ```
 
 - [ ] **Step 1: Failing tests** (`InstagramSourceTest`, fakes behind `FakeEngineApi`): `labelIsInstagram`; `chatsMergeWithMessengersNewestFirst` (same chat ID in both: two rows, keyed `(messenger,c1)`, `(instagram,c1)`); `sendGoesToTheChatsEngine`; `retryAndMarkReadGoToTheChatsEngine`; `eventsAreRoutedByNetwork` (an event tagged `instagram` marks only that source's chat); `oneHaltedOtherRuns`; `addedOnce` (marker file); `nothingOpensWhenNotAdded` (`instagramSources` empty on a fresh install); `keyIsSeparate` (the key file differs from Messenger's and WhatsApp's); `callForReachesTheNetworksOwnEngine`.
-- [ ] **Step 2:** `cd android && ANDROID_SERIAL=emulator-5556 ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.quemachine.unifiedmessenger.InstagramSourceTest` — expect compile failure.
+- [ ] **Step 2:** `cd android && ANDROID_SERIAL=emulator-5556 ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.polymatheiia.pigeon.InstagramSourceTest` — expect compile failure.
 - [ ] **Step 3:** Implement. `WhatsAppSource` gains `EngineBacked` (one word); `Engine.waitWhatsApp` keeps working.
 - [ ] **Step 4:** Class passes; `WhatsAppSourceTest` still passes.
 - [ ] **Step 5:** Commit `feat: an Instagram source`.
@@ -248,14 +248,14 @@ fun <T> callFor(context, network: String, work: (EngineApi) -> T, done: (Result<
 ### Task 11: Android: logging in
 
 **Files:**
-- Create: `android/app/src/androidTest/java/dev/quemachine/unifiedmessenger/InstagramLoginTest.kt`
+- Create: `android/app/src/androidTest/java/dev/polymatheiia/pigeon/InstagramLoginTest.kt`
 - Modify: `LoginActivity.kt` (reads the network from its intent, default `messenger`: flow, engine and pending step per network; the sender instruction names `--site instagram`), `LoginWeb.kt` (debug builds also refuse `instagram.com`, `cdninstagram.com`, `fbcdn.net`), `ChatListActivity.kt` and `res/layout/chat_list.xml` (button `Add Instagram` while not added; `Log in to Instagram` while added and not logged in), `EngineService.kt` (`pendingStep` kept per network)
 
 **Interfaces:**
 - Consumes: Task 10. Produces: `LoginActivity.intent(context, network)`; `Engine.pendingStepFor(network)`.
 
 - [ ] **Step 1: Failing tests** (`InstagramLoginTest`, fake engine scripted with the Go fake's step shapes): `cookieStepOffersTheTwoWays` (From a computer, In this app; nothing started before a choice); `computerCodeNamesTheInstagramSite` (text says `--site instagram`); `cookiesFromTheComputerGoToInstagramsEngineOnly` (Messenger fake saw nothing); `completeClosesAndAccountIsLoggedIn`; `refusedLoginShowsTheEngineMessageAndAsksNothingMore` (fake throws the checkpoint message: shown, `submitCookies` count unchanged after 2 s); `leavingKeepsNoCookiesInTheWebView`; `blockedHostsInDebug` (`LoginWeb.blocked("https://www.instagram.com/")` true; Messenger's still true); `addInstagramShownUntilAdded`; `loginButtonShownWhenNotLoggedIn`; `messengerLoginUnchanged` (existing `LoginScreenTest` passes).
-- [ ] **Step 2:** `ANDROID_SERIAL=emulator-5556 ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.quemachine.unifiedmessenger.InstagramLoginTest` — expect compile failure.
+- [ ] **Step 2:** `ANDROID_SERIAL=emulator-5556 ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.polymatheiia.pigeon.InstagramLoginTest` — expect compile failure.
 - [ ] **Step 3:** Implement with plain views like `LoginActivity`.
 - [ ] **Step 4:** Passes, with `LoginScreenTest`, `LoginWebTest`, `ComputerLoginTest`, `ChatListTest` still passing.
 - [ ] **Step 5:** Commit `feat: log in to Instagram from the app`.

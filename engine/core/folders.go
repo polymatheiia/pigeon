@@ -4,8 +4,8 @@ import (
 	"context"
 	"slices"
 
-	"unifiedmessenger/engine/localmatrix"
-	"unifiedmessenger/engine/store"
+	"pigeon/engine/localmatrix"
+	"pigeon/engine/store"
 )
 
 // FolderInfo is a folder with what the tab shows. Unread counts the people with

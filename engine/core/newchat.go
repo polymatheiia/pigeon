@@ -13,7 +13,7 @@ import (
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
-	"unifiedmessenger/engine/localmatrix"
+	"pigeon/engine/localmatrix"
 )
 
 // Person is someone found by a search.

@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.mau.fi/mautrix-meta/pkg/msgconv"
 
-	"unifiedmessenger/engine/store"
+	"pigeon/engine/store"
 )
 
 // Messenger's own converter makes the lines of a call; the engine turns them into a call entry of the thread.
