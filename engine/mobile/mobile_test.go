@@ -14,6 +14,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"go.mau.fi/mautrix-meta/pkg/messagix/useragent"
+	"go.mau.fi/mautrix-meta/pkg/msgconv"
 	"maunium.net/go/mautrix/bridgev2/status"
 
 	"unifiedmessenger/engine/core"
@@ -112,6 +113,27 @@ func TestDeliveredMessageReachesTheApp(t *testing.T) {
 		}
 		return false
 	}, 5*time.Second, 10*time.Millisecond)
+}
+
+func TestACallEntryReachesTheAppWithItsMarks(t *testing.T) {
+	s, net, _, chatID := loggedInWithChat(t)
+	net.DeliverPart("c1", "call1", "bob", msgconv.CallLogToMatrix("Video call (2:13)", true, false))
+	var calls []object
+	require.Eventually(t, func() bool {
+		calls = nil
+		for _, m := range messages(t, s, chatID) {
+			if m["id"] != nil && m["call"] != nil {
+				calls = append(calls, m)
+			}
+		}
+		return len(calls) == 1
+	}, 5*time.Second, 10*time.Millisecond)
+	require.Equal(t, object{"video": true, "durationMS": float64(133_000)}, calls[0]["call"])
+	for _, m := range messages(t, s, chatID) {
+		if m["body"] == "hello" {
+			require.NotContains(t, m, "call", "a text message carries no call")
+		}
+	}
 }
 
 func TestEmptyListsAreArrays(t *testing.T) {

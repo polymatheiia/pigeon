@@ -482,3 +482,38 @@ func TestGroupCreation(t *testing.T) {
 	assert.ErrorIs(t, err, boom)
 	assert.Equal(t, []string{"Team", "Two"}, net.GroupsCreated())
 }
+
+func TestAnIncomingCallShowsAsACallEntry(t *testing.T) {
+	e, net := loggedIn(t)
+	net.DeliverCall("c1", "call1", "bob", "video")
+	net.DeliverCall("c2", "call2", "bob", "")
+
+	byName := map[string]store.Message{}
+	require.Eventually(t, func() bool {
+		list, err := e.Chats(ctx)
+		if err != nil || len(list) != 2 {
+			return false
+		}
+		for _, c := range list {
+			got, err := e.Messages(ctx, c.ID, 0, "")
+			if err != nil || len(got) != 1 {
+				return false
+			}
+			byName[c.Name] = got[0]
+		}
+		return true
+	}, 5*time.Second, 10*time.Millisecond)
+	for _, m := range byName {
+		require.NotNil(t, m.Call)
+		assert.True(t, m.Call.Incoming)
+		assert.False(t, m.Call.Missed)
+		assert.Contains(t, m.Body, "Use the WhatsApp app to answer")
+	}
+	videos := 0
+	for _, m := range byName {
+		if m.Call.Video {
+			videos++
+		}
+	}
+	assert.Equal(t, 1, videos)
+}
