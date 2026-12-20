@@ -75,6 +75,8 @@ func (e *Engine) allowed(ctx context.Context, portal *bridgev2.Portal, caps *eve
 		Emoji: caps.AllowedReactions,
 	}
 	if !m.FromMe {
+		a.Decline = m.Call != nil && m.Call.Incoming && e.cfg.Profile != nil && e.cfg.Profile.RejectCall != nil &&
+			e.now().Sub(time.UnixMilli(m.TimestampMS)) <= callRingMax
 		return a, nil
 	}
 	age := e.now().Sub(time.UnixMilli(m.TimestampMS))
