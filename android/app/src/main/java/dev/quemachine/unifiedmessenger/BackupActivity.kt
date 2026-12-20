@@ -101,7 +101,7 @@ class BackupActivity : ThemedActivity() {
             it.setPadding(0, gap, 0, gap)
             column.addView(it)
         }
-        text("Backup", appearance = R.style.TextAppearance_App_Title).isAccessibilityHeading = true
+        text(getString(R.string.backup_open), appearance = R.style.TextAppearance_App_Title).isAccessibilityHeading = true
         status = text("", R.id.backup_status)
 
         setupGroup = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also { group ->
@@ -110,12 +110,11 @@ class BackupActivity : ThemedActivity() {
             add(TextView(this).apply {
                 setTextAppearance(R.style.TextAppearance_App_Secondary)
                 setPadding(0, gap, 0, gap)
-                text = "Backups are encrypted with a passphrase. A lost passphrase cannot be recovered, and neither can " +
-                    "the backup. Logins are never part of a backup, and neither is Telegram: its chats stay on Telegram's servers."
+                text = getString(R.string.backup_backups_are_encrypted_with_a)
             })
-            add(look.button().apply {
+            add(look.button(Look.Kind.TONAL).apply {
                 id = R.id.backup_choose
-                text = "Choose folder"
+                text = getString(R.string.backup_choose_folder)
                 setOnClickListener {
                     startActivityForResult(
                         Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
@@ -128,21 +127,21 @@ class BackupActivity : ThemedActivity() {
             })
             folderView = TextView(this).apply { id = R.id.backup_folder; setTextAppearance(R.style.TextAppearance_App_Body); setPadding(0, gap, 0, gap) }
             add(folderView)
-            pass = password(R.id.backup_pass, "Passphrase")
-            pass2 = password(R.id.backup_pass2, "Passphrase again")
-            add(fieldLabel("Passphrase", R.id.backup_pass))
+            pass = password(R.id.backup_pass, getString(R.string.backup_passphrase))
+            pass2 = password(R.id.backup_pass2, getString(R.string.backup_passphrase_again))
+            add(fieldLabel(getString(R.string.backup_passphrase), R.id.backup_pass))
             add(pass)
-            add(fieldLabel("Passphrase again", R.id.backup_pass2))
+            add(fieldLabel(getString(R.string.backup_passphrase_again), R.id.backup_pass2))
             add(pass2)
             setup = look.button().apply {
                 id = R.id.backup_setup
-                text = "Start backing up"
+                text = getString(R.string.backup_start_backing_up)
                 setOnClickListener { startSetup() }
             }
             add(setup)
-            restore = look.button().apply {
+            restore = look.button(Look.Kind.TONAL).apply {
                 id = R.id.backup_restore
-                text = "Restore from this folder"
+                text = getString(R.string.backup_restore_from_this_folder)
                 setOnClickListener { startRestore() }
             }
             add(restore)
@@ -152,13 +151,13 @@ class BackupActivity : ThemedActivity() {
             column.addView(group)
             now = look.button().apply {
                 id = R.id.backup_now
-                text = "Back up now"
+                text = getString(R.string.backup_back_up_now)
                 setOnClickListener { backUpNow() }
             }
             group.addView(now)
             group.addView(look.button(Look.Kind.TEXT).apply {
                 id = R.id.backup_stop
-                text = "Stop backing up"
+                text = getString(R.string.backup_stop_backing_up)
                 setOnClickListener { stop() }
             })
         }
@@ -222,14 +221,14 @@ class BackupActivity : ThemedActivity() {
         val configured = settings.configured
         setupGroup.visibility = if (configured) View.GONE else View.VISIBLE
         doneGroup.visibility = if (configured) View.VISIBLE else View.GONE
-        folderView.text = chosen?.let { "Folder: " + (Uri.parse(it).lastPathSegment ?: "chosen") } ?: "No folder chosen"
+        folderView.text = chosen?.let { getString(R.string.backup_folder) + (Uri.parse(it).lastPathSegment ?: "chosen") } ?: getString(R.string.backup_no_folder_chosen)
         status.text = BackupWork.note ?: when {
-            !configured -> "Backup is off."
-            settings.lastFailure.isNotEmpty() && settings.lastOkMS == 0L -> "No backup has finished. Last problem: ${settings.lastFailure}."
-            settings.lastOkMS == 0L -> "No backup has finished yet."
+            !configured -> getString(R.string.backup_backup_is_off)
+            settings.lastFailure.isNotEmpty() && settings.lastOkMS == 0L -> getString(R.string.backup_no_backup_has_finished_last, settings.lastFailure)
+            settings.lastOkMS == 0L -> getString(R.string.backup_no_backup_has_finished_yet)
             settings.lastFailure.isNotEmpty() ->
-                "Last backup finished ${format(settings.lastOkMS)}. The last run failed: ${settings.lastFailure}."
-            else -> "Last backup finished ${format(settings.lastOkMS)}."
+                getString(R.string.backup_last_backup_finished_the_last, format(settings.lastOkMS), settings.lastFailure)
+            else -> getString(R.string.backup_last_backup_finished, format(settings.lastOkMS))
         }
         val enabled = !BackupWork.busy
         setup.isEnabled = enabled
@@ -244,24 +243,24 @@ class BackupActivity : ThemedActivity() {
     private fun explain(e: Throwable): String = when {
         e.message?.startsWith(BackupWrongPassphrase) == true -> "That passphrase does not open this folder."
         e.message?.startsWith("folder is not a backup folder") == true ->
-            "That folder has other files in it. Choose an empty folder or a backup folder."
+            getString(R.string.backup_that_folder_has_other_files)
         e.message?.startsWith("folder has no backup") == true -> "There is no backup in that folder."
         // A restore that stopped halfway: the engine's counts, without its cause.
         e.message?.startsWith("restored ") == true && e.message?.contains(" months (") == true ->
             "${e.message!!.substringBefore("; run it again")}. Run the restore again to finish."
-        else -> "It did not work (${e.javaClass.simpleName})."
+        else -> getString(R.string.backup_it_did_not_work, e.javaClass.simpleName)
     }
 
     private fun startSetup() {
-        val uri = chosen ?: return fail("Choose a folder first.")
+        val uri = chosen ?: return fail(getString(R.string.backup_choose_a_folder_first))
         val first = pass.text.toString()
         when {
-            first.length < MIN_PASSPHRASE -> return fail("Use a passphrase of at least $MIN_PASSPHRASE characters.")
-            first != pass2.text.toString() -> return fail("The two passphrases differ.")
+            first.length < MIN_PASSPHRASE -> return fail(getString(R.string.backup_use_a_passphrase_of_at, MIN_PASSPHRASE))
+            first != pass2.text.toString() -> return fail(getString(R.string.backup_the_two_passphrases_differ))
         }
         // From here the engine's answer needs no screen: it keeps the key and the settings by itself.
         val app = applicationContext
-        BackupWork.begin("Setting up...")
+        BackupWork.begin(getString(R.string.backup_setting_up))
         val folder = Backup.folderFactory(app, Uri.parse(uri))
         Engine.callFor(app, "messenger", { api -> api.backupSetup(folder, first) }) { result ->
             BackupWork.screen?.clearPassphrases()
@@ -284,40 +283,40 @@ class BackupActivity : ThemedActivity() {
     private fun backUpNow() = backUpNow(applicationContext)
 
     private fun backUpNow(app: android.content.Context) {
-        BackupWork.begin("Backing up...")
+        BackupWork.begin(getString(R.string.backup_backing_up))
         thread {
             val note = try { Backup.runNow(app) } catch (t: Throwable) { t.javaClass.simpleName }
             android.os.Handler(android.os.Looper.getMainLooper()).post {
-                BackupWork.end(note?.let { "The backup did not finish: $it." })
+                BackupWork.end(note?.let { getString(R.string.backup_the_backup_did_not_finish, it) })
             }
         }
     }
 
     private fun stop() {
         AlertDialog.Builder(this)
-            .setTitle("Stop backing up?")
-            .setMessage("The folder and the backups in it stay. This phone forgets the key, so the passphrase is needed again to continue.")
-            .setPositiveButton("Stop") { _, _ ->
+            .setTitle(getString(R.string.backup_stop_backing_up2))
+            .setMessage(getString(R.string.backup_the_folder_and_the_backups))
+            .setPositiveButton(getString(R.string.backup_stop)) { _, _ ->
                 Backup.unschedule(this)
                 Backup.keyStore(this).delete()
                 settings.clear()
                 BackupWork.forgetNote()
                 show()
             }
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton(getString(R.string.action_cancel), null)
             .showThemed()
     }
 
     private fun startRestore() {
-        val uri = chosen ?: return fail("Choose a folder first.")
+        val uri = chosen ?: return fail(getString(R.string.backup_choose_a_folder_first))
         val passphrase = pass.text.toString()
-        if (passphrase.isEmpty()) return fail("Enter the passphrase of the backup.")
+        if (passphrase.isEmpty()) return fail(getString(R.string.backup_enter_the_passphrase_of_the))
         restoreAll(uri, passphrase, confirm = false)
     }
 
     private fun restoreAll(uri: String, passphrase: String, confirm: Boolean) {
         val app = applicationContext
-        BackupWork.begin("Restoring...")
+        BackupWork.begin(getString(R.string.backup_restoring))
         val folder = Backup.folderFactory(app, Uri.parse(uri))
         Engine.call(app, { api ->
             val engines = Backup.engines(api)
@@ -342,7 +341,7 @@ class BackupActivity : ThemedActivity() {
                     val screen = BackupWork.screen
                     if (screen == null) {
                         // Nobody is looking and the passphrase is not kept: the next screen says what to do.
-                        BackupWork.end("This phone already has chats. Open Backup and restore again to merge the backup in.")
+                        BackupWork.end(getString(R.string.backup_this_phone_already_has_chats))
                     } else {
                         BackupWork.end()
                         screen.askToMerge(uri, passphrase)
@@ -357,13 +356,12 @@ class BackupActivity : ThemedActivity() {
     private fun askToMerge(uri: String, passphrase: String) {
         confirming?.dismiss()
         confirming = AlertDialog.Builder(this)
-            .setTitle("Merge the backup into this phone's chats?")
+            .setTitle(getString(R.string.backup_merge_the_backup_into_this))
             .setMessage(
-                "This phone already has chats. The backup only adds what is missing: nothing here is " +
-                    "changed or deleted, logins stay as they are, and nothing is sent.",
+                getString(R.string.backup_this_phone_already_has_chats2),
             )
-            .setPositiveButton("Merge") { _, _ -> restoreAll(uri, passphrase, confirm = true) }
-            .setNegativeButton("Cancel", null)
+            .setPositiveButton(getString(R.string.backup_merge)) { _, _ -> restoreAll(uri, passphrase, confirm = true) }
+            .setNegativeButton(getString(R.string.action_cancel), null)
             .showThemed()
     }
 
@@ -373,8 +371,8 @@ class BackupActivity : ThemedActivity() {
         val messages = results.sumOf { it.optInt("messages") }
         val bad = results.sumOf { it.optJSONArray("missing")?.length() ?: 0 } +
             results.sumOf { it.optJSONArray("damaged")?.length() ?: 0 }
-        val base = "Restored $chats chats and $messages messages."
-        return if (bad > 0) "$base $bad pieces were missing or damaged; the rest was restored." else base
+        val base = getString(R.string.backup_restored_chats_and_messages, chats, messages)
+        return if (bad > 0) getString(R.string.backup_pieces_were_missing_or_damaged, base, bad) else base
     }
 
     companion object {

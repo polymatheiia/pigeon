@@ -314,7 +314,7 @@ internal class MediaRows(
             next.setOnErrorListener { failing, _, _ ->
                 if (player === failing) {
                     stopPlayback()
-                    showError(IllegalStateException("This file cannot be played"))
+                    showError(IllegalStateException(activity.getString(R.string.thread_this_file_cannot_be_played)))
                 }
                 true
             }
@@ -322,7 +322,7 @@ internal class MediaRows(
             next.prepareAsync()
         } catch (e: Exception) {
             next.release()
-            showError(IllegalStateException("This file cannot be played"))
+            showError(IllegalStateException(activity.getString(R.string.thread_this_file_cannot_be_played)))
             return
         }
         player = next
@@ -343,7 +343,7 @@ internal class MediaRows(
     private fun presentFile(message: Message): File? {
         val file = File(path(message))
         if (path(message).isEmpty() || !file.isFile) {
-            showError(IllegalStateException("This file is no longer on the phone"))
+            showError(IllegalStateException(activity.getString(R.string.thread_this_file_is_no_longer)))
             return null
         }
         return file
@@ -356,7 +356,7 @@ internal class MediaRows(
         return try {
             FileProvider.getUriForFile(activity, "${activity.packageName}.media", file, name)
         } catch (e: IllegalArgumentException) {
-            showError(IllegalStateException("This file cannot be handed to another app"))
+            showError(IllegalStateException(activity.getString(R.string.thread_this_file_cannot_be_handed)))
             null
         }
     }
@@ -388,7 +388,7 @@ internal class MediaRows(
         try {
             if (request >= 0) activity.startActivityForResult(intent, request) else activity.startActivity(intent)
         } catch (e: ActivityNotFoundException) {
-            showError(IllegalStateException("No app can do this"))
+            showError(IllegalStateException(activity.getString(R.string.thread_no_app_can_do_this)))
         }
     }
 
@@ -406,8 +406,8 @@ internal class MediaRows(
             }
             main.post {
                 if (closed) return@post
-                if (saved.isSuccess) Toast.makeText(activity, "Saved", Toast.LENGTH_SHORT).show()
-                else showError(IllegalStateException("The file could not be saved"))
+                if (saved.isSuccess) Toast.makeText(activity, activity.getString(R.string.thread_saved), Toast.LENGTH_SHORT).show()
+                else showError(IllegalStateException(activity.getString(R.string.thread_the_file_could_not_be)))
             }
         }
     }

@@ -47,9 +47,9 @@ internal class ThreadMessageMenu(
         if (emoji.isNotEmpty()) {
             // A row that wraps: at a large font or a narrow screen the reactions go on to a second line.
             val row = FlowRow(screen)
-            for (e in emoji) row.addView(reactionCell(e, "React $e", "react") { dialog.dismiss(); react(message, e) })
+            for (e in emoji) row.addView(reactionCell(e, screen.getString(R.string.thread_react, e), "react") { dialog.dismiss(); react(message, e) })
             if (MessageActions.more(message.actions).isNotEmpty()) {
-                row.addView(reactionCell("\u2026", "More reactions", null) { dialog.dismiss(); showMoreReactions(message) })
+                row.addView(reactionCell("\u2026", screen.getString(R.string.thread_more_reactions), null) { dialog.dismiss(); showMoreReactions(message) })
             }
             box.addView(row)
         }
@@ -57,10 +57,10 @@ internal class ThreadMessageMenu(
             box.addView(
                 Button(screen).apply {
                     text = when (item) {
-                        MessageActions.Item.REPLY -> "Reply"
-                        MessageActions.Item.COPY -> "Copy"
-                        MessageActions.Item.EDIT -> "Edit"
-                        MessageActions.Item.UNSEND -> "Unsend"
+                        MessageActions.Item.REPLY -> screen.getString(R.string.thread_reply)
+                        MessageActions.Item.COPY -> screen.getString(R.string.thread_copy)
+                        MessageActions.Item.EDIT -> screen.getString(R.string.folders_edit)
+                        MessageActions.Item.UNSEND -> screen.getString(R.string.thread_unsend)
                     }
                     setOnClickListener {
                         dialog.dismiss()
@@ -106,11 +106,11 @@ internal class ThreadMessageMenu(
 
     private fun confirmUnsend(message: Message) {
         val network = message.chat?.network ?: fallbackNetwork
-        val leaves = if (network == "telegram" || network == InstagramAccount.NETWORK) "It is removed for everyone." else "Everyone sees that you unsent it."
+        val leaves = if (network == "telegram" || network == InstagramAccount.NETWORK) screen.getString(R.string.thread_it_is_removed_for_everyone) else screen.getString(R.string.thread_everyone_sees_that_you_unsent)
         AlertDialog.Builder(screen)
-            .setMessage("Unsend this message? $leaves")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Unsend") { _, _ -> act(message) { it.unsend(message.id) } }
+            .setMessage(screen.getString(R.string.thread_unsend_this_message, leaves))
+            .setNegativeButton(screen.getString(R.string.action_cancel), null)
+            .setPositiveButton(screen.getString(R.string.thread_unsend)) { _, _ -> act(message) { it.unsend(message.id) } }
             .showThemed()
     }
 }

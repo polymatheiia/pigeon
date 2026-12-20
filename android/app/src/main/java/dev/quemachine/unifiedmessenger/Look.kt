@@ -20,7 +20,7 @@ import android.widget.TextView
  * [ThemedActivity.look]); a context that is not a screen gets a plain one. The companion applies the owner's theme
  * override and text size to a screen's resources, before the screen inflates anything.
  */
-class Look private constructor(private val context: Context) {
+class Look private constructor(internal val context: Context) {
     /** True when this screen is drawn in the dark theme (the owner's choice, else the system's). */
     val dark: Boolean
         get() = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
@@ -28,8 +28,8 @@ class Look private constructor(private val context: Context) {
     /** The palette as drawn: the saved accent, with the network colours if they are on. */
     val palette: Palette get() = LookChoices.resolved(AppSettings(context), dark)
 
-    /** What a button is: filled with the accent (one for a screen), tonal (the rest), text only, or left alone because its screen paints it. */
-    enum class Kind { FILLED, TEXT, KEEP, TONAL }
+    /** What a button is: filled with the accent (one for a screen), tonal (the rest), text only, left alone because its screen paints it, or a control (a radio or a switch). */
+    enum class Kind { FILLED, TEXT, KEEP, TONAL, CONTROL }
 
     private class Paint(val kind: Kind, val ground: Int?)
 
@@ -50,6 +50,7 @@ class Look private constructor(private val context: Context) {
             Kind.TEXT -> Ui.text(button, palette, how.ground ?: palette.surface)
             Kind.KEEP -> {}
             Kind.TONAL -> Ui.tonal(button, palette)
+            Kind.CONTROL -> Ui.control(button, palette)
         }
     }
 
@@ -105,46 +106,6 @@ class Look private constructor(private val context: Context) {
         return styled.getBoolean(0, false).also { styled.recycle() }
     }
 
-    /** A view of a dialog on the palette: buttons as text on the dialog's surface, words in the text colour, a list's rows a finger high. */
-    private fun paintInDialog(view: View, parent: View?) {
-        val p = palette
-        val touch = context.resources.getDimensionPixelSize(R.dimen.touch_min)
-        when {
-            view is Button -> {
-                paint(view, Kind.TEXT, p.surfaceContainerHigh)
-                view.minHeight = touch
-            }
-            view is EditText -> {
-                view.setTextColor(p.onSurface)
-                view.setHintTextColor(p.muted)
-            }
-            view is TextView -> {
-                view.setTextColor(p.onSurface)
-                (view as? android.widget.CheckedTextView)?.checkMarkTintList = ColorStateList.valueOf(p.accent)
-                if (parent is AbsListView) view.minimumHeight = touch
-            }
-        }
-    }
-
-    /** Views a screen builds in code for a dialog are not inflated, so the screen has them put on the palette once, as built. */
-    fun paintDialogContent(root: View) {
-        paintInDialog(root, root.parent as? View)
-        if (root is ViewGroup) for (i in 0 until root.childCount) paintDialogContent(root.getChildAt(i))
-    }
-
-    /** Shows the dialog on the palette: its surface is the palette's, and it is dismissed with its screen. */
-    fun show(dialog: AlertDialog): AlertDialog {
-        dialog.window?.setBackgroundDrawable(GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = context.resources.getDimension(R.dimen.radius_l)
-            setColor(palette.surfaceContainerHigh)
-        })
-        // A dialog left open when its screen goes would sit on a dead window.
-        Ui.activityOf(context)?.track(dialog)
-        dialog.show()
-        return dialog
-    }
-
     companion object {
         private const val TITLE = "com.android.internal.widget.DialogTitle"
 
@@ -152,22 +113,5 @@ class Look private constructor(private val context: Context) {
         fun of(context: Context): Look = Ui.activityOf(context)?.look ?: Look(context)
 
         internal fun of(activity: ThemedActivity) = Look(activity)
-
-        /** The configuration the screens run with: the system's, with the theme and text size the owner chose. */
-        fun configure(system: Configuration, settings: AppSettings): Configuration = Configuration(system).apply {
-            val night = when (settings.theme) {
-                ThemeChoice.SYSTEM -> null
-                ThemeChoice.LIGHT -> Configuration.UI_MODE_NIGHT_NO
-                ThemeChoice.DARK -> Configuration.UI_MODE_NIGHT_YES
-            }
-            if (night != null) uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or night
-            fontScale = system.fontScale * settings.textPercent / 100f
-        }
-
-        fun wrap(base: Context): Context {
-            val settings = AppSettings(base)
-            if (settings.theme == ThemeChoice.SYSTEM && settings.textPercent == 100) return base
-            return base.createConfigurationContext(configure(base.resources.configuration, settings))
-        }
     }
 }

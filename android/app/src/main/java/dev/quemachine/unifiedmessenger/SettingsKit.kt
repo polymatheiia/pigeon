@@ -20,6 +20,8 @@ internal class SettingsKit(val screen: ThemedActivity) {
     val palette get() = look.palette
     val dark get() = look.dark
 
+    fun string(@androidx.annotation.StringRes id: Int, vararg args: Any): String = screen.getString(id, *args)
+
     fun px(dimen: Int) = screen.resources.getDimensionPixelSize(dimen)
     fun dp(value: Int) = Math.round(value * screen.resources.displayMetrics.density)
 
@@ -38,8 +40,8 @@ internal class SettingsKit(val screen: ThemedActivity) {
         }
     }
 
-    fun button(parent: ViewGroup, label: String, id: Int = 0, description: String? = null, onClick: () -> Unit) =
-        look.button().also {
+    fun button(parent: ViewGroup, label: String, id: Int = 0, description: String? = null, kind: Look.Kind = Look.Kind.TONAL, onClick: () -> Unit) =
+        look.button(kind).also {
             it.text = label
             if (id != 0) it.id = id
             description?.let { d -> it.contentDescription = d }
@@ -68,7 +70,7 @@ internal class SettingsKit(val screen: ThemedActivity) {
         RadioGroup(screen).also { group ->
             labels.forEachIndexed { index, label ->
                 group.addView(
-                    look.paint(RadioButton(screen), Look.Kind.FILLED).also {
+                    look.paint(RadioButton(screen), Look.Kind.CONTROL).also {
                         it.id = View.generateViewId()
                         it.text = label
                         it.setTextAppearance(R.style.TextAppearance_App_Body)
@@ -84,7 +86,7 @@ internal class SettingsKit(val screen: ThemedActivity) {
         }
 
     fun switch(parent: ViewGroup, id: Int, label: String, checked: Boolean, onChange: (Boolean) -> Unit) =
-        look.paint(Switch(screen), Look.Kind.FILLED).also {
+        look.paint(Switch(screen), Look.Kind.CONTROL).also {
             it.id = id
             it.text = label
             it.setTextAppearance(R.style.TextAppearance_App_Body)

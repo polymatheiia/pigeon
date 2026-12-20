@@ -42,7 +42,7 @@ class EngineService : Service() {
         /** The standing notification: a tap on it opens the app. */
         internal fun notification(context: Context, channelId: String): Notification = Notification.Builder(context, channelId)
             .setSmallIcon(android.R.drawable.stat_notify_chat)
-            .setContentTitle("Unified messenger is running")
+            .setContentTitle(context.getString(R.string.notify_unified_messenger_is_running))
             .setContentIntent(
                 android.app.PendingIntent.getActivity(
                     context, 0, Intent(context, ChatListActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),

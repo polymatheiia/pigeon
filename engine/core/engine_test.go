@@ -304,3 +304,20 @@ func TestRefusedSendsDoNotSpendTheSendValve(t *testing.T) {
 	_, err := e.Send(ctx, chatID, "fine")
 	require.NoError(t, err)
 }
+
+// The mark that the network was not told is kept in the store, so a restart does not lose it.
+func TestMarkReadOwedAcrossARestartIsTold(t *testing.T) {
+	e, net, dir := loggedIn(t)
+	net.Deliver("c1", "m1", "bob", "hi")
+	chat := onlyChat(t, e).ID
+	e.haltUntilRestart("test")
+	require.ErrorIs(t, e.MarkRead(ctx, chat), ErrStopped)
+	require.Empty(t, net.ReadReceipts())
+	e.Close()
+
+	e = open(t, dir, net, nil)
+	require.NoError(t, e.MarkRead(ctx, chat))
+	require.Equal(t, []string{"m1"}, net.ReadReceipts(), "the opening before the restart is told now")
+	require.NoError(t, e.MarkRead(ctx, chat))
+	require.Equal(t, []string{"m1"}, net.ReadReceipts(), "once")
+}
