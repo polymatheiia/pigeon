@@ -110,6 +110,8 @@ data class Allowed(
     val edit: Boolean = false,
     val unsend: Boolean = false,
     val emoji: List<String> = emptyList(),
+    /** A call that rings and the network lets the app turn down. */
+    val decline: Boolean = false,
 )
 
 /** How a call stands. A group call that is on, and a call that rings and is not known to be over, are [ONGOING]. */
@@ -324,6 +326,7 @@ fun parseMessages(json: String): List<Message> = JSONArray(json).objects {
 private fun parseCall(call: JSONObject) = CallEntry(
     call.optBoolean("video"),
     when {
+        call.optBoolean("declined") -> CallState.DECLINED
         call.optBoolean("missed") -> CallState.MISSED
         call.optBoolean("incoming") -> CallState.ONGOING
         else -> CallState.ENDED
@@ -352,6 +355,7 @@ private fun parseAllowed(actions: JSONObject) = Allowed(
     actions.optBoolean("edit"),
     actions.optBoolean("unsend"),
     actions.optJSONArray("emoji")?.let { emoji -> emoji.map { emoji.getString(it) } }.orEmpty(),
+    actions.optBoolean("decline"),
 )
 
 /** A kind this app does not know is a file: it can still be opened. */

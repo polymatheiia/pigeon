@@ -197,6 +197,7 @@ class FakeEngineApi : EngineApi {
         val gone = message.optBoolean("unsent") || (own && message.getString("status") != "sent")
         JSONObject().put("react", !gone).put("reply", !gone).put("edit", own && !gone && !message.has("media"))
             .put("unsend", own && !gone)
+            .put("decline", !own && message.optJSONObject("call")?.optBoolean("incoming") == true)
     }
 
     private fun act(what: String) {
@@ -282,6 +283,20 @@ class FakeEngineApi : EngineApi {
         synchronized(this) {
             edited.add(messageID to text)
             message.put("body", text).put("edited", true)
+        }
+        emit("message", chatID, messageID)
+    }
+
+    /** The calls that were turned down, by message; and what makes the next one fail. */
+    val declined = java.util.concurrent.CopyOnWriteArrayList<String>()
+    @Volatile var declineFailure: String? = null
+
+    override fun declineCall(messageID: String) {
+        declineFailure?.let { error(it) }
+        val (chatID, message) = find(messageID)
+        synchronized(this) {
+            declined.add(messageID)
+            message.put("call", JSONObject().put("declined", true))
         }
         emit("message", chatID, messageID)
     }

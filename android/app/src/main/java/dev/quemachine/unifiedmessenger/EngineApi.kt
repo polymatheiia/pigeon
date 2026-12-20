@@ -65,6 +65,9 @@ interface EngineMessaging {
     fun edit(messageID: String, text: String)
     fun unsend(messageID: String)
 
+    /** Turns down a call that rings, by its line's message. Returns once the network took it; throws with the reason if it did not. */
+    fun declineCall(messageID: String)
+
     /**
      * Returns once the file is copied and the message queued, pending; the upload runs after that.
      * The three numbers are 0 where the app does not know them.

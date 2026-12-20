@@ -118,7 +118,7 @@ class ThreadActivity : Screen<ThreadState>() {
         findViewById<Button>(R.id.delete_request).setOnClickListener { confirmDelete() }
 
         media = MediaRows(this, { id -> owners[id] ?: key.network }, ::showError, ::refresh, ::dropReplaced)
-        messages = MessageAdapter(this, media, ::openLink, { paging.scrollTo(it) }, { messageMenu.show(it) })
+        messages = MessageAdapter(this, media, ::openLink, { paging.scrollTo(it) }, { messageMenu.show(it) }, ::declineCall)
         list = findViewById(R.id.messages)
         threadLook = ThreadLook.of(this)
         messages.look = threadLook
@@ -206,6 +206,15 @@ class ThreadActivity : Screen<ThreadState>() {
         val id = event.optString("messageID")
         if (id.isNotEmpty() && shown.any { it.id == id }) rereadLoaded = true
         super.onEvent(event)
+    }
+
+    /** Turns down the ringing call of [message] on its network. A refusal is said on the screen; the line changes with the engine's event. */
+    private fun declineCall(message: Message) {
+        showError(null)
+        Engine.call(this, { api ->
+            val control = sourceOf(api, message).calls ?: throw UnsupportedOperationException(getString(R.string.call_cannot_decline))
+            control.decline(message.id, message.call?.video == true)
+        }) { result -> result.onFailure(::showError) }
     }
 
     private fun source(api: EngineApi) = Engine.inbox(api).source(key.network)

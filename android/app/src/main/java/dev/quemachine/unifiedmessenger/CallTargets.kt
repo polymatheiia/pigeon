@@ -28,7 +28,10 @@ object CallTargets {
     @Volatile var installed: (Context, String) -> Boolean = defaultInstalled
 
     /** The networks that have an official app to call on. */
-    fun hasApp(network: String) = network in PACKAGES
+    fun hasApp(network: String) = app(network) in PACKAGES
+
+    /** The official app a network's chats belong to: both WhatsApp accounts ("whatsapp1", "whatsapp2") are WhatsApp's. */
+    private fun app(network: String) = if (network.startsWith("whatsapp")) "whatsapp" else network
 
     /**
      * The networks of [chats] that have an app to call on, the one whose chat spoke last first. A network that is not
@@ -39,7 +42,7 @@ object CallTargets {
             .groupBy { it.key.network }
             .map { (network, own) ->
                 val newest = own.maxByOrNull { it.lastActivityMS }!!
-                val packages = PACKAGES.getValue(network)
+                val packages = PACKAGES.getValue(app(network))
                 val present = packages.firstOrNull { installed(context, it) }
                 CallOption(
                     network, labels[network] ?: networkLabel(network), newest, present ?: packages.first(), present != null,
@@ -55,7 +58,7 @@ object CallTargets {
      *  - WhatsApp: `https://wa.me/<digits>` opens the chat with that number (a chat, not a call). Without a number, the app.
      *  - Messenger and Instagram: the ids this app has for a chat are not the apps' own, so no link can name the person: the app opens.
      */
-    private fun intentFor(context: Context, chat: Chat, pkg: String): Intent? = when (chat.key.network) {
+    private fun intentFor(context: Context, chat: Chat, pkg: String): Intent? = when (app(chat.key.network)) {
         "telegram" -> chat.key.id.toLongOrNull()?.let { view("tg://user?id=$it", pkg) }
         "whatsapp" -> chat.phone.filter { it.isDigit() }.takeIf { it.isNotEmpty() }?.let { view("https://wa.me/$it", pkg) }
         else -> null
