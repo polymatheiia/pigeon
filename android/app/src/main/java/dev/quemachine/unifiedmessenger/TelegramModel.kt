@@ -126,7 +126,7 @@ fun TgChat.withLastMessage(message: JSONObject?) = if (message == null) {
     val at = message.optLong("date") * 1000
     copy(
         lastID = message.optLong("id"),
-        preview = previewOf(message.optJSONObject("content")),
+        preview = previewOf(message.optJSONObject("content"), outgoing),
         lastMS = at,
         lastOutgoing = outgoing,
         lastIncomingMS = if (outgoing) lastIncomingMS else maxOf(lastIncomingMS, at),
@@ -134,7 +134,7 @@ fun TgChat.withLastMessage(message: JSONObject?) = if (message == null) {
 }
 
 /** Text as it is, anything else by its kind: the list never shows more than the owner would see in a notification. */
-fun previewOf(content: JSONObject?): String = when (content?.optString("@type")) {
+fun previewOf(content: JSONObject?, outgoing: Boolean = false): String = when (content?.optString("@type")) {
     "messageText" -> content.optJSONObject("text")?.optString("text").orEmpty()
     "messagePhoto" -> "Photo"
     "messageVideo" -> "Video"
@@ -143,7 +143,42 @@ fun previewOf(content: JSONObject?): String = when (content?.optString("@type"))
     "messageDocument" -> "File"
     "messageSticker" -> "Sticker"
     "messageAnimation" -> "GIF"
+    "messageCall", "messageGroupCall", "messageVideoChatStarted", "messageVideoChatEnded" ->
+        tgCall(content, outgoing)?.let { CallLines.label(it, outgoing) } ?: "Message"
     else -> "Message"
+}
+
+/**
+ * The call a message of the call kinds is, or null for any other content. [outgoing]: the owner placed it, so a call
+ * nobody answered is cancelled, not missed. A scheduled video chat is not read (it is a message, not a call).
+ */
+fun tgCall(content: JSONObject?, outgoing: Boolean): CallEntry? {
+    content ?: return null
+    val seconds = content.optLong("duration")
+    return when (content.optString("@type")) {
+        "messageCall" -> CallEntry(
+            content.optBoolean("is_video"),
+            when (content.optJSONObject("discard_reason")?.optString("@type")) {
+                "callDiscardReasonMissed" -> if (outgoing) CallState.CANCELLED else CallState.MISSED
+                "callDiscardReasonDeclined" -> CallState.DECLINED
+                else -> CallState.ENDED
+            },
+            seconds * 1000,
+        )
+        "messageGroupCall" -> CallEntry(
+            content.optBoolean("is_video"),
+            when {
+                content.optBoolean("is_active") -> CallState.ONGOING
+                content.optBoolean("was_missed") -> CallState.MISSED
+                else -> CallState.ENDED
+            },
+            seconds * 1000,
+            group = true,
+        )
+        "messageVideoChatStarted" -> CallEntry(false, CallState.ONGOING, group = true)
+        "messageVideoChatEnded" -> CallEntry(false, CallState.ENDED, seconds * 1000, group = true)
+        else -> null
+    }
 }
 
 fun tgUnread(chat: TgChat) = chat.unreadCount > 0 || chat.markedUnread || chat.arrived > 0
@@ -205,11 +240,11 @@ private fun largest(photo: JSONObject?): JSONObject? {
 }
 
 /** The caption of a message that carries a file, or its text, or what kind of message it is. */
-fun tgBody(content: JSONObject?): String = when (content?.optString("@type")) {
+fun tgBody(content: JSONObject?, outgoing: Boolean = false): String = when (content?.optString("@type")) {
     "messagePhoto", "messageVideo", "messageVoiceNote", "messageAudio", "messageDocument", "messageAnimation" ->
         content.optJSONObject("caption")?.optString("text").orEmpty()
-    "messageSticker" -> if (tgContentFile(content) != null) "" else previewOf(content)
-    else -> previewOf(content)
+    "messageSticker" -> if (tgContentFile(content) != null) "" else previewOf(content, outgoing)
+    else -> previewOf(content, outgoing)
 }
 
 /** A downloaded file's path, or "": TDLib's path is there from the start, but the file is not until it is complete. */
@@ -330,7 +365,7 @@ fun tgMessage(
 ): Message = Message(
     id = tgMessageID(message.optLong("chat_id"), message.optLong("id")),
     senderName = senderName,
-    body = tgBody(message.optJSONObject("content")),
+    body = tgBody(message.optJSONObject("content"), message.optBoolean("is_outgoing")),
     status = tgStatus(message),
     timestampMS = message.optLong("date") * 1000,
     fromMe = message.optBoolean("is_outgoing"),
@@ -339,4 +374,5 @@ fun tgMessage(
     replyTo = quote,
     edited = message.optInt("edit_date") > 0,
     actions = tgAllowed(message, reactions),
+    call = tgCall(message.optJSONObject("content"), message.optBoolean("is_outgoing")),
 )

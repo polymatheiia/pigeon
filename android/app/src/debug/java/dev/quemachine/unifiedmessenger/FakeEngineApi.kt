@@ -122,6 +122,7 @@ class FakeEngineApi : EngineApi {
         fromMe: Boolean = false,
         status: String = "",
         media: Media? = null,
+        call: CallEntry? = null,
     ) {
         val message = JSONObject()
             .put("id", id).put("chatID", chatID).put("senderID", if (fromMe) "me" else "bob")
@@ -134,6 +135,15 @@ class FakeEngineApi : EngineApi {
                     .put("size", it.size).put("path", it.path).put("width", it.width).put("height", it.height)
                     .put("durationMS", it.durationMS),
             )
+        }
+        call?.let {
+            // As the engine writes it: only what is set.
+            val marks = JSONObject()
+            if (it.video) marks.put("video", true)
+            if (it.state == CallState.MISSED) marks.put("missed", true)
+            if (it.state == CallState.ONGOING) marks.put("incoming", true)
+            if (it.durationMS > 0) marks.put("durationMS", it.durationMS)
+            message.put("call", marks)
         }
         stored.getValue(chatID).add(message)
         // The engine's order: time, then ID.
