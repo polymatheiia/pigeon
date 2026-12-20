@@ -57,6 +57,15 @@ type MediaInfo struct {
 	DurationMS int64 `json:"durationMS"`
 }
 
+// Call marks a message as a call in the thread. The text of the message is the line the network gave.
+type Call struct {
+	Video  bool `json:"video,omitempty"`
+	Missed bool `json:"missed,omitempty"`
+	// Incoming is a call that rings or rang and is not known to be over.
+	Incoming   bool  `json:"incoming,omitempty"`
+	DurationMS int64 `json:"durationMS,omitempty"`
+}
+
 type Message struct {
 	ID          string `json:"id"`
 	ChatID      string `json:"chatID"`
@@ -67,6 +76,7 @@ type Message struct {
 	TimestampMS int64  `json:"timestampMS"`
 	FromMe      bool   `json:"fromMe"`
 	Media       *Media `json:"media,omitempty"` // nil for text
+	Call        *Call  `json:"call,omitempty"`  // nil unless the message is a call
 
 	// Edited and Unsent are read with the message. ReplyToID and ReplyGone are
 	// what is stored of a quote; Annotate turns them into ReplyTo.
@@ -356,6 +366,16 @@ func (s *Store) UpsertMessage(ctx context.Context, m Message) (inserted bool, er
 				return err
 			}
 		}
+		if m.Call != nil {
+			_, err = s.db.Exec(ctx, `
+				INSERT INTO um_call (call_msg, call_video, call_missed, call_incoming, call_duration_ms) VALUES ($1, $2, $3, $4, $5)
+				ON CONFLICT (call_msg) DO UPDATE SET call_video = excluded.call_video, call_missed = excluded.call_missed,
+					call_incoming = excluded.call_incoming, call_duration_ms = excluded.call_duration_ms
+			`, m.ID, m.Call.Video, m.Call.Missed, m.Call.Incoming, m.Call.DurationMS)
+			if err != nil {
+				return err
+			}
+		}
 		// Only create a missing chat: UpsertChat would reset is_group.
 		_, err = s.db.Exec(ctx, `
 			INSERT INTO um_chat (id, name, preview, network, account_id, is_group, last_activity_ms, folded_name)
@@ -500,19 +520,26 @@ const messageQuery = `
 		message_id IS NOT NULL, COALESCE(kind, ''), COALESCE(name, ''), COALESCE(mime, ''),
 		COALESCE(size, 0), ref, COALESCE(path, ''),
 		COALESCE(width, 0), COALESCE(height, 0), COALESCE(duration_ms, 0),
-		edited, unsent, reply_to, reply_gone
-	FROM um_message LEFT JOIN um_media ON message_id = id
+		edited, unsent, reply_to, reply_gone,
+		call_msg IS NOT NULL, COALESCE(call_video, false), COALESCE(call_missed, false), COALESCE(call_incoming, false),
+		COALESCE(call_duration_ms, 0)
+	FROM um_message LEFT JOIN um_media ON message_id = id LEFT JOIN um_call ON call_msg = id
 `
 
 func scanMessage(row dbutil.Scannable) (m Message, err error) {
 	var media Media
-	var hasMedia bool
+	var call Call
+	var hasMedia, hasCall bool
 	err = row.Scan(&m.ID, &m.ChatID, &m.SenderID, &m.SenderName, &m.Body, &m.Status, &m.TimestampMS, &m.FromMe,
 		&hasMedia, &media.Kind, &media.Name, &media.MIME, &media.Size, &media.Ref, &media.Path,
 		&media.Width, &media.Height, &media.DurationMS,
-		&m.Edited, &m.Unsent, &m.ReplyToID, &m.ReplyGone)
+		&m.Edited, &m.Unsent, &m.ReplyToID, &m.ReplyGone,
+		&hasCall, &call.Video, &call.Missed, &call.Incoming, &call.DurationMS)
 	if hasMedia {
 		m.Media = &media
+	}
+	if hasCall {
+		m.Call = &call
 	}
 	return
 }
