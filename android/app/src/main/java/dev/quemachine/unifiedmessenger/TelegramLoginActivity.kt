@@ -77,9 +77,9 @@ class TelegramLoginActivity : ThemedActivity() {
             source = found
             if (found == null) {
                 unavailable = when {
-                    !Telegram.configured -> "Telegram needs an api_id and api_hash in local.properties. See scripts/build-tdlib.sh."
-                    !TdJson.available() -> "TDLib is not built into this app."
-                    else -> "Telegram is not available."
+                    !Telegram.configured -> getString(R.string.thread_telegram_needs_an_api_id)
+                    !TdJson.available() -> getString(R.string.thread_tdlib_is_not_built_into)
+                    else -> getString(R.string.thread_telegram_is_not_available)
                 }
                 render()
             } else {
@@ -162,30 +162,30 @@ class TelegramLoginActivity : ThemedActivity() {
             status = unavailable
         } else {
             when (s.auth) {
-                TgAuth.STARTING -> status = "Starting Telegram."
+                TgAuth.STARTING -> status = getString(R.string.thread_starting_telegram)
                 TgAuth.PHONE -> {
-                    status = "Enter your phone number with the country code."
+                    status = getString(R.string.thread_enter_your_phone_number_with)
                     field = phone
-                    action = "Send code"
+                    action = getString(R.string.thread_send_code)
                 }
                 TgAuth.CODE -> {
-                    status = if (s.codeLength > 0) "Enter the ${s.codeLength}-digit code Telegram sent you." else "Enter the code Telegram sent you."
+                    status = if (s.codeLength > 0) getString(R.string.thread_enter_the_digit_code_telegram, s.codeLength) else getString(R.string.thread_enter_the_code_telegram_sent)
                     field = code
-                    action = "Check code"
+                    action = getString(R.string.thread_check_code)
                 }
                 TgAuth.PASSWORD -> {
-                    status = if (s.hint.isNotEmpty()) "Password hint: ${s.hint}" else "Enter your Telegram password."
+                    status = if (s.hint.isNotEmpty()) getString(R.string.thread_password_hint, s.hint) else getString(R.string.thread_enter_your_telegram_password)
                     field = password
-                    action = "Check password"
+                    action = getString(R.string.thread_check_password)
                 }
                 TgAuth.UNSUPPORTED -> status = s.hint
                 TgAuth.READY -> {
-                    status = "You are logged in to Telegram."
+                    status = getString(R.string.thread_you_are_logged_in_to)
                     logout = true
                 }
                 TgAuth.ENDED -> {
-                    status = if (reason.isNotEmpty()) "" else "You are logged out of Telegram."
-                    action = "Log in again"
+                    status = if (reason.isNotEmpty()) "" else getString(R.string.thread_you_are_logged_out_of)
+                    action = getString(R.string.thread_log_in_again)
                     enabled = !restarting
                 }
             }
@@ -222,7 +222,7 @@ class TelegramLoginActivity : ThemedActivity() {
             TgAuth.PHONE -> {
                 val typed = phone.text.toString()
                 if (!NUMBER.matches(typed.filterNot { it.isWhitespace() || it in "-()." })) {
-                    localError = "Enter the number with the country code"
+                    localError = getString(R.string.thread_enter_the_number_with_the)
                     render()
                     return
                 }
@@ -258,7 +258,7 @@ class TelegramLoginActivity : ThemedActivity() {
         Engine.call(this, { source.restart() }) { result ->
             restarting = false
             if (isDestroyed) return@call
-            result.onFailure { localError = "Telegram could not be started again" }
+            result.onFailure { localError = getString(R.string.thread_telegram_could_not_be_started) }
             attach(source.session)
         }
     }
@@ -266,9 +266,9 @@ class TelegramLoginActivity : ThemedActivity() {
     private fun confirmLogout() {
         dialog?.dismiss()
         dialog = AlertDialog.Builder(this)
-            .setMessage("Log out of Telegram?")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Log out") { _, _ -> session?.logOut() }
+            .setMessage(getString(R.string.thread_log_out_of_telegram))
+            .setNegativeButton(getString(R.string.action_cancel), null)
+            .setPositiveButton(getString(R.string.thread_log_out)) { _, _ -> session?.logOut() }
             .showThemed()
     }
 

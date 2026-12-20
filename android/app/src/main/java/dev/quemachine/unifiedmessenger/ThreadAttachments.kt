@@ -95,7 +95,7 @@ internal class ThreadAttachments(
         asking = false
         updateControls()
         if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) startRecording()
-        else showError(IllegalStateException("Microphone access is needed to record"))
+        else showError(IllegalStateException(screen.getString(R.string.thread_microphone_access_is_needed_to)))
     }
 
     /** The microphone is not kept while the screen is away. */
@@ -134,7 +134,7 @@ internal class ThreadAttachments(
     private fun chooseAttachment() {
         if (asking || key in Sending) return
         AlertDialog.Builder(screen)
-            .setItems(arrayOf("Photo or video", "File", "Camera")) { _, which ->
+            .setItems(arrayOf(screen.getString(R.string.thread_photo_or_video), screen.getString(R.string.thread_file), screen.getString(R.string.thread_camera))) { _, which ->
                 when (which) {
                     0 -> launch(gallery(), REQUEST_GALLERY)
                     1 -> launch(
@@ -164,7 +164,7 @@ internal class ThreadAttachments(
         } catch (e: ActivityNotFoundException) {
             asking = false
             updateControls()
-            showError(IllegalStateException("No app can do this"))
+            showError(IllegalStateException(screen.getString(R.string.thread_no_app_can_do_this)))
             return false
         }
     }
@@ -251,7 +251,7 @@ internal class ThreadAttachments(
         updateComposer()
         if (recorded == null) {
             release()
-            showError(IllegalStateException("Recording too short"))
+            showError(IllegalStateException(screen.getString(R.string.thread_recording_too_short)))
             return
         }
         showError(null)

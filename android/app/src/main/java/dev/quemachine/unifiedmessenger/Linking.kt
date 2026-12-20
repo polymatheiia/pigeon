@@ -20,8 +20,8 @@ internal fun describe(chat: Chat, labels: Map<String, String>) =
 internal fun confirmLink(context: Context, a: Chat, b: Chat, labels: Map<String, String>, done: (Result<Unit>) -> Unit) {
     AlertDialog.Builder(context)
         .setMessage("Same person?\n\n${describe(a, labels)}\n\n${describe(b, labels)}\n\nTheir messages stay where they are. You can undo this.")
-        .setNegativeButton("Cancel", null)
-        .setPositiveButton("Link") { _, _ ->
+        .setNegativeButton(context.getString(R.string.action_cancel), null)
+        .setPositiveButton(context.getString(R.string.thread_link)) { _, _ ->
             Engine.call(context, { api -> api.linkChats(a.key.network, a.key.id, b.key.network, b.key.id) }, done)
         }
         .showThemed()

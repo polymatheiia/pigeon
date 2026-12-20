@@ -87,7 +87,7 @@ class LoginActivity : Screen<Unit>() {
     /** Makes one login call and shows the step it returns. */
     private fun step(call: (EngineLogin) -> String) {
         showError(null)
-        showProgress("Working…")
+        showProgress(getString(R.string.thread_working))
         Engine.callFor(this, network, { parseStep(call(it)) }) { result ->
             // Kept even if the screen is gone by now.
             result.onSuccess { LoginProgress.pendingStepFor(network, it.takeIf { step -> step.type == "user_input" }) }
@@ -118,8 +118,8 @@ class LoginActivity : Screen<Unit>() {
     private fun showChoice(step: Step) {
         stopComputer()
         show(
-            button("From a computer") { showCode(step) },
-            button("In this app") { showWeb(step) },
+            button(getString(R.string.thread_from_a_computer)) { showCode(step) },
+            button(getString(R.string.thread_in_this_app)) { showWeb(step) },
         )
     }
 
@@ -141,11 +141,11 @@ class LoginActivity : Screen<Unit>() {
         computerStep = step
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         show(
-            Ui.label(this, "On the computer, run $sender and type this code:"),
+            Ui.label(this, getString(R.string.thread_on_the_computer_run_and, sender)),
             Ui.code(this, R.id.login_code, login.code),
             // The engine halts on a login it cannot try, until the app restarts.
-            Ui.label(this, "The phone must be online, or the login stops the app."),
-            button("Cancel") { showChoice(step) },
+            Ui.label(this, getString(R.string.thread_the_phone_must_be_online)),
+            button(getString(R.string.action_cancel)) { showChoice(step) },
         )
     }
 
