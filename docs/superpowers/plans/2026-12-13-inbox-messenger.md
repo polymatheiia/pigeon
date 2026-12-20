@@ -53,7 +53,7 @@
 | `app/.../Receivers.kt` | Reply, reconnect and boot receivers |
 | `app/src/debug/.../FakeSource.kt` | Scripted second network |
 
-(`app/...` = `android/app/src/main/java/dev/quemachine/unifiedmessenger`)
+(`app/...` = `android/app/src/main/java/dev/polymatheiia/pigeon`)
 
 ---
 
@@ -381,7 +381,7 @@ var Engine.onScreen: ChatKey?           // set in ThreadActivity onResume, clear
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4:** app tests → PASS.
 - [ ] **Step 5: Emulator checks** (debug build, no login, all `-s emulator-5554`):
-  - `adb shell run-as dev.quemachine.unifiedmessenger kill -9 "$(adb shell pidof dev.quemachine.unifiedmessenger)"`; within 1 minute `pidof` prints a new pid.
+  - `adb shell run-as dev.polymatheiia.pigeon kill -9 "$(adb shell pidof dev.polymatheiia.pigeon)"`; within 1 minute `pidof` prints a new pid.
   - `adb reboot`, `adb wait-for-device`; after boot `pidof` prints a pid without opening the app.
 - [ ] **Step 6:** Record both results in `NOTES.md` under a `## Milestone 2` heading. Not checked here: whether /e/OS keeps the service alive overnight.
 - [ ] **Step 7: Commit** `feat: stay connected across kill and reboot`

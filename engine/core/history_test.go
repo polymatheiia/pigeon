@@ -12,7 +12,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2/networkid"
 	"maunium.net/go/mautrix/id"
 
-	"unifiedmessenger/engine/fakenet"
+	"pigeon/engine/fakenet"
 )
 
 // withChats opens a logged-in engine with a chat for each name and returns the

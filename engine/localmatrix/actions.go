@@ -10,7 +10,7 @@ import (
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
-	"unifiedmessenger/engine/store"
+	"pigeon/engine/store"
 )
 
 // disappearedReason is what the bridge gives as the reason when it removes a

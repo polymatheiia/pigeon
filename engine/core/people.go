@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"unifiedmessenger/engine/store"
+	"pigeon/engine/store"
 )
 
 // Member is one chat of a person as the inbox, the thread and the notifications

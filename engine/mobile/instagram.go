@@ -1,7 +1,7 @@
 package mobile
 
 import (
-	"unifiedmessenger/engine/instagram"
+	"pigeon/engine/instagram"
 )
 
 // Instagram is the source name of the Instagram account: its directory, key and

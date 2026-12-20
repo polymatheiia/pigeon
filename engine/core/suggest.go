@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"unifiedmessenger/engine/store"
+	"pigeon/engine/store"
 )
 
 func (m Member) ref() store.ChatRef { return store.ChatRef{Network: m.Network, ChatID: m.ChatID} }

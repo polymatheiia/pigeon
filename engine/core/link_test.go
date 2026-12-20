@@ -6,8 +6,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"unifiedmessenger/engine/fakenet"
-	"unifiedmessenger/engine/store"
+	"pigeon/engine/fakenet"
+	"pigeon/engine/store"
 )
 
 // twoDirectChats is a logged-in engine with a one-to-one chat "anna" and one

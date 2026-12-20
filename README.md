@@ -1,4 +1,4 @@
-# Unified messenger
+# Pigeon
 
 An Android app that puts Messenger, WhatsApp, Instagram and Telegram into one inbox, with one thread per person across networks, folders, search, pins, snoozes, scheduled messages, encrypted backup and restore.
 

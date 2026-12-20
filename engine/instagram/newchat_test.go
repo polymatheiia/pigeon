@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.mau.fi/mautrix-meta/pkg/messagix/dgw"
 
-	"unifiedmessenger/engine/core"
-	"unifiedmessenger/engine/fakenet"
+	"pigeon/engine/core"
+	"pigeon/engine/fakenet"
 )
 
 var (

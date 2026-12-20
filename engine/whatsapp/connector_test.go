@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.mau.fi/whatsmeow/types"
 
-	"unifiedmessenger/engine/core"
-	"unifiedmessenger/engine/whatsapp"
+	"pigeon/engine/core"
+	"pigeon/engine/whatsapp"
 )
 
 var ctx = context.Background()

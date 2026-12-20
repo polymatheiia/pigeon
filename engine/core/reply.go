@@ -6,7 +6,7 @@ import (
 	"errors"
 	"slices"
 
-	"unifiedmessenger/engine/store"
+	"pigeon/engine/store"
 )
 
 // ErrNotTheirChat means a reply was aimed at a chat that is not one of the

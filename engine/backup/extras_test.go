@@ -5,8 +5,8 @@ import (
 	"slices"
 	"testing"
 
-	"unifiedmessenger/engine/store"
-	"unifiedmessenger/engine/store/storetest"
+	"pigeon/engine/store"
+	"pigeon/engine/store/storetest"
 )
 
 // extrasSource is a store with one of everything the owner can do besides writing: reactions, a quote,

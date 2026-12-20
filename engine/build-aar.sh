@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds engine.aar (Java package dev.quemachine.unifiedmessenger.mobile) into
+# Builds engine.aar (Java package dev.polymatheiia.pigeon.mobile) into
 # the Android app: arm64 for the phone, amd64 for the emulator.
 set -euo pipefail
 
@@ -17,7 +17,7 @@ mkdir -p "$(dirname "$OUT")"
 gomobile bind \
 	-target=android/arm64,android/amd64 \
 	-androidapi 29 \
-	-javapkg dev.quemachine.unifiedmessenger \
+	-javapkg dev.polymatheiia.pigeon \
 	-o "$OUT" \
 	./mobile
 
