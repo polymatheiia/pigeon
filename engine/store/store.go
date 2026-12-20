@@ -62,7 +62,9 @@ type Call struct {
 	Video  bool `json:"video,omitempty"`
 	Missed bool `json:"missed,omitempty"`
 	// Incoming is a call that rings or rang and is not known to be over.
-	Incoming   bool  `json:"incoming,omitempty"`
+	Incoming bool `json:"incoming,omitempty"`
+	// Declined is a call the owner turned down from here.
+	Declined   bool  `json:"declined,omitempty"`
 	DurationMS int64 `json:"durationMS,omitempty"`
 }
 
@@ -368,10 +370,10 @@ func (s *Store) UpsertMessage(ctx context.Context, m Message) (inserted bool, er
 		}
 		if m.Call != nil {
 			_, err = s.db.Exec(ctx, `
-				INSERT INTO um_call (call_msg, call_video, call_missed, call_incoming, call_duration_ms) VALUES ($1, $2, $3, $4, $5)
+				INSERT INTO um_call (call_msg, call_video, call_missed, call_incoming, call_declined, call_duration_ms) VALUES ($1, $2, $3, $4, $5, $6)
 				ON CONFLICT (call_msg) DO UPDATE SET call_video = excluded.call_video, call_missed = excluded.call_missed,
-					call_incoming = excluded.call_incoming, call_duration_ms = excluded.call_duration_ms
-			`, m.ID, m.Call.Video, m.Call.Missed, m.Call.Incoming, m.Call.DurationMS)
+					call_incoming = excluded.call_incoming, call_declined = excluded.call_declined, call_duration_ms = excluded.call_duration_ms
+			`, m.ID, m.Call.Video, m.Call.Missed, m.Call.Incoming, m.Call.Declined, m.Call.DurationMS)
 			if err != nil {
 				return err
 			}
@@ -522,7 +524,7 @@ const messageQuery = `
 		COALESCE(width, 0), COALESCE(height, 0), COALESCE(duration_ms, 0),
 		edited, unsent, reply_to, reply_gone,
 		call_msg IS NOT NULL, COALESCE(call_video, false), COALESCE(call_missed, false), COALESCE(call_incoming, false),
-		COALESCE(call_duration_ms, 0)
+		COALESCE(call_declined, false), COALESCE(call_duration_ms, 0)
 	FROM um_message LEFT JOIN um_media ON message_id = id LEFT JOIN um_call ON call_msg = id
 `
 
@@ -534,7 +536,7 @@ func scanMessage(row dbutil.Scannable) (m Message, err error) {
 		&hasMedia, &media.Kind, &media.Name, &media.MIME, &media.Size, &media.Ref, &media.Path,
 		&media.Width, &media.Height, &media.DurationMS,
 		&m.Edited, &m.Unsent, &m.ReplyToID, &m.ReplyGone,
-		&hasCall, &call.Video, &call.Missed, &call.Incoming, &call.DurationMS)
+		&hasCall, &call.Video, &call.Missed, &call.Incoming, &call.Declined, &call.DurationMS)
 	if hasMedia {
 		m.Media = &media
 	}
@@ -717,4 +719,15 @@ func (s *Store) EvictMedia(ctx context.Context, limit int64) (paths []string, er
 		return nil, err
 	}
 	return paths, nil
+}
+
+// DeclineCall marks a call as turned down by the owner: it no longer rings. changed is false if the message is no call
+// that still rings.
+func (s *Store) DeclineCall(ctx context.Context, messageID string) (changed bool, err error) {
+	res, err := s.db.Exec(ctx, "UPDATE um_call SET call_incoming = false, call_declined = true WHERE call_msg = $1 AND call_incoming", messageID)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
 }

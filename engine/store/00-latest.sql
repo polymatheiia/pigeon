@@ -216,6 +216,7 @@ CREATE TABLE um_call (
 	call_video       BOOLEAN NOT NULL DEFAULT false,
 	call_missed      BOOLEAN NOT NULL DEFAULT false,
 	call_incoming    BOOLEAN NOT NULL DEFAULT false,
+	call_declined    BOOLEAN NOT NULL DEFAULT false,
 	call_duration_ms BIGINT  NOT NULL DEFAULT 0
 );
 

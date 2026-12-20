@@ -13,6 +13,7 @@ import (
 	"go.mau.fi/whatsmeow"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/bridgeconfig"
+	"maunium.net/go/mautrix/bridgev2/networkid"
 	"maunium.net/go/mautrix/bridgev2/status"
 
 	"unifiedmessenger/engine/localmatrix"
@@ -70,6 +71,9 @@ type Profile struct {
 	// SharePreviews makes a shared post or link a text of its caption and link,
 	// with no preview image to fetch.
 	SharePreviews bool
+	// RejectCall turns down the call that rings, whose line is the message with this network ID. Nil: the
+	// network's calls cannot be declined from here.
+	RejectCall func(ctx context.Context, login *bridgev2.UserLogin, messageID networkid.MessageID) error
 	// RemoveUnsent removes a message that was unsent with no line in its place.
 	// Messenger and WhatsApp leave a line.
 	RemoveUnsent bool

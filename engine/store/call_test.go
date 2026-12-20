@@ -52,3 +52,20 @@ func TestUpgradeFromVersion18KeepsMessagesWithoutACall(t *testing.T) {
 	require.Len(t, got, 1)
 	require.Nil(t, got[0].Call)
 }
+
+func TestDecliningACallStopsItRingingAndIsNotDoneTwice(t *testing.T) {
+	s := open(t)
+	insert(t, s, Message{ID: "c1", ChatID: "chat", Body: "Incoming call", TimestampMS: 100, Call: &Call{Incoming: true, Video: true}})
+	insert(t, s, Message{ID: "c2", ChatID: "chat", Body: "Audio call", TimestampMS: 200, Call: &Call{DurationMS: 5000}})
+
+	changed, err := s.DeclineCall(ctx, "c1")
+	require.NoError(t, err)
+	require.True(t, changed)
+	require.Equal(t, &Call{Video: true, Declined: true}, messages(t, s, "chat")[0].Call)
+	again, err := s.DeclineCall(ctx, "c1")
+	require.NoError(t, err)
+	require.False(t, again)
+	over, err := s.DeclineCall(ctx, "c2")
+	require.NoError(t, err)
+	require.False(t, over, "a call that is not ringing is not touched")
+}
