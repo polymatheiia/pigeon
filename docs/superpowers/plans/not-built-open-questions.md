@@ -50,7 +50,11 @@ Branch `not-built` (from origin/main). Not pushed.
 
 ## Tests
 
-- `InboxTest.aRowSendsToItsOwnNetwork` fails with a "Send at" time picker open over the thread, on origin/main too (checked in a clean
-  worktree of 50aa1d7): the click on Send was taken as a long press. Not caused by this branch; not touched.
+- `InboxTest.aRowSendsToItsOwnNetwork` failed twice in a row in a partial run with a "Send at" time picker open over the thread, and also on
+  origin/main (checked in a clean worktree of 50aa1d7): the click on Send was taken as a long press. It passed in both full runs. Not caused by this
+  branch; not touched.
 - `ThreadActionsTest.anEditSurvivesARotationAndStaysAnEdit` failed once in a long run, passed alone.
 - `LoginScreenTest.aLoginFromTheComputerReachesTheEngine` failed once when the host slept in the middle of the run (the test took 38797 s).
+- Full instrumented suite, twice (959 tests each): run 1 failed `CleanSlateTest` (known flake, "font_scale is 1.3, not 1.0 yet") and
+  `LoginLooksTest.theStepFormIsOnTheTokensAndItsButtonsOnTheAccent` (a real consequence of task 3: Skip history is tonal now; the test was
+  changed, see above); run 2 failed only `CleanSlateTest`, which then passed 3 of 3 alone. Go: `go vet ./...` and `go test -p 1 ./...` green.
