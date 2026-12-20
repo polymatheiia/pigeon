@@ -112,7 +112,7 @@ class BackupActivity : ThemedActivity() {
                 setPadding(0, gap, 0, gap)
                 text = getString(R.string.backup_backups_are_encrypted_with_a)
             })
-            add(look.button().apply {
+            add(look.button(Look.Kind.TONAL).apply {
                 id = R.id.backup_choose
                 text = getString(R.string.backup_choose_folder)
                 setOnClickListener {
@@ -139,7 +139,7 @@ class BackupActivity : ThemedActivity() {
                 setOnClickListener { startSetup() }
             }
             add(setup)
-            restore = look.button().apply {
+            restore = look.button(Look.Kind.TONAL).apply {
                 id = R.id.backup_restore
                 text = getString(R.string.backup_restore_from_this_folder)
                 setOnClickListener { startRestore() }

@@ -49,8 +49,10 @@ class BackupScreenLookTest {
             shows("Backup is off.")
             screen.onActivity { activity ->
                 ScreenRules.check(activity.window.decorView)
-                for (id in listOf(R.id.backup_choose, R.id.backup_setup, R.id.backup_restore)) {
-                    assertEquals(palette().accent, ScreenRules.fillOf(activity.findViewById<Button>(id)))
+                // One filled action; the other two sit beside it, tonal (see OneActionTest).
+                assertEquals(palette().accent, ScreenRules.fillOf(activity.findViewById<Button>(R.id.backup_setup)))
+                for (id in listOf(R.id.backup_choose, R.id.backup_restore)) {
+                    assertEquals(palette().accentContainer, ScreenRules.fillOf(activity.findViewById<Button>(id)))
                 }
                 val dp16 = (16 * activity.resources.displayMetrics.density).toInt()
                 val column = activity.findViewById<android.view.View>(R.id.backup_status).parent as android.view.ViewGroup

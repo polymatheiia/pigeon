@@ -146,6 +146,8 @@ class LoginActivity : Screen<Unit>() {
             // The engine halts on a login it cannot try, until the app restarts.
             Ui.label(this, getString(R.string.thread_the_phone_must_be_online)),
             button(getString(R.string.action_cancel)) { showChoice(step) },
+            // Cancel is not the screen's main action.
+            firstIsPrimary = false,
         )
     }
 
@@ -173,9 +175,9 @@ class LoginActivity : Screen<Unit>() {
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
-    private fun show(vararg views: View) {
+    private fun show(vararg views: View, firstIsPrimary: Boolean = true) {
         container.removeAllViews()
-        container.addView(Ui.form(this, views.toList()))
+        container.addView(Ui.form(this, views.toList(), firstIsPrimary))
     }
 
     private fun button(label: String, onClick: () -> Unit) = Button(this).apply {
