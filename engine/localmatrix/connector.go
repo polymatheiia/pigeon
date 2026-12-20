@@ -330,6 +330,7 @@ func (c *Connector) storeMessage(ctx context.Context, roomID id.RoomID, eventID 
 		TimestampMS: timestampMS,
 		FromMe:      sender == c.me,
 		Media:       media,
+		Call:        callOf(content),
 	})
 	if err != nil {
 		return fmt.Errorf("store message: %w", err)

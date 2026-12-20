@@ -24,12 +24,13 @@ class TelegramSource(
     /** How long a send waits for Telegram's answer before it says the message is still pending. */
     private val sendWaitMS: Long = 15_000,
     private val link: (chatID: String, isGroup: Boolean) -> Unit = { _, _ -> },
-) : Source, Searchable, Schedulable {
+) : Source, Searchable, Schedulable, CallControl {
     /** The current session: [restart] replaces it, because an ended session is never reused. */
     @Volatile var session: TelegramSession = first
         private set
 
     override val network = "telegram"
+    override val calls: CallControl get() = this
     override val label = "Telegram"
     override val groupNotice = "not end-to-end encrypted: Telegram keeps group messages on its servers"
     override val requestDeleteNote = "It is deleted from this phone only. The sender is not told."
@@ -50,6 +51,8 @@ class TelegramSource(
     private val linked = HashSet<Long>()
     /** Chats that Telegram says hold scheduled messages. */
     private val withScheduled = HashSet<Long>()
+    /** The calls that ring and have not ended, by TDLib's id, with the user who calls. */
+    private val ringing = HashMap<Int, Long>()
     private var accepted: Set<Long> = readAccepted()
     private val afterwards = ArrayList<() -> Unit>()
     private val opened = HashSet<Long>()
@@ -767,6 +770,7 @@ class TelegramSource(
                 recomputeWhere { true }
             }
             "updateNewMessage" -> update.optJSONObject("message")?.let(::newMessage)
+            "updateCall" -> update.optJSONObject("call")?.let(::callChanged)
             "updateChatAvailableReactions" -> change(update) { it.copy(reactions = tgAvailableReactions(update.optJSONObject("available_reactions"))) }
             "updateMessageInteractionInfo" -> reactionsChanged(update)
             // An edit, or a message gone for good: the thread shows it as it is now. Never with text, never a notification.
@@ -814,6 +818,39 @@ class TelegramSource(
         val listed = shown[chatID]?.let { !it.request } == true
         val notify = news && listed
         afterwards += { announce("message", chatID.toString(), id, notify = notify) }
+    }
+
+    /**
+     * A call changed. Only an incoming call that is waiting rings; whatever it becomes next (answered on another device,
+     * hung up, missed, an error) ends the ring. Nothing here answers: the media is not this app's.
+     */
+    private fun callChanged(call: JSONObject) {
+        val id = call.optInt("id")
+        val user = call.optLong("user_id")
+        val video = call.optBoolean("is_video")
+        val waiting = !call.optBoolean("is_outgoing") && call.optJSONObject("state")?.optString("@type") == "callStatePending"
+        if (waiting && id !in ringing) {
+            ringing[id] = user
+            afterwards += { announce("call", user.toString(), id.toString(), status = "ringing", video = video) }
+        } else if (!waiting && ringing.remove(id) != null) {
+            afterwards += { announce("call", user.toString(), id.toString(), status = "ended", video = video) }
+        }
+    }
+
+    /** Declines a call that rings. TDLib says the call ended with the update that follows. */
+    override fun decline(callID: String, video: Boolean) {
+        val id = callID.toIntOrNull() ?: throw IllegalArgumentException("Not a Telegram call")
+        mayAsk()
+        try {
+            session.td.call(
+                obj(
+                    "discardCall", "call_id" to id, "is_disconnected" to false, "invite_link" to "",
+                    "duration" to 0, "is_video" to video, "connection_id" to 0,
+                ),
+            )
+        } catch (e: TdError) {
+            throw IllegalStateException(e.message?.let { "Telegram refused: ${it.lowercase().replace('_', ' ')}" } ?: "Telegram refused")
+        }
     }
 
     /** Applies [edit], if it is known. */
@@ -888,8 +925,10 @@ class TelegramSource(
         notify: Boolean = false,
         emoji: String = "",
         name: String = "",
+        video: Boolean = false,
     ) {
         val event = JSONObject()
+            .put("video", video)
             .put("emoji", emoji)
             .put("name", name)
             .put("type", type)

@@ -46,6 +46,19 @@ func TestConfigAvoidsUnpacedTraffic(t *testing.T) {
 	assert.False(t, config.InitialAutoReconnect)
 }
 
+// A call that comes in is a line in the thread only while upstream's switch is on: nothing here may turn it off, in
+// the config this file makes or in the engine that opens it.
+func TestCallStartNoticesSurviveTheOverrides(t *testing.T) {
+	network, config, err := whatsapp.New()
+	require.NoError(t, err)
+	assert.True(t, config.CallStartNotices)
+
+	e, err := core.Open(ctx, core.Config{DataDir: t.TempDir(), Key: make([]byte, 32), Network: network})
+	require.NoError(t, err)
+	defer e.Close()
+	assert.True(t, config.CallStartNotices, "still on after the engine opened the connector")
+}
+
 // Names show as they are; upstream appends " (WA)" to every one.
 func TestNamesHaveNoSuffix(t *testing.T) {
 	_, config, err := whatsapp.New()

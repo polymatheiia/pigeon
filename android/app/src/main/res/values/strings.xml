@@ -316,4 +316,19 @@
     <string name="notify_a_scheduled_message_was_not">A scheduled message was not sent</string>
     <string name="notify_send_now">Send now</string>
     <string name="notify_move">Move</string>
+    <string name="call_channel_ring">Calls</string>
+    <string name="call_channel_quiet">Quiet calls</string>
+    <string name="call_incoming_voice">Incoming %1$s voice call</string>
+    <string name="call_incoming_video">Incoming %1$s video call</string>
+    <string name="call_incoming_public">Incoming call</string>
+    <string name="call_decline">Decline</string>
+    <string name="call_ring_note">This app can only decline. To answer, use the %1$s app.</string>
+    <string name="call">Call</string>
+    <string name="call_on">Call on %1$s</string>
+    <string name="call_on_title">Call on</string>
+    <string name="call_remember">Remember for this person</string>
+    <string name="call_ask_again">Ask which network to call on</string>
+    <string name="call_not_installed">%1$s is not installed</string>
+    <string name="call_row_not_installed">%1$s, not installed</string>
+    <string name="call_cannot_decline">Calls on this network cannot be declined here</string>
 </resources>

@@ -52,7 +52,10 @@ class ThreadActivity : Screen<ThreadState>() {
     private var rowMembers = emptyList<Chat>()
     private lateinit var messages: MessageAdapter
     private val personMenu: ThreadPersonMenu by lazy {
-        ThreadPersonMenu(this, key, { intent.getStringExtra(NAME).orEmpty() }, person, { rowMembers }, { labels }, ::showError, ::refresh, ::finish)
+        ThreadPersonMenu(this, key, { intent.getStringExtra(NAME).orEmpty() }, person, { rowMembers }, { labels }, ::showError, ::refresh, ::finish, { callMenu.menuItems() })
+    }
+    private val callMenu: ThreadCallMenu by lazy {
+        ThreadCallMenu(this, person, { rowMembers.ifEmpty { listOfNotNull(chat) } }, { labels }, ::showError)
     }
     private val composer: ThreadComposer by lazy {
         ThreadComposer(this, key, person, ::sendSource, ::sourceOf, { canSend }, { scheduling }, ::showError, ::refresh, { attachments.updateComposer() })
@@ -115,7 +118,7 @@ class ThreadActivity : Screen<ThreadState>() {
         findViewById<Button>(R.id.delete_request).setOnClickListener { confirmDelete() }
 
         media = MediaRows(this, { id -> owners[id] ?: key.network }, ::showError, ::refresh, ::dropReplaced)
-        messages = MessageAdapter(this, media, ::openLink, { paging.scrollTo(it) }, { messageMenu.show(it) })
+        messages = MessageAdapter(this, media, ::openLink, { paging.scrollTo(it) }, { messageMenu.show(it) }, ::declineCall)
         list = findViewById(R.id.messages)
         threadLook = ThreadLook.of(this)
         messages.look = threadLook
@@ -125,6 +128,7 @@ class ThreadActivity : Screen<ThreadState>() {
         attachments.bind(state)
         composer.bind(state)
         findViewById<View>(R.id.more).setOnClickListener { personMenu.show() }
+        findViewById<View>(R.id.call).setOnClickListener { callMenu.press() }
     }
 
     override val network get() = key.network
@@ -204,6 +208,15 @@ class ThreadActivity : Screen<ThreadState>() {
         super.onEvent(event)
     }
 
+    /** Turns down the ringing call of [message] on its network. A refusal is said on the screen; the line changes with the engine's event. */
+    private fun declineCall(message: Message) {
+        showError(null)
+        Engine.call(this, { api ->
+            val control = sourceOf(api, message).calls ?: throw UnsupportedOperationException(getString(R.string.call_cannot_decline))
+            control.decline(message.id, message.call?.video == true)
+        }) { result -> result.onFailure(::showError) }
+    }
+
     private fun source(api: EngineApi) = Engine.inbox(api).source(key.network)
 
     /**
@@ -277,6 +290,8 @@ class ThreadActivity : Screen<ThreadState>() {
         data.row?.let { showPerson(it, data) }
         // Groups are not linked; a request is first accepted or deleted.
         findViewById<View>(R.id.more).visibility = if (chat?.isGroup == false && chat?.request == false) View.VISIBLE else View.GONE
+        // A call is to a person: not to a group, and not to a stranger whose request is not accepted.
+        if (chat?.isGroup == false && chat?.request == false) callMenu.bind(findViewById(R.id.call)) else findViewById<View>(R.id.call).visibility = View.GONE
         findViewById<TextView>(R.id.via).apply {
             text = if (data.row != null) getString(R.string.thread_via, networksOf(data.row, data.labels)) else getString(R.string.thread_via, label)
             visibility = View.VISIBLE

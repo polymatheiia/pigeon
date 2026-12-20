@@ -15,6 +15,7 @@ object TestHooks {
         val arm = DueWork.arm
         val disarm = DueWork.disarm
         val startLink = ThreadActivity.startLink
+        val installed = CallTargets.installed
         val stallMS = Share.stallMS
         val totalBytes = Share.totalBytes
         val giveUpMs = ReceiverWork.giveUpMs
@@ -43,6 +44,7 @@ object TestHooks {
         if (DueWork.arm !== s.arm) dirty += "DueWork.arm"
         if (DueWork.disarm !== s.disarm) dirty += "DueWork.disarm"
         if (ThreadActivity.startLink !== s.startLink) dirty += "ThreadActivity.startLink"
+        if (CallTargets.installed !== s.installed) dirty += "CallTargets.installed"
         if (Share.stallMS != s.stallMS) dirty += "Share.stallMS"
         if (Share.totalBytes != s.totalBytes) dirty += "Share.totalBytes"
         if (ReceiverWork.giveUpMs != s.giveUpMs) dirty += "ReceiverWork.giveUpMs"
@@ -56,6 +58,7 @@ object TestHooks {
         DueWork.arm = s.arm
         DueWork.disarm = s.disarm
         ThreadActivity.startLink = s.startLink
+        CallTargets.installed = s.installed
         Share.stallMS = s.stallMS
         Share.totalBytes = s.totalBytes
         ReceiverWork.giveUpMs = s.giveUpMs

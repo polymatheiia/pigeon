@@ -31,3 +31,9 @@ func (s *Session) Edit(messageID, text string) error {
 func (s *Session) Unsend(messageID string) error {
 	return s.engine.Unsend(context.Background(), messageID)
 }
+
+// DeclineCall turns down the call whose line is messageID on the network, if it still rings and the network allows it.
+// It returns once the network took it.
+func (s *Session) DeclineCall(messageID string) error {
+	return s.engine.DeclineCall(context.Background(), messageID)
+}

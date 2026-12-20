@@ -24,6 +24,15 @@
             android:textStyle="bold" />
 
         <Button
+            android:id="@+id/call"
+            style="@style/App.Button.CompactTonal"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="@dimen/space_s"
+            android:text="@string/call"
+            android:visibility="gone" />
+
+        <Button
             android:id="@+id/more"
             style="@style/App.Button.CompactTonal"
             android:layout_width="wrap_content"

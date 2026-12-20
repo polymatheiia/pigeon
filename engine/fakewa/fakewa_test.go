@@ -2,6 +2,7 @@ package fakewa
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -481,4 +482,174 @@ func TestGroupCreation(t *testing.T) {
 	_, err = groups.CreateGroup(ctx, &bridgev2.GroupCreateParams{Name: &event.RoomNameEventContent{Name: "Two"}})
 	assert.ErrorIs(t, err, boom)
 	assert.Equal(t, []string{"Team", "Two"}, net.GroupsCreated())
+}
+
+func TestAnIncomingCallShowsAsACallEntry(t *testing.T) {
+	e, net := loggedIn(t)
+	net.DeliverCall("c1", "call1", "bob", "video")
+	net.DeliverCall("c2", "call2", "bob", "")
+
+	byName := map[string]store.Message{}
+	require.Eventually(t, func() bool {
+		list, err := e.Chats(ctx)
+		if err != nil || len(list) != 2 {
+			return false
+		}
+		for _, c := range list {
+			got, err := e.Messages(ctx, c.ID, 0, "")
+			if err != nil || len(got) != 1 {
+				return false
+			}
+			byName[c.Name] = got[0]
+		}
+		return true
+	}, 5*time.Second, 10*time.Millisecond)
+	for _, m := range byName {
+		require.NotNil(t, m.Call)
+		assert.True(t, m.Call.Incoming)
+		assert.False(t, m.Call.Missed)
+		assert.Contains(t, m.Body, "Use the WhatsApp app to answer")
+	}
+	videos := 0
+	for _, m := range byName {
+		if m.Call.Video {
+			videos++
+		}
+	}
+	assert.Equal(t, 1, videos)
+}
+
+// open with a profile that can reject a call, and records what it was asked.
+func openRejecting(t *testing.T, net *Network, rejected *[]string, fail error) *core.Engine {
+	t.Helper()
+	e, err := core.Open(ctx, core.Config{
+		DataDir: t.TempDir(), Key: make([]byte, 32), Network: net,
+		ConnectWindow: time.Millisecond, HistoryDelaySeconds: 1,
+		Profile: &core.Profile{RejectCall: func(_ context.Context, _ *bridgev2.UserLogin, id networkid.MessageID) error {
+			if fail != nil {
+				return fail
+			}
+			*rejected = append(*rejected, string(id))
+			return nil
+		}},
+	})
+	require.NoError(t, err)
+	t.Cleanup(e.Close)
+	<-e.Started()
+	require.NoError(t, net.AddLogin(ctx))
+	return e
+}
+
+func callMessage(t *testing.T, e *core.Engine, n int) store.Message {
+	t.Helper()
+	list := chats(t, e, n)
+	for _, c := range list {
+		if got, err := e.Messages(ctx, c.ID, 0, ""); err == nil && len(got) == 1 && got[0].Call != nil {
+			return got[0]
+		}
+	}
+	require.Eventually(t, func() bool {
+		for _, c := range list {
+			if got, err := e.Messages(ctx, c.ID, 0, ""); err == nil && len(got) == 1 && got[0].Call != nil {
+				return true
+			}
+		}
+		return false
+	}, 5*time.Second, 10*time.Millisecond)
+	return callMessage(t, e, n)
+}
+
+func TestDecliningARingingCallRejectsItOnceAndMarksTheLine(t *testing.T) {
+	var rejected []string
+	net := New()
+	e := openRejecting(t, net, &rejected, nil)
+	net.DeliverCall("c1", "call-1", "bob", "")
+	m := callMessage(t, e, 1)
+	require.True(t, m.Call.Incoming)
+
+	require.NoError(t, e.DeclineCall(ctx, m.ID))
+	assert.Equal(t, []string{"call-1"}, rejected)
+	got := messages(t, e, m.ChatID, 1)[0]
+	assert.True(t, got.Call.Declined)
+	assert.False(t, got.Call.Incoming)
+
+	// A second tap is refused and sends nothing.
+	assert.ErrorIs(t, e.DeclineCall(ctx, m.ID), core.ErrNotRinging)
+	assert.Equal(t, []string{"call-1"}, rejected)
+}
+
+func TestAnUnrejectedCallStaysRingingAndSaysWhy(t *testing.T) {
+	var rejected []string
+	net := New()
+	e := openRejecting(t, net, &rejected, errors.New("not connected"))
+	net.DeliverCall("c1", "call-1", "bob", "video")
+	m := callMessage(t, e, 1)
+	require.Error(t, e.DeclineCall(ctx, m.ID))
+	got := messages(t, e, m.ChatID, 1)[0]
+	assert.True(t, got.Call.Incoming)
+	assert.False(t, got.Call.Declined)
+}
+
+func TestOnlyAnIncomingCallOfTheOwnersPersonCanBeDeclined(t *testing.T) {
+	var rejected []string
+	net := New()
+	e := openRejecting(t, net, &rejected, nil)
+	net.Deliver("c1", "m1", "bob", "hello")
+	list := chats(t, e, 1)
+	text := messages(t, e, list[0].ID, 1)[0]
+	assert.ErrorIs(t, e.DeclineCall(ctx, text.ID), core.ErrNotRinging)
+	assert.ErrorIs(t, e.DeclineCall(ctx, "$nothing"), core.ErrUnknownMessage)
+	assert.Empty(t, rejected)
+}
+
+func TestACallThatRangLongAgoIsOverAndNothingIsSent(t *testing.T) {
+	var rejected []string
+	net := New()
+	now := time.Now()
+	e, err := core.Open(ctx, core.Config{
+		DataDir: t.TempDir(), Key: make([]byte, 32), Network: net,
+		ConnectWindow: time.Millisecond, HistoryDelaySeconds: 1,
+		Now: func() time.Time { return now },
+		Profile: &core.Profile{RejectCall: func(_ context.Context, _ *bridgev2.UserLogin, id networkid.MessageID) error {
+			rejected = append(rejected, string(id))
+			return nil
+		}},
+	})
+	require.NoError(t, err)
+	t.Cleanup(e.Close)
+	<-e.Started()
+	require.NoError(t, net.AddLogin(ctx))
+	net.DeliverCall("c1", "call-1", "bob", "")
+	m := callMessage(t, e, 1)
+	now = now.Add(2 * time.Minute)
+	assert.ErrorIs(t, e.DeclineCall(ctx, m.ID), core.ErrCallOver)
+	assert.Empty(t, rejected)
+}
+
+func TestANetworkWithoutRejectingCannotDecline(t *testing.T) {
+	net := New()
+	e := open(t, net)
+	require.NoError(t, net.AddLogin(ctx))
+	net.DeliverCall("c1", "call-1", "bob", "")
+	m := callMessage(t, e, 1)
+	assert.ErrorIs(t, e.DeclineCall(ctx, m.ID), core.ErrNoDecline)
+}
+
+func TestTheCallLineSaysWhetherItCanBeDeclined(t *testing.T) {
+	var rejected []string
+	net := New()
+	e := openRejecting(t, net, &rejected, nil)
+	net.DeliverCall("c1", "call-1", "bob", "")
+	m := callMessage(t, e, 1)
+	require.NotNil(t, m.Actions)
+	assert.True(t, m.Actions.Decline, "a ringing call can be declined")
+
+	require.NoError(t, e.DeclineCall(ctx, m.ID))
+	assert.False(t, messages(t, e, m.ChatID, 1)[0].Actions.Decline, "once declined it cannot be again")
+
+	plain := New()
+	other := open(t, plain)
+	require.NoError(t, plain.AddLogin(ctx))
+	plain.DeliverCall("c1", "call-1", "bob", "")
+	assert.False(t, callMessage(t, other, 1).Actions.Decline, "a network that cannot reject offers nothing")
 }

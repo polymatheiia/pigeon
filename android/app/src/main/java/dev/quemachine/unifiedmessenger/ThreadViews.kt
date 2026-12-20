@@ -123,6 +123,16 @@ internal object Bubbles {
 
         val texts = listOf(R.id.body, R.id.media_name)
         texts.forEach { row.findViewById<TextView>(it).setTextColor(on) }
+        // A call has its mark beside the words, which say the same: the mark never carries the meaning alone.
+        row.findViewById<TextView>(R.id.body).apply {
+            val call = message.call.takeIf { !unsent }
+            val icon = call?.let { context.getDrawable(if (it.video) R.drawable.ic_call_video else R.drawable.ic_call)?.mutate() }
+            val size = textSize.toInt()
+            icon?.setBounds(0, 0, size, size)
+            icon?.setTintList(ColorStateList.valueOf(on))
+            setCompoundDrawablesRelative(icon, null, null, null)
+            compoundDrawablePadding = resources.getDimensionPixelSize(R.dimen.space_xs)
+        }
         listOf(R.id.network_label, R.id.time, R.id.status, R.id.media_status).forEach { row.findViewById<TextView>(it).setTextColor(meta) }
 
         // The buttons of a media bubble are text on the bubble: the accent where it reads there, else the bubble's own text.
@@ -242,6 +252,8 @@ internal class MessageAdapter(
     private val open: (String) -> Unit,
     private val goTo: (String) -> Unit = {},
     private val menu: (Message) -> Unit = {},
+    /** Turns down the call of a message; the screen says what came of it. */
+    private val decline: (Message) -> Unit = {},
 ) :
     ArrayAdapter<Message>(context, R.layout.message) {
     /** What each position says about its neighbours, in the order of the messages. */
@@ -286,10 +298,14 @@ internal class MessageAdapter(
             visibility = if (item.showSender) View.VISIBLE else View.GONE
         }
         view.findViewById<TextView>(R.id.body).apply {
-            text = if (message.unsent) "Message unsent" else message.body
+            text = if (message.unsent) "Message unsent" else message.call?.let { CallLines.label(it, message.fromMe) } ?: message.body
             setTypeface(null, if (message.unsent) android.graphics.Typeface.ITALIC else android.graphics.Typeface.NORMAL)
             // A file's name is already shown with the file.
             visibility = if (!message.unsent && message.media != null && (message.body.isEmpty() || message.body == message.media.name)) View.GONE else View.VISIBLE
+        }
+        view.findViewById<Button>(R.id.call_decline).apply {
+            visibility = if (message.actions.decline && !message.unsent) View.VISIBLE else View.GONE
+            setOnClickListener { decline(message) }
         }
         view.findViewById<Button>(R.id.open_in_instagram).apply {
             val link = if (shares || message.chat?.network == InstagramAccount.NETWORK) instagramLink(message.body) else null

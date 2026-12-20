@@ -13,6 +13,18 @@
     <!-- A reminder or a scheduled message is due at a time. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <!-- An incoming Telegram call comes over the lock screen, where it can only be declined. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+
+    <!-- Which official apps are on the phone, for the Call button's list. Visibility only: no permission to read anything of them. -->
+    <queries>
+        <package android:name="org.telegram.messenger" />
+        <package android:name="org.telegram.messenger.web" />
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+        <package android:name="com.facebook.orca" />
+        <package android:name="com.instagram.android" />
+    </queries>
 
     <application
         android:allowBackup="false"
@@ -94,6 +106,15 @@
             android:name=".TelegramLoginActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|fontScale|locale|layoutDirection"
             android:windowSoftInputMode="adjustResize" />
+        <!-- Shown over the lock screen for a call that rings; only the app itself starts it. -->
+        <activity
+            android:name=".RingActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true" />
+        <receiver android:name=".CallDeclineReceiver" android:exported="false" />
         <activity android:name=".LogActivity" />
         <activity android:name=".SuggestionsActivity" />
         <activity android:name=".LinkActivity" />

@@ -46,6 +46,8 @@ func Profile(source string) *core.Profile {
 		GroupNamed: true,
 		// WhatsApp has no folder for requests: a stranger's chat is one.
 		Requests: func(br *bridgev2.Bridge) localmatrix.RequestPolicy { return NewRequests(br, contactsOf) },
+		// Declining a ringing call is the one call node sent from here (whatsmeow's RejectCall).
+		RejectCall: rejectCall,
 		// The number is the answer that makes WhatsApp send a code.
 		CodeRequestStep: connector.LoginStepIDPhoneNumber,
 	}

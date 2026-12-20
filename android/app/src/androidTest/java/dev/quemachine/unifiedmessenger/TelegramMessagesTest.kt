@@ -101,6 +101,21 @@ class TelegramMessagesTest {
     }
 
     @Test
+    fun callsAreEntriesOfTheThreadAndTheListShowsTheLastOne() {
+        val missed = obj("messageCall", "is_video" to true, "discard_reason" to obj("callDiscardReasonMissed"), "duration" to 0)
+        val ended = obj("messageCall", "is_video" to false, "discard_reason" to obj("callDiscardReasonHungUp"), "duration" to 125)
+        val w = start(chats = listOf(aliceChat(last = message(1, 12, "", content = ended, outgoing = true, from = me)), chat(team, basicGroupType(5), "Team", last = said(team, 20, from = 2))))
+        w.history(
+            1, said(1, 10, "hello"), message(1, 11, "", content = missed),
+            message(1, 12, "", content = ended, outgoing = true, from = me),
+        )
+        val page = w.source.messages("1", 0)
+        assertEquals(listOf(null, CallEntry(true, CallState.MISSED), CallEntry(false, CallState.ENDED, 125_000)), page.map { it.call })
+        assertEquals(listOf("hello", "Missed video call", "Outgoing voice call, 2:05"), page.map { it.body })
+        assertEquals("Outgoing voice call, 2:05", w.source.chats().first { it.key.id == "1" }.preview)
+    }
+
+    @Test
     fun aPageHoldsFiftyAndPagingGoesBackFromTheOldest() {
         val w = start()
         w.history(1, *(1L..120L).map { said(1, it) }.toTypedArray())
