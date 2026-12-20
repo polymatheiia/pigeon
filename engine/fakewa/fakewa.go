@@ -161,6 +161,38 @@ func (n *Network) DeliverDisappearing(chatID, msgID, senderID, text string, afte
 	n.deliver(chatID, msgID, bridgev2.EventSender{Sender: networkid.UserID(senderID)}, text, disappearAfter(after), nil)
 }
 
+// DeliverCall receives the line the real connector makes when a call comes in (video is "video" for a video call,
+// "" for a voice call): the same words, with the same action mark.
+func (n *Network) DeliverCall(chatID, msgID, senderID, callType string) {
+	text := "Incoming call. Use the WhatsApp app to answer."
+	if callType != "" {
+		text = "Incoming " + callType + " call. Use the WhatsApp app to answer."
+	}
+	n.queue(&simplevent.Message[string]{
+		EventMeta: simplevent.EventMeta{
+			Type:         bridgev2.RemoteEventMessage,
+			PortalKey:    n.key(chatID),
+			Sender:       bridgev2.EventSender{Sender: networkid.UserID(senderID)},
+			CreatePortal: true,
+			Timestamp:    time.Now(),
+		},
+		ID:   networkid.MessageID(msgID),
+		Data: callType,
+		ConvertMessageFunc: func(_ context.Context, _ *bridgev2.Portal, _ bridgev2.MatrixAPI, callType string) (*bridgev2.ConvertedMessage, error) {
+			return &bridgev2.ConvertedMessage{Parts: []*bridgev2.ConvertedMessagePart{{
+				Type: event.EventMessage,
+				Content: &event.MessageEventContent{
+					MsgType: event.MsgText, Body: text,
+					BeeperActionMessage: &event.BeeperActionMessage{
+						Type: event.BeeperActionMessageCall, CallType: event.BeeperActionMessageCallType(callType),
+					},
+				},
+				DBMetadata: &waid.MessageMetadata{},
+			}}}, nil
+		},
+	})
+}
+
 func disappearAfter(after time.Duration) database.DisappearingSetting {
 	if after == 0 {
 		return database.DisappearingSetting{}
