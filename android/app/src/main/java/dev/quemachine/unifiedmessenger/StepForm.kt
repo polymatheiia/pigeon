@@ -37,7 +37,7 @@ fun stepForm(context: Context, step: Step, submit: (Map<String, String>) -> Unit
         controls.forEach { it.isEnabled = false }
         submit(input)
     }
-    fun button(label: String, onClick: () -> Unit) = Look.of(context).button().apply {
+    fun button(label: String, kind: Look.Kind = Look.Kind.FILLED, onClick: () -> Unit) = Look.of(context).button(kind).apply {
         text = label
         setOnClickListener { onClick() }
         controls.add(this)
@@ -46,8 +46,9 @@ fun stepForm(context: Context, step: Step, submit: (Map<String, String>) -> Unit
 
     val field = step.fields.firstOrNull()
     when (field?.id) {
-        "history" -> field.options.forEach { option ->
-            button(option.replaceFirstChar(Char::uppercase)) { answer(mapOf("history" to option)) }
+        "history" -> field.options.forEachIndexed { index, option ->
+            // The first is the main one; the others sit beside it.
+            button(option.replaceFirstChar(Char::uppercase), if (index == 0) Look.Kind.FILLED else Look.Kind.TONAL) { answer(mapOf("history" to option)) }
         }
         "pin" -> {
             val pin = EditText(context).apply {

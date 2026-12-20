@@ -28,8 +28,8 @@ class Look private constructor(private val context: Context) {
     /** The palette as drawn: the saved accent, with the network colours if they are on. */
     val palette: Palette get() = LookChoices.resolved(AppSettings(context), dark)
 
-    /** What a button is: filled with the accent (one for a screen), tonal (the rest), text only, or left alone because its screen paints it. */
-    enum class Kind { FILLED, TEXT, KEEP, TONAL }
+    /** What a button is: filled with the accent (one for a screen), tonal (the rest), text only, left alone because its screen paints it, or a control (a radio or a switch). */
+    enum class Kind { FILLED, TEXT, KEEP, TONAL, CONTROL }
 
     private class Paint(val kind: Kind, val ground: Int?)
 
@@ -50,6 +50,7 @@ class Look private constructor(private val context: Context) {
             Kind.TEXT -> Ui.text(button, palette, how.ground ?: palette.surface)
             Kind.KEEP -> {}
             Kind.TONAL -> Ui.tonal(button, palette)
+            Kind.CONTROL -> Ui.control(button, palette)
         }
     }
 

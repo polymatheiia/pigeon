@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <declare-styleable name="Look">
-        <!-- What a button is when the layout inflates it: filled with the accent (the default), tonal (the accent's container, for the actions beside the main one), text only, or left alone because its screen paints it. -->
+        <!-- What a button is when the layout inflates it: filled with the accent (the default), tonal (the accent's container, for the actions beside the main one), text only, left alone because its screen paints it, or a control (a radio or a switch: no fill, its state in its mark). -->
         <attr name="lookKind" format="enum">
             <enum name="filled" value="0" />
             <enum name="text" value="1" />
             <enum name="keep" value="2" />
             <enum name="tonal" value="3" />
+            <enum name="control" value="4" />
         </attr>
     </declare-styleable>
 </resources>

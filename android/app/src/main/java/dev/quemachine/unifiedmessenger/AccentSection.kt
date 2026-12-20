@@ -35,7 +35,7 @@ internal class AccentSection(
         column.addView(scroll)
         hex = kit.field(column, R.id.settings_accent_hex, kit.string(R.string.settings_accent_colour_as_hex_like), colourText(settings.accent))
         val row = LinearLayout(kit.screen).apply { orientation = LinearLayout.HORIZONTAL }
-        kit.button(row, kit.string(R.string.settings_use_this_colour), R.id.settings_accent_apply) {
+        kit.button(row, kit.string(R.string.settings_use_this_colour), R.id.settings_accent_apply, kind = Look.Kind.FILLED) {
             val colour = parseColour(hex.text.toString())
             if (colour == null) note.text = kit.string(R.string.settings_type_six_hex_digits_like) else tryAccent(colour)
         }
