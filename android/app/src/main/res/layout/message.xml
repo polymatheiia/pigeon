@@ -59,6 +59,14 @@
             android:textAppearance="@style/TextAppearance.App.Body" />
 
         <Button
+            android:id="@+id/call_decline"
+            style="@style/App.Button.CompactTonal"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/call_decline"
+            android:visibility="gone" />
+
+        <Button
             android:id="@+id/open_in_instagram"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

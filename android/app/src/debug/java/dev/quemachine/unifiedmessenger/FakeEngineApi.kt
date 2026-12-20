@@ -122,6 +122,7 @@ class FakeEngineApi : EngineApi {
         fromMe: Boolean = false,
         status: String = "",
         media: Media? = null,
+        call: CallEntry? = null,
     ) {
         val message = JSONObject()
             .put("id", id).put("chatID", chatID).put("senderID", if (fromMe) "me" else "bob")
@@ -134,6 +135,15 @@ class FakeEngineApi : EngineApi {
                     .put("size", it.size).put("path", it.path).put("width", it.width).put("height", it.height)
                     .put("durationMS", it.durationMS),
             )
+        }
+        call?.let {
+            // As the engine writes it: only what is set.
+            val marks = JSONObject()
+            if (it.video) marks.put("video", true)
+            if (it.state == CallState.MISSED) marks.put("missed", true)
+            if (it.state == CallState.ONGOING) marks.put("incoming", true)
+            if (it.durationMS > 0) marks.put("durationMS", it.durationMS)
+            message.put("call", marks)
         }
         stored.getValue(chatID).add(message)
         // The engine's order: time, then ID.
@@ -187,6 +197,7 @@ class FakeEngineApi : EngineApi {
         val gone = message.optBoolean("unsent") || (own && message.getString("status") != "sent")
         JSONObject().put("react", !gone).put("reply", !gone).put("edit", own && !gone && !message.has("media"))
             .put("unsend", own && !gone)
+            .put("decline", !own && message.optJSONObject("call")?.optBoolean("incoming") == true)
     }
 
     private fun act(what: String) {
@@ -272,6 +283,20 @@ class FakeEngineApi : EngineApi {
         synchronized(this) {
             edited.add(messageID to text)
             message.put("body", text).put("edited", true)
+        }
+        emit("message", chatID, messageID)
+    }
+
+    /** The calls that were turned down, by message; and what makes the next one fail. */
+    val declined = java.util.concurrent.CopyOnWriteArrayList<String>()
+    @Volatile var declineFailure: String? = null
+
+    override fun declineCall(messageID: String) {
+        declineFailure?.let { error(it) }
+        val (chatID, message) = find(messageID)
+        synchronized(this) {
+            declined.add(messageID)
+            message.put("call", JSONObject().put("declined", true))
         }
         emit("message", chatID, messageID)
     }

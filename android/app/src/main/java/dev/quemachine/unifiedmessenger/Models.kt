@@ -110,7 +110,39 @@ data class Allowed(
     val edit: Boolean = false,
     val unsend: Boolean = false,
     val emoji: List<String> = emptyList(),
+    /** A call that rings and the network lets the app turn down. */
+    val decline: Boolean = false,
 )
+
+/** How a call stands. A group call that is on, and a call that rings and is not known to be over, are [ONGOING]. */
+enum class CallState { ONGOING, ENDED, MISSED, DECLINED, CANCELLED }
+
+/** A call in a thread. [durationMS] is 0 where the call has no length or none is known. */
+data class CallEntry(val video: Boolean, val state: CallState, val durationMS: Long = 0, val group: Boolean = false)
+
+/** The words of a call entry, as plain data. */
+object CallLines {
+    fun label(call: CallEntry, fromMe: Boolean): String {
+        val kind = (if (call.group) "group " else "") + (if (call.video) "video call" else "voice call")
+        val plain = kind.replaceFirstChar { it.uppercase() }
+        return when (call.state) {
+            CallState.MISSED -> "Missed $kind"
+            CallState.DECLINED -> "Declined $kind"
+            CallState.CANCELLED -> "Cancelled $kind"
+            CallState.ONGOING -> if (call.group) "$plain started" else if (fromMe) plain else "Incoming $kind"
+            CallState.ENDED -> {
+                val head = if (call.group) plain else (if (fromMe) "Outgoing " else "Incoming ") + kind
+                if (call.durationMS > 0) "$head, ${length(call.durationMS)}" else head
+            }
+        }
+    }
+
+    /** "1:05", or "1:02:03" from an hour on. */
+    fun length(ms: Long): String {
+        val seconds = ms / 1000
+        return if (seconds >= 3600) "%d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60) else "%d:%02d".format(seconds / 60, seconds % 60)
+    }
+}
 
 data class Message(
     val id: String,
@@ -128,6 +160,8 @@ data class Message(
     val actions: Allowed = Allowed(),
     /** The chat it is in, set in a person's merged thread. */
     val chat: ChatKey? = null,
+    /** Set when the message is a call in the thread: its words are drawn from this, not from [body]. */
+    val call: CallEntry? = null,
 )
 
 data class Cookie(val id: String, val name: String, val domain: String, val required: Boolean)
@@ -284,8 +318,21 @@ fun parseMessages(json: String): List<Message> = JSONArray(json).objects {
         it.optBoolean("edited"),
         it.optBoolean("unsent"),
         it.optJSONObject("actions")?.let(::parseAllowed) ?: Allowed(),
+        call = it.optJSONObject("call")?.let(::parseCall),
     )
 }
+
+/** The engine writes only the marks that are set. */
+private fun parseCall(call: JSONObject) = CallEntry(
+    call.optBoolean("video"),
+    when {
+        call.optBoolean("declined") -> CallState.DECLINED
+        call.optBoolean("missed") -> CallState.MISSED
+        call.optBoolean("incoming") -> CallState.ONGOING
+        else -> CallState.ENDED
+    },
+    call.optLong("durationMS"),
+)
 
 private fun parseReaction(reaction: JSONObject) = Reaction(
     reaction.getString("emoji"),
@@ -308,6 +355,7 @@ private fun parseAllowed(actions: JSONObject) = Allowed(
     actions.optBoolean("edit"),
     actions.optBoolean("unsend"),
     actions.optJSONArray("emoji")?.let { emoji -> emoji.map { emoji.getString(it) } }.orEmpty(),
+    actions.optBoolean("decline"),
 )
 
 /** A kind this app does not know is a file: it can still be opened. */

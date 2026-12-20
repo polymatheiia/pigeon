@@ -50,6 +50,8 @@ type Allowed struct {
 	Reply  bool `json:"reply"`
 	Edit   bool `json:"edit"`
 	Unsend bool `json:"unsend"`
+	// Decline is a call that rings and can be turned down from here.
+	Decline bool `json:"decline,omitempty"`
 	// Emoji are the only reactions the chat takes. Empty: any.
 	Emoji []string `json:"emoji,omitempty"`
 }

@@ -16,11 +16,14 @@ internal class ThreadPersonMenu(
     private val refresh: () -> Unit,
     /** The thread is of the person who keeps the other chats, or of nobody once only one is left. */
     private val leave: () -> Unit,
+    /** What else the menu offers, from the screen's other parts. */
+    private val extra: () -> List<Pair<String, () -> Unit>> = { emptyList() },
 ) {
     private fun named(member: Chat) = describe(member, labels()).substringBefore('\n')
 
     fun show() {
         val items = mutableListOf(screen.getString(R.string.thread_link_to_person) to { screen.startActivity(LinkActivity.intent(screen, key, name())) })
+        items += extra()
         if (person != 0L && members().size > 1) {
             for (member in members()) items += screen.getString(R.string.thread_unlink, named(member)) to { confirmUnlink(member) }
             items += screen.getString(R.string.thread_choose_name) to ::chooseName

@@ -22,6 +22,7 @@ class RealEngine(private val session: Session) : EngineApi {
     override fun reply(messageID: String, text: String): String = session.reply(messageID, text)
     override fun edit(messageID: String, text: String) = session.edit(messageID, text)
     override fun unsend(messageID: String) = session.unsend(messageID)
+    override fun declineCall(messageID: String) = session.declineCall(messageID)
     override fun sendFile(
         chatID: String,
         path: String,

@@ -17,6 +17,11 @@ class EngineSource(
 ) : Source, Searchable, Schedulable {
     override val label: String get() = labelOf()
     override val engine: EngineNetwork get() = api
+
+    /** What can be done about a call that rings: the engine turns it down where the network lets it (the line's own ID is the call). */
+    override val calls: CallControl = object : CallControl {
+        override fun decline(callID: String, video: Boolean) = api.declineCall(callID)
+    }
     override val voice = config.voice
     override val groupNotice = config.groupNotice
     override val maxFileBytes = config.maxFileBytes

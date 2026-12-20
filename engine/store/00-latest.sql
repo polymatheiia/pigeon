@@ -1,4 +1,4 @@
--- v0 -> v18: Latest schema
+-- v0 -> v19: Latest schema
 
 CREATE TABLE um_chat (
 	id               TEXT    PRIMARY KEY,
@@ -209,4 +209,17 @@ CREATE TRIGGER um_media_fts_delete AFTER DELETE ON um_media BEGIN
 	DELETE FROM um_message_fts WHERE rowid = (SELECT rowid FROM um_message WHERE id = old.message_id);
 	INSERT INTO um_message_fts (rowid, text)
 		SELECT rowid, COALESCE(folded, '') || ' ' || '' FROM um_message WHERE id = old.message_id;
+END;
+
+CREATE TABLE um_call (
+	call_msg         TEXT    PRIMARY KEY,
+	call_video       BOOLEAN NOT NULL DEFAULT false,
+	call_missed      BOOLEAN NOT NULL DEFAULT false,
+	call_incoming    BOOLEAN NOT NULL DEFAULT false,
+	call_declined    BOOLEAN NOT NULL DEFAULT false,
+	call_duration_ms BIGINT  NOT NULL DEFAULT 0
+);
+
+CREATE TRIGGER um_call_gone AFTER DELETE ON um_message BEGIN
+	DELETE FROM um_call WHERE call_msg = OLD.id;
 END;

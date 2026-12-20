@@ -86,7 +86,7 @@ func TestUpgradeKeepsTombstonesAndStateTheBackupMadeItself(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "um.db")
 	s := openAt(t, path)
 	for _, q := range []string{
-		"DROP TABLE um_backup_tomb", "DROP TABLE um_backup_state", "DROP TABLE um_pin_person", "DROP TABLE um_snooze_person", "DROP TABLE um_folder_chat", "DROP TABLE um_folder_person", "DROP TABLE um_folder", "DROP TABLE um_unlinked", "DROP TABLE um_receipt_owed", "DROP TABLE um_message_fts", "DROP TRIGGER um_message_fts_insert", "DROP TRIGGER um_message_fts_update", "DROP TRIGGER um_message_fts_delete", "DROP TRIGGER um_media_fts_insert", "DROP TRIGGER um_media_fts_update", "DROP TRIGGER um_media_fts_delete",
+		"DROP TABLE um_backup_tomb", "DROP TABLE um_backup_state", "DROP TABLE um_pin_person", "DROP TABLE um_snooze_person", "DROP TABLE um_folder_chat", "DROP TABLE um_folder_person", "DROP TABLE um_folder", "DROP TABLE um_unlinked", "DROP TABLE um_receipt_owed", "DROP TABLE um_call", "DROP TRIGGER um_call_gone", "DROP TABLE um_message_fts", "DROP TRIGGER um_message_fts_insert", "DROP TRIGGER um_message_fts_update", "DROP TRIGGER um_message_fts_delete", "DROP TRIGGER um_media_fts_insert", "DROP TRIGGER um_media_fts_update", "DROP TRIGGER um_media_fts_delete",
 		"ALTER TABLE um_scheduled ADD COLUMN reply_to TEXT NOT NULL DEFAULT ''", // what version 15 still has
 		"UPDATE um_version SET version = 12",
 		`CREATE TABLE um_backup_tomb (kind TEXT NOT NULL, id TEXT NOT NULL, chat_id TEXT NOT NULL, ts BIGINT NOT NULL)`,
