@@ -293,4 +293,27 @@
     <string name="thread_submit_pin">Submit PIN</string>
     <string name="thread_skip_history">Skip history</string>
     <string name="thread_this_step_is_not_supported">This step is not supported.</string>
+
+    <!-- Notifications and receivers -->
+    <string name="notify_video">Video</string>
+    <string name="notify_voice_message">Voice message</string>
+    <string name="notify_audio">Audio</string>
+    <string name="notify_stopped_tap_to_reconnect">%1$s stopped, tap to reconnect</string>
+    <string name="notify_connection_stopped">Connection stopped</string>
+    <string name="notify_unified_messenger">Unified messenger</string>
+    <string name="notify_you">You</string>
+    <string name="notify_someone">Someone</string>
+    <string name="notify_a_message">a message</string>
+    <string name="notify_reacted_to">%1$s reacted %2$s to: %3$s</string>
+    <string name="notify_unified_messenger_is_running">Unified messenger is running</string>
+    <string name="notify_may_not_have_been_sent">May not have been sent</string>
+    <string name="notify_not_sent">Not sent (%1$s)</string>
+    <string name="notify_reminder">Reminder</string>
+    <string name="notify_you_asked_to_be_reminded">You asked to be reminded</string>
+    <string name="notify_it_may_not_have_gone">It may not have gone. It will not be sent again.</string>
+    <string name="notify_not_sent2">Not sent: %1$s</string>
+    <string name="notify_restored_from_a_backup">Restored from a backup: %1$s.</string>
+    <string name="notify_a_scheduled_message_was_not">A scheduled message was not sent</string>
+    <string name="notify_send_now">Send now</string>
+    <string name="notify_move">Move</string>
 </resources>
