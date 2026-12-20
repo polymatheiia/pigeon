@@ -24,6 +24,8 @@ data class SourceEvent(
     /** In a "reaction" event: the emoji and who reacted. */
     val emoji: String = "",
     val name: String = "",
+    /** In a "call" event: the call is a video call. */
+    val video: Boolean = false,
 )
 
 /** The Go engine names no network: its events are Messenger's. */
@@ -36,7 +38,14 @@ fun parseEvent(json: String): SourceEvent = JSONObject(json).let {
         it.optString("status"),
         it.optString("emoji"),
         it.optString("name"),
+        it.optBoolean("video"),
     )
+}
+
+/** What a source can do about a call that rings: decline it. Nothing answers a call here. */
+interface CallControl {
+    /** Tells the network that the call [callID] is declined. Throws with the reason if it could not be. */
+    fun decline(callID: String, video: Boolean)
 }
 
 /** What a voice message is recorded as, and sent under, in a network's chats. */
@@ -52,6 +61,9 @@ interface Source {
 
     /** The engine behind this network, for what only an engine does (linking, backup); null for a source that has none. */
     val engine: EngineNetwork? get() = null
+
+    /** What this network lets the app do about a call that rings; null for a network whose calls are not seen here. */
+    val calls: CallControl? get() = null
 
     /** The one voice format its chats take without conversion. */
     val voice: VoiceFormat get() = VoiceFormat.M4A
