@@ -278,10 +278,10 @@ class ThreadActivity : Screen<ThreadState>() {
         // Groups are not linked; a request is first accepted or deleted.
         findViewById<View>(R.id.more).visibility = if (chat?.isGroup == false && chat?.request == false) View.VISIBLE else View.GONE
         findViewById<TextView>(R.id.via).apply {
-            text = if (data.row != null) "via ${networksOf(data.row, data.labels)}" else "via $label"
+            text = if (data.row != null) getString(R.string.thread_via, networksOf(data.row, data.labels)) else getString(R.string.thread_via, label)
             visibility = View.VISIBLE
         }
-        deleteNote = data.deleteNote.ifEmpty { "It is deleted on ${data.label} too." }
+        deleteNote = data.deleteNote.ifEmpty { getString(R.string.thread_it_is_deleted_on_too, data.label) }
         // A message request is not opened for its photos: they wait for a tap, until it is accepted.
         val wasAutomatic = media.automatic
         media.automatic = chat?.request != true
@@ -337,9 +337,9 @@ class ThreadActivity : Screen<ThreadState>() {
     private fun confirmDelete() {
         val leave = if (chat?.isGroup == true) " You will leave the group." else ""
         AlertDialog.Builder(this)
-            .setMessage("Delete this request? $deleteNote$leave")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Delete") { _, _ ->
+            .setMessage(getString(R.string.thread_delete_this_request, deleteNote, leave))
+            .setNegativeButton(getString(R.string.action_cancel), null)
+            .setPositiveButton(getString(R.string.delete_request)) { _, _ ->
                 showError(null)
                 Engine.call(this, { source(it).deleteRequest(key.id) }) { result ->
                     result.fold({ finish() }, ::showError)
@@ -359,7 +359,7 @@ class ThreadActivity : Screen<ThreadState>() {
         try {
             startLink(this, Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link)).addCategory(Intent.CATEGORY_BROWSABLE))
         } catch (e: android.content.ActivityNotFoundException) {
-            showError(IllegalStateException("No app can open this link"))
+            showError(IllegalStateException(getString(R.string.thread_no_app_can_open_this)))
         }
     }
 

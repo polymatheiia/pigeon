@@ -20,11 +20,11 @@ internal class ThreadPersonMenu(
     private fun named(member: Chat) = describe(member, labels()).substringBefore('\n')
 
     fun show() {
-        val items = mutableListOf("Link to person" to { screen.startActivity(LinkActivity.intent(screen, key, name())) })
+        val items = mutableListOf(screen.getString(R.string.thread_link_to_person) to { screen.startActivity(LinkActivity.intent(screen, key, name())) })
         if (person != 0L && members().size > 1) {
-            for (member in members()) items += "Unlink ${named(member)}" to { confirmUnlink(member) }
-            items += "Choose name" to ::chooseName
-            items += "Choose picture" to ::choosePicture
+            for (member in members()) items += screen.getString(R.string.thread_unlink, named(member)) to { confirmUnlink(member) }
+            items += screen.getString(R.string.thread_choose_name) to ::chooseName
+            items += screen.getString(R.string.settings_choose_picture) to ::choosePicture
         }
         AlertDialog.Builder(screen)
             .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
@@ -33,9 +33,9 @@ internal class ThreadPersonMenu(
 
     private fun confirmUnlink(member: Chat) {
         AlertDialog.Builder(screen)
-            .setMessage("Give ${named(member)} a conversation of its own again? No message is lost.")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Unlink") { _, _ ->
+            .setMessage(screen.getString(R.string.thread_give_a_conversation_of_its, named(member)))
+            .setNegativeButton(screen.getString(R.string.action_cancel), null)
+            .setPositiveButton(screen.getString(R.string.thread_unlink2)) { _, _ ->
                 showError(null)
                 Engine.call(screen, { api -> api.splitChat(member.key.network, member.key.id) }) { result ->
                     result.fold({ leave() }, { showError(it) })
@@ -47,15 +47,15 @@ internal class ThreadPersonMenu(
     private fun chooseName() {
         val names = members().map { it.name }.filter { it.isNotEmpty() }.distinct()
         AlertDialog.Builder(screen)
-            .setTitle("Name")
+            .setTitle(screen.getString(R.string.folders_name))
             .setItems(names.toTypedArray()) { _, which -> setName(names[which]) }
-            .setNeutralButton("Typed name") { _, _ ->
+            .setNeutralButton(screen.getString(R.string.thread_typed_name)) { _, _ ->
                 val input = EditText(screen)
                 screen.look.paintDialogContent(input)
                 AlertDialog.Builder(screen)
                     .setView(input)
-                    .setNegativeButton("Cancel", null)
-                    .setPositiveButton("Save") { _, _ -> setName(input.text.toString()) }
+                    .setNegativeButton(screen.getString(R.string.action_cancel), null)
+                    .setPositiveButton(screen.getString(R.string.media_save)) { _, _ -> setName(input.text.toString()) }
                     .showThemed()
             }
             .showThemed()
@@ -71,7 +71,7 @@ internal class ThreadPersonMenu(
 
     private fun choosePicture() {
         AlertDialog.Builder(screen)
-            .setTitle("Picture from")
+            .setTitle(screen.getString(R.string.thread_picture_from))
             .setItems(members().map(::named).toTypedArray()) { _, which ->
                 val chat = members()[which].key
                 showError(null)

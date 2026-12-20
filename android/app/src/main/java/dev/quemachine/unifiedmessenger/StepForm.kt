@@ -52,7 +52,7 @@ fun stepForm(context: Context, step: Step, submit: (Map<String, String>) -> Unit
         "pin" -> {
             val pin = EditText(context).apply {
                 id = R.id.pin
-                hint = "PIN"
+                hint = context.getString(R.string.thread_pin)
                 inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
                 filters = arrayOf(InputFilter.LengthFilter(PIN_LENGTH))
                 isSaveEnabled = false
@@ -60,7 +60,7 @@ fun stepForm(context: Context, step: Step, submit: (Map<String, String>) -> Unit
                 controls.add(this)
                 place(this)
             }
-            val send = button("Submit PIN") {
+            val send = button(context.getString(R.string.thread_submit_pin)) {
                 val entered = pin.text.toString()
                 pin.text.clear()
                 answer(mapOf("pin" to entered))
@@ -73,9 +73,9 @@ fun stepForm(context: Context, step: Step, submit: (Map<String, String>) -> Unit
                 override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {}
             })
-            button("Skip history") { answer(mapOf("history" to "skip")) }
+            button(context.getString(R.string.thread_skip_history)) { answer(mapOf("history" to "skip")) }
         }
-        else -> place(Ui.label(context, "This step is not supported."))
+        else -> place(Ui.label(context, context.getString(R.string.thread_this_step_is_not_supported)))
     }
     return android.widget.ScrollView(context).apply {
         isFillViewport = true

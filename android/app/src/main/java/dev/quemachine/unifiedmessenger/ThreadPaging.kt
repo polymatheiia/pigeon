@@ -102,14 +102,14 @@ internal class ThreadPaging(
         loadingOlder = true
         updateOlder()
         showError(null)
-        showHistoryState("Loading older messages…")
+        showHistoryState(screen.getString(R.string.thread_loading_older_messages))
         val snapshot = shown().toList()
         Engine.call(screen, { api -> thread.loadOlder(Engine.inbox(api), snapshot) }) { result ->
             loadingOlder = false
             result.fold({ older ->
                 atStart = older.atStartOfAll
                 prepend(older.messages)
-                showHistoryState(if (atStart) "Beginning of history" else null)
+                showHistoryState(if (atStart) screen.getString(R.string.thread_beginning_of_history) else null)
                 updateOlder()
                 // The whole shown range is merged again, so that nothing a network just loaded is left out of it.
                 if (older.asked) reloadAll()

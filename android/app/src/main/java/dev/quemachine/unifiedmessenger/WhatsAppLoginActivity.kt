@@ -72,11 +72,11 @@ class WhatsAppLoginActivity : Screen<Boolean>() {
         lateinit var get: Button
         get = Button(this).apply {
             id = R.id.wa_get_code
-            text = "Get code"
+            text = getString(R.string.thread_get_code)
             setOnClickListener {
                 val typed = number.text.toString().trim()
                 if (typed.isEmpty()) {
-                    showError(IllegalArgumentException("Enter the number with its country code, like +48123456789"))
+                    showError(IllegalArgumentException(getString(R.string.thread_enter_the_number_with_its)))
                     return@setOnClickListener
                 }
                 // Until the call returns: a second tap would ask for a second code.
@@ -85,8 +85,8 @@ class WhatsAppLoginActivity : Screen<Boolean>() {
             }
         }
         show(
-            Ui.label(this, "Link one new account at a time and leave two quiet weeks between them."),
-            Ui.label(this, "The phone number of the WhatsApp account, with its country code:"),
+            Ui.label(this, getString(R.string.thread_link_one_new_account_at)),
+            Ui.label(this, getString(R.string.thread_the_phone_number_of_the)),
             number,
             get,
         )
@@ -96,11 +96,11 @@ class WhatsAppLoginActivity : Screen<Boolean>() {
     /** Starts the link and asks for the code: this is the one request that reaches WhatsApp. */
     private fun askForCode(number: String) {
         showError(null)
-        showProgress("Working…")
+        showProgress(getString(R.string.thread_working))
         Engine.call(this, { api ->
             val account = Engine.engineOf(Engine.inbox(api), slot)
             val first = parseStep(account.startLogin(FLOW))
-            check(first.type == "user_input") { "unsupported login step ${first.type}" }
+            check(first.type == "user_input") { getString(R.string.thread_unsupported_login_step, first.type) }
             parseStep(account.submitInput(JSONObject().put("phone_number", number).toString()))
         }) { result ->
             // Kept even if the screen is gone by now.
@@ -112,7 +112,7 @@ class WhatsAppLoginActivity : Screen<Boolean>() {
                     showCode(step)
                     waitForCode()
                 } else {
-                    showFailure("unsupported login step ${step.type}")
+                    showFailure(getString(R.string.thread_unsupported_login_step, step.type))
                 }
             }, { showFailure(it.message ?: it.toString()) })
         }
@@ -122,9 +122,9 @@ class WhatsAppLoginActivity : Screen<Boolean>() {
         showError(null)
         showingCode = true
         show(
-            Ui.label(this, "On the phone: WhatsApp > Settings > Linked devices > Link a device > Link with phone number instead, then type this code."),
+            Ui.label(this, getString(R.string.thread_on_the_phone_whatsapp_settings)),
             Ui.code(this, R.id.wa_code, grouped(step.displayData)),
-            Ui.label(this, "The code works for a few minutes. This screen closes when the account is linked."),
+            Ui.label(this, getString(R.string.thread_the_code_works_for_a)),
         )
     }
 
@@ -136,7 +136,7 @@ class WhatsAppLoginActivity : Screen<Boolean>() {
                 if (step.type == "complete") {
                     finish()
                 } else {
-                    showFailure("unsupported login step ${step.type}")
+                    showFailure(getString(R.string.thread_unsupported_login_step, step.type))
                 }
             }, { showFailure(it.message ?: it.toString()) })
         }
@@ -149,7 +149,7 @@ class WhatsAppLoginActivity : Screen<Boolean>() {
             Ui.label(this, message),
             Button(this).apply {
                 id = R.id.wa_try_again
-                text = "Try again"
+                text = getString(R.string.thread_try_again)
                 setOnClickListener { showNumber(null) }
             },
         )

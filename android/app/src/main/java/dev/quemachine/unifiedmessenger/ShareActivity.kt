@@ -244,8 +244,8 @@ class ShareActivity : Screen<ShareState>() {
             // Turned over, or brought back after the process was killed. It is not started again.
             share = state.getString(TOKEN)?.let(Share::find)
             if (share == null) {
-                findViewById<TextView>(R.id.share_what).text = "Nothing is being shared."
-                showError(IllegalStateException("This share ended when the app was closed. Share it again."))
+                findViewById<TextView>(R.id.share_what).text = getString(R.string.thread_nothing_is_being_shared)
+                showError(IllegalStateException(getString(R.string.thread_this_share_ended_when_the)))
                 return
             }
         } else if (arrivedFresh()) {
@@ -314,11 +314,11 @@ class ShareActivity : Screen<ShareState>() {
     private fun render() {
         val share = share ?: return
         findViewById<TextView>(R.id.share_what).text = when (share.phase) {
-            Share.Phase.COPYING -> "Getting what you are sharing..."
-            Share.Phase.READY -> "Choose a chat to send ${share.label} to"
-            Share.Phase.SENDING -> "Sending..."
-            Share.Phase.DONE -> "Sent"
-            Share.Phase.FAILED -> "Not sent"
+            Share.Phase.COPYING -> getString(R.string.thread_getting_what_you_are_sharing)
+            Share.Phase.READY -> getString(R.string.thread_choose_a_chat_to_send, share.label)
+            Share.Phase.SENDING -> getString(R.string.thread_sending)
+            Share.Phase.DONE -> getString(R.string.thread_sent)
+            Share.Phase.FAILED -> getString(R.string.thread_not_sent)
         }
         findViewById<View>(R.id.chats).visibility = if (share.phase == Share.Phase.READY) View.VISIBLE else View.GONE
         when (share.phase) {
@@ -327,7 +327,7 @@ class ShareActivity : Screen<ShareState>() {
                 showError(IllegalStateException(share.error))
             }
             Share.Phase.DONE -> {
-                Toast.makeText(applicationContext, "Sent", Toast.LENGTH_SHORT).show()
+                Toast.makeText(applicationContext, getString(R.string.thread_sent), Toast.LENGTH_SHORT).show()
                 finish()
             }
             else -> {}
@@ -366,10 +366,10 @@ class ShareActivity : Screen<ShareState>() {
         showError(null)
         confirming?.dismiss()
         confirming = AlertDialog.Builder(this)
-            .setTitle("Send to ${chat.name.ifEmpty { UNNAMED }}?")
+            .setTitle(getString(R.string.thread_send_to, chat.name.ifEmpty { UNNAMED }))
             .setMessage(share.shown)
-            .setPositiveButton("Send") { _, _ -> sendTo(chat) }
-            .setNegativeButton("Cancel") { _, _ ->
+            .setPositiveButton(getString(R.string.send)) { _, _ -> sendTo(chat) }
+            .setNegativeButton(getString(R.string.action_cancel)) { _, _ ->
                 // Nothing is sent, and the copies go.
                 share.discard()
                 finish()
@@ -393,7 +393,7 @@ class ShareActivity : Screen<ShareState>() {
         failuresShown = false
         showError(null)
         if (share.send(applicationContext, chat.key) == Share.Started.BUSY) {
-            showError(IllegalStateException("Something is already being sent to this chat. Try again in a moment."))
+            showError(IllegalStateException(getString(R.string.thread_something_is_already_being_sent)))
         }
     }
 }

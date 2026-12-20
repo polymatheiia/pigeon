@@ -98,9 +98,9 @@ class ScheduledActivity : Screen<List<ScheduledRow>>() {
     /** Deleting cannot be undone: it is asked once, with the words of what is lost. */
     private fun confirmDelete(row: ScheduledRow) {
         AlertDialog.Builder(this)
-            .setMessage("Delete this scheduled message? It will not be sent.")
-            .setNegativeButton("Keep", null)
-            .setPositiveButton("Delete") { _, _ -> act(row) { it.cancelScheduled(row.message.id) } }
+            .setMessage(getString(R.string.thread_delete_this_scheduled_message_it))
+            .setNegativeButton(getString(R.string.thread_keep), null)
+            .setPositiveButton(getString(R.string.delete_request)) { _, _ -> act(row) { it.cancelScheduled(row.message.id) } }
             .showThemed()
     }
 
@@ -112,8 +112,8 @@ class ScheduledActivity : Screen<List<ScheduledRow>>() {
             addView(input)
         }
         look.paintDialogContent(box)
-        AlertDialog.Builder(this).setView(box).setNegativeButton("Cancel", null)
-            .setPositiveButton("Save") { _, _ ->
+        AlertDialog.Builder(this).setView(box).setNegativeButton(getString(R.string.action_cancel), null)
+            .setPositiveButton(getString(R.string.media_save)) { _, _ ->
                 val text = input.text.toString()
                 act(row) { it.editScheduled(row.message.id, text) }
             }.showThemed()
