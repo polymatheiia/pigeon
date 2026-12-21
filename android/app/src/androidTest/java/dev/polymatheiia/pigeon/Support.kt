@@ -80,6 +80,16 @@ fun <T> eventually(check: () -> T): T {
 
 fun shows(text: String): ViewInteraction = eventually { onView(withText(text)).check(matches(isDisplayed())) }
 
+/** A shown view read out as [text]: the chat row says its network and marks this way, not as visible words. */
+fun described(text: String): ViewInteraction =
+    eventually { onView(androidx.test.espresso.matcher.ViewMatchers.withContentDescription(text)).check(matches(isDisplayed())) }
+
+/** Opens the chat list's ⋮ menu, where the actions used now and then live. */
+fun openMenu() {
+    eventually { onView(androidx.test.espresso.matcher.ViewMatchers.withId(R.id.more_open)).check(matches(isDisplayed())) }
+        .perform(androidx.test.espresso.action.ViewActions.click())
+}
+
 inline fun <reified A : android.app.Activity> launch(): ActivityScenario<A> = ActivityScenario.launch(A::class.java)
 
 /** A connection to the socket a computer sends the login to. */

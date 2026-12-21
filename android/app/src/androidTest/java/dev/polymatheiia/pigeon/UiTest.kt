@@ -40,7 +40,9 @@ class UiTest {
     /** The colour a filled button is drawn with when enabled. */
     private fun fillOf(button: Button): Int {
         val ripple = button.background as RippleDrawable
-        val states = ripple.getDrawable(0) as android.graphics.drawable.StateListDrawable
+        val layer = ripple.getDrawable(0)
+        if (layer is GradientDrawable) return layer.color!!.defaultColor
+        val states = layer as android.graphics.drawable.StateListDrawable
         states.state = intArrayOf(android.R.attr.state_enabled)
         return ((states.current) as GradientDrawable).color!!.defaultColor
     }
@@ -57,12 +59,11 @@ class UiTest {
                 val primary = activity.findViewById<Button>(R.id.new_chat)
                 assertEquals("button new chat", p.accent, fillOf(primary))
                 assertEquals(p.onAccent, primary.textColors.getColorForState(intArrayOf(android.R.attr.state_enabled), 0))
-                // The rest of the header is tonal: the accent's container, with the text that reads on it.
-                for (id in listOf(R.id.backup_open, R.id.suggestions, R.id.more_open)) {
-                    val button = activity.findViewById<Button>(id)
-                    assertEquals("button $id", p.accentContainer, fillOf(button))
-                    assertEquals(p.onAccentContainer, button.textColors.getColorForState(intArrayOf(android.R.attr.state_enabled), 0))
+                // The menu's lines and its ⋮ read on the surface, not on the accent.
+                for (id in listOf(R.id.backup_open, R.id.suggestions)) {
+                    assertEquals("button $id", p.onSurface, activity.findViewById<Button>(id).textColors.getColorForState(intArrayOf(android.R.attr.state_enabled), 0))
                 }
+                assertEquals(p.onSurface, activity.findViewById<android.widget.ImageButton>(R.id.more_open).imageTintList!!.defaultColor)
             }
         }
     }
@@ -71,11 +72,13 @@ class UiTest {
     fun theChatListHasOneFilledActionAndEveryOtherButtonOfItsHeaderIsTonal() {
         launch<ChatListActivity>().use { screen ->
             screen.onActivity { activity ->
+                // New chat floats over the list; the header's prompts are tonal and none of them is filled.
                 val header = activity.findViewById<View>(R.id.header_scroll)
-                val kinds = views(header).filterIsInstance<Button>().filter { it.id != R.id.filter_all && it.parent !== activity.findViewById<View>(R.id.filters) }
+                val kinds = views(header).filterIsInstance<Button>().filter { it.parent !== activity.findViewById<View>(R.id.filters) }
                     .map { (it.id) to activity.look.kindOf(it) }
-                assertEquals("one filled button: $kinds", listOf(R.id.new_chat), kinds.filter { it.second == Look.Kind.FILLED }.map { it.first })
+                assertEquals("no filled button in the header: $kinds", emptyList<Int>(), kinds.filter { it.second == Look.Kind.FILLED }.map { it.first })
                 assertTrue(kinds.any { it.second == Look.Kind.TONAL })
+                assertEquals(LookChoices.resolved(AppSettings(context), night).accent, fillOf(activity.findViewById(R.id.new_chat)))
             }
         }
     }

@@ -34,12 +34,16 @@ internal class ListLook(val palette: Palette, val networkColours: Boolean, val d
  */
 internal class HeaderScrollView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : android.widget.ScrollView(context, attrs) {
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
-        val cap = (resources.displayMetrics.heightPixels * MAX_SHARE).toInt()
+        // The title bar above counts toward the share: it is measured first, being earlier in the same column.
+        val bar = (parent as? ViewGroup)?.findViewById<View>(R.id.top_bar)?.measuredHeight ?: 0
+        val screen = resources.displayMetrics.heightPixels
+        val cap = maxOf((screen * MAX_SHARE).toInt() - bar, (screen * MIN_SHARE).toInt())
         super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST))
     }
 
     companion object {
         const val MAX_SHARE = 0.35f
+        const val MIN_SHARE = 0.2f
     }
 }
 

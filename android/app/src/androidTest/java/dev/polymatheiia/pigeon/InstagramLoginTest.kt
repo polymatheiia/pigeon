@@ -246,6 +246,7 @@ class InstagramLoginTest {
     fun addInstagramShownUntilAdded() {
         useInstagram(messenger)
         launch<ChatListActivity>().use {
+            openMenu()
             shows("Add Instagram")
             hidden(R.id.log_in_instagram)
             assertFalse(InstagramAccount.added(context))
@@ -265,6 +266,7 @@ class InstagramLoginTest {
         }
         instagram.loginSteps.add { cookieStep("http://127.0.0.1:9/") }
         launch<ChatListActivity>().use {
+            openMenu()
             tap("Add Instagram")
             shows("From a computer")
             assertTrue(InstagramAccount.added(context))
