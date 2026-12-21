@@ -96,7 +96,7 @@ class OneThreadTest {
         launch<ChatListActivity>().use {
             // One row: a second would make the text ambiguous.
             shows("Anna")
-            shows("Fake, Messenger")
+            described("Fake, Messenger")
             shows("running late")
             shows("Bob")
             absent("see you at six?")
@@ -327,6 +327,7 @@ class OneThreadTest {
         start()
         launch<ChatListActivity>().use {
             shows("running late")
+            openMenu()
             onView(withId(R.id.suggestions)).perform(click())
             shows("Same name")
             shows("Anna (Fake)\nrunning late")
@@ -344,6 +345,7 @@ class OneThreadTest {
         start()
         launch<ChatListActivity>().use {
             shows("running late")
+            openMenu()
             onView(withId(R.id.suggestions)).perform(click())
             shows("Same name")
             onView(withId(R.id.dismiss)).perform(click())

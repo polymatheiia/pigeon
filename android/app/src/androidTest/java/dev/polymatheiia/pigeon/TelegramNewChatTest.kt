@@ -248,6 +248,7 @@ class TelegramNewChatTest {
         start()
         ActivityScenario.launch(ChatListActivity::class.java).use {
             shows("Alice A")
+            openMenu()
             eventually { onView(withId(R.id.new_chat_telegram)).check(matches(withEffectiveVisibility(Visibility.VISIBLE))) }
             onView(withId(R.id.new_chat)).check(matches(withEffectiveVisibility(Visibility.VISIBLE)))
             // Telegram's button searches Telegram.

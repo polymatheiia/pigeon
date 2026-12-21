@@ -140,7 +140,7 @@ class SearchOrganiseScreenTest {
             onView(withText("Bob Example")).perform(longClick())
             onView(withText("Pin")).perform(click())
             eventually { assertEquals(setOf("messenger" to "c1"), fake.pinned) }
-            shows("Messenger, pinned")
+            described("Messenger, pinned")
             onView(withText("Bob Example")).perform(longClick())
             shows("Unpin")
             onView(withText("Unpin")).perform(click())

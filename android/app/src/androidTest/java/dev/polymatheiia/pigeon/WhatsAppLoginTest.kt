@@ -184,12 +184,14 @@ class WhatsAppLoginTest {
             }
         }
         launch<ChatListActivity>().use {
+            openMenu()
             eventually { onView(withId(R.id.add_whatsapp)).check(matches(withEffectiveVisibility(Visibility.VISIBLE))) }
             onView(withId(R.id.add_whatsapp)).perform(click())
             shows(WARNING)
             pressBack()
             // One slot is free yet; the first account waits to be linked.
             shows("Link WhatsApp 1")
+            openMenu()
             eventually { onView(withId(R.id.add_whatsapp)).check(matches(withEffectiveVisibility(Visibility.VISIBLE))) }
             assertEquals(listOf("whatsapp1"), WhatsAppAccounts.added(context))
 
@@ -197,6 +199,7 @@ class WhatsAppLoginTest {
             shows(WARNING)
             pressBack()
             shows("Link WhatsApp 2")
+            openMenu()
             eventually { onView(withId(R.id.add_whatsapp)).check(matches(withEffectiveVisibility(Visibility.GONE))) }
             assertEquals(listOf("whatsapp1", "whatsapp2"), WhatsAppAccounts.added(context))
         }
