@@ -100,7 +100,6 @@ class ThreadActivity : Screen<ThreadState>() {
         content(R.layout.thread)
         key = ChatKey(intent.getStringExtra(NETWORK) ?: return finish(), intent.getStringExtra(CHAT_ID) ?: return finish())
         person = intent.getLongExtra(PERSON, 0)
-        composer.fit()
         thread = if (person != 0L) ChatThread(emptyList()) else ChatThread(listOf(key), stamped = false)
         findViewById<TextView>(R.id.title).text = intent.getStringExtra(NAME).orEmpty().ifEmpty { UNNAMED }
         focusID = intent.getStringExtra(FOCUS_ID).orEmpty()

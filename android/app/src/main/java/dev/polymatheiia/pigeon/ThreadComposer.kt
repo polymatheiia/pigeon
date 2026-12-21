@@ -2,12 +2,8 @@ package dev.polymatheiia.pigeon
 
 import android.app.AlertDialog
 import android.os.Bundle
-import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
-import android.widget.Button
 import android.widget.EditText
-import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
@@ -47,21 +43,35 @@ internal class ThreadComposer(
     private val slot get() = if (person != 0L) Slot.Person(person) else Slot.Chat(key)
     private val input get() = screen.findViewById<EditText>(R.id.text)
 
-    /** At a large font the three buttons would leave the box no room: they go under it, and the box takes the width. */
-    fun fit() {
-        if (screen.resources.configuration.fontScale < 1.3f) return
-        val row = screen.findViewById<LinearLayout>(R.id.composer_row)
-        val buttons = LinearLayout(screen).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        for (id in listOf(R.id.attach, R.id.mic, R.id.send)) {
-            val button = screen.findViewById<View>(id)
-            row.removeView(button)
-            if (id == R.id.mic) buttons.addView(android.widget.Space(screen), LinearLayout.LayoutParams(0, 0, 1f))
-            buttons.addView(button)
+    /** The box is a pill, the icons are tinted like the title bar's, and Send is filled with the accent. */
+    private fun paintComposer(p: Palette) {
+        val dp = screen.resources.displayMetrics.density
+        input.apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 24 * dp
+                setColor(p.surfaceContainerHigh)
+            }
+            setTextColor(p.onSurface)
+            setHintTextColor(p.muted)
         }
-        row.orientation = LinearLayout.VERTICAL
-        screen.findViewById<View>(R.id.text).layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        row.addView(buttons, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        for (id in listOf(R.id.attach, R.id.mic)) screen.findViewById<android.widget.ImageButton>(id).apply {
+            imageTintList = enabledOrNot(p.onSurface)
+            background = Ui.ripple(null, p)
+        }
+        screen.findViewById<android.widget.ImageButton>(R.id.send).apply {
+            imageTintList = enabledOrNot(p.onAccent)
+            background = Ui.ripple(android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(p.accent)
+            }, p.copy(accent = p.onAccent))
+        }
     }
+
+    /** A button that cannot be used now is drawn faded, not only left unanswered. */
+    private fun enabledOrNot(color: Int) = android.content.res.ColorStateList(
+        arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+        intArrayOf((color and 0x00FFFFFF) or 0x61000000, color),
+    )
 
     fun bind(state: Bundle?) {
         if (state != null) {
@@ -82,10 +92,10 @@ internal class ThreadComposer(
         Drafts.attach(slot, this)
         // Read now: opening the thread reads the chat, which takes the notification away.
         Notifier.unsentText(screen, if (person != 0L) Slot.Person(person) else Slot.Chat(key))?.let(input::append)
-        screen.findViewById<Button>(R.id.send).setOnClickListener { send() }
+        screen.findViewById<View>(R.id.send).setOnClickListener { send() }
         // A long press on Send is not seen by a screen reader: it is named as an action of the button.
-        Ui.longPressAction(screen.findViewById<Button>(R.id.send), screen.getString(R.string.thread_send_at_a_chosen_time)) { scheduleFromSend() }
-        screen.findViewById<Button>(R.id.send).setOnLongClickListener { scheduleFromSend(); true }
+        Ui.longPressAction(screen.findViewById<View>(R.id.send), screen.getString(R.string.thread_send_at_a_chosen_time)) { scheduleFromSend() }
+        screen.findViewById<View>(R.id.send).setOnLongClickListener { scheduleFromSend(); true }
     }
 
     fun close() = Drafts.detach(slot, this)
@@ -197,11 +207,12 @@ internal class ThreadComposer(
         }
     }
 
-    /** The bars take the palette of the look. */
+    /** The bars and the composer take the palette of the look. */
     fun paint(p: Palette) {
         screen.findViewById<View>(R.id.action_bar).setBackgroundColor(p.surfaceContainer)
         screen.findViewById<View>(R.id.action_strip).setBackgroundColor(p.accent)
         screen.findViewById<TextView>(R.id.action_text).setTextColor(p.onSurface)
+        paintComposer(p)
     }
 
     // The chip
