@@ -19,7 +19,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/database"
 
-	"unifiedmessenger/engine/core"
+	"pigeon/engine/core"
 )
 
 // TestOwnerWroteInHistoryReadsTheConnectorsTables stores history as the

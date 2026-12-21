@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 
-	"unifiedmessenger/engine/core"
-	"unifiedmessenger/engine/store"
+	"pigeon/engine/core"
+	"pigeon/engine/store"
 )
 
 // LinkChat records that a chat of another network (Telegram) is a person here.

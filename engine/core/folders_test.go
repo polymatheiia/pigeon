@@ -5,8 +5,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"unifiedmessenger/engine/localmatrix"
-	"unifiedmessenger/engine/store"
+	"pigeon/engine/localmatrix"
+	"pigeon/engine/store"
 )
 
 // folderWorld is a registry that three networks told of: people with unread, muted,

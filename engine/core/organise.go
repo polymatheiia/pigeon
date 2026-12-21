@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
-	"unifiedmessenger/engine/localmatrix"
-	"unifiedmessenger/engine/store"
+	"pigeon/engine/localmatrix"
+	"pigeon/engine/store"
 )
 
 // searchLimit is the most hits one search returns.

@@ -19,7 +19,7 @@ import (
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
-	"unifiedmessenger/engine/store"
+	"pigeon/engine/store"
 )
 
 const me = id.UserID("@me:local")

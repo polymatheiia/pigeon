@@ -19,10 +19,10 @@ import (
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
-	"unifiedmessenger/engine/core"
-	"unifiedmessenger/engine/fakewa"
-	"unifiedmessenger/engine/store"
-	"unifiedmessenger/engine/whatsapp"
+	"pigeon/engine/core"
+	"pigeon/engine/fakewa"
+	"pigeon/engine/store"
+	"pigeon/engine/whatsapp"
 )
 
 // friend is a linked account with a contact, so that its chats are not requests.

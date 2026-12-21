@@ -16,7 +16,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2/networkid"
 	"maunium.net/go/mautrix/bridgev2/status"
 
-	"unifiedmessenger/engine/localmatrix"
+	"pigeon/engine/localmatrix"
 )
 
 // Profile is what differs between networks. A nil Profile is Messenger's

@@ -3,7 +3,7 @@
 Worktree: `/home/sool/unified-messenger/.claude/worktrees/review-main`, app at `android/app/src/{main,androidTest,debug}`.
 Read-only. Nothing built or run. Method: read the code (Kotlin sources, manifest, layouts, test support and a sample of tests), then lenses of code-review, simplify/deslop, security-review, better-accessibility and codebase-design.
 
-Paths below are relative to `android/app/src/main/java/dev/quemachine/unifiedmessenger/` unless they start with `res/`, `androidTest/` or `debug/`.
+Paths below are relative to `android/app/src/main/java/dev/polymatheiia/pigeon/` unless they start with `res/`, `androidTest/` or `debug/`.
 "VERIFIED" means I read the quoted lines and the failure follows from them. "SUSPECTED" means a plausible failure that needs a device or a Go-side check.
 "may change under 4+6" marks code in Source/EngineApi/Engine, which another agent is refactoring.
 

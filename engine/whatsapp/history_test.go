@@ -8,9 +8,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"unifiedmessenger/engine/core"
-	"unifiedmessenger/engine/fakewa"
-	"unifiedmessenger/engine/whatsapp"
+	"pigeon/engine/core"
+	"pigeon/engine/fakewa"
+	"pigeon/engine/whatsapp"
 )
 
 // historyAccount is a linked account whose requests for older history are paced

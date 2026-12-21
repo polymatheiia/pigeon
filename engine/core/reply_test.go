@@ -5,8 +5,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"unifiedmessenger/engine/fakenet"
-	"unifiedmessenger/engine/store"
+	"pigeon/engine/fakenet"
+	"pigeon/engine/store"
 )
 
 var tgRef = store.ChatRef{Network: "telegram", ChatID: "t1"}

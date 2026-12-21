@@ -12,18 +12,18 @@ val local = Properties().apply {
 }
 
 android {
-    namespace = "dev.quemachine.unifiedmessenger"
+    namespace = "dev.polymatheiia.pigeon"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "dev.quemachine.unifiedmessenger"
+        applicationId = "dev.polymatheiia.pigeon"
         minSdk = 29
         targetSdk = 37
         versionCode = 1
         versionName = "0.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Every test starts from a fresh install's look settings and system scales; what it found dirty is logged.
-        testInstrumentationRunnerArguments["listener"] = "dev.quemachine.unifiedmessenger.CleanSlate"
+        testInstrumentationRunnerArguments["listener"] = "dev.polymatheiia.pigeon.CleanSlate"
         // The owner's own Telegram API id and hash (local.properties, never committed). Without
         // them the app builds and Telegram is not offered.
         buildConfigField("int", "TELEGRAM_API_ID", (local.getProperty("telegramApiId")?.trim()?.toIntOrNull() ?: 0).toString())

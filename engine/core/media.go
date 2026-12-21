@@ -17,7 +17,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/mediaproxy"
 
-	"unifiedmessenger/engine/store"
+	"pigeon/engine/store"
 )
 
 const (

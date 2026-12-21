@@ -2,7 +2,7 @@
 
 Scope: Android Views app, `android/app/src/main` as in the main checkout (it already has the `More` panel, `Motion.scrollTo` and fading edges that `final-ui-review.md` predates; file:line refer to it). Read-only: no Gradle, adb or emulator, so nothing was seen running. Every "feel" claim is unverified.
 Intended motion (`plans/2026-12-18-ui-design.md`, step 7): "only where it explains something (new message, chip switching network, sheets); none on keyboard actions or the list". Decision 2: "reduced motion respected".
-Code paths below are under `android/app/src/main/java/dev/quemachine/unifiedmessenger/` (abbreviated) and `android/app/src/main/res/`.
+Code paths below are under `android/app/src/main/java/dev/polymatheiia/pigeon/` (abbreviated) and `android/app/src/main/res/`.
 
 ## Motion inventory
 

@@ -14,9 +14,9 @@ import (
 	"go.mau.fi/mautrix-whatsapp/pkg/connector"
 	"go.mau.fi/whatsmeow"
 
-	"unifiedmessenger/engine/core"
-	"unifiedmessenger/engine/fakewa"
-	"unifiedmessenger/engine/whatsapp"
+	"pigeon/engine/core"
+	"pigeon/engine/fakewa"
+	"pigeon/engine/whatsapp"
 )
 
 // clock is the time of the limit on codes, moved by the test.

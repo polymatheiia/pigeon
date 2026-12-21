@@ -121,7 +121,7 @@ Also `test_main_prints_no_value`: `main` with a fake database and a failing devi
 
 ### Task 2: One-shot socket
 
-**Files:** Create `android/app/src/main/java/dev/quemachine/unifiedmessenger/ComputerLogin.kt`, `android/app/src/androidTest/java/dev/quemachine/unifiedmessenger/ComputerLoginTest.kt`.
+**Files:** Create `android/app/src/main/java/dev/polymatheiia/pigeon/ComputerLogin.kt`, `android/app/src/androidTest/java/dev/polymatheiia/pigeon/ComputerLoginTest.kt`.
 
 **Interfaces (produces):**
 ```kotlin
@@ -150,7 +150,7 @@ class ComputerLogin(
   - `refusesBadMessages`, a new instance for each of `not json SECRET`, `["SECRET"]`, `{"c_user":"SECRET"}`, `{"c_user":"1","xs":"","datr":"SECRET"}`, a 9000-byte line: reply starts `error:` and has no `SECRET`; `done` gets a failure.
   - `givesUpAfterTheTimeout`: `timeoutMS = 300`; `done` gets a failure; connect throws.
   - `closeStopsListening`: `close()`; connect throws; `done` never called.
-- [ ] **Step 3:** `cd android && ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.quemachine.unifiedmessenger.ComputerLoginTest` — fails to compile.
+- [ ] **Step 3:** `cd android && ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.polymatheiia.pigeon.ComputerLoginTest` — fails to compile.
 - [ ] **Step 4:** Implement.
 - [ ] **Step 5:** Same command: 5 tests pass.
 - [ ] **Step 6:** `git commit -m "feat: one-shot socket for a login from the computer"`
@@ -175,7 +175,7 @@ Behavior:
   - `aLoginFromTheComputerReachesTheEngine`: `allowSender` = own uid (restore it in `finally`); send `{"xs":"secret"}` to the shown code; `fake.loginAnswers[0]` has `xs`, `fake.loginAgent == "Agent/1.0"`, `Restore` is shown.
   - `leavingClosesTheSocket`: `screen.moveToState(Lifecycle.State.CREATED)`; connect throws; back to `RESUMED` shows `From a computer`; choosing it again gives a different code.
   - In `walksThroughTheStepsAndKeepsNoCookies`, `aBusyPageLeavesNoCookie` and `FingerprintTest`, tap `In this app` first.
-- [ ] **Step 2:** The Task 2 command with `class=dev.quemachine.unifiedmessenger.LoginScreenTest` — the new tests fail.
+- [ ] **Step 2:** The Task 2 command with `class=dev.polymatheiia.pigeon.LoginScreenTest` — the new tests fail.
 - [ ] **Step 3:** Implement in `LoginActivity`, building the views in code like `stepForm`.
 - [ ] **Step 4:** `ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest :app:assembleRelease` — all pass.
 - [ ] **Step 5:** `git commit -m "feat: choose to take the login from a computer"`
@@ -186,10 +186,10 @@ Behavior:
 
 This is the only check of a real `adb` sender against the default `isAdb`.
 
-- [ ] **Step 1:** Emulator in airplane mode. `adb -s emulator-5554 shell pm clear dev.quemachine.unifiedmessenger`, then `ANDROID_SERIAL=emulator-5554 ./gradlew :app:installDebug`.
+- [ ] **Step 1:** Emulator in airplane mode. `adb -s emulator-5554 shell pm clear dev.polymatheiia.pigeon`, then `ANDROID_SERIAL=emulator-5554 ./gradlew :app:installDebug`.
 - [ ] **Step 2:** In the scratchpad, make `profile/Default/Cookies` with `make_db` and values containing `E2EMARKER`.
 - [ ] **Step 3:** Open the app, log in, choose `From a computer` (`uiautomator dump`, `input tap`). Run `scripts/send-login.py --serial emulator-5554 --profile <scratchpad>/profile` and give it the code.
   Expected: `Sent. The phone shows the result.`, and the app shows `Stopped: …` (the engine got the cookies and has no network).
-- [ ] **Step 4:** No leak: `adb -s emulator-5554 logcat -d | grep -c E2EMARKER` prints `0`; `adb -s emulator-5554 shell run-as dev.quemachine.unifiedmessenger grep -rl E2EMARKER .` prints nothing; `adb forward --list` is empty.
+- [ ] **Step 4:** No leak: `adb -s emulator-5554 logcat -d | grep -c E2EMARKER` prints `0`; `adb -s emulator-5554 shell run-as dev.polymatheiia.pigeon grep -rl E2EMARKER .` prints nothing; `adb forward --list` is empty.
 - [ ] **Step 5:** `pm clear` again, stop the emulator. Update the two documents: the way chosen, how to run the script, do not log out in Chromium.
 - [ ] **Step 6:** `git commit -m "docs: how to log in from the computer"`

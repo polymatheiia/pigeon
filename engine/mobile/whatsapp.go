@@ -3,7 +3,7 @@ package mobile
 import (
 	"fmt"
 
-	"unifiedmessenger/engine/whatsapp"
+	"pigeon/engine/whatsapp"
 )
 
 // The two accounts there are room for: each has its own directory, key and
