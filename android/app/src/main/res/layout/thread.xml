@@ -199,39 +199,49 @@
             android:id="@+id/composer_row"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:gravity="bottom"
+            android:orientation="horizontal"
+            android:paddingHorizontal="@dimen/space_xs"
+            android:paddingVertical="@dimen/space_xs">
 
-            <Button
+            <!-- Icons keep their size at any font scale, so the row never has to stack. Each icon's name is spoken. -->
+            <ImageButton
                 android:id="@+id/attach"
-                style="@style/App.Button.CompactTonal"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/attach" />
+                android:layout_width="@dimen/touch_min"
+                android:layout_height="@dimen/touch_min"
+                android:contentDescription="@string/attach"
+                android:scaleType="center"
+                android:src="@drawable/ic_attach" />
 
             <EditText
                 android:id="@+id/text"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:layout_marginHorizontal="@dimen/space_xs"
                 android:hint="@string/hint_text"
-                android:minWidth="120dp"
                 android:inputType="textMultiLine|textCapSentences"
-                android:maxLines="4" />
+                android:maxLines="5"
+                android:minHeight="@dimen/touch_min"
+                android:paddingHorizontal="@dimen/space_l"
+                android:paddingVertical="@dimen/space_s"
+                android:textAppearance="@style/TextAppearance.App.Body" />
 
-            <Button
+            <ImageButton
                 android:id="@+id/mic"
-                style="@style/App.Button.CompactTonal"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/mic" />
+                android:layout_width="@dimen/touch_min"
+                android:layout_height="@dimen/touch_min"
+                android:contentDescription="@string/mic"
+                android:scaleType="center"
+                android:src="@drawable/ic_mic" />
 
-            <Button
+            <ImageButton
                 android:id="@+id/send"
-                style="@style/App.Button.Compact"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/send" />
+                android:layout_width="@dimen/touch_min"
+                android:layout_height="@dimen/touch_min"
+                android:contentDescription="@string/send"
+                android:scaleType="center"
+                android:src="@drawable/ic_send" />
         </LinearLayout>
     </LinearLayout>
 

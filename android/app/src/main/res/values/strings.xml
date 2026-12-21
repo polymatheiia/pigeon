@@ -69,7 +69,7 @@
     <string name="action_cancel">Cancel</string>
     <string name="attach">Attach</string>
     <string name="hint_text">Message</string>
-    <string name="mic">Voice</string>
+    <string name="mic">Record a voice message</string>
     <string name="send">Send</string>
     <string name="record_cancel">Discard</string>
     <string name="record_stop">Send recording</string>
