@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"unifiedmessenger/engine/core"
-	"unifiedmessenger/engine/fakenet"
+	"pigeon/engine/core"
+	"pigeon/engine/fakenet"
 )
 
 func TestNoFetchWhenAChatAppears(t *testing.T) {

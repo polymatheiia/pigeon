@@ -1,4 +1,4 @@
-module unifiedmessenger/engine
+module pigeon/engine
 
 go 1.26.0
 

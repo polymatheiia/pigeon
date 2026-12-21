@@ -18,8 +18,8 @@ import (
 	"go.mau.fi/whatsmeow"
 	"maunium.net/go/mautrix/bridgev2/status"
 
-	"unifiedmessenger/engine/fakenet"
-	"unifiedmessenger/engine/localmatrix"
+	"pigeon/engine/fakenet"
+	"pigeon/engine/localmatrix"
 )
 
 func halted(e *Engine) bool {

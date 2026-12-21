@@ -23,7 +23,7 @@ import (
 	"maunium.net/go/mautrix/id"
 	"maunium.net/go/mautrix/mediaproxy"
 
-	"unifiedmessenger/engine/fakenet"
+	"pigeon/engine/fakenet"
 )
 
 // Network is the fake. Everything of fakenet.Network is available on it.

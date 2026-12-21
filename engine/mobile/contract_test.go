@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"unifiedmessenger/engine/fakenet"
+	"pigeon/engine/fakenet"
 )
 
 // The contract: what the app may rely on from an engine, as the Session says it in JSON. The Kotlin side runs the

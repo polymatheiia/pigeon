@@ -9,9 +9,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.mau.fi/mautrix-meta/pkg/messagix/useragent"
 
-	"unifiedmessenger/engine/fakeig"
-	"unifiedmessenger/engine/fakenet"
-	"unifiedmessenger/engine/instagram"
+	"pigeon/engine/fakeig"
+	"pigeon/engine/fakenet"
+	"pigeon/engine/instagram"
 )
 
 func openIG(t *testing.T) (*Session, *fakeig.Network, *listener) {

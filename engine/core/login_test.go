@@ -15,7 +15,7 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/loginerrors"
 	"maunium.net/go/mautrix/bridgev2"
 
-	"unifiedmessenger/engine/fakenet"
+	"pigeon/engine/fakenet"
 )
 
 const (

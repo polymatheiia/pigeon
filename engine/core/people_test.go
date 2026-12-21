@@ -5,8 +5,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"unifiedmessenger/engine/fakenet"
-	"unifiedmessenger/engine/store"
+	"pigeon/engine/fakenet"
+	"pigeon/engine/store"
 )
 
 // telegramChat is a chat of the app's own Telegram source, linked to a person

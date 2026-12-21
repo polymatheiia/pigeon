@@ -15,8 +15,8 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
 	"maunium.net/go/mautrix/bridgev2/status"
 
-	"unifiedmessenger/engine/fakenet"
-	"unifiedmessenger/engine/localmatrix"
+	"pigeon/engine/fakenet"
+	"pigeon/engine/localmatrix"
 )
 
 // openLimited opens with a connect window and does not wait for the connect.

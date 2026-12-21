@@ -15,8 +15,8 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/loginerrors"
 	"go.mau.fi/mautrix-meta/pkg/messagix/useragent"
 
-	"unifiedmessenger/engine/core"
-	"unifiedmessenger/engine/fakeig"
+	"pigeon/engine/core"
+	"pigeon/engine/fakeig"
 )
 
 const secret = "SECRETCOOKIEVALUE123"

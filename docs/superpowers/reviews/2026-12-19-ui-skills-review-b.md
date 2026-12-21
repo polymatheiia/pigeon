@@ -2,7 +2,7 @@
 
 Scope: Android Views UI in the main checkout, `android/app/src/main` (layouts, `values*`, Kotlin screens). Read-only: no Gradle, adb or emulator; nothing was run. Every finding is from reading code and layouts, so anything about how it looks on glass is marked "Not verified".
 
-Note on the code reviewed: this review worktree's base is older than the main checkout (no `strings.xml`, `dimens.xml` or `HeaderScrollView`). I reviewed `/home/sool/unified-messenger/android/...`, the code the previous UI review was run against after its fixes. Paths below are relative to `android/app/src/main/java/dev/quemachine/unifiedmessenger/` (written `K:`) and `android/app/src/main/res/` (written `R:`). Tests named are in `android/app/src/androidTest/.../`; they were read, not run.
+Note on the code reviewed: this review worktree's base is older than the main checkout (no `strings.xml`, `dimens.xml` or `HeaderScrollView`). I reviewed `/home/sool/unified-messenger/android/...`, the code the previous UI review was run against after its fixes. Paths below are relative to `android/app/src/main/java/dev/polymatheiia/pigeon/` (written `K:`) and `android/app/src/main/res/` (written `R:`). Tests named are in `android/app/src/androidTest/.../`; they were read, not run.
 
 Skills invoked, each through the Skill tool: better-ui, better-writing, emil-design-eng, apple-design, break-ui, mobile-native, ask-sonner, codebase-design.
 

@@ -12,9 +12,9 @@ import (
 	"maunium.net/go/mautrix/bridgev2/status"
 	"maunium.net/go/mautrix/event"
 
-	"unifiedmessenger/engine/fakenet"
-	"unifiedmessenger/engine/localmatrix"
-	"unifiedmessenger/engine/store"
+	"pigeon/engine/fakenet"
+	"pigeon/engine/localmatrix"
+	"pigeon/engine/store"
 )
 
 // withRequest returns a logged-in engine holding one message request.

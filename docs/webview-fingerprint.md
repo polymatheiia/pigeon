@@ -33,7 +33,7 @@ brands, versions and platform in `navigator.userAgentData`.
 
 | Signal | Login web view | Engine, or the browser it claims to be | Can the app change it? |
 |---|---|---|---|
-| `X-Requested-With` | `dev.quemachine.unifiedmessenger`, every request | not sent | No. This WebView does not support the removal API. Changing the value was not tried. |
+| `X-Requested-With` | `dev.polymatheiia.pigeon`, every request | not sent | No. This WebView does not support the removal API. Changing the value was not tried. |
 | `navigator.platform` | `Linux armv81` | user agent says `Linux x86_64` | No setting for it |
 | Touch | 5 touch points, touch events, coarse pointer | a desktop without a touchscreen reports none | No setting for it |
 | `screen`, `devicePixelRatio` | 412x915, 2.625 | engine sends `dpr: 1` | No setting for it |

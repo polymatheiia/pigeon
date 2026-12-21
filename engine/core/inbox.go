@@ -10,8 +10,8 @@ import (
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
-	"unifiedmessenger/engine/localmatrix"
-	"unifiedmessenger/engine/store"
+	"pigeon/engine/localmatrix"
+	"pigeon/engine/store"
 )
 
 // ErrRequest means the chat is a message request, which takes no reply.

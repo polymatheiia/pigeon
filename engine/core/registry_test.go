@@ -6,7 +6,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"unifiedmessenger/engine/store"
+	"pigeon/engine/store"
 )
 
 // threeNetworks is the inbox of an owner on Messenger plus three networks the

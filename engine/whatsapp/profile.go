@@ -11,8 +11,8 @@ import (
 	"maunium.net/go/mautrix/bridgev2/bridgeconfig"
 	"maunium.net/go/mautrix/bridgev2/status"
 
-	"unifiedmessenger/engine/core"
-	"unifiedmessenger/engine/localmatrix"
+	"pigeon/engine/core"
+	"pigeon/engine/localmatrix"
 )
 
 // connectFailurePrefix starts the code of a connect failure that WhatsApp's

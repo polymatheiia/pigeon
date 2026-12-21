@@ -6,7 +6,7 @@ package storetest
 import (
 	"testing"
 
-	"unifiedmessenger/engine/store"
+	"pigeon/engine/store"
 )
 
 // Exec runs a statement on the store's database.

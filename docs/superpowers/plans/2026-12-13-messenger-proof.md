@@ -315,7 +315,7 @@ JSON field names are the Go field names in lowerCamelCase. `flowID` for the WebV
 
 **Files:** Create `android/` (copy the Gradle wrapper from `~/proton-mail-client/thunderbird-android`): one activity each for login, chat list and thread, plus `EngineService.kt` (foreground service holding the single `Session`), `EngineApi.kt`, `KeyStore.kt`; the fake `EngineApi` under `src/debug`.
 
-**Manifest:** application ID `dev.quemachine.unifiedmessenger`; `allowBackup="false"` **and** `dataExtractionRules` excluding everything (`allowBackup` alone does not stop device-to-device transfer); permissions `INTERNET`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE`, `POST_NOTIFICATIONS`; service type `specialUse` with the `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` property (`dataSync` is capped at 6 hours a day).
+**Manifest:** application ID `dev.polymatheiia.pigeon`; `allowBackup="false"` **and** `dataExtractionRules` excluding everything (`allowBackup` alone does not stop device-to-device transfer); permissions `INTERNET`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE`, `POST_NOTIFICATIONS`; service type `specialUse` with the `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` property (`dataSync` is capped at 6 hours a day).
 
 **Key:** 32 random bytes made on first run, wrapped with an AES-GCM key in the Android Keystore, stored wrapped in app-private storage. If a database exists and the key cannot be unwrapped, show an error. Never create a new database over it and never start a login.
 

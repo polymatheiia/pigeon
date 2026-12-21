@@ -1,6 +1,6 @@
 # Android quality review: branch `quality`, head 3c3195c (2026-12-19)
 
-Read-only. No Gradle, emulator or edits. Method: read code and tests with grep and targeted reads; checked each earlier review item against the current files. Lenses: code-review, security-review, simplify, deslop, codebase-design, better-accessibility, better-layout, better-interface (skills loaded; applied by hand to the sampled files, not to all 38k lines; the code-review skill's output was Go-only and is left to the Go report). VERIFIED = lines read and failure follows; SUSPECTED = needs a device. Paths are under `android/app/src/` (main code in `main/java/dev/quemachine/unifiedmessenger/`, tests in `androidTest/java/dev/quemachine/unifiedmessenger/`).
+Read-only. No Gradle, emulator or edits. Method: read code and tests with grep and targeted reads; checked each earlier review item against the current files. Lenses: code-review, security-review, simplify, deslop, codebase-design, better-accessibility, better-layout, better-interface (skills loaded; applied by hand to the sampled files, not to all 38k lines; the code-review skill's output was Go-only and is left to the Go report). VERIFIED = lines read and failure follows; SUSPECTED = needs a device. Paths are under `android/app/src/` (main code in `main/java/dev/polymatheiia/pigeon/`, tests in `androidTest/java/dev/polymatheiia/pigeon/`).
 
 Totals: critical 0, important 6, minor 11, nit 6.
 

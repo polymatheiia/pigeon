@@ -12,7 +12,7 @@ import (
 	"slices"
 	"strings"
 
-	"unifiedmessenger/engine/store"
+	"pigeon/engine/store"
 )
 
 // ErrNeedsConfirm means the store already has chats and the restore was not

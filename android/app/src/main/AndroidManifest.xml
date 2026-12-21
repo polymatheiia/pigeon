@@ -31,7 +31,7 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher_blue"
         android:supportsRtl="true"
-        android:label="Unified messenger"
+        android:label="Pigeon"
         android:theme="@style/App">
 
         <activity
@@ -43,7 +43,7 @@
             android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_blue"
-            android:label="Unified messenger"
+            android:label="Pigeon"
             android:targetActivity=".ChatListActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -55,7 +55,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_green"
-            android:label="Unified messenger"
+            android:label="Pigeon"
             android:targetActivity=".ChatListActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -67,7 +67,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_violet"
-            android:label="Unified messenger"
+            android:label="Pigeon"
             android:targetActivity=".ChatListActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -79,7 +79,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_graphite"
-            android:label="Unified messenger"
+            android:label="Pigeon"
             android:targetActivity=".ChatListActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

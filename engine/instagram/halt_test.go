@@ -15,10 +15,10 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/types"
 	"maunium.net/go/mautrix/bridgev2/status"
 
-	"unifiedmessenger/engine/core"
-	"unifiedmessenger/engine/fakenet"
-	"unifiedmessenger/engine/instagram"
-	"unifiedmessenger/engine/localmatrix"
+	"pigeon/engine/core"
+	"pigeon/engine/fakenet"
+	"pigeon/engine/instagram"
+	"pigeon/engine/localmatrix"
 )
 
 func TestEventsAreTaggedInstagram(t *testing.T) {

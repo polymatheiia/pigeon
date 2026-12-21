@@ -6,8 +6,8 @@ import (
 	"slices"
 	"testing"
 
-	"unifiedmessenger/engine/store"
-	"unifiedmessenger/engine/store/storetest"
+	"pigeon/engine/store"
+	"pigeon/engine/store/storetest"
 )
 
 // The wire format and the digests are fixed: a backup written by any earlier
