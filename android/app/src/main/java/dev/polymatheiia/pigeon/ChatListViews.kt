@@ -101,10 +101,11 @@ internal class FlowRow @JvmOverloads constructor(context: Context, attrs: Attrib
 internal class MarksDrawable(private val context: Context, private val marks: List<NetworkMark>, private val look: ListLook) : Drawable() {
     val colours: List<Int?> = marks.map { it.colour }
 
-    private val letterSize = context.resources.getDimension(R.dimen.text_caption)
-    private val diameter = Math.round(letterSize * 1.9f)
+    // Small beside the 12 sp network name: a 10 sp letter in a ring about 17 dp across.
+    private val letterSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 10f, context.resources.displayMetrics)
+    private val diameter = Math.round(letterSize * 1.7f)
     private val gap = context.resources.getDimensionPixelSize(R.dimen.space_xs)
-    private val stroke = context.resources.displayMetrics.density * 2f
+    private val stroke = context.resources.displayMetrics.density * 1.5f
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = look.palette.surfaceContainerHigh }
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = stroke }
     private val letter = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -190,6 +191,13 @@ internal class PersonRowAdapter(private val context: Context) : BaseAdapter() {
     }
 }
 
+/** A picture clipped to a circle. */
+private val ROUND = object : android.view.ViewOutlineProvider() {
+    override fun getOutline(view: View, outline: android.graphics.Outline) {
+        outline.setOval(0, 0, view.width, view.height)
+    }
+}
+
 /** Draws the chat row layout on the owner's look: the one place a person row and a search result row get their colours, sizes and marks. */
 internal class RowPainter(private val context: Context, private val look: ListLook) {
     private fun px(dimen: Int) = context.resources.getDimensionPixelSize(dimen)
@@ -200,9 +208,13 @@ internal class RowPainter(private val context: Context, private val look: ListLo
         val density = look.density
         val metrics = context.resources.displayMetrics
         view.minimumHeight = Math.round(ChatRows.scaled(64, density) * metrics.density)
-        val pad = px(R.dimen.space_m) * density.percent / 100
+        val pad = Math.round(10 * metrics.density) * density.percent / 100
         view.setPadding(px(R.dimen.space_l), pad, px(R.dimen.space_l), pad)
         view.background = RippleDrawable(ColorStateList.valueOf(palette.accentContainer), null, android.graphics.drawable.ColorDrawable(0xFF000000.toInt()))
+        view.findViewById<View>(R.id.picture).apply {
+            outlineProvider = ROUND
+            clipToOutline = true
+        }
 
         view.findViewById<TextView>(R.id.name).apply {
             text = name
@@ -221,12 +233,14 @@ internal class RowPainter(private val context: Context, private val look: ListLo
             visibility = View.VISIBLE
         }
         view.findViewById<TextView>(R.id.network).apply {
-            text = networkText
+            // Only the mark is drawn; the network's name (and snooze/pin words) is said by screen readers.
+            text = ""
+            contentDescription = networkText
             setTextColor(palette.muted)
             val drawable = MarksDrawable(context, marks, look)
             drawable.setBounds(0, 0, drawable.intrinsicWidth, drawable.intrinsicHeight)
             setCompoundDrawablesRelative(drawable, null, null, null)
-            compoundDrawablePadding = px(R.dimen.space_xs)
+            compoundDrawablePadding = 0
         }
         view.findViewById<FlowRow>(R.id.badges).apply {
             removeAllViews()
@@ -239,16 +253,16 @@ internal class RowPainter(private val context: Context, private val look: ListLo
     private fun pill(badge: Badge) = TextView(context).apply {
         text = badge.text
         setTextAppearance(R.style.TextAppearance_App_Caption)
+        setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
         val unread = badge.kind == BadgeKind.UNREAD
-        setTextColor(if (unread) look.palette.onAccent else look.palette.onSurface)
+        setTextColor(if (unread) look.palette.onAccent else look.palette.muted)
         typeface = if (unread) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-        setPadding(px(R.dimen.space_s), px(R.dimen.space_xs) / 2, px(R.dimen.space_s), px(R.dimen.space_xs) / 2)
+        setPadding(px(R.dimen.space_s), 0, px(R.dimen.space_s), 0)
         background = GradientDrawable().apply {
             cornerRadius = px(R.dimen.radius_l).toFloat()
             setColor(if (unread) look.palette.accent else look.palette.surfaceContainerHigh)
-            setStroke(Math.max(1, context.resources.displayMetrics.density.toInt()), if (unread) look.palette.accent else look.palette.outline)
         }
-        // Pinned and snoozed are already said in the network line; the others are said only here.
+        // Pinned and snoozed are already said by the network mark's description; the others are said only here.
         importantForAccessibility = if (badge.kind == BadgeKind.PINNED || badge.kind == BadgeKind.SNOOZED) View.IMPORTANT_FOR_ACCESSIBILITY_NO else View.IMPORTANT_FOR_ACCESSIBILITY_YES
     }
 }

@@ -53,7 +53,7 @@ class SearchResultsLookTest {
                 val row = (0 until list.childCount).map { list.getChildAt(it) }.first { it.findViewById<TextView>(R.id.preview).text == "lake day" }
                 val p = LookChoices.resolved(AppSettings(context), Look.of(activity).dark)
                 assertEquals(ChatRows.time(System.currentTimeMillis() - 60_000, System.currentTimeMillis(), hour24 = Times.hour24(context)), row.findViewById<TextView>(R.id.time).text.toString())
-                assertEquals("Messenger", row.findViewById<TextView>(R.id.network).text.toString())
+                assertEquals("Messenger", row.findViewById<TextView>(R.id.network).contentDescription.toString())
                 assertNotNull("the mark", row.findViewById<TextView>(R.id.network).compoundDrawablesRelative[0])
                 assertEquals(p.onSurface, row.findViewById<TextView>(R.id.name).currentTextColor)
                 assertEquals(listOf("Message", "From you"), texts(row.findViewById(R.id.badges)).map { it.text.toString() })

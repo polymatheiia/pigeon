@@ -1,273 +1,293 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- The chat list: a title bar with one menu, the prompts and filters, the list, and one primary action (New chat)
+     floating at the bottom. The actions used now and then live in the menu (more_panel) over the list. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:orientation="vertical">
+    android:layout_height="match_parent">
 
-    <!-- Everything above the lists scrolls and is capped at 35% of the screen, so that the list always has room:
-         at a large font, with the prompts and banners showing, the header would otherwise take the whole screen. -->
-    <dev.polymatheiia.pigeon.HeaderScrollView
-        android:id="@+id/header_scroll"
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content">
+        android:layout_height="match_parent"
+        android:orientation="vertical">
 
         <LinearLayout
+            android:id="@+id/top_bar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical">
-
-            <include layout="@layout/banner" />
+            android:gravity="center_vertical"
+            android:minHeight="64dp"
+            android:orientation="horizontal"
+            android:paddingStart="@dimen/space_l"
+            android:paddingEnd="@dimen/space_xs">
 
             <TextView
-                android:id="@+id/notice"
-                android:layout_width="match_parent"
+                android:id="@+id/list_title"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:padding="@dimen/space_m"
-                android:text="@string/notice"
-                android:visibility="gone" />
+                android:layout_weight="1"
+                android:accessibilityHeading="true"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/list_title"
+                android:textAppearance="@style/TextAppearance.App.Title"
+                android:textSize="22sp"
+                android:textStyle="bold" />
 
-            <!-- Wraps onto more lines instead of scrolling sideways, so that no action is hidden. -->
-            <dev.polymatheiia.pigeon.FlowRow
-                android:id="@+id/toolbar"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingStart="@dimen/space_s"
-                android:paddingEnd="@dimen/space_s">
-
-            <Button
-                android:id="@+id/log_in"
-                style="@style/App.Button.Tonal"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/log_in"
-                android:visibility="gone" />
-            <Button
-                android:id="@+id/new_chat"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/new_chat" />
-            <Button
-                android:id="@+id/new_chat_telegram"
-                style="@style/App.Button.Tonal"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/new_chat_telegram"
-                android:visibility="gone" />
-            <Button
-                android:id="@+id/suggestions"
-                style="@style/App.Button.Tonal"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/suggestions" />
-            <Button
+            <ImageButton
                 android:id="@+id/more_open"
-                style="@style/App.Button.Tonal"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/more_open" />
-            </dev.polymatheiia.pigeon.FlowRow>
+                android:layout_width="@dimen/touch_min"
+                android:layout_height="@dimen/touch_min"
+                android:contentDescription="@string/more_open"
+                android:scaleType="center"
+                android:src="@drawable/ic_more_vert" />
+        </LinearLayout>
 
-            <dev.polymatheiia.pigeon.FlowRow
-                android:id="@+id/more_panel"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingStart="@dimen/space_s"
-                android:paddingEnd="@dimen/space_s"
-                android:visibility="gone">
-
-            <Button
-                android:id="@+id/backup_open"
-                style="@style/App.Button.Tonal"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/backup_open" />
-            <Button
-                android:id="@+id/show_log"
-                style="@style/App.Button.Tonal"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/show_log" />
-            <Button
-                android:id="@+id/folders_open"
-                style="@style/App.Button.Tonal"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/folders_open" />
-            <Button
-                android:id="@+id/settings_open"
-                style="@style/App.Button.Tonal"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/settings_open" />
-            </dev.polymatheiia.pigeon.FlowRow>
-
-            <dev.polymatheiia.pigeon.FlowRow
-                android:id="@+id/prompts"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingStart="@dimen/space_s"
-                android:paddingEnd="@dimen/space_s">
-
-            <Button
-                android:id="@+id/log_in_telegram"
-                style="@style/App.Button.Tonal"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/log_in_telegram"
-                android:visibility="gone" />
-            <Button
-                android:id="@+id/add_instagram"
-                style="@style/App.Button.Tonal"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/add_instagram"
-                android:visibility="gone" />
-            <Button
-                android:id="@+id/log_in_instagram"
-                style="@style/App.Button.Tonal"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/log_in_instagram"
-                android:visibility="gone" />
-            <Button
-                android:id="@+id/add_whatsapp"
-                style="@style/App.Button.Tonal"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/add_whatsapp"
-                android:visibility="gone" />
-            <Button
-                android:id="@+id/allow_background"
-                style="@style/App.Button.Tonal"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/allow_background"
-                android:visibility="gone" />
-
-                <dev.polymatheiia.pigeon.FlowRow
-                    android:id="@+id/whatsapp_links"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" />
-            </dev.polymatheiia.pigeon.FlowRow>
+        <!-- Everything above the lists scrolls and is capped at 35% of the screen, so that the list always has room:
+             at a large font, with the prompts and banners showing, the header would otherwise take the whole screen. -->
+        <dev.polymatheiia.pigeon.HeaderScrollView
+            android:id="@+id/header_scroll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
 
             <LinearLayout
-                android:id="@+id/source_banners"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical" />
+                android:orientation="vertical">
 
-            <EditText
-                android:id="@+id/search"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="@dimen/space_l"
-                android:hint="@string/hint_search"
-                android:imeOptions="actionSearch"
-                android:inputType="text"
-                android:maxLines="1" />
+                <include layout="@layout/banner" />
 
-            <dev.polymatheiia.pigeon.FolderTabBar
-                android:id="@+id/folder_tabs"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:visibility="gone" />
+                <TextView
+                    android:id="@+id/notice"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:padding="@dimen/space_m"
+                    android:text="@string/notice"
+                    android:visibility="gone" />
 
-            <!-- The last chip is cut by the edge when there are more than fit: a fade says so. -->
-            <HorizontalScrollView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:fadingEdgeLength="@dimen/space_xl"
-                android:paddingHorizontal="@dimen/space_s"
-                android:requiresFadingEdge="horizontal"
-                android:scrollbars="none">
+                <!-- What needs doing now (a login, a link, the battery setting): shown only then. Wraps, never clips. -->
+                <dev.polymatheiia.pigeon.FlowRow
+                    android:id="@+id/prompts"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingStart="@dimen/space_l"
+                    android:paddingEnd="@dimen/space_l">
+
+                    <Button
+                        android:id="@+id/log_in"
+                        style="@style/App.Button.Tonal"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/log_in"
+                        android:visibility="gone" />
+                    <Button
+                        android:id="@+id/log_in_telegram"
+                        style="@style/App.Button.Tonal"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/log_in_telegram"
+                        android:visibility="gone" />
+                    <Button
+                        android:id="@+id/log_in_instagram"
+                        style="@style/App.Button.Tonal"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/log_in_instagram"
+                        android:visibility="gone" />
+                    <Button
+                        android:id="@+id/allow_background"
+                        style="@style/App.Button.Tonal"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/allow_background"
+                        android:visibility="gone" />
+
+                    <dev.polymatheiia.pigeon.FlowRow
+                        android:id="@+id/whatsapp_links"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </dev.polymatheiia.pigeon.FlowRow>
 
                 <LinearLayout
-                    android:id="@+id/filters"
-                    android:layout_width="wrap_content"
+                    android:id="@+id/source_banners"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal">
+                    android:orientation="vertical" />
 
-            <Button
-                android:id="@+id/filter_all"
-                style="@style/App.Chip"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="@dimen/space_xs"
-                android:text="@string/filter_all" />
-            <Button
-                android:id="@+id/filter_unread"
-                style="@style/App.Chip"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="@dimen/space_xs"
-                android:text="@string/filter_unread" />
-            <Button
-                android:id="@+id/filter_snoozed"
-                style="@style/App.Chip"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="@dimen/space_xs"
-                android:text="@string/filter_snoozed" />
-            <Button
-                android:id="@+id/filter_requests"
-                style="@style/App.Chip"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="@dimen/space_xs"
-                android:text="@string/filter_requests" />
-            <Button
-                android:id="@+id/filter_scheduled"
-                style="@style/App.Chip"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="@dimen/space_xs"
-                android:text="@string/filter_scheduled" />
-                </LinearLayout>
-            </HorizontalScrollView>
+                <EditText
+                    android:id="@+id/search"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="@dimen/space_l"
+                    android:layout_marginTop="@dimen/space_xs"
+                    android:layout_marginBottom="@dimen/space_xs"
+                    android:drawableStart="@drawable/ic_search"
+                    android:drawablePadding="@dimen/space_m"
+                    android:hint="@string/hint_search"
+                    android:imeOptions="actionSearch"
+                    android:inputType="text"
+                    android:maxLines="1"
+                    android:minHeight="@dimen/touch_min"
+                    android:paddingStart="@dimen/space_l"
+                    android:paddingEnd="@dimen/space_l"
+                    android:textAppearance="@style/TextAppearance.App.Body" />
 
-            <!-- Said once, on the first run: tap it to put it away. -->
-            <TextView
-                android:id="@+id/row_hint"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:minHeight="@dimen/touch_min"
-                android:gravity="center_vertical"
-                android:paddingHorizontal="@dimen/space_l"
-                android:paddingVertical="@dimen/space_s"
-                android:text="@string/row_hint"
-                android:textAppearance="@style/TextAppearance.App.Caption"
-                android:visibility="gone" />
+                <dev.polymatheiia.pigeon.FolderTabBar
+                    android:id="@+id/folder_tabs"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:visibility="gone" />
 
-            <TextView
-                android:id="@+id/search_note"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingHorizontal="@dimen/space_l"
-                android:paddingVertical="@dimen/space_s"
-                android:textAppearance="@style/TextAppearance.App.Body"
-                android:visibility="gone" />
-        </LinearLayout>
-    </dev.polymatheiia.pigeon.HeaderScrollView>
+                <!-- The last chip is cut by the edge when there are more than fit: a fade says so. -->
+                <HorizontalScrollView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:clipToPadding="false"
+                    android:fadingEdgeLength="@dimen/space_xl"
+                    android:paddingHorizontal="@dimen/space_l"
+                    android:requiresFadingEdge="horizontal"
+                    android:scrollbars="none">
 
-    <TextView
-        android:id="@+id/empty"
+                    <LinearLayout
+                        android:id="@+id/filters"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/filter_all"
+                            style="@style/App.Chip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="@dimen/space_s"
+                            android:text="@string/filter_all" />
+                        <Button
+                            android:id="@+id/filter_unread"
+                            style="@style/App.Chip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="@dimen/space_s"
+                            android:text="@string/filter_unread" />
+                        <Button
+                            android:id="@+id/filter_snoozed"
+                            style="@style/App.Chip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="@dimen/space_s"
+                            android:text="@string/filter_snoozed" />
+                        <Button
+                            android:id="@+id/filter_requests"
+                            style="@style/App.Chip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="@dimen/space_s"
+                            android:text="@string/filter_requests" />
+                        <Button
+                            android:id="@+id/filter_scheduled"
+                            style="@style/App.Chip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/filter_scheduled" />
+                    </LinearLayout>
+                </HorizontalScrollView>
+
+                <!-- Said once, on the first run: tap it to put it away. -->
+                <TextView
+                    android:id="@+id/row_hint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:minHeight="@dimen/touch_min"
+                    android:paddingHorizontal="@dimen/space_l"
+                    android:paddingVertical="@dimen/space_s"
+                    android:text="@string/row_hint"
+                    android:textAppearance="@style/TextAppearance.App.Caption"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/search_note"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingHorizontal="@dimen/space_l"
+                    android:paddingVertical="@dimen/space_s"
+                    android:textAppearance="@style/TextAppearance.App.Body"
+                    android:visibility="gone" />
+            </LinearLayout>
+        </dev.polymatheiia.pigeon.HeaderScrollView>
+
+        <TextView
+            android:id="@+id/empty"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:accessibilityLiveRegion="polite"
+            android:padding="@dimen/space_l"
+            android:textAppearance="@style/TextAppearance.App.Body"
+            android:visibility="gone" />
+
+        <ListView
+            android:id="@+id/search_results"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:divider="@null"
+            android:dividerHeight="0dp"
+            android:visibility="gone" />
+
+        <!-- Room at the end so that the floating New chat never covers the last row. -->
+        <ListView
+            android:id="@+id/chats"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:clipToPadding="false"
+            android:divider="@null"
+            android:dividerHeight="0dp"
+            android:paddingBottom="96dp" />
+    </LinearLayout>
+
+    <Button
+        android:id="@+id/new_chat"
+        style="@style/App.Fab"
+        android:layout_width="wrap_content"
+        android:layout_height="56dp"
+        android:layout_gravity="bottom|end"
+        android:layout_margin="@dimen/space_l"
+        android:drawableStart="@drawable/ic_edit"
+        android:drawablePadding="@dimen/space_m"
+        android:elevation="6dp"
+        android:paddingStart="@dimen/space_l"
+        android:paddingEnd="@dimen/space_xl"
+        android:text="@string/new_chat" />
+
+    <!-- Behind the open menu: a tap anywhere else closes it. -->
+    <View
+        android:id="@+id/more_scrim"
         android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="true"
+        android:contentDescription="@string/folders_less"
+        android:focusable="false"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/more_panel"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:accessibilityLiveRegion="polite"
-        android:padding="@dimen/space_l"
-        android:textAppearance="@style/TextAppearance.App.Body"
-        android:visibility="gone" />
+        android:layout_gravity="top|end"
+        android:layout_marginTop="56dp"
+        android:layout_marginEnd="@dimen/space_s"
+        android:elevation="8dp"
+        android:minWidth="232dp"
+        android:orientation="vertical"
+        android:paddingVertical="@dimen/space_s"
+        android:visibility="gone">
 
-    <ListView
-        android:id="@+id/search_results"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:visibility="gone" />
-
-    <ListView
-        android:id="@+id/chats"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1" />
-</LinearLayout>
+        <Button android:id="@+id/new_chat_telegram" style="@style/App.MenuItem" android:text="@string/new_chat_telegram" android:visibility="gone" />
+        <Button android:id="@+id/suggestions" style="@style/App.MenuItem" android:text="@string/suggestions" />
+        <Button android:id="@+id/folders_open" style="@style/App.MenuItem" android:text="@string/folders_open" />
+        <Button android:id="@+id/backup_open" style="@style/App.MenuItem" android:text="@string/backup_open" />
+        <Button android:id="@+id/settings_open" style="@style/App.MenuItem" android:text="@string/settings_open" />
+        <Button android:id="@+id/show_log" style="@style/App.MenuItem" android:text="@string/show_log" />
+        <Button android:id="@+id/add_whatsapp" style="@style/App.MenuItem" android:text="@string/add_whatsapp" android:visibility="gone" />
+        <Button android:id="@+id/add_instagram" style="@style/App.MenuItem" android:text="@string/add_instagram" android:visibility="gone" />
+    </LinearLayout>
+</FrameLayout>

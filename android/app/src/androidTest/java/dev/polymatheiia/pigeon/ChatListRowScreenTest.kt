@@ -84,10 +84,11 @@ class ChatListRowScreenTest {
     }
 
     @Test
-    fun theNetworkTextKeepsItsWordsAndTheMarkIsADrawableBesideIt() {
+    fun theNetworkIsAMarkWhoseNameIsSaidNotPrinted() {
         launch<ChatListActivity>().use { screen ->
             val network = screen.rowOf("Bob Example").text(R.id.network)
-            assertEquals("Messenger", network.text.toString())
+            assertEquals("", network.text.toString())
+            assertEquals("Messenger", network.contentDescription.toString())
             assertTrue(network.compoundDrawablesRelative[0] != null)
         }
     }

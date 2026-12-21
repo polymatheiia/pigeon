@@ -63,6 +63,22 @@
         <item name="lookKind">tonal</item>
     </style>
 
+    <!-- The one primary action of the chat list, floating over it: the chat list paints it (pill, accent). -->
+    <style name="App.Fab" parent="App.Button">
+        <item name="lookKind">keep</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <!-- A line of the chat list's menu: full width, text at the start; the chat list paints it. -->
+    <style name="App.MenuItem" parent="App.Button">
+        <item name="lookKind">keep</item>
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:gravity">start|center_vertical</item>
+        <item name="android:paddingHorizontal">@dimen/space_l</item>
+        <item name="android:stateListAnimator">@null</item>
+    </style>
+
     <!-- Text only, for the actions that sit inside content. -->
     <style name="App.Button.Text">
         <item name="android:background">@drawable/button_text</item>

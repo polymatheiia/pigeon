@@ -75,16 +75,15 @@ class ChatListLayoutTest {
         useFake(fake)
         launch<ChatListActivity>().use { screen ->
             shows("Bob Example")
-            for (id in listOf(R.id.new_chat, R.id.suggestions, R.id.more_open)) onView(withId(id)).check(matches(isDisplayed()))
+            for (id in listOf(R.id.new_chat, R.id.more_open)) onView(withId(id)).check(matches(isDisplayed()))
             assertEquals(View.GONE, screen.read { it.findViewById<View>(R.id.more_panel).visibility })
             onView(withId(R.id.more_open)).perform(click())
-            for (id in listOf(R.id.backup_open, R.id.show_log, R.id.folders_open, R.id.settings_open)) onView(withId(id)).check(matches(isDisplayed()))
+            for (id in listOf(R.id.suggestions, R.id.backup_open, R.id.show_log, R.id.folders_open, R.id.settings_open)) onView(withId(id)).check(matches(isDisplayed()))
             onView(withId(R.id.more_open)).perform(click())
             assertEquals(View.GONE, screen.read { it.findViewById<View>(R.id.more_panel).visibility })
-            // The toolbar wraps: nothing in it is clipped at the side.
-            val width = screen.read { it.findViewById<View>(R.id.toolbar).width }
-            val toolbar = screen.read { it.findViewById<ViewGroup>(R.id.toolbar) }
-            for (i in 0 until toolbar.childCount) assertTrue(toolbar.getChildAt(i).right <= width)
+            // The top bar is never clipped at the side.
+            val bar = screen.read { it.findViewById<ViewGroup>(R.id.top_bar) }
+            for (i in 0 until bar.childCount) assertTrue(bar.getChildAt(i).right <= bar.width)
         }
     }
 
