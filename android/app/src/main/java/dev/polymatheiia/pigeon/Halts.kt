@@ -23,8 +23,13 @@ object Halts {
         else -> "$label stopped. Nothing more is sent. Try Reconnect or log in again, or open Log for details."
     }
 
-    /** The banner of a stopped network: the sentence, then the code in small type. */
-    fun banner(code: String, label: String): CharSequence = withDetails(headline(code, label), code)
+    /** The banner of a stopped network: the sentence, then, only for a code the sentence does not explain, the code in small type. */
+    fun banner(code: String, label: String): CharSequence =
+        if (code in EXPLAINED) headline(code, label) else withDetails(headline(code, label), code)
+
+    private val EXPLAINED = setOf(
+        "checkpoint", "challenge", "consent", "suspended", "logged-out", "rate-limited", "send-rejected", "Telegram ended the session",
+    )
 
     /** The text of a failed call: a known failure in words, an unknown one as a generic sentence, the original on a second line. */
     fun error(error: Throwable): CharSequence {

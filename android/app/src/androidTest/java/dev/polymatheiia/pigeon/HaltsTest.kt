@@ -16,7 +16,9 @@ class HaltsTest {
             assertTrue(text, sentence.startsWith("Messenger "))
             assertTrue(text, sentence.contains("Nothing more is sent"))
             assertFalse("the code is a detail, not the sentence: $sentence", sentence.contains("Details") || sentence.contains("$code."))
-            assertTrue(text, text.endsWith("\nDetails: $code"))
+            // A code the sentence already explains is not repeated; only an unknown one is shown, for whoever looks it up.
+            if (code == "something-new") assertTrue(text, text.endsWith("\nDetails: $code"))
+            else assertEquals(sentence, text)
         }
         assertTrue(Halts.headline("checkpoint", "Instagram").contains("log in again"))
         assertTrue(Halts.headline("rate-limited", "Instagram").contains("Reconnect"))

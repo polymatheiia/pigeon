@@ -1,5 +1,8 @@
 package dev.polymatheiia.pigeon
 
+import android.icu.text.DisplayContext
+import android.icu.text.RelativeDateTimeFormatter
+import android.icu.util.ULocale
 import java.util.Locale
 import java.util.TimeZone
 
@@ -53,14 +56,22 @@ object ThreadRows {
             )
         }
 
-    /** "Today", "Yesterday", the weekday for the last six days, then the date (with the year if it is another one). */
-    fun dayLabel(ms: Long, now: Long, zone: TimeZone = TimeZone.getDefault(), locale: Locale = Locale.getDefault()): String =
-        when (Times.daysAgo(ms, now, zone)) {
-            0L -> "Today"
-            1L -> "Yesterday"
+    /**
+     * "Today", "Yesterday", the weekday for the last six days, then the date (with the year if it is another one), all in
+     * [locale]'s language so one thread never mixes two, and with a capital as a heading on its own.
+     */
+    fun dayLabel(ms: Long, now: Long, zone: TimeZone = TimeZone.getDefault(), locale: Locale = Locale.getDefault()): String {
+        fun relative(direction: RelativeDateTimeFormatter.Direction) = RelativeDateTimeFormatter
+            .getInstance(ULocale.forLocale(locale), null, RelativeDateTimeFormatter.Style.LONG, DisplayContext.CAPITALIZATION_FOR_STANDALONE)
+            .format(direction, RelativeDateTimeFormatter.AbsoluteUnit.DAY)
+        val text = when (Times.daysAgo(ms, now, zone)) {
+            0L -> relative(RelativeDateTimeFormatter.Direction.THIS)
+            1L -> relative(RelativeDateTimeFormatter.Direction.LAST)
             in 2..6 -> Times.weekday(ms, zone, locale, full = true)
             else -> Times.date(ms, now, zone, locale, full = true)
         }
+        return text.replaceFirstChar { it.titlecase(locale) }
+    }
 
     /** The time of a message, as the phone writes the clock. */
     fun clock(ms: Long, zone: TimeZone = TimeZone.getDefault(), locale: Locale = Locale.getDefault(), hour24: Boolean): String =

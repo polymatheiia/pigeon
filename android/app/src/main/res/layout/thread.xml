@@ -6,49 +6,69 @@
 
     <include layout="@layout/banner" />
 
+    <!-- The title bar: back, the name with the networks under it, then Call and the thread's menu as icons. -->
     <LinearLayout
+        android:id="@+id/top_bar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:minHeight="64dp"
+        android:orientation="horizontal"
+        android:paddingHorizontal="@dimen/space_xs">
 
-        <TextView
-            android:id="@+id/title"
+        <ImageButton
+            android:id="@+id/back"
+            android:layout_width="@dimen/touch_min"
+            android:layout_height="@dimen/touch_min"
+            android:contentDescription="@string/back"
+            android:scaleType="center"
+            android:src="@drawable/ic_arrow_back" />
+
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/space_xs"
             android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="2"
-            android:padding="@dimen/space_m"
-            android:textAppearance="@style/TextAppearance.App.Heading"
-            android:textStyle="bold" />
+            android:orientation="vertical"
+            android:paddingVertical="@dimen/space_xs">
 
-        <Button
+            <TextView
+                android:id="@+id/title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:textAppearance="@style/TextAppearance.App.Heading"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/via"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textAppearance="@style/TextAppearance.App.Secondary"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <ImageButton
             android:id="@+id/call"
-            style="@style/App.Button.CompactTonal"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="@dimen/space_s"
-            android:text="@string/call"
+            android:layout_width="@dimen/touch_min"
+            android:layout_height="@dimen/touch_min"
+            android:contentDescription="@string/call"
+            android:scaleType="center"
+            android:src="@drawable/ic_call"
             android:visibility="gone" />
 
-        <Button
+        <ImageButton
             android:id="@+id/more"
-            style="@style/App.Button.CompactTonal"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="@dimen/space_m"
-            android:text="@string/more"
+            android:layout_width="@dimen/touch_min"
+            android:layout_height="@dimen/touch_min"
+            android:contentDescription="@string/more"
+            android:scaleType="center"
+            android:src="@drawable/ic_more_vert"
             android:visibility="gone" />
     </LinearLayout>
-
-    <TextView
-        android:id="@+id/via"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:paddingStart="@dimen/space_m"
-        android:paddingEnd="@dimen/space_m"
-        android:visibility="gone" />
 
     <!-- Older messages without a touch pull: a button a screen reader and a keyboard can reach. -->
     <Button

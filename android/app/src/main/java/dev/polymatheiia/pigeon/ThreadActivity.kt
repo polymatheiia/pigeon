@@ -129,6 +129,8 @@ class ThreadActivity : Screen<ThreadState>() {
         composer.bind(state)
         findViewById<View>(R.id.more).setOnClickListener { personMenu.show() }
         findViewById<View>(R.id.call).setOnClickListener { callMenu.press() }
+        findViewById<View>(R.id.back).setOnClickListener { finish() }
+        findViewById<View>(R.id.more).tooltipText = getString(R.string.more)
     }
 
     override val network get() = key.network
@@ -150,6 +152,17 @@ class ThreadActivity : Screen<ThreadState>() {
         val p = threadLook.palette
         background.apply(threadLook)
         composer.paint(p)
+        paintBar(p)
+    }
+
+    /** The title bar's icons take the text colour and a round ripple; the networks line is muted. */
+    private fun paintBar(p: Palette) {
+        findViewById<TextView>(R.id.title).setTextColor(p.onSurface)
+        findViewById<TextView>(R.id.via).setTextColor(p.muted)
+        for (id in listOf(R.id.back, R.id.call, R.id.more)) findViewById<android.widget.ImageButton>(id).apply {
+            imageTintList = android.content.res.ColorStateList.valueOf(p.onSurface)
+            background = Ui.ripple(null, p)
+        }
     }
 
     override fun onResume() {
@@ -287,6 +300,8 @@ class ThreadActivity : Screen<ThreadState>() {
         label = data.label
         voice = data.voice
         messages.shares = key.network == InstagramAccount.NETWORK
+        // In a chat with one person every message is theirs or the owner's: the name is in the title bar.
+        messages.group = chat?.isGroup == true
         data.row?.let { showPerson(it, data) }
         // Groups are not linked; a request is first accepted or deleted.
         findViewById<View>(R.id.more).visibility = if (chat?.isGroup == false && chat?.request == false) View.VISIBLE else View.GONE
