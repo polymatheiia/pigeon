@@ -154,7 +154,7 @@ class OneActionTest {
         launch<ChatListActivity>().use { screen ->
             shows("New chat")
             screen.onActivity { activity ->
-                val header = activity.findViewById<View>(R.id.toolbar)
+                val header = activity.findViewById<View>(R.id.top_bar)
                 val shown = ScreenRules.views(header).filterIsInstance<Button>().filter { it.isShown }
                 assertTrue("${shown.map { it.text }}", shown.size <= 3)
             }

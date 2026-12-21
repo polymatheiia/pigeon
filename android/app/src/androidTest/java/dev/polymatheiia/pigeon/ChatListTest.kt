@@ -12,7 +12,9 @@ import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.assertion.ViewAssertions.doesNotExist
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.ViewMatchers.Visibility
-import androidx.test.espresso.matcher.ViewMatchers.hasSibling
+import androidx.test.espresso.matcher.ViewMatchers.hasDescendant
+import androidx.test.espresso.matcher.ViewMatchers.withContentDescription
+import androidx.test.espresso.matcher.ViewMatchers.withParent
 import androidx.test.espresso.matcher.ViewMatchers.withEffectiveVisibility
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.espresso.matcher.ViewMatchers.withText
@@ -153,7 +155,8 @@ class ChatListTest {
         useFake(fake, other)
         launch<ChatListActivity>().use {
             fun label(name: String, network: String) = eventually {
-                onView(allOf(withId(R.id.network), hasSibling(withText(name)))).check(matches(withText(network)))
+                onView(allOf(withId(R.id.network), withParent(withParent(hasDescendant(allOf(withId(R.id.name), withText(name)))))))
+                    .check(matches(withContentDescription(network)))
             }
             label("Bob Example", "Messenger")
             label("Carol Example", "Fake")

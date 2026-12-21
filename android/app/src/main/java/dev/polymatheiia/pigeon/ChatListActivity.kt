@@ -58,11 +58,42 @@ class ChatListActivity : Screen<ChatListState>() {
     private lateinit var actions: ChatListActions
     private var freeSlot: String? = null
 
+    /** Back closes the open menu first (API 33 and up; below, [onBackPressed]). */
+    private val closeMenu = android.window.OnBackInvokedCallback { setMore(false) }
+    private var backRegistered = false
+
+    private fun setMore(open: Boolean) {
+        model.more = open
+        showMore()
+    }
+
     private fun showMore() {
-        findViewById<View>(R.id.more_panel).visibility = if (model.more) View.VISIBLE else View.GONE
-        findViewById<Button>(R.id.more_open).apply {
-            text = if (model.more) getString(R.string.folders_less) else getString(R.string.more)
-            androidx.core.view.ViewCompat.setStateDescription(this, if (model.more) getString(R.string.folders_backup_log_folders_and_settings) else getString(R.string.folders_backup_log_folders_and_settings2))
+        val open = model.more
+        findViewById<View>(R.id.more_panel).visibility = if (open) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.more_scrim).visibility = if (open) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.more_open).apply {
+            androidx.core.view.ViewCompat.setStateDescription(this, if (open) getString(R.string.folders_backup_log_folders_and_settings) else getString(R.string.folders_backup_log_folders_and_settings2))
+        }
+        if (Build.VERSION.SDK_INT >= 33 && open != backRegistered) {
+            if (open) onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, closeMenu)
+            else onBackInvokedDispatcher.unregisterOnBackInvokedCallback(closeMenu)
+            backRegistered = open
+        }
+        if (open) findViewById<View>(R.id.more_panel).let { panel ->
+            (0 until (panel as ViewGroup).childCount).map(panel::getChildAt).firstOrNull { it.visibility == View.VISIBLE }?.requestFocus()
+        }
+    }
+
+    @Deprecated("Below API 33 only; above, the OnBackInvokedCallback closes the menu.")
+    override fun onBackPressed() {
+        if (model.more) setMore(false) else @Suppress("DEPRECATION") super.onBackPressed()
+    }
+
+    /** A menu line that closes the menu before it does what it says. */
+    private fun menuItem(id: Int, action: (View) -> Unit) {
+        findViewById<View>(id).setOnClickListener { view ->
+            setMore(false)
+            action(view)
         }
     }
 
@@ -128,7 +159,7 @@ class ChatListActivity : Screen<ChatListState>() {
         findViewById<Button>(R.id.log_in_instagram).setOnClickListener {
             startActivity(LoginActivity.intent(this, "instagram"))
         }
-        findViewById<Button>(R.id.add_instagram).setOnClickListener {
+        menuItem(R.id.add_instagram) {
             // Once: a second tap meanwhile would open the screen twice.
             it.isEnabled = false
             Engine.call(this, { Engine.addInstagram(applicationContext) }) { result ->
@@ -145,8 +176,8 @@ class ChatListActivity : Screen<ChatListState>() {
                 Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")),
             )
         }
-        findViewById<Button>(R.id.add_whatsapp).setOnClickListener {
-            val slot = freeSlot ?: return@setOnClickListener
+        menuItem(R.id.add_whatsapp) {
+            val slot = freeSlot ?: return@menuItem
             // Once: a second tap meanwhile would find the slot added and open the same screen twice.
             it.isEnabled = false
             Engine.call(this, { Engine.addWhatsApp(applicationContext, slot) }) { result ->
@@ -158,26 +189,24 @@ class ChatListActivity : Screen<ChatListState>() {
         findViewById<Button>(R.id.new_chat).setOnClickListener {
             startActivity(Intent(this, NewChatActivity::class.java))
         }
-        findViewById<Button>(R.id.new_chat_telegram).setOnClickListener {
+        menuItem(R.id.new_chat_telegram) {
             startActivity(NewChatActivity.intent(this, "telegram"))
         }
-        findViewById<Button>(R.id.suggestions).setOnClickListener {
+        menuItem(R.id.suggestions) {
             startActivity(Intent(this, SuggestionsActivity::class.java))
         }
-        findViewById<Button>(R.id.more_open).setOnClickListener {
-            model.more = !model.more
-            showMore()
-        }
-        findViewById<Button>(R.id.backup_open).setOnClickListener {
+        findViewById<View>(R.id.more_open).setOnClickListener { setMore(!model.more) }
+        findViewById<View>(R.id.more_scrim).setOnClickListener { setMore(false) }
+        menuItem(R.id.backup_open) {
             startActivity(Intent(this, BackupActivity::class.java))
         }
-        findViewById<Button>(R.id.folders_open).setOnClickListener {
+        menuItem(R.id.folders_open) {
             startActivity(FolderEditorActivity.intent(this))
         }
-        findViewById<Button>(R.id.settings_open).setOnClickListener {
+        menuItem(R.id.settings_open) {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
-        findViewById<Button>(R.id.show_log).setOnClickListener {
+        menuItem(R.id.show_log) {
             startActivity(Intent(this, LogActivity::class.java))
         }
 
@@ -334,6 +363,7 @@ class ChatListActivity : Screen<ChatListState>() {
             }
         }
         findViewById<Button>(R.id.filter_scheduled).let { chip(it, false, palette) }
+        paintChrome(palette)
         showFolderTabs(palette)
         chats.look = look
         search.paint(look)
@@ -353,15 +383,63 @@ class ChatListActivity : Screen<ChatListState>() {
         findViewById<View>(R.id.row_hint).visibility = View.GONE
     }
 
-    /** A filter chip: the chosen one is filled with the accent, in bold; the others are outlined. Not colour alone. */
+    /**
+     * The title bar, the menu, the search field and New chat, on the palette: the one filled action is New chat; the
+     * menu is a raised card; the search field a filled pill with its icon.
+     */
+    private fun paintChrome(palette: Palette) {
+        val dp = resources.displayMetrics.density
+        findViewById<TextView>(R.id.list_title).setTextColor(palette.onSurface)
+        findViewById<android.widget.ImageButton>(R.id.more_open).apply {
+            imageTintList = android.content.res.ColorStateList.valueOf(palette.onSurface)
+            background = Ui.ripple(null, palette)
+        }
+        findViewById<android.widget.EditText>(R.id.search).apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 24 * dp
+                setColor(palette.surfaceContainerHigh)
+            }
+            setTextColor(palette.onSurface)
+            setHintTextColor(palette.muted)
+            compoundDrawableTintList = android.content.res.ColorStateList.valueOf(palette.muted)
+        }
+        findViewById<Button>(R.id.new_chat).apply {
+            background = Ui.ripple(android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 28 * dp
+                setColor(palette.accent)
+            }, palette.copy(accent = palette.onAccent))
+            setTextColor(palette.onAccent)
+            compoundDrawableTintList = android.content.res.ColorStateList.valueOf(palette.onAccent)
+        }
+        val panel = findViewById<LinearLayout>(R.id.more_panel)
+        panel.background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = resources.getDimension(R.dimen.radius_m)
+            setColor(palette.surfaceContainerHigh)
+        }
+        for (i in 0 until panel.childCount) {
+            (panel.getChildAt(i) as? Button)?.apply {
+                background = Ui.ripple(null, palette)
+                setTextColor(palette.onSurface)
+            }
+        }
+    }
+
+    /**
+     * A filter chip, 32 dp to the eye in a 48 dp target: the chosen one is filled with the accent's container, in
+     * bold; the others are outlined. Not colour alone.
+     */
     private fun chip(button: Button, chosen: Boolean, palette: Palette) {
         val dp = resources.displayMetrics.density
-        button.background = Ui.ripple(android.graphics.drawable.GradientDrawable().apply {
-            cornerRadius = resources.getDimension(R.dimen.radius_l)
-            setColor(if (chosen) palette.accent else palette.surface)
-            setStroke(Math.max(1, dp.toInt()), if (chosen) palette.accent else palette.outline)
-        }, if (chosen) palette.copy(accent = palette.onAccent) else palette)
-        button.setTextColor(if (chosen) palette.onAccent else palette.onSurface)
+        val inset = (8 * dp).toInt()
+        // A background with padding of its own (the inset) replaces the view's: keep the style's padding.
+        val (left, top, right, bottom) = listOf(button.paddingStart, button.paddingTop, button.paddingEnd, button.paddingBottom)
+        button.background = Ui.ripple(android.graphics.drawable.InsetDrawable(android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = resources.getDimension(R.dimen.radius_s)
+            setColor(if (chosen) palette.accentContainer else palette.surface)
+            setStroke(Math.max(1, dp.toInt()), if (chosen) palette.accentContainer else palette.outline)
+        }, 0, inset, 0, inset), palette)
+        button.setPaddingRelative(left, top, right, bottom)
+        button.setTextColor(if (chosen) palette.onAccentContainer else palette.onSurface)
         button.typeface = if (chosen) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         button.isSelected = chosen
         androidx.core.view.ViewCompat.setStateDescription(button, if (chosen) getString(R.string.folders_selected) else null)
