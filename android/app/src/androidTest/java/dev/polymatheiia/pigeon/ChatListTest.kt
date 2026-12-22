@@ -101,13 +101,13 @@ class ChatListTest {
     }
 
     @Test
-    fun haltShowsTheReasonAndNoActions() {
+    fun aStopThatNoLoginEndsShowsTheReasonAndNoActions() {
         fake.isLoggedIn = false
         useFake(fake)
         launch<ChatListActivity>().use {
             shows("hello there")
-            fake.halt("checkpoint")
-            shows(Halts.banner("checkpoint", "Messenger").toString())
+            fake.halt("suspended")
+            shows(Halts.banner("suspended", "Messenger").toString())
             onView(withId(R.id.log_in)).check(gone)
         }
     }

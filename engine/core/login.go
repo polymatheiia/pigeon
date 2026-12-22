@@ -75,7 +75,7 @@ func (e *Engine) StartLogin(ctx context.Context, flowID string) (Step, error) {
 	user, err := br.GetUserByMXID(ctx, owner)
 	if err != nil {
 		return Step{}, fmt.Errorf("find user: %w", err)
-	} else if user.GetDefaultLogin() != nil {
+	} else if user.GetDefaultLogin() != nil && !e.loggingInAgain() {
 		return Step{}, ErrAlreadyLoggedIn
 	}
 	e.dropLogin()
@@ -111,12 +111,20 @@ func (e *Engine) SubmitCookies(ctx context.Context, cookies map[string]string, u
 	if len(missing) > 0 {
 		return Step{}, fmt.Errorf("missing cookies: %s", strings.Join(missing, ", "))
 	}
+	if err = e.checkSameAccount(ctx, br, wanted); err != nil {
+		return Step{}, err
+	}
 	// The network stores the agent from here and does not send it anywhere.
 	request := &http.Request{Header: http.Header{}}
 	request.Header.Set("User-Agent", userAgent)
 	ctx = context.WithValue(ctx, "fi.mau.provision.request", request)
 	return e.runLoginStep(ctx, func(ctx context.Context) (*bridgev2.LoginStep, error) {
-		return process.SubmitCookies(ctx, wanted)
+		next, err := process.SubmitCookies(ctx, wanted)
+		if err == nil && next.Type != bridgev2.LoginStepTypeCookies {
+			// The login is saved from here on, even if the PIN never comes.
+			err = e.loggedInAgain()
+		}
+		return next, err
 	})
 }
 
@@ -189,7 +197,7 @@ func (e *Engine) HistorySetUp(ctx context.Context) (bool, error) {
 // beginLogin refuses a second call while one runs: a double tap on a PIN would
 // spend two attempts.
 func (e *Engine) beginLogin() (*bridgev2.Bridge, func(), error) {
-	br, err := e.bridge()
+	br, err := e.loginBridge()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -222,7 +230,7 @@ func (e *Engine) runLoginStep(ctx context.Context, call func(context.Context) (*
 // nextStep takes the network's answer to a login step.
 func (e *Engine) nextStep(next *bridgev2.LoginStep) (Step, error) {
 	// A warning that was only logged halts too.
-	if _, err := e.bridge(); err != nil {
+	if _, err := e.loginBridge(); err != nil {
 		e.dropLogin()
 		return Step{}, err
 	}

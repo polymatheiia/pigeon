@@ -247,8 +247,9 @@ class ChatListActivity : Screen<ChatListState>() {
         }
         val instagram = inbox.sources.filterIsInstance<EngineSource>().firstOrNull { it.network == InstagramAccount.NETWORK }?.let { source ->
             val unfinished = LoginProgress.pendingStepFor(source.network) != null
+            val state = source.state()
             when {
-                source.state().stopped != "" -> null
+                state.stopped != "" -> getString(R.string.log_in_instagram_again).takeIf { LoginAgain.after(state.stopped, state.reconnectable) != LoginAgain.NO }
                 unfinished -> getString(R.string.folders_continue_login_to_instagram)
                 !runCatching { source.api.loggedIn() }.getOrDefault(true) -> getString(R.string.log_in_instagram)
                 else -> null

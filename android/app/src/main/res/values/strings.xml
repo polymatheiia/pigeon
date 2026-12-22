@@ -23,6 +23,7 @@
     <string name="log_in_telegram">Log in to Telegram</string>
     <string name="add_instagram">Add Instagram</string>
     <string name="log_in_instagram">Log in to Instagram</string>
+    <string name="log_in_instagram_again">Log in to Instagram again</string>
     <string name="add_whatsapp">Add WhatsApp account</string>
     <string name="allow_background">Allow running in the background</string>
     <string name="hint_search">Search people, groups and messages</string>
@@ -258,6 +259,8 @@
     <string name="thread_delete_this_scheduled_message_it">Delete this scheduled message? It will not be sent.</string>
     <string name="thread_keep">Keep</string>
     <string name="thread_working">Working…</string>
+    <string name="login_check_first">Open the network\'s own app or website and do what it asks. Log in here only after that.</string>
+    <string name="login_checked">I checked the account</string>
     <string name="thread_from_a_computer">From a computer</string>
     <string name="thread_in_this_app">In this app</string>
     <string name="thread_on_the_computer_run_and">On the computer, run %1$s and type this code:</string>

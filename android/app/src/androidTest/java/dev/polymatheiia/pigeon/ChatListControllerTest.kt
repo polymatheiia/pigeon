@@ -115,10 +115,30 @@ class ChatListControllerTest {
         assertEquals("Log in to Telegram", chrome.logInTelegram)
         assertEquals(true, chrome.allowBackground)
         assertEquals(true, chrome.notice)
-        // A halt hides the login button: the banner says what to do. An unfinished step changes its words.
-        assertEquals(false, ChatListChrome.of(loggedOut, "logged-out", false, false).logIn)
+        // An unfinished step changes its words.
         assertEquals("Continue login", ChatListChrome.of(base, "", unfinishedLogin = true, backgroundExempt = true).logInText)
         assertNull(ChatListChrome.of(base, "", false, true).logInInstagram)
+    }
+
+    /** The banner says "log in again", so the button to do it is there, though the old login is still stored. */
+    @Test
+    fun aStopThatALoginEndsOffersOne() {
+        val base = data(listOf(plain))
+        for (code in listOf("logged-out", "checkpoint", "challenge", "consent")) {
+            val chrome = ChatListChrome.of(base, code, unfinishedLogin = false, backgroundExempt = true)
+            assertEquals(code, true, chrome.logIn)
+            assertEquals(code, "Log in again", chrome.logInText)
+        }
+        for (code in listOf("suspended", "rate-limited", "send-rejected")) {
+            assertEquals(code, false, ChatListChrome.of(base, code, false, true).logIn)
+        }
+    }
+
+    /** Reconnect is the way out of a stop that says nothing about the account, whatever its code. */
+    @Test
+    fun aStopThatReconnectEndsOffersNoLogin() {
+        val offline = ChatListState(listOf(plain), emptyMap(), emptyList(), SourceState(stopped = "M_UNKNOWN", reconnectable = true), true, false)
+        assertEquals(false, ChatListChrome.of(offline, "M_UNKNOWN", false, true).logIn)
     }
 
     /** The layout starts every control the chrome decides hidden, as [ChatListChrome.HIDDEN] says: one rule, not two that agree by luck. */

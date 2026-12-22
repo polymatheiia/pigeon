@@ -371,10 +371,25 @@ class FakeEngineApi : EngineApi {
         return nextStep()
     }
 
+    /** The confirmations that logins after a stop came with. */
+    val loginConfirmations = java.util.concurrent.CopyOnWriteArrayList<String>()
+    private var loggingInAgain = false
+
+    override fun logInAgain(confirm: String, flowID: String): String {
+        check(haltedCode != "" && !reconnectable()) { "not stopped by the account" }
+        loginConfirmations.add(confirm)
+        loggingInAgain = true
+        return startLogin(flowID)
+    }
+
+    /** As the engine does, cookies that are taken end the stop that the login was for. */
     override fun submitCookies(payload: String, userAgent: String): String {
         loginAnswers.add(payload)
         loginAgent = userAgent
-        return nextStep()
+        return nextStep().also {
+            if (loggingInAgain) haltedCode = ""
+            loggingInAgain = false
+        }
     }
 
     /** While set, a submitInput waits for it to open. */
