@@ -34,7 +34,7 @@ object LockScreen {
         builder.setLocalOnly(true)
         if (channelId.endsWith(TEXT)) return builder.setVisibility(Notification.VISIBILITY_PUBLIC)
         val public = Notification.Builder(context, channelId)
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setSmallIcon(R.drawable.ic_stat_pigeon)
             .setContentTitle(publicTitle)
             .build()
         return builder.setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(public)

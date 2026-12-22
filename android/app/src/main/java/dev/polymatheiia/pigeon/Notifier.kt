@@ -631,7 +631,7 @@ class Notifier(context: Context) {
     private fun builder(channel: String = CHANNEL): Notification.Builder {
         val id = LockScreen.channel(context, manager, if (channel == REACTIONS) REACTIONS_SPEC else MESSAGES_SPEC)
         return LockScreen.protect(context, Notification.Builder(context, id), id)
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setSmallIcon(R.drawable.ic_stat_pigeon)
             .setGroup(GROUP)
     }
 
