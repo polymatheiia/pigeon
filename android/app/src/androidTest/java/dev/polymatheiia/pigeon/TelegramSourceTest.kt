@@ -326,6 +326,18 @@ class TelegramSourceTest {
     }
 
     @Test
+    fun telegramsOwnServiceChatIsNoRequest() {
+        val service = 777000L
+        val w = start(
+            listOf(chat(service, privateType(service), "Telegram", last = said(service, "Login code: 12345"))),
+            people + user(service, "Telegram"),
+        )
+        assertFalse(w.chat(service).request)
+        settle(w.td, w.source)
+        assertEquals(0, w.td.requests("getChatHistory").size)
+    }
+
+    @Test
     fun chatTheOwnerWroteInIsNotARequestWhenTheLastMessageIsTheirs() {
         val w = start(listOf(bobChat(last = said(2, "me again", outgoing = true))))
         w.listed(1)

@@ -194,12 +194,16 @@ fun tgMuted(chat: TgChat, scope: TgScope): Boolean {
     return !(chat.mentions > 0 && !noMentions)
 }
 
+/** Telegram's own account, which sends login codes and security notices. */
+private const val TG_SERVICE_USER = 777000L
+
 /**
- * A stranger's chat: a person who is no contact, not a bot, not the owner, whom the owner never wrote to and
- * whose chat the owner did not accept. [wrote] is whether an outgoing message is known.
+ * A stranger's chat: a person who is no contact, not a bot, not Telegram itself, not the owner, whom the owner never
+ * wrote to and whose chat the owner did not accept. [wrote] is whether an outgoing message is known.
  */
 fun tgIsRequest(chat: TgChat, user: TgUser?, myID: Long, wrote: Boolean, accepted: Boolean): Boolean =
-    chat.kind == TgKind.PRIVATE && user != null && !user.bot && user.id != myID && !user.contact && !wrote && !accepted
+    chat.kind == TgKind.PRIVATE && user != null && !user.bot && user.id != TG_SERVICE_USER && user.id != myID &&
+        !user.contact && !wrote && !accepted
 
 /** The user whose message it is, or 0 when it is a chat's (an anonymous admin, a channel). */
 fun tgSenderUser(message: JSONObject): Long =
