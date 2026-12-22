@@ -281,7 +281,6 @@
         android:paddingVertical="@dimen/space_s"
         android:visibility="gone">
 
-        <Button android:id="@+id/new_chat_telegram" style="@style/App.MenuItem" android:text="@string/new_chat_telegram" android:visibility="gone" />
         <Button android:id="@+id/suggestions" style="@style/App.MenuItem" android:text="@string/suggestions" />
         <Button android:id="@+id/folders_open" style="@style/App.MenuItem" android:text="@string/folders_open" />
         <Button android:id="@+id/backup_open" style="@style/App.MenuItem" android:text="@string/backup_open" />

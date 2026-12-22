@@ -17,9 +17,18 @@
         android:layout_height="wrap_content"
         android:orientation="vertical">
 
-    <!-- Only when more than one account can start chats. -->
+    <!-- Which network the chat is made on: only when there is more than one in the app. -->
+    <TextView
+        android:id="@+id/account_label"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:labelFor="@+id/account"
+        android:text="@string/new_chat_network"
+        android:textAppearance="@style/TextAppearance.App.Caption"
+        android:visibility="gone" />
+
     <Spinner
-        android:id="@+id/account"
+        android:id="@id/account"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:minHeight="@dimen/touch_min"

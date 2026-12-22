@@ -94,7 +94,6 @@ internal class ChatListChrome(
     val addInstagram: Boolean = false,
     val logInInstagram: String? = null,
     val logInTelegram: String? = null,
-    val newChatTelegram: Boolean = false,
     val allowBackground: Boolean = false,
     val notice: Boolean = false,
 ) {
@@ -111,7 +110,6 @@ internal class ChatListChrome(
             addInstagram = !data.instagramAdded,
             logInInstagram = data.instagramLogin,
             logInTelegram = data.telegramLogin,
-            newChatTelegram = data.telegramReady,
             allowBackground = !backgroundExempt,
             notice = data.noHistory,
         )

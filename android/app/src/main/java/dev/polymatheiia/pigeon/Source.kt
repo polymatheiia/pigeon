@@ -144,6 +144,9 @@ interface Source {
     fun acceptRequest(chatID: String)
     fun deleteRequest(chatID: String)
     fun state(): SourceState
+
+    /** Whether a chat can be started here now: the network is logged in and not stopped. Local: no request. */
+    fun canStartChat(): Boolean = state().stopped == ""
     fun reconnect()
 
     /** Stops what the source runs in the background. */

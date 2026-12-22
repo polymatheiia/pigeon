@@ -34,6 +34,17 @@ internal class NewChat private constructor(val token: String, network: String) {
     var network = network
         private set
 
+    /** The network is chosen, by the first load or by the owner: from here only the owner changes it. */
+    @Volatile var settled = false
+        private set
+
+    fun settle(on: String) {
+        if (settled) return
+        settled = true
+        // A search the owner was quick enough to start stays on the network it was made on.
+        if (!searching && !making && searched == null) network = on
+    }
+
     enum class Mode { PERSON, GROUP }
 
     /** What to open, once, when a chat has been made. */
@@ -219,8 +230,20 @@ internal class NewChat private constructor(val token: String, network: String) {
     }
 }
 
-/** accounts is each network that takes chats, as network to name, when there is more than one. */
-class NewChatState(val notice: String, val accounts: List<Pair<String, String>> = emptyList())
+/**
+ * [network] is the one the load was for. [accounts] is each network a chat can be started on now, and [network], as
+ * network to name; empty when the app has only one network.
+ */
+class NewChatState(val network: String, val notice: String, val accounts: List<Pair<String, String>> = emptyList())
+
+/** The network the owner searched on last, where the next new chat starts. Kept on this phone, not in a backup. */
+internal class LastNetwork(context: android.content.Context) {
+    private val prefs = context.applicationContext.getSharedPreferences("new-chat", android.content.Context.MODE_PRIVATE)
+
+    var network: String?
+        get() = prefs.getString("network", null)
+        set(value) = prefs.edit().putString("network", value).apply()
+}
 
 private const val NETWORK = "network"
 
@@ -236,7 +259,14 @@ class NewChatActivity : Screen<NewChatState>() {
     private var accounts = emptyList<Pair<String, String>>()
     private var settingAccount = false
 
-    override val network get() = chat?.network ?: intent.getStringExtra(NETWORK) ?: "messenger"
+    override val network get() = chat?.network ?: intent.getStringExtra(NETWORK) ?: LastNetwork(this).network ?: "messenger"
+
+    /** Until the choice is settled: the network asked for or used last if it can start a chat now, or else the first that can. */
+    override fun networkIn(inbox: Inbox): String {
+        val current = network
+        if (chat?.settled == true) return current
+        return inbox.sources.run { firstOrNull { it.network == current && it.canStartChat() } ?: firstOrNull { it.canStartChat() } ?: firstOrNull { it.network == current } ?: first() }.network
+    }
 
     private var notice: String? = null
     private var errorShown: String? = null
@@ -249,7 +279,7 @@ class NewChatActivity : Screen<NewChatState>() {
         super.onCreate(state)
         content(R.layout.new_chat)
         // Turned over, or brought back after the process was killed: the first finds where it was.
-        chat = state?.getString(TOKEN)?.let(NewChat::find) ?: NewChat.start(intent.getStringExtra(NETWORK) ?: "messenger")
+        chat = state?.getString(TOKEN)?.let(NewChat::find) ?: NewChat.start(network)
         val chat = chat!!
 
         rows = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1) {
@@ -317,25 +347,30 @@ class NewChatActivity : Screen<NewChatState>() {
     }
 
     override fun load(inbox: Inbox, halted: String): NewChatState {
+        val on = networkIn(inbox)
         val sources = inbox.sources
         return NewChatState(
-            inbox.source(network).groupNotice,
-            if (sources.size > 1) sources.map { it.network to it.label } else emptyList(),
+            on,
+            inbox.source(on).groupNotice,
+            if (sources.size > 1) sources.filter { it.network == on || it.canStartChat() }.map { it.network to it.label } else emptyList(),
         )
     }
 
     override fun show(data: NewChatState) {
+        chat?.settle(data.network)
+        // The owner moved to another network while this was loading: what it says is about the one before.
+        if (network != data.network) refresh()
         notice = data.notice
         accounts = data.accounts
         showAccount()
         render()
     }
 
-    /** The choice of account is there only when there is a choice. */
+    /** The network is named, even when only one works now, unless the app has no other. */
     private fun showAccount() {
         val spinner = findViewById<Spinner>(R.id.account)
-        spinner.visibility = if (accounts.size > 1) View.VISIBLE else View.GONE
-        if (accounts.size <= 1) return
+        for (view in listOf<View>(spinner, findViewById(R.id.account_label))) view.visibility = if (accounts.isEmpty()) View.GONE else View.VISIBLE
+        if (accounts.isEmpty()) return
         val names = accounts.map { it.second }
         val current = accounts.indexOfFirst { it.first == network }.coerceAtLeast(0)
         val shownNames = (0 until (spinner.adapter?.count ?: 0)).map { spinner.adapter.getItem(it) }
@@ -366,7 +401,7 @@ class NewChatActivity : Screen<NewChatState>() {
     private fun submit() {
         val chat = chat ?: return
         if (blocked()) return
-        chat.search(applicationContext, findViewById<EditText>(R.id.query).text.toString())
+        if (chat.search(applicationContext, findViewById<EditText>(R.id.query).text.toString())) LastNetwork(this).network = chat.network
     }
 
     private fun choose(person: Person) {

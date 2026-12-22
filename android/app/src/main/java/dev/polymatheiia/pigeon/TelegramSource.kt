@@ -202,6 +202,7 @@ class TelegramSource(
     override fun chats(): List<Chat> = shown.values.toList()
 
     override fun state() = SourceState(stopped = session.stoppedReason())
+    override fun canStartChat() = session.auth.auth == TgAuth.READY
 
     override fun acceptRequest(chatID: String) {
         val id = chatID.toLongOrNull() ?: throw IllegalArgumentException("Not a Telegram chat")
@@ -1107,9 +1108,9 @@ class TelegramSource(
 
     override fun fetch(messageID: String): String = files.fetch(messageID)
 
-    override fun cancel(messageID: String) = files.cancel(messageID)
     override fun profilePicture(chatID: String): String = files.picture(chatNumber(chatID))
 
+    override fun cancel(messageID: String) = files.cancel(messageID)
 
     // Asking TDLib.
 

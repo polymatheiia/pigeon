@@ -35,8 +35,6 @@ class ChatListState(
     val others: List<OtherState> = emptyList(),
     /** What the Telegram login button says, or null when it is not shown. */
     val telegramLogin: String? = null,
-    /** A Telegram account is logged in, so a chat can be made on it. */
-    val telegramReady: Boolean = false,
     /** Whether the Instagram account was added, and what its login button says, or null when it is not shown. */
     val instagramAdded: Boolean = false,
     val instagramLogin: String? = null,
@@ -189,9 +187,6 @@ class ChatListActivity : Screen<ChatListState>() {
         findViewById<Button>(R.id.new_chat).setOnClickListener {
             startActivity(Intent(this, NewChatActivity::class.java))
         }
-        menuItem(R.id.new_chat_telegram) {
-            startActivity(NewChatActivity.intent(this, "telegram"))
-        }
         menuItem(R.id.suggestions) {
             startActivity(Intent(this, SuggestionsActivity::class.java))
         }
@@ -250,7 +245,6 @@ class ChatListActivity : Screen<ChatListState>() {
                 else -> getString(R.string.tg_title)
             }
         }
-        val ready = inbox.sources.filterIsInstance<TelegramSource>().any { it.session.auth.auth == TgAuth.READY }
         val instagram = inbox.sources.filterIsInstance<EngineSource>().firstOrNull { it.network == InstagramAccount.NETWORK }?.let { source ->
             val unfinished = LoginProgress.pendingStepFor(source.network) != null
             when {
@@ -266,7 +260,7 @@ class ChatListActivity : Screen<ChatListState>() {
         val inFolder = if (chosen == 0L) null else runCatching { inbox.folderRows(chosen) }.getOrNull()
         return ChatListState(
             rows, labels, failures, inbox.source(network).state(), loggedIn, noHistory, accounts, free, others,
-            telegramLogin = telegram, telegramReady = ready,
+            telegramLogin = telegram,
             instagramAdded = InstagramAccount.added(applicationContext), instagramLogin = instagram,
             folders = folders, selectedFolder = if (inFolder == null) 0L else chosen, folderRows = inFolder,
         )
@@ -310,7 +304,6 @@ class ChatListActivity : Screen<ChatListState>() {
         show(R.id.log_in_instagram, chrome.logInInstagram != null)
         findViewById<Button>(R.id.log_in_telegram).text = chrome.logInTelegram ?: getString(R.string.tg_title)
         show(R.id.log_in_telegram, chrome.logInTelegram != null)
-        show(R.id.new_chat_telegram, chrome.newChatTelegram)
         show(R.id.allow_background, chrome.allowBackground)
         show(R.id.notice, chrome.notice)
     }
