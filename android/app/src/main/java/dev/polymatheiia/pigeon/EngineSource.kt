@@ -56,6 +56,7 @@ class EngineSource(
     override fun acceptRequest(chatID: String) = api.acceptRequest(chatID)
     override fun deleteRequest(chatID: String) = api.deleteRequest(chatID)
     override fun state() = SourceState(api.halted(), api.reconnectable(), api.waitingUntil())
+    override fun canStartChat() = api.halted() == "" && api.loggedIn()
     override fun reconnect() = api.reconnect()
 
     override val searches get() = this

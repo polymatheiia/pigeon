@@ -23,6 +23,8 @@ class CleanSlate : RunListener() {
         Engine.builtIn = { emptyList() }
         // The first-run lines are not what a test is about; the test of one clears it first.
         Hints(context).markSeen(Hints.LONG_PRESS)
+        // New chat starts on the network used last, which must not be the last test's.
+        context.getSharedPreferences("new-chat", android.content.Context.MODE_PRIVATE).edit().clear().commit()
         val prefs = context.getSharedPreferences(AppSettings.FILE, android.content.Context.MODE_PRIVATE)
         if (prefs.all.isNotEmpty()) dirty += "look settings ${prefs.all.keys}"
         if (BackgroundPicture.exists(context)) dirty += "background picture"

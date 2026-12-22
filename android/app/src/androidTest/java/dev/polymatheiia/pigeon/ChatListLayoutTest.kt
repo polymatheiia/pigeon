@@ -51,7 +51,7 @@ class ChatListLayoutTest {
                 shows("Bob Example")
                 screen.onActivity { activity ->
                     // Everything that can be asked for at once, as on a fresh install with two stopped networks.
-                    for (id in listOf(R.id.log_in, R.id.log_in_telegram, R.id.add_instagram, R.id.log_in_instagram, R.id.new_chat_telegram, R.id.add_whatsapp, R.id.allow_background, R.id.reconnect, R.id.folder_tabs)) {
+                    for (id in listOf(R.id.log_in, R.id.log_in_telegram, R.id.add_instagram, R.id.log_in_instagram, R.id.add_whatsapp, R.id.allow_background, R.id.reconnect, R.id.folder_tabs)) {
                         activity.findViewById<View>(id).visibility = View.VISIBLE
                     }
                     for (id in listOf(R.id.halt, R.id.connection, R.id.error, R.id.notice)) {

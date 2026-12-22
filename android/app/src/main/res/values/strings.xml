@@ -11,7 +11,7 @@
     <string name="notice">Encrypted history is not set up.</string>
     <string name="log_in">Log in</string>
     <string name="new_chat">New chat</string>
-    <string name="new_chat_telegram">New Telegram chat</string>
+    <string name="new_chat_network">Network</string>
     <string name="suggestions">Same person?</string>
     <string name="more_open">More</string>
     <string name="back">Back</string>
