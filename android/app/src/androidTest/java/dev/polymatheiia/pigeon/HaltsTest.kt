@@ -20,6 +20,13 @@ class HaltsTest {
             if (code == "something-new") assertTrue(text, text.endsWith("\nDetails: $code"))
             else assertEquals(sentence, text)
         }
+        for (code in listOf("wa-logged-out", "wa-main-device-gone", "wa-unknown-logout", "wa-not-logged-in")) {
+            assertTrue(code, Halts.banner(code, "WhatsApp 1").toString().contains("Link it again"))
+        }
+        for (code in listOf("wa-temporary-ban", "wa-client-outdated")) {
+            val text = Halts.banner(code, "WhatsApp 1").toString()
+            assertTrue(text, text.startsWith("WhatsApp 1 ") && "Nothing more is sent" in text && "Details" !in text)
+        }
         assertTrue(Halts.headline("checkpoint", "Instagram").contains("log in again"))
         assertTrue(Halts.headline("rate-limited", "Instagram").contains("Reconnect"))
         assertTrue(Halts.headline("Telegram ended the session", "Telegram").startsWith("Telegram ended"))

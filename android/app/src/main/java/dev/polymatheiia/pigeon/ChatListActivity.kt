@@ -46,8 +46,8 @@ class ChatListState(
 
 class OtherState(val network: String, val label: String, val state: SourceState)
 
-/** An added WhatsApp account, and whether it is linked yet. */
-class WhatsAppView(val slot: String, val label: String, val linked: Boolean)
+/** An added WhatsApp account, whether it is linked yet, and whether linking it again ends its stop. */
+class WhatsAppView(val slot: String, val label: String, val linked: Boolean, val again: Boolean = false)
 
 class ChatListActivity : Screen<ChatListState>() {
     private lateinit var chats: PersonRowAdapter
@@ -230,7 +230,8 @@ class ChatListActivity : Screen<ChatListState>() {
         val (rows, failures) = inbox.rows()
         val labels = inbox.sources.associate { it.network to it.label }
         val accounts = inbox.whatsAppSources().map { source ->
-            WhatsAppView(source.network, source.label, runCatching { source.engine!!.loggedIn() }.getOrDefault(true))
+            val again = runCatching { source.state().let { LoginAgain.after(it.stopped, it.reconnectable) != LoginAgain.NO } }.getOrDefault(false)
+            WhatsAppView(source.network, source.label, runCatching { source.engine!!.loggedIn() }.getOrDefault(true), again)
         }
         val added = WhatsAppAccounts.added(applicationContext)
         val free = WhatsAppAccounts.slots.firstOrNull { it !in added }
@@ -279,11 +280,11 @@ class ChatListActivity : Screen<ChatListState>() {
         showOthers(data.others)
         findViewById<ViewGroup>(R.id.whatsapp_links).apply {
             removeAllViews()
-            // An account that was added and not linked yet: the way back to its screen.
-            for (account in data.whatsApp.filter { !it.linked }) {
+            // An account that was added and not linked yet, or that WhatsApp unlinked: the way back to its screen.
+            for (account in data.whatsApp.filter { !it.linked || it.again }) {
                 addView(
                     Look.of(context).button().apply {
-                        text = "Link ${account.label}"
+                        text = getString(if (account.linked) R.string.link_whatsapp_again else R.string.link_whatsapp, account.label)
                         setOnClickListener { startActivity(WhatsAppLoginActivity.intent(context, account.slot)) }
                     },
                 )

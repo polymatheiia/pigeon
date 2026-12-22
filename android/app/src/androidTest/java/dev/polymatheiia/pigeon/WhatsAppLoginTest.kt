@@ -148,6 +148,46 @@ class WhatsAppLoginTest {
     }
 
     @Test
+    fun anUnlinkedAccountIsLinkedAgainFromTheList() {
+        wa1.isLoggedIn = true
+        wa1.accountName = "+48123456789"
+        wa1.haltedCode = "wa-logged-out"
+        wa1.loginSteps.addAll(listOf(number, code))
+        wa1.whileWaiting = { Thread.sleep(60_000) }
+        useWhatsApp(messenger, "whatsapp1" to wa1)
+        launch<ChatListActivity>().use {
+            eventually { onView(withText("Link WhatsApp 1 +48123456789 again")).perform(click()) }
+            // The number is known, and the warning about new accounts is not about this one.
+            eventually { onView(withId(R.id.wa_number)).check(matches(withText("+48123456789"))) }
+            onView(withText(WARNING)).check(androidx.test.espresso.assertion.ViewAssertions.doesNotExist())
+            onView(withId(R.id.wa_get_code)).perform(click())
+            shows("ABCD-1234")
+            assertEquals(listOf(CHECKED_ACCOUNT), wa1.loginConfirmations.toList())
+        }
+    }
+
+    @Test
+    fun afterAFailedLinkTheAccountIsCheckedFirst() {
+        wa1.haltedCode = "login-failed"
+        open().use {
+            eventually { onView(withText("I checked the account")).perform(click()) }
+            eventually { onView(withId(R.id.wa_number)).check(matches(withText(""))) }
+            assertEquals(0, wa1.loginsStarted)
+        }
+    }
+
+    @Test
+    fun aBannedAccountHasNoLinkButton() {
+        wa1.isLoggedIn = true
+        wa1.haltedCode = "wa-temporary-ban"
+        useWhatsApp(messenger, "whatsapp1" to wa1)
+        launch<ChatListActivity>().use {
+            eventually { onView(withText(org.hamcrest.Matchers.containsString("is banned for a while"))).check(matches(withEffectiveVisibility(Visibility.VISIBLE))) }
+            onView(withText(org.hamcrest.Matchers.startsWith("Link WhatsApp"))).check(androidx.test.espresso.assertion.ViewAssertions.doesNotExist())
+        }
+    }
+
+    @Test
     fun leavingDuringWaitDoesNotCancel() {
         val gate = CountDownLatch(1)
         wa1.loginSteps.addAll(listOf(number, code, done))
