@@ -46,6 +46,7 @@ class TelegramSource(
     private val channels = HashSet<Long>()
     private val forums = HashSet<Long>()
     private val scopes = HashMap<String, TgScope>()
+    /** Chats the owner is known to have written in. What only Telegram's servers could tell is also kept in a file. */
     private val wrote = HashSet<Long>()
     private val probed = HashSet<Long>()
     private val linked = HashSet<Long>()
@@ -53,7 +54,8 @@ class TelegramSource(
     private val withScheduled = HashSet<Long>()
     /** The calls that ring and have not ended, by TDLib's id, with the user who calls. */
     private val ringing = HashMap<Int, Long>()
-    private var accepted: Set<Long> = readAccepted()
+    private var accepted: Set<Long> = readIds(ACCEPTED)
+    private var foundWritten: Set<Long> = readIds(WROTE).also(wrote::addAll)
     private val afterwards = ArrayList<() -> Unit>()
     private val opened = HashSet<Long>()
     private val fetched = HashSet<Long>()
@@ -95,6 +97,8 @@ class TelegramSource(
     // Threads of its own: one loads the chat list, one answers everything else.
     private val loader = Executors.newSingleThreadExecutor { task -> Thread(task, "telegram-source-load").apply { isDaemon = true } }
     private val helper = Executors.newSingleThreadExecutor { task -> Thread(task, "telegram-source-help").apply { isDaemon = true } }
+    /** Asks Telegram about strangers, one at a time: after a login there are many, and nothing else waits for them. */
+    private val strangers = Executors.newSingleThreadExecutor { task -> Thread(task, "telegram-source-strangers").apply { isDaemon = true } }
     private val started = AtomicBoolean()
     private val closed = AtomicBoolean()
 
@@ -139,7 +143,10 @@ class TelegramSource(
                 channels.clear()
                 forums.clear()
                 scopes.clear()
+                // Another account may log in next.
                 wrote.clear()
+                foundWritten = emptySet()
+                File(old.dir, WROTE).delete()
                 probed.clear()
                 begun.clear()
                 opened.clear()
@@ -169,7 +176,7 @@ class TelegramSource(
     internal fun idle() {
         repeat(2) {
             session.idle()
-            for (executor in listOf(loader, helper)) {
+            for (executor in listOf(loader, helper, strangers)) {
                 runCatching { executor.submit {}.get(10, TimeUnit.SECONDS) }
             }
         }
@@ -182,6 +189,7 @@ class TelegramSource(
         session.unlisten(onAuth)
         loader.shutdownNow()
         helper.shutdownNow()
+        strangers.shutdownNow()
         lookups.shutdownNow()
     }
 
@@ -200,7 +208,7 @@ class TelegramSource(
         locked {
             if (id !in accepted) {
                 val next = accepted + id
-                writeAccepted(next)
+                writeIds(ACCEPTED, next)
                 accepted = next
             }
             recompute(id)
@@ -632,7 +640,7 @@ class TelegramSource(
             begun.add(id)
             if (id !in accepted) {
                 val next = accepted + id
-                writeAccepted(next)
+                writeIds(ACCEPTED, next)
                 accepted = next
             }
             recompute(id)
@@ -1132,48 +1140,82 @@ class TelegramSource(
         }
     }
 
-    /** Whether the owner ever wrote in the chat, from the newest messages TDLib has on the phone. */
+    /**
+     * Whether the owner ever wrote in the chat: from the newest messages TDLib has on the phone, or else from Telegram.
+     * After a login the phone holds little more than each chat's last message, so its own copy cannot say no.
+     */
     private fun probe(id: Long) {
         val session = this.session
-        val found = try {
-            session.td.call(
-                obj("getChatHistory", "chat_id" to id, "from_message_id" to 0, "offset" to 0, "limit" to 100, "only_local" to true),
-            ).optJSONArray("messages")
+        val local = try {
+            anyOutgoing(history(id, 0, 100, onlyLocal = true))
         } catch (e: Exception) {
             locked { probed.remove(id) }
             return
         }
-        val outgoing = (0 until (found?.length() ?: 0)).any { found?.optJSONObject(it)?.optBoolean("is_outgoing") == true }
-        if (outgoing) {
-            locked {
-                wrote.add(id)
-                recompute(id)
+        if (local) return ownerWrote(session, id, keep = false)
+        try {
+            strangers.execute {
+                try {
+                    if (searchOwn(session, id)) ownerWrote(session, id, keep = true)
+                } catch (e: Exception) {
+                    // Asked again with the chat's next change.
+                    locked { probed.remove(id) }
+                }
             }
+        } catch (e: java.util.concurrent.RejectedExecutionException) {
+            // Closed.
         }
     }
 
-    // What the owner accepted.
+    private fun anyOutgoing(messages: List<JSONObject>) = messages.any { it.optBoolean("is_outgoing") }
 
-    private val acceptedFile get() = File(session.dir, "accepted")
+    /** Asks Telegram for one message of the owner's in the chat. A search opens and reads nothing: the other person is not told. */
+    private fun searchOwn(session: TelegramSession, id: Long): Boolean {
+        val found = session.td.call(
+            obj(
+                "searchChatMessages", "chat_id" to id, "query" to "",
+                "sender_id" to obj("messageSenderUser", "user_id" to session.myID),
+                "from_message_id" to 0, "offset" to 0, "limit" to 1,
+            ),
+        ).optJSONArray("messages") ?: return false
+        return anyOutgoing((0 until found.length()).mapNotNull { found.optJSONObject(it) })
+    }
 
-    private fun readAccepted(): Set<Long> = try {
-        acceptedFile.takeIf { it.isFile }?.readLines()?.mapNotNull { it.trim().toLongOrNull() }?.toSet().orEmpty()
+    /** [keep]: what the phone could not tell is written down, so that the next start need not ask Telegram again. */
+    private fun ownerWrote(session: TelegramSession, id: Long, keep: Boolean) = locked {
+        // An answer of a session that was replaced meanwhile is about another login.
+        if (session !== this.session) return@locked
+        wrote.add(id)
+        if (keep) {
+            foundWritten = foundWritten + id
+            runCatching { writeIds(WROTE, foundWritten) }
+        }
+        recompute(id)
+    }
+
+    // Lists of chats kept in the session's folder: whom the owner accepted, and whom they are known to have written to.
+
+    private fun readIds(name: String): Set<Long> = try {
+        File(session.dir, name).takeIf { it.isFile }?.readLines()?.mapNotNull { it.trim().toLongOrNull() }?.toSet().orEmpty()
     } catch (e: Exception) {
         emptySet()
     }
 
     /** Written whole beside the file and moved over it, so a crash leaves the old list or the new one. */
-    private fun writeAccepted(ids: Set<Long>) {
+    private fun writeIds(name: String, ids: Set<Long>) {
         session.dir.mkdirs()
-        val temp = File(session.dir, "accepted.tmp")
+        val file = File(session.dir, name)
+        val temp = File(session.dir, "$name.tmp")
         temp.writeText(ids.joinToString("") { "$it\n" })
-        if (!temp.renameTo(acceptedFile)) {
-            acceptedFile.delete()
-            check(temp.renameTo(acceptedFile)) { "Could not save the accepted chats" }
+        if (!temp.renameTo(file)) {
+            file.delete()
+            check(temp.renameTo(file)) { "Could not save the $name chats" }
         }
     }
 
     private companion object {
+        const val ACCEPTED = "accepted"
+        const val WROTE = "wrote"
         const val PRIVATE_SCOPE = "notificationSettingsScopePrivateChats"
         const val GROUP_SCOPE = "notificationSettingsScopeGroupChats"
         const val PAGE = 100
