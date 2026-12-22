@@ -219,7 +219,15 @@ class FolderEditorTest {
             shows("Delete the folder Work? The chats stay where they are.")
             onView(withText("Cancel")).perform(click())
             assertEquals(listOf("Work"), order())
-            onView(withContentDescription("Delete Work")).perform(click())
+            // The dialog that is still fading out can swallow a tap: tap again until the new one shows.
+            eventually {
+                try {
+                    onView(withText("Delete the folder Work? The chats stay where they are.")).check(matches(isDisplayed()))
+                } catch (e: Throwable) {
+                    onView(withContentDescription("Delete Work")).perform(click())
+                    throw e
+                }
+            }
             onView(withText("Delete")).perform(click())
             eventually { assertEquals(emptyList<String>(), order()) }
             shows("No folders yet.")
