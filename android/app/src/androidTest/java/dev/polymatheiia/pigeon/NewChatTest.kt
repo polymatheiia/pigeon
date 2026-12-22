@@ -453,7 +453,7 @@ class NewChatTest {
             val searched = engine.searched.size
 
             engine.halt("checkpoint")
-            eventually { assertTrue(scenario.text(R.id.halt).contains("checkpoint")) }
+            eventually { assertEquals(Halts.headline("checkpoint", "Messenger"), scenario.text(R.id.halt)) }
             eventually { onView(withId(R.id.create_group)).check(matches(not(isEnabled()))) }
             scenario.onActivity { it.create() }
             eventually { assertTrue(scenario.text(R.id.error).contains("confirm it is you")) }

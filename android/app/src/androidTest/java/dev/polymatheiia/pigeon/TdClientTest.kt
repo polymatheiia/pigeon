@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CopyOnWriteArrayList
@@ -224,13 +225,14 @@ class TdClientTest {
 
     @Test
     fun jsonUnavailableWithoutTheLibrary() {
-        assertFalse(TdJson.available())
+        assumeFalse("this build has TDLib", TdJson.available())
         val e = assertThrows(IllegalStateException::class.java) { TdJson.open() }
         assertEquals("TDLib is not built into this app", e.message)
     }
 
     @Test
     fun unconfiguredWithoutApiId() {
+        assumeFalse("this build has the api keys", BuildConfig.TELEGRAM_API_ID != 0)
         assertFalse(Telegram.configured)
     }
 

@@ -26,6 +26,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -275,7 +276,7 @@ class TelegramLoginScreenTest {
 
     @Test
     fun unconfiguredShowsWhy() {
-        assertFalse("the test build has no api_id", Telegram.configured)
+        assumeFalse("this build has the api keys", Telegram.configured)
         useFake(FakeEngineApi())
         launch<TelegramLoginActivity>().use {
             shows("Log in to Telegram")

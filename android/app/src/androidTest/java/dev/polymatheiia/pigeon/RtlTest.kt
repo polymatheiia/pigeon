@@ -11,7 +11,6 @@ import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -40,8 +39,9 @@ class RtlTest {
     fun theManifestDeclaresRtlAnIconAndOnlyTheDoorsThatAreNeeded() {
         assertTrue(context.applicationInfo.flags and ApplicationInfo.FLAG_SUPPORTS_RTL != 0)
         assertTrue("an application icon", context.applicationInfo.icon != 0)
-        val chatList = context.packageManager.getActivityInfo(android.content.ComponentName(context, ChatListActivity::class.java), PackageManager.MATCH_DISABLED_COMPONENTS)
-        assertFalse("ChatListActivity is reached through the launcher aliases", chatList.exported)
+        val launcher = android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER).setPackage(context.packageName)
+        val doors = context.packageManager.queryIntentActivities(launcher, PackageManager.MATCH_DISABLED_COMPONENTS).map { it.activityInfo.name }
+        assertEquals("one launcher entry", listOf(ChatListActivity::class.java.name), doors)
     }
 
     @Test
