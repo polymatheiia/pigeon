@@ -29,63 +29,19 @@
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
-        android:icon="@mipmap/ic_launcher_blue"
+        android:icon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:label="Pigeon"
         android:theme="@style/App">
 
         <activity
             android:name=".ChatListActivity"
-            android:exported="false" />
-        <!-- The launcher icon is whichever of these is enabled (Settings > App icon); exactly one is. -->
-        <activity-alias
-            android:name=".IconBlue"
-            android:enabled="true"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher_blue"
-            android:label="Pigeon"
-            android:targetActivity=".ChatListActivity">
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity-alias>
-        <activity-alias
-            android:name=".IconGreen"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher_green"
-            android:label="Pigeon"
-            android:targetActivity=".ChatListActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-        <activity-alias
-            android:name=".IconViolet"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher_violet"
-            android:label="Pigeon"
-            android:targetActivity=".ChatListActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-        <activity-alias
-            android:name=".IconGraphite"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher_graphite"
-            android:label="Pigeon"
-            android:targetActivity=".ChatListActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
+        </activity>
         <activity android:name=".SettingsActivity" android:exported="false" />
         <activity android:name=".FolderEditorActivity" android:exported="false" />
         <activity

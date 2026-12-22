@@ -123,8 +123,6 @@
     <string name="settings_notifications">Notifications</string>
     <string name="settings_off_while_the_phone_is">Off: while the phone is locked, a notification says only that a message came. On: it shows the sender and the text.</string>
     <string name="settings_show_message_text_on_the">Show message text on the lock screen</string>
-    <string name="settings_app_icon">App icon</string>
-    <string name="settings_changes_the_launcher_icon_some">Changes the launcher icon. Some launchers take a moment to show it.</string>
     <string name="settings_preview_dark">Preview in the dark theme: this is how an outgoing message looks.</string>
     <string name="settings_preview_light">Preview in the light theme: this is how an outgoing message looks.</string>
 
