@@ -92,7 +92,7 @@ class PicturesTest {
             eventually { assertEquals(1, arrived) }
             assertEquals(listOf("f1", "f1"), other.pictureAsks.toList())
 
-            // A real failure is still remembered until the next start.
+            // A real failure is not asked again at once.
             other.pictureError = "the profile picture could not be fetched"
             Pictures.show(context, ImageView(context), ChatKey("fake", "f2"))
             eventually { assertEquals(listOf("f1", "f1", "f2"), other.pictureAsks.toList()) }
@@ -101,6 +101,13 @@ class PicturesTest {
             Pictures.show(context, ImageView(context), ChatKey("fake", "f2"))
             engineIdle()
             assertEquals(listOf("f1", "f1", "f2"), other.pictureAsks.toList())
+
+            // It may only have been a lost connection: asked once more after half an hour.
+            val later = android.os.SystemClock.elapsedRealtime() + 31 * 60 * 1000L
+            Pictures.now = { later }
+            Pictures.show(context, ImageView(context), ChatKey("fake", "f2"))
+            eventually { assertEquals(2, arrived) }
+            assertEquals(listOf("f1", "f1", "f2", "f2"), other.pictureAsks.toList())
 
             // The engine still connecting or halted gives its own error as it is: not a verdict on the picture either.
             for (raw in listOf("still connecting", "stopped after an account warning")) {
