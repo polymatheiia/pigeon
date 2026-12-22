@@ -136,6 +136,62 @@ class ThreadActionsTest {
         }
     }
 
+    /** The next send would otherwise put the new text over the old message. */
+    @Test
+    fun anEditThatFailsWhileSomethingElseIsTypedLeavesThatANewMessage() {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        fake.actionGate = gate
+        fake.actionFailure = "Too late to edit"
+        openThread().use {
+            press("mine to change")
+            eventually { onView(withText("Edit")).perform(click()) }
+            onView(withId(R.id.text)).perform(replaceText("mine to fix"))
+            onView(withId(R.id.send)).perform(click())
+            onView(withId(R.id.text)).perform(replaceText("something new"))
+            gate.countDown()
+            shows("Too late to edit")
+            // Nothing typed is lost, and it is no edit any more.
+            onView(withId(R.id.text)).check(matches(withText("mine to fix\nsomething new")))
+            fake.actionFailure = null
+            onView(withId(R.id.text)).perform(replaceText("something new"))
+            onView(withId(R.id.send)).perform(click())
+            eventually { assertEquals(listOf("something new"), fake.sent) }
+            assertEquals(emptyList<Pair<String, String>>(), fake.edited)
+        }
+    }
+
+    @Test
+    fun replyingWhileEditingDoesNotReplyWithTheOldText() {
+        openThread().use {
+            press("mine to change")
+            eventually { onView(withText("Edit")).perform(click()) }
+            onView(withId(R.id.text)).check(matches(withText("mine to change")))
+            press("see you at six?")
+            eventually { onView(withText("Reply")).perform(click()) }
+            shows("Replying to Bob: see you at six?")
+            onView(withId(R.id.text)).check(matches(withText("")))
+        }
+    }
+
+    @Test
+    fun aTypedDraftComesBackAfterAnEdit() {
+        openThread().use { scenario ->
+            eventually { onView(withId(R.id.text)).perform(replaceText("half a thought")) }
+            press("mine to change")
+            eventually { onView(withText("Edit")).perform(click()) }
+            scenario.recreate()
+            eventually { onView(withId(R.id.action_cancel)).perform(click()) }
+            onView(withId(R.id.text)).check(matches(withText("half a thought")))
+
+            press("mine to change")
+            eventually { onView(withText("Edit")).perform(click()) }
+            onView(withId(R.id.text)).perform(replaceText("mine to fix"))
+            onView(withId(R.id.send)).perform(click())
+            eventually { assertEquals(listOf("m2" to "mine to fix"), fake.edited) }
+            onView(withId(R.id.text)).check(matches(withText("half a thought")))
+        }
+    }
+
     @Test
     fun anUnsendHeldBackForSpeedSaysToWaitInsteadOfFailing() {
         fake.actionFailure = "${dev.polymatheiia.pigeon.mobile.Mobile.ErrCodeSendRate}: sending too fast: wait a moment"

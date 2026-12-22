@@ -79,6 +79,7 @@ internal class ThreadComposer(
             replyTo = state.getBundle(REPLYING)?.let(::messageOf)
             state.getString(TARGET_NETWORK)?.let { target = ChatKey(it, state.getString(TARGET_ID).orEmpty()) }
             chosen = state.getBoolean(CHOSEN)
+            setAside = state.getString(SET_ASIDE).orEmpty()
             showAction()
         }
         screen.findViewById<View>(R.id.target).apply {
@@ -86,7 +87,7 @@ internal class ThreadComposer(
             setOnClickListener { chooseTarget() }
         }
         screen.findViewById<View>(R.id.action_cancel).setOnClickListener {
-            if (editing != null) input.text.clear()
+            endEdit()
             clearAction()
         }
         Drafts.attach(slot, this)
@@ -106,16 +107,17 @@ internal class ThreadComposer(
         replyTo?.let { outState.putBundle(REPLYING, it.toBundle()) }
         target?.let { outState.putString(TARGET_NETWORK, it.network); outState.putString(TARGET_ID, it.id) }
         outState.putBoolean(CHOSEN, chosen)
+        outState.putString(SET_ASIDE, setAside)
     }
 
     private fun send() {
         val text = input.text.toString()
         if (text.isBlank()) return
         // Cleared at once, so that a second tap cannot send it again.
-        input.text.clear()
-        showError(null)
         val replying = replyTo
         val editing = editing
+        if (editing != null) endEdit() else input.text.clear()
+        showError(null)
         val to = target ?: key
         clearAction()
         Engine.call(screen, { api ->
@@ -157,14 +159,35 @@ internal class ThreadComposer(
     }
 
     override fun giveBack(draft: Drafts.Draft) {
-        if (input.text.isEmpty()) input.setText(draft.text)
-        replyTo = draft.replyTo
-        editing = draft.editing
+        val typed = input.text.toString()
+        // An edit gave the box back to the draft it had put aside: that waits again.
+        if (typed.isEmpty() || (draft.editing != null && typed == givenBack && editing == null && replyTo == null)) {
+            setAside = typed
+            input.setText(draft.text)
+            replyTo = draft.replyTo
+            editing = draft.editing
+        } else {
+            // Something new is typed. It stays what it is, not the old edit or reply, and the unsent text stands before it.
+            input.setText("${draft.text}\n$typed")
+        }
+        input.setSelection(input.text.length)
         showAction()
         showError(draft.error)
     }
 
     // The reply or edit bar
+
+    /** What was typed before an edit took the box; it comes back when the edit ends. */
+    private var setAside = ""
+    private var givenBack = ""
+
+    private fun endEdit() {
+        if (editing == null) return
+        input.setText(setAside)
+        input.setSelection(input.text.length)
+        givenBack = setAside
+        setAside = ""
+    }
 
     private fun clearAction() {
         replyTo = null
@@ -174,6 +197,7 @@ internal class ThreadComposer(
 
     /** Reply on a message: in a person's thread the chip moves to its chat, draft or not, and shows the change. */
     fun startReply(message: Message) {
+        endEdit()
         editing = null
         replyTo = message
         val chat = message.chat
@@ -188,6 +212,7 @@ internal class ThreadComposer(
     }
 
     fun startEdit(message: Message) {
+        if (editing == null) setAside = input.text.toString()
         replyTo = null
         editing = message
         input.setText(message.body)
@@ -285,5 +310,6 @@ internal class ThreadComposer(
         const val TARGET_NETWORK = "targetNetwork"
         const val TARGET_ID = "targetID"
         const val CHOSEN = "chosen"
+        const val SET_ASIDE = "setAside"
     }
 }
