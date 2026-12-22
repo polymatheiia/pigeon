@@ -41,7 +41,7 @@ class EngineService : Service() {
     companion object {
         /** The standing notification: a tap on it opens the app. */
         internal fun notification(context: Context, channelId: String): Notification = Notification.Builder(context, channelId)
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setSmallIcon(R.drawable.ic_stat_pigeon)
             .setContentTitle(context.getString(R.string.notify_pigeon_is_running))
             .setContentIntent(
                 android.app.PendingIntent.getActivity(

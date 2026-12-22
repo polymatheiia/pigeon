@@ -205,7 +205,7 @@ class OrganiseNotifier(private val context: Context) {
         manager.notify(
             chatUri(key).toString(), REMINDER_NOTIFICATION,
             LockScreen.protect(context, Notification.Builder(context, channel), channel, context.getString(R.string.notify_reminder))
-                .setSmallIcon(android.R.drawable.stat_notify_chat)
+                .setSmallIcon(R.drawable.ic_stat_pigeon)
                 .setContentTitle(title)
                 .setContentText(context.getString(R.string.notify_you_asked_to_be_reminded))
                 .setCategory(Notification.CATEGORY_REMINDER)
