@@ -19,6 +19,8 @@ class CleanSlate : RunListener() {
     override fun testStarted(description: Description) {
         val dirty = mutableListOf<String>()
         TestHooks.resetAll().let { if (it.isNotEmpty()) dirty += "hooks $it" }
+        // A build with the api keys would open the real Telegram beside a test's fake one.
+        Engine.builtIn = { emptyList() }
         // The first-run lines are not what a test is about; the test of one clears it first.
         Hints(context).markSeen(Hints.LONG_PRESS)
         val prefs = context.getSharedPreferences(AppSettings.FILE, android.content.Context.MODE_PRIVATE)

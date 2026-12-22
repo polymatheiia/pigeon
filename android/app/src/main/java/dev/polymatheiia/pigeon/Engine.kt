@@ -39,6 +39,9 @@ object Engine {
     /** Networks beside Messenger, each made from the function it reports changes to. */
     var extraSources: List<((String) -> Unit) -> Source> = emptyList()
 
+    /** The networks this build has of its own. Tests put none here, or a build with the api keys would reach Telegram. */
+    var builtIn: (Context) -> List<((String) -> Unit) -> Source> = ::builtInSources
+
     /** Makes the source of a WhatsApp account. Tests put fakes here. */
     var whatsAppFactory: (Context, String) -> (((String) -> Unit) -> Source) = { context, slot ->
         { emit -> whatsAppSource(slot, openWhatsAppEngine(context, slot, emit)) }
@@ -131,7 +134,7 @@ object Engine {
         session ?: runCatching {
             notifier = Notifier(context)
             open(context.applicationContext, emit).also {
-                val made = (extraSources + builtInSources(context.applicationContext)).map { make -> make(emit) } +
+                val made = (extraSources + builtIn(context.applicationContext)).map { make -> make(emit) } +
                     // An account whose engine does not open leaves the others running.
                     (whatsAppSources(context.applicationContext) + instagramSources(context.applicationContext))
                         .mapNotNull { runCatching { it(emit) }.getOrNull() }
