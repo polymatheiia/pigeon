@@ -101,7 +101,8 @@ class FakeTd(script: FakeTd.() -> Unit = {}) : TdTransport {
      * What TDLib does with the chat list once the app asks: [entities] (users, groups, supergroups) come
      * as their updates with the first loadChats; every loadChats then delivers the next [pageSize] of
      * [chats] as updateNewChat and answers ok, and answers error 404 when there is nothing left.
-     * Also answers getScopeNotificationSettings from [scopeMute], getChatHistory from [history]
+     * Also answers getScopeNotificationSettings from [scopeMute], getChatHistory from [history],
+     * searchChatMessages from [history] and [remote],
      * and deleteChatHistory, which takes the chat off the main list.
      */
     fun scriptChats(chats: List<JSONObject>, entities: List<JSONObject> = emptyList(), pageSize: Int = 100) {
@@ -136,6 +137,16 @@ class FakeTd(script: FakeTd.() -> Unit = {}) : TdTransport {
                 .take(request.optInt("limit", 100))
             if (!local) history[chat] = (have + page).distinctBy { it.getLong("id") }.sortedByDescending { it.getLong("id") }
             refreshed(obj("messages", "total_count" to page.size, "messages" to page))
+        }
+        // The server's search in one chat: it finds what is not on the phone, and brings nothing of the thread onto it.
+        on("searchChatMessages") { request ->
+            val chat = request.getLong("chat_id")
+            val sender = request.optJSONObject("sender_id")?.optLong("user_id") ?: 0L
+            val found = (history[chat].orEmpty() + remote[chat].orEmpty()).distinctBy { it.getLong("id") }
+                .filter { sender == 0L || it.getJSONObject("sender_id").optLong("user_id") == sender }
+                .sortedByDescending { it.getLong("id") }
+                .take(request.getInt("limit"))
+            obj("foundChatMessages", "total_count" to found.size, "messages" to found, "next_from_message_id" to 0)
         }
         on("deleteChatHistory") { request ->
             update(obj("updateChatPosition", "chat_id" to request.getLong("chat_id"), "position" to position(order = 0)))
