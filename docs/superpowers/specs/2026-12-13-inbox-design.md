@@ -99,8 +99,8 @@ No screen shows or edits this yet **(call)**.
 - Messenger mute is read from the bridge's own record (`user_portal.muted_until`), which also
   holds chats already synced. `MuteRoom` alone misses later changes. A chat with no record
   counts as not muted **(call)**.
-- Messenger does not hand over unread state, so the app keeps its own: a new incoming message
-  marks the chat unread; opening it here, or your own read receipt from another device, clears
+- The app keeps its own unread state: a new incoming message, or one missed while the phone
+  was away that Messenger does not say was read elsewhere, marks the chat unread; opening it here, or your own read receipt from another device, clears
   it. Another person's read receipt clears nothing. Chats already stored start as read, and
   marking unread in the official app does not carry over **(call)**.
 - Telegram unread and mute come from TDLib.

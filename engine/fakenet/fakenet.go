@@ -289,6 +289,37 @@ func (n *Network) AddChat(chatID string, spec ChatSpec) {
 	})
 }
 
+// Missed is what the network hands over with a chat's update after the phone was
+// away: the messages it missed, and whether the owner has read them elsewhere.
+type Missed struct {
+	Messages []*bridgev2.BackfillMessage
+	Read     bool
+}
+
+// DeliverMissed updates a chat with one message that came while the phone was
+// away, as mautrix-meta does for a chat that is not encrypted.
+func (n *Network) DeliverMissed(chatID, msgID, senderID, text string, read bool) {
+	br := n.bridge()
+	now := time.Now()
+	br.QueueRemoteEvent(br.GetCachedUserLoginByID(loginID), &simplevent.ChatResync{
+		EventMeta: simplevent.EventMeta{
+			Type:         bridgev2.RemoteEventChatResync,
+			PortalKey:    networkid.PortalKey{ID: networkid.PortalID(chatID), Receiver: loginID},
+			CreatePortal: true,
+		},
+		LatestMessageTS: now,
+		BundledBackfillData: &Missed{Read: read, Messages: []*bridgev2.BackfillMessage{{
+			ConvertedMessage: &bridgev2.ConvertedMessage{Parts: []*bridgev2.ConvertedMessagePart{{
+				Type:    event.EventMessage,
+				Content: &event.MessageEventContent{MsgType: event.MsgText, Body: text},
+			}}},
+			Sender:    bridgev2.EventSender{Sender: networkid.UserID(senderID)},
+			ID:        networkid.MessageID(msgID),
+			Timestamp: now,
+		}}},
+	})
+}
+
 // DeliverReadReceipt is the owner reading up to a message on another device.
 func (n *Network) DeliverReadReceipt(chatID, msgID string) {
 	br := n.bridge()
@@ -736,6 +767,14 @@ func (c *client) HandleMatrixDeleteChat(_ context.Context, msg *bridgev2.MatrixD
 // FetchMessages returns two messages older than the oldest one known.
 func (c *client) FetchMessages(_ context.Context, params bridgev2.FetchMessagesParams) (*bridgev2.FetchMessagesResponse, error) {
 	chatID := string(params.Portal.ID)
+	// What came with the chat's update needs no request.
+	if missed, ok := params.BundledData.(*Missed); ok && params.Forward {
+		return &bridgev2.FetchMessagesResponse{Messages: missed.Messages, MarkRead: missed.Read}, nil
+	}
+	// Without it mautrix-meta asks only for an encrypted chat.
+	if meta, ok := params.Portal.Metadata.(*metaid.PortalMetadata); ok && params.Forward && !meta.ThreadType.IsWhatsApp() {
+		return nil, nil
+	}
 	c.n.mu.Lock()
 	c.n.fetches[chatID]++
 	page := c.n.fetches[chatID]
