@@ -23,6 +23,8 @@
     <string name="log_in_telegram">Log in to Telegram</string>
     <string name="add_instagram">Add Instagram</string>
     <string name="log_in_instagram">Log in to Instagram</string>
+    <string name="link_whatsapp">Link %1$s</string>
+    <string name="link_whatsapp_again">Link %1$s again</string>
     <string name="log_in_instagram_again">Log in to Instagram again</string>
     <string name="add_whatsapp">Add WhatsApp account</string>
     <string name="allow_background">Allow running in the background</string>

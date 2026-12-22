@@ -19,6 +19,10 @@ object Halts {
         "logged-out" -> "$label logged this phone out. Log in again to continue. Nothing more is sent until then."
         "rate-limited" -> "$label is slowing the connection down. Wait a while, then tap Reconnect. Nothing more is sent until then."
         "send-rejected" -> "$label refused a message. Check the account on $label before sending more. Nothing more is sent."
+        "wa-logged-out", "wa-main-device-gone", "wa-unknown-logout", "wa-not-logged-in" ->
+            "$label unlinked this phone. Link it again to continue. Nothing more is sent until then."
+        "wa-temporary-ban" -> "$label is banned for a while. Nothing more is sent. Open WhatsApp to see for how long."
+        "wa-client-outdated" -> "$label no longer accepts this version of Pigeon. Nothing more is sent. Update Pigeon."
         "Telegram ended the session" -> "Telegram ended this phone's session. Log in again to continue. Nothing more is sent until then."
         else -> "$label stopped. Nothing more is sent. Try Reconnect or log in again, or open Log for details."
     }
@@ -29,6 +33,7 @@ object Halts {
 
     private val EXPLAINED = setOf(
         "checkpoint", "challenge", "consent", "suspended", "logged-out", "rate-limited", "send-rejected", "Telegram ended the session",
+        "wa-logged-out", "wa-main-device-gone", "wa-unknown-logout", "wa-not-logged-in", "wa-temporary-ban", "wa-client-outdated",
     )
 
     /** The text of a failed call: a known failure in words, an unknown one as a generic sentence, the original on a second line. */
