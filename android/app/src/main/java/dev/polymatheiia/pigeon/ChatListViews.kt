@@ -225,7 +225,12 @@ internal class PersonRowAdapter(private val context: Context) : BaseAdapter() {
     }
 }
 
-/** A picture clipped to a circle. */
+/** Clips a picture to a circle. */
+internal fun View.clipToCircle() {
+    outlineProvider = ROUND
+    clipToOutline = true
+}
+
 private val ROUND = object : android.view.ViewOutlineProvider() {
     override fun getOutline(view: View, outline: android.graphics.Outline) {
         outline.setOval(0, 0, view.width, view.height)
@@ -245,10 +250,7 @@ internal class RowPainter(private val context: Context, private val look: ListLo
         val pad = Math.round(10 * metrics.density) * density.percent / 100
         view.setPadding(px(R.dimen.space_l), pad, px(R.dimen.space_l), pad)
         view.background = RippleDrawable(ColorStateList.valueOf(palette.accentContainer), null, android.graphics.drawable.ColorDrawable(0xFF000000.toInt()))
-        view.findViewById<View>(R.id.picture).apply {
-            outlineProvider = ROUND
-            clipToOutline = true
-        }
+        view.findViewById<View>(R.id.picture).clipToCircle()
 
         view.findViewById<TextView>(R.id.name).apply {
             text = name

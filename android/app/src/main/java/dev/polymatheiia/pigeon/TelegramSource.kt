@@ -1108,6 +1108,8 @@ class TelegramSource(
     override fun fetch(messageID: String): String = files.fetch(messageID)
 
     override fun cancel(messageID: String) = files.cancel(messageID)
+    override fun profilePicture(chatID: String): String = files.picture(chatNumber(chatID))
+
 
     // Asking TDLib.
 

@@ -87,8 +87,12 @@ private class SuggestionAdapter(
             if (suggestion.reason == "phone") "Same phone number" else "Same name"
         view.findViewById<TextView>(R.id.side_a).text = describe(suggestion.a, labels)
         view.findViewById<TextView>(R.id.side_b).text = describe(suggestion.b, labels)
-        Pictures.show(context, view.findViewById<ImageView>(R.id.picture_a), suggestion.a.key)
-        Pictures.show(context, view.findViewById<ImageView>(R.id.picture_b), suggestion.b.key)
+        val palette = Look.of(context).palette
+        for ((id, chat) in listOf(R.id.picture_a to suggestion.a, R.id.picture_b to suggestion.b)) {
+            val picture = view.findViewById<ImageView>(id)
+            picture.clipToCircle()
+            Pictures.show(context, picture, chat.key, InitialDrawable(initialOf(chat.name), palette))
+        }
         view.findViewById<Button>(R.id.link).setOnClickListener { onLink(suggestion) }
         view.findViewById<Button>(R.id.dismiss).setOnClickListener { onDismiss(suggestion) }
         return view

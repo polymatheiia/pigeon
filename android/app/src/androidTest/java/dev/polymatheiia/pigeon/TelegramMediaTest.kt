@@ -233,6 +233,38 @@ class TelegramMediaTest {
 
     private fun <T> List<T>.repeat(times: Int) = flatMap { item -> List(times) { item } }
 
+    /** Chat 1 as getChat answers it, with [small] as its picture; none when null. */
+    private fun FakeTd.pictured(small: JSONObject?) = on("getChat") {
+        chat(1, privateType(1), "Alice A").apply {
+            if (small != null) put("photo", obj("chatPhotoInfo", "small" to (files[small.getInt("id")] ?: small), "big" to file(99)))
+        }
+    }
+
+    @Test
+    fun theProfilePictureIsTheSmallOneDownloadedOnceAndWithoutProgress() {
+        val w = start { scriptDownloads(steps = listOf(250)); pictured(file(21)) }
+        assertEquals("/data/tdlib/files/f21", w.source.profilePicture("1"))
+        assertEquals("/data/tdlib/files/f21", w.source.profilePicture("1"))
+        assertEquals(listOf(21), w.td.requests("downloadFile").map { it.getInt("file_id") })
+        settle(w.td, w.source)
+        assertEquals("a picture is no message's file", emptyList<Any>(), progress())
+    }
+
+    @Test
+    fun aChatWithoutAPictureHasNoneAndAsksForNoFile() {
+        val w = start { scriptDownloads(); pictured(null) }
+        assertEquals("", w.source.profilePicture("1"))
+        assertEquals(1, w.td.requests("getChat").size)
+        assertEquals(0, w.td.requests("downloadFile").size)
+    }
+
+    @Test
+    fun aProfilePictureThatDoesNotArriveIsAnError() {
+        val w = start { scriptDownloads(failsLater = true); pictured(file(21)) }
+        val error = assertThrows(IllegalStateException::class.java) { w.source.profilePicture("1") }
+        assertTrue(error.message, error.message!!.startsWith("Unavailable"))
+    }
+
     @Test
     fun cacheLimitCallsOptimizeStorage() {
         val w = start()
