@@ -401,7 +401,14 @@ class OneThreadTest {
         launch<ChatListActivity>().use {
             // The picture of a row is that of its newest chat.
             eventually { assertEquals(listOf("f1"), other.pictureAsks) }
-            eventually { onView(allOf(withId(R.id.picture), isDisplayed())).check(matches(isDisplayed())) }
+            // The other row keeps its initial.
+            eventually {
+                it.onActivity { activity ->
+                    val list = activity.findViewById<android.view.ViewGroup>(R.id.chats)
+                    val shown = (0 until list.childCount).mapNotNull { i -> list.getChildAt(i).findViewById<android.widget.ImageView>(R.id.picture)?.drawable }
+                    assertEquals(1, shown.count { drawable -> drawable is android.graphics.drawable.BitmapDrawable })
+                }
+            }
             assertTrue(fake.pictureAsks.isEmpty() || fake.pictureAsks == listOf("c2"))
         }
     }

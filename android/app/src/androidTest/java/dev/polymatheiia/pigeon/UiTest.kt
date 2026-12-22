@@ -84,14 +84,16 @@ class UiTest {
     }
 
     @Test
-    fun aRowWithoutAPictureKeepsTheRoomForOneSoTheNameDoesNotMoveWhenItArrives() {
+    fun aRowWithoutAPictureShowsTheInitialInTheRoomForOneSoTheNameDoesNotMoveWhenItArrives() {
         launch<ChatListActivity>().use { screen ->
             eventually {
                 screen.onActivity { activity ->
                     val pictures = views(activity.findViewById<View>(R.id.chats)).filter { it.id == R.id.picture }
                     assertTrue("a row is shown", pictures.isNotEmpty())
                     for (picture in pictures) {
-                        assertEquals(View.INVISIBLE, picture.visibility)
+                        assertEquals(View.VISIBLE, picture.visibility)
+                        val name = (picture.parent as View).findViewById<TextView>(R.id.name).text.toString()
+                        assertEquals(initialOf(name), ((picture as android.widget.ImageView).drawable as? InitialDrawable)?.letter)
                         assertEquals(activity.resources.getDimensionPixelSize(R.dimen.avatar_size), picture.width)
                     }
                 }

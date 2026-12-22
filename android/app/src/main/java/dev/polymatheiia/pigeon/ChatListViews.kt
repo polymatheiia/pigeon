@@ -142,6 +142,36 @@ internal class MarksDrawable(private val context: Context, private val marks: Li
     override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
 
+/** The first letter or digit of a name as a capital, or "?" when it has none. */
+internal fun initialOf(name: String): String =
+    name.codePoints().filter(Character::isLetterOrDigit).findFirst().let {
+        if (it.isPresent) String(Character.toChars(Character.toUpperCase(it.asInt))) else "?"
+    }
+
+/** The first letter of a name in a filled square, where a row has no picture; the row clips it to a circle as it does a picture. */
+internal class InitialDrawable(val letter: String, private val palette: Palette) : Drawable() {
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = palette.onAccentContainer
+        typeface = Typeface.DEFAULT_BOLD
+        textAlign = Paint.Align.CENTER
+    }
+
+    override fun draw(canvas: Canvas) {
+        text.textSize = bounds.height() * 0.42f
+        canvas.save()
+        canvas.clipRect(bounds)
+        canvas.drawColor(palette.accentContainer)
+        canvas.drawText(letter, bounds.exactCenterX(), bounds.exactCenterY() - (text.ascent() + text.descent()) / 2f, text)
+        canvas.restore()
+    }
+
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(filter: ColorFilter?) {}
+
+    @Deprecated("Required by Drawable")
+    override fun getOpacity() = PixelFormat.TRANSLUCENT
+}
+
 /** The rows of the chat list, and the headings between them; a heading is no row and takes no touch. */
 internal class PersonRowAdapter(private val context: Context) : BaseAdapter() {
     var labels = emptyMap<String, String>()
@@ -189,7 +219,7 @@ internal class PersonRowAdapter(private val context: Context) : BaseAdapter() {
             ChatRows.time(row.lastActivityMS, System.currentTimeMillis(), hour24 = Times.hour24(context)),
             ChatRows.networkText(row, labels, hour24 = Times.hour24(context)), ChatRows.marks(row, labels, look.palette, look.networkColours), ChatRows.badges(row),
         )
-        Pictures.show(context, view.findViewById(R.id.picture), row.picture)
+        Pictures.show(context, view.findViewById(R.id.picture), row.picture, InitialDrawable(initialOf(row.name), look.palette))
         Ui.longPressAction(view, "Pin, snooze, folders and more") { more(row) }
         return view
     }
