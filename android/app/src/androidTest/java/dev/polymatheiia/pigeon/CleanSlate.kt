@@ -24,13 +24,11 @@ class CleanSlate : RunListener() {
         val prefs = context.getSharedPreferences(AppSettings.FILE, android.content.Context.MODE_PRIVATE)
         if (prefs.all.isNotEmpty()) dirty += "look settings ${prefs.all.keys}"
         if (BackgroundPicture.exists(context)) dirty += "background picture"
-        if (AppIcons.enabled(context) != listOf(AppIcon.BLUE)) dirty += "icon ${AppIcons.enabled(context)}"
         dirty += dirtySystem().map { (key, now) -> "$key=$now" }
         if (dirty.isEmpty()) return
         Log.w(TAG, "before ${description.className.substringAfterLast('.')}.${description.methodName} found: $dirty")
         AppSettings(context).clear()
         BackgroundPicture.remove(context)
-        AppIcons.apply(context, AppIcon.BLUE)
         for ((namespace, key, normal) in SYSTEM) {
             if (dirty.any { it.startsWith("$key=") }) runCatching { putSetting(namespace, key, normal) }
         }

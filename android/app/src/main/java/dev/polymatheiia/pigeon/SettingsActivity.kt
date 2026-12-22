@@ -45,7 +45,7 @@ class SettingsActivity : ThemedActivity() {
         background = BackgroundSection(kit, settings, { startActivityForResult(it, PICK_PICTURE) }, ::recreate)
         val sections = listOf(
             ThemeSection(kit, settings, ::recreate), accent, networks, TextSizeSection(kit, settings, ::recreate), bubbles,
-            DensitySection(kit, settings), background, LockScreenSection(kit, settings), IconSection(kit, settings),
+            DensitySection(kit, settings), background, LockScreenSection(kit, settings),
         )
         sections.forEach { it.build(column) }
 

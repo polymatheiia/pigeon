@@ -213,7 +213,6 @@ class ChatListActivity : Screen<ChatListState>() {
         // Once per start of the app, not again at every rotation or theme change; and the service may be refused from the background.
         if (state == null) {
             Backup.schedule(this)
-            AppIcons.sync(this, AppSettings(this))
             if (Build.VERSION.SDK_INT >= 33 &&
                 checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
             ) {

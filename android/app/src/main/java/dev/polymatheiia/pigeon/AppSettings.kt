@@ -14,14 +14,6 @@ enum class Density(val label: String, val percent: Int) {
 
 enum class BackgroundKind { NONE, COLOUR, PICTURE }
 
-/** The launcher icons the owner can pick from: one activity alias each in the manifest, exactly one enabled. */
-enum class AppIcon(val alias: String, val label: String) {
-    BLUE(".IconBlue", "Blue"),
-    GREEN(".IconGreen", "Green"),
-    VIOLET(".IconViolet", "Violet"),
-    GRAPHITE(".IconGraphite", "Graphite"),
-}
-
 /**
  * One setting of the schema: its key, the type it is stored in (the type of [default]: Int, Boolean or String), what
  * a getter gives when nothing usable is stored, [clean] (what a getter makes of a stored value that is out of range) and
@@ -110,10 +102,6 @@ class AppSettings(private val prefs: SharedPreferences) {
     var lockScreenText: Boolean
         get() = get(LOCK_TEXT)
         set(value) = set(LOCK_TEXT, value)
-
-    var icon: AppIcon
-        get() = enumOf(ICON, AppIcon.BLUE)
-        set(value) = set(ICON, value.name)
 
     /**
      * What goes in a backup, as one string: every setting of the schema that was chosen. The picture is not in it (it
@@ -205,11 +193,10 @@ class AppSettings(private val prefs: SharedPreferences) {
         private val BG_KIND = choice("bgKind", BackgroundKind.NONE)
         private val BG_COLOUR = Setting("bgColour", 0, valid = { it in Backgrounds.HUES.indices }, clean = { it.coerceIn(0, Backgrounds.HUES.size - 1) })
         private val BG_DIM = Setting("bgDim", DEFAULT_DIM, valid = { it in 0..95 }, clean = { it.coerceIn(0, 95) })
-        private val ICON = choice("icon", AppIcon.BLUE)
         private val LOCK_TEXT = Setting("lockScreenText", false)
 
         /** Every setting there is, bar the colours of networks (a key per network, see [NETWORKS]). */
         val SCHEMA: List<Setting<*>> =
-            listOf(THEME, ACCENT, NETWORK_COLOURS, TEXT, RADIUS, DENSITY, BG_KIND, BG_COLOUR, BG_DIM, ICON, LOCK_TEXT)
+            listOf(THEME, ACCENT, NETWORK_COLOURS, TEXT, RADIUS, DENSITY, BG_KIND, BG_COLOUR, BG_DIM, LOCK_TEXT)
     }
 }

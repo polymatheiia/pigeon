@@ -1,8 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Backgrounds of the launcher icons the owner can pick. They are not theme colours. -->
+<!-- Background of the launcher icon. It is not a theme colour. -->
 <resources>
-    <color name="icon_blue">#FF2F5DA8</color>
-    <color name="icon_green">#FF176D34</color>
-    <color name="icon_violet">#FF5B24A8</color>
-    <color name="icon_graphite">#FF3A3F47</color>
+    <color name="icon_background">#FF14161C</color>
 </resources>
