@@ -48,6 +48,12 @@ var logInAgain = map[string]string{
 	"login-failed":                      needsCheck,
 	loginerrors.Unknown.ErrCode:         needsCheck,
 	loginerrors.InboxLoadFailed.ErrCode: needsCheck,
+
+	// WhatsApp unlinked this phone: its connector's codes.
+	"wa-logged-out":       needsLogin,
+	"wa-main-device-gone": needsLogin,
+	"wa-unknown-logout":   needsLogin,
+	"wa-not-logged-in":    needsLogin,
 }
 
 // LogInAgainNeeds says what LogInAgain needs after a recorded halt: "login",
@@ -134,8 +140,8 @@ func (e *Engine) loggedInAgain() error {
 	return nil
 }
 
-// checkSameAccount refuses the cookies of another account while logging in
-// again: the network would add it as a second login.
+// checkSameAccount refuses what belongs to another account, cookies or a phone
+// number, while logging in again: the network would add it as a second login.
 func (e *Engine) checkSameAccount(ctx context.Context, br *bridgev2.Bridge, values map[string]string) error {
 	if !e.loggingInAgain() {
 		return nil
@@ -145,7 +151,11 @@ func (e *Engine) checkSameAccount(ctx context.Context, br *bridgev2.Bridge, valu
 		return fmt.Errorf("find user: %w", err)
 	}
 	// None: the login that failed was the first.
-	if login := user.GetDefaultLogin(); login != nil && !isAccountOf(login.UserLogin, values) {
+	isAccount := isAccountOf
+	if p := e.cfg.Profile; p != nil && p.IsAccountOf != nil {
+		isAccount = p.IsAccountOf
+	}
+	if login := user.GetDefaultLogin(); login != nil && !isAccount(login.UserLogin, values) {
 		return ErrOtherAccount
 	}
 	return nil

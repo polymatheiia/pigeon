@@ -148,6 +148,9 @@ func (e *Engine) SubmitInput(ctx context.Context, input map[string]string) (Step
 	}
 	// After the check, so that a mistake spends nothing, and before the network.
 	if p := e.cfg.Profile; p != nil && p.CodeRequestStep != "" && e.login.step.ID == p.CodeRequestStep {
+		if err = e.checkSameAccount(ctx, br, input); err != nil {
+			return Step{}, err
+		}
 		if err = e.reservePairing(); err != nil {
 			return Step{}, err
 		}

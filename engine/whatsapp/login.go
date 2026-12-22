@@ -7,6 +7,8 @@ import (
 	"strings"
 	"unicode"
 
+	"maunium.net/go/mautrix/bridgev2/database"
+
 	"pigeon/engine/core"
 )
 
@@ -37,4 +39,9 @@ func checkInput(step core.Step, input map[string]string) (map[string]string, err
 		return nil, ErrBadNumber
 	}
 	return map[string]string{phoneField: number}, nil
+}
+
+// isAccountOf compares the number with the one the login was linked as.
+func isAccountOf(login *database.UserLogin, values map[string]string) bool {
+	return values[phoneField] == "+"+string(login.ID)
 }
