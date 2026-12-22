@@ -3,6 +3,7 @@ package dev.polymatheiia.pigeon
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.drawable.Drawable
 import android.util.LruCache
 import android.view.View
 import android.widget.ImageView
@@ -40,12 +41,15 @@ internal object Pictures {
         requests.clear()
     }
 
-    /** Shows the chat's picture in [view] if there is one, and asks for it first if it was not asked for. */
-    fun show(context: Context, view: ImageView, key: ChatKey) {
+    /**
+     * Shows the chat's picture in [view] if there is one, and asks for it first if it was not asked for. [placeholder]
+     * stands in until it arrives, or for good when the chat has none.
+     */
+    fun show(context: Context, view: ImageView, key: ChatKey, placeholder: Drawable? = null) {
         val bitmap = bitmaps.get(key)
-        view.setImageBitmap(bitmap)
-        // Kept, empty, when there is none: the picture arrives later and must not move the name beside it.
-        view.visibility = if (bitmap != null) View.VISIBLE else View.INVISIBLE
+        if (bitmap != null) view.setImageBitmap(bitmap) else view.setImageDrawable(placeholder)
+        // The room is kept even with nothing to show: the picture arrives later and must not move the name beside it.
+        view.visibility = if (bitmap != null || placeholder != null) View.VISIBLE else View.INVISIBLE
         if (bitmap != null || !asked.add(key)) return
         requests += key
         Engine.call(context, { api ->
