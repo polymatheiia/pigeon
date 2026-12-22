@@ -6,6 +6,7 @@ import dev.polymatheiia.pigeon.mobile.Session
 
 class RealEngine(private val session: Session) : EngineApi {
     override fun startLogin(flowID: String): String = session.startLogin(flowID)
+    override fun logInAgain(confirm: String, flowID: String): String = session.logInAgain(confirm, flowID)
     override fun submitCookies(payload: String, userAgent: String): String =
         session.submitCookies(payload, userAgent)
     override fun submitInput(payload: String): String = session.submitInput(payload)

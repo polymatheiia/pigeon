@@ -147,7 +147,14 @@ func (e *Engine) haltUntilRestart(code string) { e.stopFor(code, false) }
 // callbacks. A recorded reason replaces one that is only in memory.
 func (e *Engine) stopFor(code string, record bool) {
 	e.mu.Lock()
-	if e.haltCode != "" && !(record && e.haltInMemory) {
+	if e.relogin {
+		// Back to the halt that the login was to end, unless there is a new warning:
+		// after a temporary one, Reconnect would connect the old login.
+		if !record {
+			code, record = e.haltCode, true
+		}
+		e.relogin = false
+	} else if e.haltCode != "" && !(record && e.haltInMemory) {
 		e.mu.Unlock()
 		return
 	}
@@ -252,17 +259,19 @@ func (e *Engine) clearHalt(br *bridgev2.Bridge, matrix *localmatrix.Connector, t
 			return fmt.Errorf("remove halt record: %w", err)
 		}
 	}
-	e.br, e.mx, e.haltCode, e.haltInMemory, e.haltUnwritten = br, matrix, "", false, false
+	e.br, e.mx, e.haltCode, e.haltInMemory, e.haltUnwritten, e.relogin = br, matrix, "", false, false, false
 	return nil
 }
 
-// start runs the current bridge, unless it is halted. It does not wait for the
+// start runs the current bridge, unless it is halted. For logging in again it
+// connects no login. It does not wait for the
 // network, which may keep retrying for half an hour, nor for room to connect:
 // stopBridge cancels both, and stops the bridge only once that is done, so
 // nothing connects after the stop.
 func (e *Engine) start() error {
 	e.mu.Lock()
-	if e.haltCode != "" {
+	relogin := e.relogin
+	if e.haltCode != "" && !relogin {
 		e.mu.Unlock()
 		return ErrHalted
 	}
@@ -281,7 +290,7 @@ func (e *Engine) start() error {
 	// The two halves of br.Start, so that only the connecting is left behind.
 	err := br.StartConnectors(ctx)
 	var users []*bridgev2.User
-	if err == nil {
+	if err == nil && !relogin {
 		users, err = br.GetUsersToStart(ctx)
 	}
 	var until time.Time

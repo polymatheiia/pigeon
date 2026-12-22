@@ -134,6 +134,19 @@ func (s *Session) StartLogin(flowID string) (string, error) {
 	return stepJSON(s.engine.StartLogin(context.Background(), flowID))
 }
 
+// LogInAgain begins a login that ends a recorded halt and keeps the stored
+// chats. See core.Engine.LogInAgain.
+func (s *Session) LogInAgain(confirm, flowID string) (string, error) {
+	return stepJSON(s.engine.LogInAgain(context.Background(), confirm, flowID))
+}
+
+// LogInAgainNeeds says what LogInAgain needs after a halt with this code:
+// "login", "check" if the owner has to look at the account first, or "" if a
+// login does not end it.
+func LogInAgainNeeds(code string) string {
+	return core.LogInAgainNeeds(code)
+}
+
 // SubmitCookies takes the cookies as a JSON object and the user agent of the
 // web login, and returns the next step.
 func (s *Session) SubmitCookies(payload, userAgent string) (string, error) {

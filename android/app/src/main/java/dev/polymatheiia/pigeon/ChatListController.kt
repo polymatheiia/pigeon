@@ -88,7 +88,7 @@ internal class ChatListChrome(
     val messengerWaitingUntilMS: Long = 0,
     val reconnect: Boolean = false,
     val logIn: Boolean = false,
-    /** What the login button says; it says "Continue login" while a step is unfinished. */
+    /** What the login button says; it says "Continue login" while a step is unfinished, "Log in again" after a stop. */
     val logInText: String = "Log in",
     val addWhatsApp: Boolean = false,
     val addInstagram: Boolean = false,
@@ -104,8 +104,8 @@ internal class ChatListChrome(
         fun of(data: ChatListState, halted: String, unfinishedLogin: Boolean, backgroundExempt: Boolean) = ChatListChrome(
             messengerWaitingUntilMS = data.messenger.waitingUntilMS,
             reconnect = data.messenger.reconnectable,
-            logIn = halted == "" && (!data.loggedIn || unfinishedLogin),
-            logInText = if (unfinishedLogin) "Continue login" else "Log in",
+            logIn = if (halted == "") !data.loggedIn || unfinishedLogin else LoginAgain.after(halted, data.messenger.reconnectable) != LoginAgain.NO,
+            logInText = if (halted != "") "Log in again" else if (unfinishedLogin) "Continue login" else "Log in",
             addWhatsApp = data.freeSlot != null,
             addInstagram = !data.instagramAdded,
             logInInstagram = data.instagramLogin,

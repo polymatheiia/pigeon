@@ -242,6 +242,22 @@ func TestHaltAndResume(t *testing.T) {
 	require.Empty(t, s.Halted())
 }
 
+func TestLogInAgainEndsTheHalt(t *testing.T) {
+	s, net, _, _ := loggedInWithChat(t)
+	net.SetState(status.BridgeState{StateEvent: status.StateBadCredentials, Error: "meta-not-logged-in"})
+	require.Eventually(t, func() bool { return s.Halted() == "meta-not-logged-in" }, 5*time.Second, 10*time.Millisecond)
+	require.Equal(t, "login", LogInAgainNeeds(s.Halted()))
+
+	_, err := s.LogInAgain("yes", "messenger")
+	require.Error(t, err)
+	payload, err := s.LogInAgain("I checked the account", "messenger")
+	require.Equal(t, "cookies", decode[object](t, payload, err)["type"])
+	require.Equal(t, "meta-not-logged-in", s.Halted())
+	payload, err = s.SubmitCookies(`{"c_user":"self","xs":"x"}`, fakenet.UserAgent)
+	require.Equal(t, "user_input", decode[object](t, payload, err)["type"])
+	require.Empty(t, s.Halted())
+}
+
 func TestChatsCarryUnreadMuteAndRequest(t *testing.T) {
 	s, net, _, _ := loggedInWithChat(t)
 	net.AddChat("c2", fakenet.ChatSpec{Direct: true, Request: true, MutedUntil: time.Now().Add(time.Hour)})

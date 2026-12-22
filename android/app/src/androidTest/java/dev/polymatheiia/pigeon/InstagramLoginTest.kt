@@ -310,12 +310,27 @@ class InstagramLoginTest {
     }
 
     @Test
-    fun aHaltedInstagramOffersNoLogin() {
-        instagram.haltedCode = "checkpoint"
+    fun aSuspendedInstagramOffersNoLogin() {
+        instagram.haltedCode = "suspended"
         useInstagram(messenger, instagram)
         launch<ChatListActivity>().use {
-            shows(Halts.banner("checkpoint", "Instagram").toString())
+            shows(Halts.banner("suspended", "Instagram").toString())
             hidden(R.id.log_in_instagram)
+        }
+    }
+
+    @Test
+    fun aLoggedOutInstagramOffersALoginThatEndsTheStop() {
+        instagram.haltedCode = "logged-out"
+        instagram.isLoggedIn = true
+        instagram.loginSteps.add { cookieStep("http://127.0.0.1:9/") }
+        useInstagram(messenger, instagram)
+        launch<ChatListActivity>().use {
+            tap("Log in to Instagram again")
+            shows("From a computer")
+            assertEquals(listOf(CHECKED_ACCOUNT), instagram.loginConfirmations.toList())
+            assertEquals("instagram", instagram.loginFlow)
+            assertEquals(0, messenger.loginsStarted)
         }
     }
 

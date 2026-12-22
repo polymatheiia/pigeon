@@ -4,9 +4,18 @@ import dev.polymatheiia.pigeon.mobile.BackupFolder
 import dev.polymatheiia.pigeon.mobile.Mobile
 import dev.polymatheiia.pigeon.mobile.Session
 
+/** The confirmation the engine asks for before a login ends a stop. */
+const val CHECKED_ACCOUNT = "I checked the account"
+
 /** Logging in and what the engine says about its connection. */
 interface EngineLogin {
     fun startLogin(flowID: String): String
+
+    /**
+     * Begins a login that ends a stop the engine recorded, and keeps the stored chats. [confirm] is what the owner
+     * confirmed: [CHECKED_ACCOUNT]. Until the network takes the cookies the engine stays stopped.
+     */
+    fun logInAgain(confirm: String, flowID: String): String
     fun submitCookies(payload: String, userAgent: String): String
     fun submitInput(payload: String): String
 

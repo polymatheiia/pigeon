@@ -68,12 +68,15 @@ type Engine struct {
 	reg  *Registry
 	sink func(localmatrix.Event)
 
-	mu       sync.Mutex // guards br, haltCode, haltInMemory, stopBridge and started
+	mu       sync.Mutex // guards br, haltCode, haltInMemory, relogin, stopBridge and started
 	br       *bridgev2.Bridge
 	mx       *localmatrix.Connector // br's
 	haltCode string
 	// haltInMemory means the halt is not on disk and ends with a restart.
 	haltInMemory bool
+	// relogin means that the halt stays, on disk too, but its bridge runs with no
+	// login connected, for the owner to log in again.
+	relogin      bool
 	stopBridge   func()
 	started      <-chan struct{} // closed once the bridge has connected or given up
 	waitingUntil time.Time       // zero unless waiting for room to connect

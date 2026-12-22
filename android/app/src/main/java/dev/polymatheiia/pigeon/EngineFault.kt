@@ -10,6 +10,31 @@ val BackupNeedsConfirm: String get() = Mobile.BackupNeedsConfirm
 /** The start of the engine's error for a passphrase that does not open the folder. */
 val BackupWrongPassphrase: String get() = Mobile.BackupWrongPassphrase
 
+/** What a login needs to end a stop. */
+enum class LoginAgain {
+    /** A login does not end it: there is another way out, or none here. */
+    NO,
+
+    /** Only the login. */
+    LOGIN,
+
+    /** The owner looks at the account first. */
+    CHECK,
+    ;
+
+    companion object {
+        /** For a network that stopped with [code] ("" for one that runs). The engine decides; Reconnect ends a [reconnectable] stop. */
+        fun after(code: String, reconnectable: Boolean): LoginAgain = when {
+            code == "" || reconnectable -> NO
+            else -> when (Mobile.logInAgainNeeds(code)) {
+                "login" -> LOGIN
+                "check" -> CHECK
+                else -> NO
+            }
+        }
+    }
+}
+
 /**
  * The engine's errors the app tells apart by more than a message. The gomobile boundary keeps only an error's text, so
  * the engine leads the text of each with a code; this is the one place that reads it.
@@ -28,6 +53,9 @@ enum class EngineFault(val code: String) {
             val text = error?.message ?: return false
             return "still connecting" in text || "stopped after an account warning" in text
         }
+
+        /** The cookies were of another account. The engine kept them from the network and still waits for the right ones. */
+        fun otherAccount(error: Throwable?): Boolean = "this is another account" in (error?.message ?: "")
 
         fun of(error: Throwable?): EngineFault? {
             val text = error?.message ?: return null
