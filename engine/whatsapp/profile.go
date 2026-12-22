@@ -37,6 +37,7 @@ func Profile(source string) *core.Profile {
 		RejectedSend: func(err error) bool { return errors.Is(err, whatsmeow.ErrServerReturnedError) },
 		StateHalt:    stateHalt,
 		CheckInput:   checkInput,
+		IsAccountOf:  isAccountOf,
 		Backfill:     backfill(),
 		Lookup:       lookup,
 		// The search answers from the contacts the phone shared: no request.

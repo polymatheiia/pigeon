@@ -132,9 +132,12 @@ func TestHaltedStatesNameTheirAccount(t *testing.T) {
 	one := newAccount(t, "whatsapp1")
 	one.net.SetState(state(status.StateBadCredentials, "wa-logged-out"))
 	one.waitHalted(t, "wa-logged-out")
-	assert.True(t, one.events.saw(func(e localmatrix.Event) bool {
-		return e.Type == "state" && e.Status == "halted" && e.Network == "whatsapp1"
-	}))
+	// The engine is halted a moment before it says so.
+	require.Eventually(t, func() bool {
+		return one.events.saw(func(e localmatrix.Event) bool {
+			return e.Type == "state" && e.Status == "halted" && e.Network == "whatsapp1"
+		})
+	}, 5*time.Second, 10*time.Millisecond)
 }
 
 func TestAccountWarningsHalt(t *testing.T) {
