@@ -11,11 +11,19 @@ import java.io.File
 
 /**
  * Profile pictures, asked for only when a row that shows one is on screen. A picture is asked for once for each
- * chat while the process runs: the engine keeps the file, and a failure is not asked again until the next start, but a rate answer ([EngineFault.PICTURE_RATE]) is.
+ * chat while the process runs: the engine keeps the file. After a failure, which may only have been a lost connection, it is
+ * asked for again once [RETRY_MS] have passed; after a rate answer ([EngineFault.PICTURE_RATE]), the next time it is shown.
  * Main thread only.
  */
 internal object Pictures {
     private const val SIZE_PX = 96
+    private const val RETRY_MS = 30 * 60 * 1000L
+
+    /** The clock of the wait after a failure. Tests move it. */
+    var now: () -> Long = android.os.SystemClock::elapsedRealtime
+
+    /** When a picture that failed may be asked for again. */
+    private val retryAt = HashMap<ChatKey, Long>()
     private val bitmaps = object : LruCache<ChatKey, Bitmap>(4 * 1024 * 1024) {
         override fun sizeOf(key: ChatKey, value: Bitmap) = value.byteCount
     }
@@ -38,6 +46,8 @@ internal object Pictures {
     fun reset() {
         bitmaps.evictAll()
         asked.clear()
+        retryAt.clear()
+        now = android.os.SystemClock::elapsedRealtime
         requests.clear()
     }
 
@@ -50,7 +60,10 @@ internal object Pictures {
         if (bitmap != null) view.setImageBitmap(bitmap) else view.setImageDrawable(placeholder)
         // The room is kept even with nothing to show: the picture arrives later and must not move the name beside it.
         view.visibility = if (bitmap != null || placeholder != null) View.VISIBLE else View.INVISIBLE
-        if (bitmap != null || !asked.add(key)) return
+        if (bitmap != null) return
+        if (retryAt[key]?.let { now() >= it } == true) asked.remove(key)
+        if (!asked.add(key)) return
+        retryAt.remove(key)
         requests += key
         Engine.call(context, { api ->
             val path = Engine.inbox(api).source(key.network).profilePicture(key.id)
@@ -60,6 +73,7 @@ internal object Pictures {
             // The same when the engine is still connecting or halted: it gives those errors as they are, and a halt may be lifted.
             val error = result.exceptionOrNull()
             if (EngineFault.of(error) == EngineFault.PICTURE_RATE || EngineFault.notReady(error)) asked.remove(key)
+            else if (error != null) retryAt[key] = now() + RETRY_MS
             val decoded = result.getOrNull() ?: return@call
             bitmaps.put(key, decoded)
             listeners.values.toList().forEach { it() }
