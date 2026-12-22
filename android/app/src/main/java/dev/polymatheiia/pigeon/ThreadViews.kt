@@ -48,7 +48,14 @@ class BubbleLayout @JvmOverloads constructor(context: Context, attrs: AttributeS
         val widest = (0 until layout.lineCount).maxOf { layout.getLineMax(it) }
         val tight = kotlin.math.ceil(widest).toInt() + body.paddingLeft + body.paddingRight
         if (tight >= body.measuredWidth) return
-        body.measure(MeasureSpec.makeMeasureSpec(tight, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(body.measuredHeight, MeasureSpec.EXACTLY))
+        val (wide, height, lines) = Triple(body.measuredWidth, body.measuredHeight, layout.lineCount)
+        val anyHeight = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        body.measure(MeasureSpec.makeMeasureSpec(tight, MeasureSpec.EXACTLY), anyHeight)
+        // A link or a word longer than a line can break elsewhere in the narrower box and need a line more: then it stays wide.
+        if (body.measuredHeight != height || body.layout.lineCount != lines) {
+            body.measure(MeasureSpec.makeMeasureSpec(wide, MeasureSpec.EXACTLY), anyHeight)
+            return
+        }
         val content = (0 until childCount).map { getChildAt(it) }.filter { it.visibility != View.GONE }.maxOf {
             val margins = it.layoutParams as MarginLayoutParams
             it.measuredWidth + margins.leftMargin + margins.rightMargin
