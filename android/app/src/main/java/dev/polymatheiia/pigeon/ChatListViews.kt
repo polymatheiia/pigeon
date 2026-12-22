@@ -33,11 +33,25 @@ internal class ListLook(val palette: Palette, val networkColours: Boolean, val d
  * instead of pushing the list off the screen.
  */
 internal class HeaderScrollView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : android.widget.ScrollView(context, attrs) {
+    init {
+        // What is cut at the lower edge fades out, which says that there is more.
+        isVerticalFadingEdgeEnabled = true
+        setFadingEdgeLength(resources.getDimensionPixelSize(R.dimen.space_xl))
+    }
+
+    /** How much of the screen it may take. */
+    var maxShare = MAX_SHARE
+        set(value) {
+            if (field == value) return
+            field = value
+            requestLayout()
+        }
+
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         // The title bar above counts toward the share: it is measured first, being earlier in the same column.
         val bar = (parent as? ViewGroup)?.findViewById<View>(R.id.top_bar)?.measuredHeight ?: 0
         val screen = resources.displayMetrics.heightPixels
-        val cap = maxOf((screen * MAX_SHARE).toInt() - bar, (screen * MIN_SHARE).toInt())
+        val cap = maxOf((screen * maxShare).toInt() - bar, (screen * MIN_SHARE).toInt())
         super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST))
     }
 

@@ -126,6 +126,8 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
+        android:paddingHorizontal="@dimen/space_l"
+        android:paddingVertical="@dimen/space_s"
         android:visibility="gone">
 
         <Button
@@ -140,6 +142,7 @@
             style="@style/App.Button.Tonal"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/space_s"
             android:layout_weight="1"
             android:text="@string/delete_request" />
     </LinearLayout>
@@ -201,7 +204,8 @@
             android:layout_height="wrap_content"
             android:gravity="bottom"
             android:orientation="horizontal"
-            android:paddingHorizontal="@dimen/space_xs"
+            android:paddingStart="@dimen/space_xs"
+            android:paddingEnd="@dimen/space_s"
             android:paddingVertical="@dimen/space_xs">
 
             <!-- Icons keep their size at any font scale, so the row never has to stack. Each icon's name is spoken. -->

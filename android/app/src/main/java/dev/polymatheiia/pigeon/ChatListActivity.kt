@@ -283,7 +283,7 @@ class ChatListActivity : Screen<ChatListState>() {
             // An account that was added and not linked yet, or that WhatsApp unlinked: the way back to its screen.
             for (account in data.whatsApp.filter { !it.linked || it.again }) {
                 addView(
-                    Look.of(context).button().apply {
+                    Look.of(context).button(Look.Kind.TONAL).apply {
                         text = getString(if (account.linked) R.string.link_whatsapp_again else R.string.link_whatsapp, account.label)
                         setOnClickListener { startActivity(WhatsAppLoginActivity.intent(context, account.slot)) }
                     },
@@ -475,6 +475,11 @@ internal class ChatAdapter(context: Context) : ArrayAdapter<Chat>(context, R.lay
             chat.woken -> ", reminder"
             chat.pinned -> ", pinned"
             else -> ""
+        }
+        view.findViewById<android.widget.ImageView>(R.id.picture).let {
+            it.clipToCircle()
+            it.visibility = View.VISIBLE
+            Pictures.show(context, it, chat.key, InitialDrawable(initialOf(chat.name), Look.of(context).palette))
         }
         return view
     }
