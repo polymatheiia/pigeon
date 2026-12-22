@@ -279,9 +279,14 @@ func (e *Engine) start() error {
 	ctx, cancel := context.WithCancel(br.Log.WithContext(context.Background()))
 	started := make(chan struct{})
 	e.started = started
+	var listing sync.WaitGroup
+	if e.cfg.Profile == nil && br.Config.Backfill.MaxInitialMessages == 0 {
+		listing.Go(func() { e.takeMissedOnceListed(ctx, br) })
+	}
 	e.stopBridge = sync.OnceFunc(func() {
 		cancel()
 		<-started
+		listing.Wait()
 		// A download uses the bridge's database and connection.
 		e.stopFetches()
 		br.Stop()

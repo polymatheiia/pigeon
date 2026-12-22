@@ -28,6 +28,7 @@ func openMeta(t *testing.T) *Engine {
 	e, err := Open(ctx, Config{DataDir: t.TempDir(), Key: make([]byte, 32), Network: network})
 	require.NoError(t, err)
 	t.Cleanup(e.Close)
+	<-e.Started()
 	return e
 }
 
