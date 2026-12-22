@@ -61,6 +61,7 @@ class LoginActivity : Screen<Unit>() {
         super.onCreate(state)
         content(R.layout.login)
         container = findViewById(R.id.login_container)
+        findViewById<TextView>(R.id.screen_title).text = getString(R.string.log_in_to, networkLabel(network))
 
         val pending = LoginProgress.pendingStepFor(network)
         if (pending != null) {

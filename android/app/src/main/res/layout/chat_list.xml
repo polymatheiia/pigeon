@@ -100,11 +100,6 @@
                         android:layout_height="wrap_content"
                         android:text="@string/allow_background"
                         android:visibility="gone" />
-
-                    <dev.polymatheiia.pigeon.FlowRow
-                        android:id="@+id/whatsapp_links"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" />
                 </dev.polymatheiia.pigeon.FlowRow>
 
                 <LinearLayout
@@ -112,6 +107,15 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical" />
+
+                <!-- Under the banners: what WhatsApp's stop says comes before the button that ends it. -->
+                <dev.polymatheiia.pigeon.FlowRow
+                    android:id="@+id/whatsapp_links"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingStart="@dimen/space_l"
+                    android:paddingTop="@dimen/space_xs"
+                    android:paddingEnd="@dimen/space_l" />
 
                 <EditText
                     android:id="@+id/search"
@@ -122,6 +126,7 @@
                     android:layout_marginBottom="@dimen/space_xs"
                     android:drawableStart="@drawable/ic_search"
                     android:drawablePadding="@dimen/space_m"
+                    android:ellipsize="end"
                     android:hint="@string/hint_search"
                     android:imeOptions="actionSearch"
                     android:inputType="text"

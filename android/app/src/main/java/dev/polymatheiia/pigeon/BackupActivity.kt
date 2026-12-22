@@ -145,6 +145,7 @@ class BackupActivity : ThemedActivity() {
                 setOnClickListener { startRestore() }
             }
             add(restore)
+            (restore.layoutParams as LinearLayout.LayoutParams).topMargin = gap
         }
 
         doneGroup = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also { group ->

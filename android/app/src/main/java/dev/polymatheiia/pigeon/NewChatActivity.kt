@@ -430,6 +430,8 @@ class NewChatActivity : Screen<NewChatState>() {
             }
         }
         findViewById<View>(R.id.group_box).visibility = if (group) View.VISIBLE else View.GONE
+        // The group's form is longer: with less room the search for its people would be below the edge.
+        findViewById<HeaderScrollView>(R.id.search_box_scroll).maxShare = if (group) 0.6f else HeaderScrollView.MAX_SHARE
         findViewById<TextView>(R.id.group_notice).text = notice?.let { "This group is $it" } ?: ""
         findViewById<TextView>(R.id.group_hint).text = when {
             chat.locked -> getString(R.string.thread_this_group_may_exist_already)

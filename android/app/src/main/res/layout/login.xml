@@ -4,6 +4,17 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
+    <TextView
+        android:id="@+id/screen_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:accessibilityHeading="true"
+        android:paddingHorizontal="@dimen/space_l"
+        android:paddingVertical="@dimen/space_m"
+        android:text="@string/log_in"
+        android:textAppearance="@style/TextAppearance.App.Title"
+        android:textStyle="bold" />
+
     <include layout="@layout/banner" />
 
     <TextView

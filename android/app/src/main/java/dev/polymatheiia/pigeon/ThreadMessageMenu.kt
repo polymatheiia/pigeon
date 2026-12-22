@@ -39,8 +39,9 @@ internal class ThreadMessageMenu(
         val box = LinearLayout(screen).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(
-                resources.getDimensionPixelSize(R.dimen.space_xl), resources.getDimensionPixelSize(R.dimen.space_xl),
-                resources.getDimensionPixelSize(R.dimen.space_xl), resources.getDimensionPixelSize(R.dimen.space_s),
+                // Narrow, so that six reactions and "more" are one row on a phone.
+                resources.getDimensionPixelSize(R.dimen.space_s), resources.getDimensionPixelSize(R.dimen.space_l),
+                resources.getDimensionPixelSize(R.dimen.space_s), resources.getDimensionPixelSize(R.dimen.space_s),
             )
         }
         val dialog = AlertDialog.Builder(screen).setView(box).create()
