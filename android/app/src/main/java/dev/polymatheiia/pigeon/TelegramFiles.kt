@@ -34,10 +34,10 @@ internal class TelegramFiles(private val host: TelegramFilesHost) {
     private val downloads = HashMap<Int, Download>()
     private val downloading = HashMap<String, Int>()
 
-    /** One file being downloaded, and every message that waits for it. */
+    /** One file being downloaded, and everything that waits for it: a message with its chat, or a picture with null, which has no progress to report. */
     private class Download(val fileID: Int) {
         val done = CompletableFuture<String>()
-        val messages = LinkedHashMap<String, Long>()
+        val messages = LinkedHashMap<String, Long?>()
         @Volatile var cancelled = false
         /** Set once TDLib has answered the download request: an earlier "not active" is not this download's. */
         @Volatile var requested = false
@@ -52,25 +52,37 @@ internal class TelegramFiles(private val host: TelegramFilesHost) {
     fun fetch(messageID: String): String {
         val (chat, number) = parseTgMessageID(messageID) ?: throw IllegalArgumentException("Not a Telegram message")
         mayFetch()
-        val file = fileOf(chat, number)
-        tgPath(file).takeIf { it.isNotEmpty() }?.let { return it }
+        val (path, first) = download(fileOf(chat, number), messageID, chat)
+        if (first) host.help { optimize() }
+        return path
+    }
+
+    /** The path of the small profile picture of a chat, downloaded if TDLib does not have it yet; "" when the chat has none. */
+    fun picture(chat: Long): String {
+        mayFetch()
+        val photo = host.session.td.call(obj("getChat", "chat_id" to chat)).optJSONObject("photo")
+        val file = photo?.optJSONObject("small") ?: return ""
+        return download(file, "picture:$chat", null).first
+    }
+
+    /** The path of the file for [waiter], and whether this call is the one that had it downloaded. */
+    private fun download(file: JSONObject, waiter: String, chat: Long?): Pair<String, Boolean> {
+        tgPath(file).takeIf { it.isNotEmpty() }?.let { return it to false }
         val fileID = file.optInt("id")
         val (download, first) = host.locked {
             val running = downloads[fileID]
             val download = running ?: Download(fileID).also { downloads[fileID] = it }
-            download.messages[messageID] = chat
-            downloading[messageID] = fileID
+            download.messages[waiter] = chat
+            downloading[waiter] = fileID
             download to (running == null)
         }
         try {
             if (first) start(download)
-            val path = await(download)
-            if (first) host.help { optimize() }
-            return path
+            return await(download) to first
         } finally {
             host.locked {
-                download.messages.remove(messageID)
-                downloading.remove(messageID)
+                download.messages.remove(waiter)
+                downloading.remove(waiter)
                 if (download.messages.isEmpty() && downloads[fileID] === download) downloads.remove(fileID)
             }
         }
@@ -144,6 +156,7 @@ internal class TelegramFiles(private val host: TelegramFilesHost) {
 
     private fun report(download: Download, done: Long, total: Long) {
         for ((messageID, chat) in download.messages) {
+            if (chat == null) continue
             host.later { host.progress(chat, messageID, "$done/$total") }
         }
     }
