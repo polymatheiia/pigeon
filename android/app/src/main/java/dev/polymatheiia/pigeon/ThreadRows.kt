@@ -37,9 +37,9 @@ object ThreadRows {
 
     fun sameDay(a: Long, b: Long, zone: TimeZone = TimeZone.getDefault()) = Times.sameDay(a, b, zone)
 
-    /** Messages that belong to one run: the same side, the same sender, the same chat, the same day and not far apart. */
+    /** Messages that belong to one run (a notice belongs to none): the same side, the same sender, the same chat, the same day and not far apart. */
     private fun joins(a: Message, b: Message, zone: TimeZone) =
-        a.fromMe == b.fromMe && (a.fromMe || a.senderName == b.senderName) && a.chat == b.chat &&
+        a.notice == "" && b.notice == "" && a.fromMe == b.fromMe && (a.fromMe || a.senderName == b.senderName) && a.chat == b.chat &&
             b.timestampMS - a.timestampMS in 0..RUN_GAP_MS && sameDay(a.timestampMS, b.timestampMS, zone)
 
     fun build(messages: List<Message>, now: Long, zone: TimeZone = TimeZone.getDefault(), locale: Locale = Locale.getDefault()): List<MessageRow> =
@@ -52,7 +52,7 @@ object ThreadRows {
                 joinedAbove = above,
                 joinedBelow = after != null && joins(m, after, zone),
                 day = if (before == null || !sameDay(before.timestampMS, m.timestampMS, zone)) dayLabel(m.timestampMS, now, zone, locale) else null,
-                showSender = !m.fromMe && !above,
+                showSender = !m.fromMe && !above && m.notice == "",
             )
         }
 

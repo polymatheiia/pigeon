@@ -110,7 +110,7 @@ class ChatThread(chats: List<ChatKey>, private val stamped: Boolean = true) {
 
     /** The newest message that came in on [chat], null when there is none or the network cannot say. */
     fun newestIncoming(inbox: Inbox, chat: ChatKey): String? =
-        runCatching { inbox.source(chat.network).messages(chat.id, 0).lastOrNull { !it.fromMe }?.id }.getOrNull()
+        runCatching { inbox.source(chat.network).messages(chat.id, 0).lastOrNull { !it.fromMe && it.notice == "" }?.id }.getOrNull()
 
     /**
      * Marks the [unread] chats read, each on its own network. A chat named in [ifNothingNewSince] is left unread when
