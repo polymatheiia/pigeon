@@ -203,7 +203,7 @@ class WhatsAppInboxTest {
     fun whatsAppVoiceIsOggOpus() {
         wa1.voice = VoiceFormat.OGG_OPUS
         var head = ByteArray(0)
-        wa1.whileSending = { head = java.io.File(wa1.sentFiles.single().path).inputStream().use { it.readNBytes(4) } }
+        wa1.whileSending = { head = contentOf(wa1.sentFiles.single().path).copyOf(4) }
         val sent = recordAndSend(wa1, "Ann One")
         assertEquals(MediaKind.VOICE, sent.kind)
         assertEquals("audio/ogg; codecs=opus", sent.mime)

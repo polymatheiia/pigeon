@@ -164,3 +164,6 @@ fun settle(td: FakeTd, source: TelegramSource) {
         source.idle()
     }
 }
+
+/** What a file the app keeps says, sealed or not. */
+fun contentOf(path: String): ByteArray = Vault.open(context, java.io.File(path)).stream().use { it.readBytes() }

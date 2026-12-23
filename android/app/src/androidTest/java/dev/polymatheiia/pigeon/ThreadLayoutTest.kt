@@ -68,7 +68,7 @@ class ThreadLayoutTest {
 
     private fun writePicture() {
         val bitmap = Bitmap.createBitmap(40, 40, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
-        BackgroundPicture.file(context).outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        Vault.write(context, BackgroundPicture.file(context)) { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
     }
 
     @Test

@@ -398,6 +398,25 @@ class TelegramMediaTest {
     }
 
     @Test
+    fun aSealedCopyIsSentAsItsContent() {
+        val w = start(sendWaitMS = 50, script = { scriptSending(me, delayMS = 600) })
+        val data = ByteArray(200_000) { (it * 7).toByte() }
+        fun sealed(name: String, bytes: ByteArray) =
+            File(outgoing, name + Vault.SUFFIX).also { file -> Vault.write(context, file) { it.write(bytes) } }.path
+        w.source.sendFile("1", sealed("x", data), MediaKind.FILE, "application/pdf", "note.pdf")
+        val path = File(w.td.requests("sendMessage").single().getJSONObject("input_message_content").getJSONObject("document").getString("path"))
+        // TDLib reads the file itself, so it gets it plain, until it has gone.
+        assertEquals("note.pdf", path.name)
+        org.junit.Assert.assertArrayEquals(data, path.readBytes())
+        eventually { assertEquals(emptyList<File>(), copies()) }
+        assertEquals("The file is empty", assertThrows(IllegalArgumentException::class.java) { w.source.sendFile("1", sealed("empty", ByteArray(0)), MediaKind.FILE, "x/y", "a") }.message)
+        val broken = File(sealed("broken", data)).apply { writeBytes(readBytes().also { it[100_000] = (it[100_000] + 1).toByte() }) }
+        assertEquals("The file cannot be read", assertThrows(IllegalArgumentException::class.java) { w.source.sendFile("1", broken.path, MediaKind.FILE, "x/y", "a") }.message)
+        assertEquals(1, w.td.requests("sendMessage").size)
+        assertEquals(emptyList<File>(), copies())
+    }
+
+    @Test
     fun emptyAndUnreadableSendNothing() {
         val w = start()
         val empty = File(outgoing, "empty.bin").apply { writeBytes(ByteArray(0)) }

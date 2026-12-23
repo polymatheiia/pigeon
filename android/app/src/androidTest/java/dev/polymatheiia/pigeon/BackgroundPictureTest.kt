@@ -64,12 +64,29 @@ class BackgroundPictureTest {
         val file = BackgroundPicture.file(context)
         assertTrue(file.startsWith(context.filesDir))
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.path, bounds)
+        assertTrue(file.name, file.name.endsWith(Vault.SUFFIX))
+        contentOf(file.path).let { BitmapFactory.decodeByteArray(it, 0, it.size, bounds) }
         assertTrue("${bounds.outWidth}", bounds.outWidth in 1000..2000)
         // the copy stays when the gallery's file goes
         source.delete()
         assertTrue(BackgroundPicture.exists(context))
         assertEquals(bounds.outWidth, BackgroundPicture.load(context, 4000)!!.width)
+    }
+
+    @Test
+    fun aPlainPictureOfAnOlderVersionIsShownAndSealed() {
+        val old = File(context.filesDir, "background.jpg")
+        old.outputStream().use { Bitmap.createBitmap(300, 200, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        assertTrue(BackgroundPicture.exists(context))
+        assertEquals(300, BackgroundPicture.load(context, 4000)!!.width)
+        assertFalse(old.exists())
+        assertTrue(BackgroundPicture.exists(context))
+        assertEquals(300, BackgroundPicture.load(context, 4000)!!.width)
+        // Removing takes either.
+        old.writeText("plain")
+        BackgroundPicture.remove(context)
+        assertFalse(old.exists())
+        assertFalse(BackgroundPicture.exists(context))
     }
 
     @Test

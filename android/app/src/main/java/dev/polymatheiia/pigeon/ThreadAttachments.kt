@@ -209,6 +209,8 @@ internal class ThreadAttachments(
             var made: Prepared? = null
             try {
                 val file = prepared(source.maxFileBytes).also { made = it }
+                // What the camera wrote is plain: it does not wait for the send.
+                also?.let(Captures::drop)
                 source.sendFile(to.id, file.path, file.kind, file.mime, file.name, file.width, file.height, file.durationMS)
                     .also { Engine.inbox(api).sent(to) }
             } finally {
@@ -255,7 +257,7 @@ internal class ThreadAttachments(
         }
         showError(null)
         deliver(null) {
-            Prepared(recorded.file.path, MediaKind.VOICE, recordingAs.mime, recordingAs.fileName, durationMS = recorded.durationMS)
+            Prepared(recorded.seal(screen.applicationContext).path, MediaKind.VOICE, recordingAs.mime, recordingAs.fileName, durationMS = recorded.durationMS)
         }
     }
 

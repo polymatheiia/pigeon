@@ -310,14 +310,15 @@ class ShareTest {
         open(sharing(shared("drip-a.bin", "x".toByteArray()))).use {
             // It takes 3 seconds, which is more than the time a read may stand still.
             shows("Carol Example")
-            assertEquals(30L, captures().single().length())
+            assertEquals(30, contentOf(captures().single().path).size)
         }
     }
 
     @Test
     fun leavingDuringACopyStopsIt() {
         val scenario = open(sharing(shared("stall-a.bin", "x".toByteArray())))
-        eventually { assertEquals(1, captures().size) }
+        // Its name, and the file that is being written.
+        eventually { assertTrue(captures().isNotEmpty()) }
         val left = SystemClock.elapsedRealtime()
         scenario.close()
         // At once, and not when the read ends, which it does after 4 seconds.

@@ -63,7 +63,8 @@ internal object Sending {
 /**
  * Temporary copies of what is being sent, in engine/media/capture/ under random names. The engine
  * sweeps only the files of media/ itself, and only when it opens, so it leaves this directory alone.
- * A copy that is in use is not swept away by a screen that opens meanwhile.
+ * A copy that is in use is not swept away by a screen that opens meanwhile. The copies are sealed: only the camera
+ * app needs a plain file to write into.
  */
 internal object Captures {
     private val inUse = mutableSetOf<String>()
@@ -71,7 +72,7 @@ internal object Captures {
     fun dir(context: Context) = File(Engine.dataDir(context), "media/capture")
 
     @Synchronized
-    fun create(context: Context, extension: String = ""): File {
+    fun create(context: Context, extension: String = Vault.SUFFIX): File {
         val dir = dir(context).apply { mkdirs() }
         return File(dir, UUID.randomUUID().toString() + extension).also {
             it.createNewFile()
@@ -93,7 +94,10 @@ internal object Captures {
     /** What an earlier run left, and nobody is using. */
     @Synchronized
     fun sweep(context: Context) {
-        dir(context).listFiles().orEmpty().filter { it.isFile && it.path !in inUse }.forEach { it.delete() }
+        // A sealed file is written under a name of its own until it is whole: it belongs to one that is in use.
+        dir(context).listFiles().orEmpty()
+            .filter { it.isFile && it.path !in inUse && (inUse.isEmpty() || !it.name.endsWith(".tmp")) }
+            .forEach { it.delete() }
     }
 }
 
@@ -120,12 +124,12 @@ internal fun prepare(context: Context, uri: Uri, asFile: Boolean, maxBytes: Long
     val copy = Captures.create(context)
     try {
         copyBounded(resolver, uri, copy, maxBytes, context, guard)
-        val mime = mimeOf(resolver, uri, label).let { if (it == OCTET_STREAM && !asFile) sniffed(copy) ?: it else it }
+        val mime = mimeOf(resolver, uri, label).let { if (it == OCTET_STREAM && !asFile) sniffed(context, copy) ?: it else it }
         val name = safeFileName(label)
         return when {
             asFile -> Prepared(copy.path, MediaKind.FILE, mime, name)
             mime.startsWith("image/") -> photo(context, copy, name).also { Captures.drop(copy) }
-            mime.startsWith("video/") -> video(copy, mime, name)
+            mime.startsWith("video/") -> video(context, copy, mime, name)
             else -> Prepared(copy.path, MediaKind.FILE, mime, name)
         }
     } catch (e: Throwable) {
@@ -163,7 +167,7 @@ private fun copyBounded(
         val watch = guard?.watching(input)
         try {
             input.use { source ->
-                to.outputStream().use { out ->
+                Vault.write(context, to) { out ->
                     val buffer = ByteArray(64 * 1024)
                     var total = 0L
                     while (true) {
@@ -253,8 +257,12 @@ internal class CopyGuard(private val stallMS: Long) {
 private const val OCTET_STREAM = "application/octet-stream"
 
 /** What the bytes are, for a source that did not say: a picture the decoder knows. */
-private fun sniffed(file: File): String? =
-    BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { BitmapFactory.decodeFile(file.path, it) }.outMimeType
+private fun sniffed(context: Context, file: File): String? = boundsOf(context, file).outMimeType
+
+private fun boundsOf(context: Context, file: File) = BitmapFactory.Options().apply {
+    inJustDecodeBounds = true
+    Vault.open(context, file).stream().use { BitmapFactory.decodeStream(it, null, this) }
+}
 
 private val MIME = Regex("[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+")
 
@@ -267,20 +275,21 @@ private fun mimeOf(resolver: ContentResolver, uri: Uri, name: String): String {
 
 /** The photo as a JPEG, turned upright. The copy it is made from is not touched. */
 private fun photo(context: Context, from: File, name: String): Prepared {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(from.path, bounds)
+    val bounds = boundsOf(context, from)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw Refused("This picture cannot be read")
     // The biggest step down that still leaves the long side at 2048 or more; the rest is a scale.
     var sample = 1
     while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= LONG_EDGE) sample *= 2
     val decoded = try {
-        BitmapFactory.decodeFile(from.path, BitmapFactory.Options().apply { inSampleSize = sample })
+        Vault.decode(context, from.path) { sample }
     } catch (e: OutOfMemoryError) {
         null
     } ?: throw Refused("This picture cannot be read")
 
     val orientation = runCatching {
-        ExifInterface(from.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+        Vault.open(context, from).stream().use {
+            ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+        }
     }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
     val matrix = Matrix().apply {
         when (orientation) {
@@ -310,7 +319,7 @@ private fun photo(context: Context, from: File, name: String): Prepared {
             upright.recycle()
             upright = flat
         }
-        val written = out.outputStream().use { upright.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it) }
+        val written = Vault.write(context, out) { upright.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it) }
         val width = upright.width
         val height = upright.height
         upright.recycle()
@@ -328,10 +337,11 @@ private fun jpegName(name: String): String {
     return safeFileName("$stem.jpg")
 }
 
-private fun video(copy: File, mime: String, name: String): Prepared {
+private fun video(context: Context, copy: File, mime: String, name: String): Prepared {
     val retriever = MediaMetadataRetriever()
+    val source = Vault.open(context, copy).source()
     try {
-        retriever.setDataSource(copy.path)
+        retriever.setDataSource(source)
         fun number(key: Int) = retriever.extractMetadata(key)?.toLongOrNull() ?: 0L
         val turned = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION).let { it == 90L || it == 270L }
         val width = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH).toInt()
@@ -346,5 +356,6 @@ private fun video(copy: File, mime: String, name: String): Prepared {
         return Prepared(copy.path, MediaKind.VIDEO, mime, name)
     } finally {
         retriever.release()
+        source.close()
     }
 }
