@@ -41,6 +41,26 @@ class ThreadTest {
         }
     }
 
+    /** Messenger may say that a chat is unread without giving its messages: opening it is all the owner can do. */
+    @Test
+    fun openingAnUnreadChatWithNoMessagesMarksItRead() {
+        fake.addChat("c2", "Carol Example", unread = true)
+        useFake(fake)
+        ActivityScenario.launch<ThreadActivity>(ThreadActivity.intent(context, ChatKey("messenger", "c2"), "Carol Example")).use {
+            eventually { assertEquals(listOf("c2"), fake.markedRead) }
+        }
+    }
+
+    @Test
+    fun openingAReadChatWithNoMessagesTellsNothing() {
+        fake.addChat("c2", "Carol Example")
+        useFake(fake)
+        ActivityScenario.launch<ThreadActivity>(ThreadActivity.intent(context, ChatKey("messenger", "c2"), "Carol Example")).use {
+            shows("via Messenger")
+            assertEquals(emptyList<String>(), fake.markedRead)
+        }
+    }
+
     @Test
     fun sendsOnceAndShowsHowItWent() {
         openThread().use {

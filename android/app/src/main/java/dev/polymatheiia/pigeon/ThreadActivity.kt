@@ -410,8 +410,13 @@ class ThreadActivity : Screen<ThreadState>() {
         // A request stays unanswered until accepted: a receipt would tell its
         // sender that it was seen.
         if (!resumed || chat?.request != false) return
-        val incoming = shown.lastOrNull { !it.fromMe }?.id ?: return
-        if (incoming == markedRead) return
+        val incoming = shown.lastOrNull { !it.fromMe }?.id
+        if (incoming == null) {
+            // Messenger can say that a chat is unread without giving its messages: only the mark says so then.
+            if (chat?.unread != true && rowMembers.none { it.unread }) return
+        } else if (incoming == markedRead) {
+            return
+        }
         markedRead = incoming
         // When stopped this only clears the mark here, and then fails.
         val stopped = halted != ""
