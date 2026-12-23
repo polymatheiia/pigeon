@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"pigeon/engine/sealed"
 	"pigeon/engine/store"
 )
 
@@ -242,7 +243,7 @@ func (r *runner) putSealed(logical string, plain []byte) error {
 
 func (r *runner) putMedia(hash, path string) error {
 	name := r.name(logicalMedia(hash))
-	src, err := os.Open(path)
+	src, err := r.files.Open(path)
 	if err != nil {
 		return err
 	}
@@ -282,6 +283,7 @@ type runner struct {
 	keepTimed bool
 	st        *store.Store
 	folder    Folder
+	files     *sealed.Box // opens the store's files
 	keys      *Keys
 	header    Header
 	tmp       string
@@ -314,7 +316,7 @@ func run(ctx context.Context, st *store.Store, f Folder, master []byte, extra ma
 		return res, err
 	}
 	defer os.RemoveAll(tmp)
-	r := &runner{st: st, folder: f, tmp: tmp, scope: scope, now: now, keepTimed: keepTimed}
+	r := &runner{st: st, files: st.Files(), folder: f, tmp: tmp, scope: scope, now: now, keepTimed: keepTimed}
 	if r.names, err = listNames(f); err != nil {
 		return res, err
 	}
@@ -553,8 +555,8 @@ func dbDigest(msgs []dbMsg) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func fileHash(path string) (string, error) {
-	f, err := os.Open(path)
+func fileHash(files *sealed.Box, path string) (string, error) {
+	f, err := files.Open(path)
 	if err != nil {
 		return "", err
 	}
@@ -581,7 +583,7 @@ func (r *runner) mediaHash(m dbMsg, kept *pmedia, paths map[string]string) (stri
 		}
 		return kept.Hash, nil
 	}
-	hash, err := fileHash(m.path)
+	hash, err := fileHash(r.files, m.path)
 	if os.IsNotExist(err) {
 		if kept != nil {
 			return kept.Hash, nil

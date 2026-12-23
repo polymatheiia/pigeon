@@ -64,7 +64,7 @@ func TestFetchWritesTheFileOnce(t *testing.T) {
 
 	path, err := a.e.FetchMedia(ctx, list[0].ID, nil)
 	require.NoError(t, err)
-	data, err := os.ReadFile(path)
+	data, err := a.e.Files().ReadFile(path)
 	require.NoError(t, err)
 	assert.Equal(t, "pixels", string(data))
 

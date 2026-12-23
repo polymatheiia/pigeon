@@ -29,6 +29,7 @@ import (
 	"maunium.net/go/mautrix/mediaproxy"
 
 	"pigeon/engine/fakenet"
+	"pigeon/engine/sealed"
 	"pigeon/engine/store"
 )
 
@@ -131,7 +132,19 @@ func stored(t *testing.T, e *Engine, messageID string) store.Media {
 
 func cachePath(dir, messageID string) string {
 	sum := sha256.Sum256([]byte(messageID))
-	return filepath.Join(dir, "media", hex.EncodeToString(sum[:]))
+	return filepath.Join(dir, "media", hex.EncodeToString(sum[:])+sealed.Suffix)
+}
+
+// contentOf reads a file the engine keeps, which must be sealed.
+func contentOf(t *testing.T, e *Engine, path string) string {
+	t.Helper()
+	require.True(t, sealed.Is(path), "kept in the open")
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err)
+	content, err := e.Files().ReadFile(path)
+	require.NoError(t, err)
+	require.NotContains(t, string(raw), string(content))
+	return string(content)
 }
 
 func cached(t *testing.T, dir string) []string {
@@ -190,16 +203,14 @@ func waitForRequest(t *testing.T, fake *fakeDownload) {
 	require.Eventually(t, func() bool { return fake.calls.Load() == 1 }, 5*time.Second, time.Millisecond)
 }
 
-// waitForHalf waits until half of the file is on disk.
-func waitForHalf(t *testing.T, dir string) {
+// waitForHalf waits until half of the file has come.
+func waitForHalf(t *testing.T, e *Engine, messageID string) {
 	t.Helper()
 	require.Eventually(t, func() bool {
-		temps, err := filepath.Glob(filepath.Join(dir, "media", "*.tmp"))
-		if err != nil || len(temps) != 1 {
-			return false
-		}
-		info, err := os.Stat(temps[0])
-		return err == nil && info.Size() == 4
+		e.mediaMu.Lock()
+		defer e.mediaMu.Unlock()
+		f := e.fetches[messageID]
+		return f != nil && f.received.Load() == 4
 	}, 5*time.Second, time.Millisecond)
 }
 
@@ -211,15 +222,13 @@ func TestFetchWritesFile(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, cachePath(dir, "$f1"), path)
-	content, err := os.ReadFile(path)
-	require.NoError(t, err)
-	assert.Equal(t, "picture", string(content))
+	assert.Equal(t, "picture", contentOf(t, e, path))
 	info, err := os.Stat(path)
 	require.NoError(t, err)
 	assert.Equal(t, fs.FileMode(0o600), info.Mode().Perm())
 	media := stored(t, e, "$f1")
 	assert.Equal(t, path, media.Path)
-	assert.EqualValues(t, 7, media.Size, "the size on disk")
+	assert.EqualValues(t, 7, media.Size, "the size of the content")
 	assert.EqualValues(t, 7, done)
 	assert.EqualValues(t, 7, total)
 }
@@ -235,9 +244,7 @@ func TestFetchRunsFileCallback(t *testing.T) {
 	path, err := e.FetchMedia(ctx, "$f1", nil)
 
 	require.NoError(t, err)
-	content, err := os.ReadFile(path)
-	require.NoError(t, err)
-	assert.Equal(t, "decrypted", string(content))
+	assert.Equal(t, "decrypted", contentOf(t, e, path))
 	assert.EqualValues(t, 9, stored(t, e, "$f1").Size)
 }
 
@@ -452,7 +459,7 @@ func TestCancelStopsFetch(t *testing.T) {
 	first := fetchInBackground(ctx, e, "$f1")
 	second := fetchInBackground(ctx, e, "$f1")
 	waitForCallers(t, e, "$f1", 2)
-	waitForHalf(t, dir)
+	waitForHalf(t, e, "$f1")
 
 	e.CancelMedia("$f1")
 
@@ -535,7 +542,7 @@ func TestFetchAfterCancelWaitsForTheOldOne(t *testing.T) {
 func TestHaltStopsFetch(t *testing.T) {
 	e, _, dir := withFile(t, stall(nil))
 	result := fetchInBackground(ctx, e, "$f1")
-	waitForHalf(t, dir)
+	waitForHalf(t, e, "$f1")
 
 	e.halt("checkpoint")
 
@@ -546,7 +553,7 @@ func TestHaltStopsFetch(t *testing.T) {
 func TestCloseStopsFetch(t *testing.T) {
 	e, fake, dir := withFile(t, stall(nil))
 	result := fetchInBackground(ctx, e, "$f1")
-	waitForHalf(t, dir)
+	waitForHalf(t, e, "$f1")
 
 	e.Close()
 
@@ -562,7 +569,7 @@ func TestUnsentDuringFetchLeavesNoFile(t *testing.T) {
 	release := make(chan struct{})
 	e, _, dir := withFile(t, stall(release))
 	result := fetchInBackground(ctx, e, "$f1")
-	waitForHalf(t, dir)
+	waitForHalf(t, e, "$f1")
 
 	unsend(t, e, onlyChat(t, e).ID, "$f1")
 	close(release)

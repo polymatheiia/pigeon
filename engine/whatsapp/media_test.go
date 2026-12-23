@@ -120,7 +120,7 @@ func TestFetchWritesFileWithWhatsAppIDs(t *testing.T) {
 
 	path, err := a.e.FetchMedia(ctx, msg.ID, nil)
 	require.NoError(t, err)
-	data, err := os.ReadFile(path)
+	data, err := a.e.Files().ReadFile(path)
 	require.NoError(t, err)
 	assert.Equal(t, "photo bytes", string(data))
 	assert.Equal(t, []string{ref}, a.net.Downloads())

@@ -177,7 +177,7 @@ func checkCompat(t *testing.T, st *store.Store) {
 	if !found || photo.Media == nil || photo.Media.Name != "Pic.jpg" || photo.Media.Width != 640 || photo.Media.Height != 480 {
 		t.Fatalf("photo %+v", photo)
 	}
-	if b, err := os.ReadFile(photo.Media.Path); err != nil || string(b) != "PHOTO-CONTENT" {
+	if b, err := st.Files().ReadFile(photo.Media.Path); err != nil || string(b) != "PHOTO-CONTENT" {
 		t.Fatalf("file %q %v", b, err)
 	}
 	if hits, err := st.Search(ctx, "pic.jpg", 10); err != nil || len(hits) == 0 {

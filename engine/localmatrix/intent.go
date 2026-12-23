@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
+	"pigeon/engine/sealed"
 	"pigeon/engine/store"
 )
 
@@ -257,15 +259,15 @@ func (i *intent) DownloadMedia(_ context.Context, uri id.ContentURIString, _ *ev
 	if err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile(path)
+	data, err := i.c.Files.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read the file being sent: %w", withoutPath(err))
 	}
 	return data, nil
 }
 
-// DownloadMediaToFile is DownloadMedia without the copy in memory. It does not
-// hand out the file for writing: it is the only copy of what is being sent.
+// DownloadMediaToFile is DownloadMedia for a caller that needs a real file. It
+// gets the content in one that has no name and is gone when the callback returns.
 func (i *intent) DownloadMediaToFile(_ context.Context, uri id.ContentURIString, _ *event.EncryptedFileInfo, writable bool, callback func(*os.File) error) error {
 	if writable {
 		return errNotSupported
@@ -274,11 +276,22 @@ func (i *intent) DownloadMediaToFile(_ context.Context, uri id.ContentURIString,
 	if err != nil {
 		return err
 	}
-	file, err := os.Open(path)
+	source, err := i.c.Files.Open(path)
 	if err != nil {
 		return fmt.Errorf("read the file being sent: %w", withoutPath(err))
 	}
+	defer source.Close()
+	file, err := sealed.Scratch(i.c.MediaDir, source.Size())
+	if err != nil {
+		return fmt.Errorf("make room for the file being sent: %w", withoutPath(err))
+	}
 	defer file.Close()
+	if _, err = io.Copy(file, source); err == nil {
+		_, err = file.Seek(0, io.SeekStart)
+	}
+	if err != nil {
+		return fmt.Errorf("read the file being sent: %w", withoutPath(err))
+	}
 	return callback(file)
 }
 

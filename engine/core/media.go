@@ -17,6 +17,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/mediaproxy"
 
+	"pigeon/engine/sealed"
 	"pigeon/engine/store"
 )
 
@@ -26,7 +27,6 @@ const (
 	// maxFileBytes is the largest file the network accepts to download.
 	maxFileBytes = 100_000_000
 	mediaDir     = "media"
-	tempSuffix   = ".tmp"
 )
 
 // ErrMediaGone means a message's file cannot be had any more.
@@ -69,7 +69,7 @@ type mediaFetch struct {
 // which the sender chose.
 func (e *Engine) mediaPath(messageID string) string {
 	sum := sha256.Sum256([]byte(messageID))
-	return filepath.Join(e.cfg.DataDir, mediaDir, hex.EncodeToString(sum[:]))
+	return filepath.Join(e.cfg.DataDir, mediaDir, hex.EncodeToString(sum[:])+sealed.Suffix)
 }
 
 // FetchMedia returns the path of a message's file, asking the network for it
@@ -152,14 +152,14 @@ func (e *Engine) cachedMedia(ctx context.Context, messageID string) (store.Media
 		return media, nil
 	}
 	var size, usedMS int64
-	info, err := os.Stat(media.Path)
+	size, err = sealed.Size(media.Path)
 	switch {
-	case errors.Is(err, fs.ErrNotExist):
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, sealed.ErrDamaged):
 		media.Path = "" // forgotten below
 	case err != nil:
 		return store.Media{}, fmt.Errorf("find the cached file: %w", withoutPath(err))
 	default:
-		size, usedMS = info.Size(), e.now().UnixMilli()
+		usedMS = e.now().UnixMilli()
 	}
 	found, err = e.st.SetMediaPath(ctx, messageID, media.Path, size, usedMS)
 	if err != nil {
@@ -264,36 +264,29 @@ func (e *Engine) fetch(messageID string, f *mediaFetch) (path string, err error)
 	if err = os.MkdirAll(dir, 0o700); err != nil {
 		return "", fmt.Errorf("create the media directory: %w", err)
 	}
-	file, err := os.CreateTemp(dir, "*"+tempSuffix) // mode 0600
+	path = e.mediaPath(messageID)
+	file, err := e.st.Files().Create(path)
 	if err != nil {
-		return "", fmt.Errorf("create a file: %w", err)
+		return "", fmt.Errorf("create a file: %w", withoutPath(err))
 	}
-	// After the rename there is nothing left to remove.
-	defer os.Remove(file.Name())
+	// Leaves nothing unless keepFile commits it.
 	defer file.Close()
 	if err = e.downloadTo(f, media, file); err != nil {
 		return "", err
 	}
-	if err = file.Sync(); err != nil {
-		return "", fmt.Errorf("write the file: %w", err)
-	}
-	info, err := file.Stat()
-	if err != nil {
-		return "", fmt.Errorf("measure the file: %w", err)
-	}
 	if f.ctx.Err() != nil {
 		return "", context.Cause(f.ctx)
 	}
-	if info.Size() == 0 {
+	if file.Size() == 0 {
 		return "", fetchError{io.ErrUnexpectedEOF}
 	}
-	f.received.Store(info.Size())
-	f.total.Store(info.Size())
-	return e.keepFile(context.WithoutCancel(f.ctx), messageID, file.Name(), info.Size())
+	f.received.Store(file.Size())
+	f.total.Store(file.Size())
+	return e.keepFile(context.WithoutCancel(f.ctx), messageID, path, file)
 }
 
-// downloadTo writes the message's file from the network into file.
-func (e *Engine) downloadTo(f *mediaFetch, media store.Media, file *os.File) error {
+// downloadTo writes the message's file from the network into out.
+func (e *Engine) downloadTo(f *mediaFetch, media store.Media, out io.Writer) error {
 	response, err := e.download(f.ctx, media.Ref, nil)
 	if err == nil {
 		switch response := response.(type) {
@@ -305,7 +298,7 @@ func (e *Engine) downloadTo(f *mediaFetch, media store.Media, file *os.File) err
 			}
 			f.total.Store(total)
 			var copied int64
-			copied, err = io.Copy(&progressWriter{e: e, f: f, out: file}, response.Reader)
+			copied, err = io.Copy(&progressWriter{e: e, f: f, out: out}, response.Reader)
 			// A stream can end early without an error.
 			if err == nil && response.ContentLength > 0 && copied != response.ContentLength {
 				err = io.ErrUnexpectedEOF
@@ -315,7 +308,10 @@ func (e *Engine) downloadTo(f *mediaFetch, media store.Media, file *os.File) err
 				err = io.ErrUnexpectedEOF
 			}
 		case *mediaproxy.GetMediaResponseFile:
-			_, err = response.Callback(file)
+			err = e.viaScratch(out, media.Size, func(scratch *os.File) error {
+				_, err := response.Callback(scratch)
+				return err
+			})
 		default:
 			err = fmt.Errorf("unsupported media response %T", response)
 		}
@@ -330,6 +326,24 @@ func (e *Engine) downloadTo(f *mediaFetch, media store.Media, file *os.File) err
 	return fetchError{err}
 }
 
+// viaScratch gives write a real file with no name, which some libraries need to
+// decrypt in, and copies what it wrote to out. size is what is expected.
+func (e *Engine) viaScratch(out io.Writer, size int64, write func(*os.File) error) error {
+	scratch, err := sealed.Scratch(filepath.Join(e.cfg.DataDir, mediaDir), size)
+	if err != nil {
+		return err
+	}
+	defer scratch.Close()
+	if err = write(scratch); err != nil {
+		return err
+	}
+	if _, err = scratch.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	_, err = io.Copy(out, scratch)
+	return err
+}
+
 // reloadNeeded is WhatsApp's answer for a file that its servers no longer have
 // and that only the phone could send again, which this app never asks for.
 func reloadNeeded(err error) bool {
@@ -337,15 +351,14 @@ func reloadNeeded(err error) bool {
 	return errors.As(err, &resp) && resp.ErrCode == "COM.BEEPER.MEDIA_RELOAD_NEEDED"
 }
 
-// keepFile moves a downloaded file into the cache and trims the cache.
-func (e *Engine) keepFile(ctx context.Context, messageID, temp string, size int64) (string, error) {
-	path := e.mediaPath(messageID)
+// keepFile puts a downloaded file in the cache and trims the cache.
+func (e *Engine) keepFile(ctx context.Context, messageID, path string, file *sealed.Writer) (string, error) {
 	e.mediaFiles.Lock()
 	defer e.mediaFiles.Unlock()
-	if err := os.Rename(temp, path); err != nil {
-		return "", fmt.Errorf("keep the file: %w", err)
+	if err := file.Commit(); err != nil {
+		return "", fmt.Errorf("keep the file: %w", withoutPath(err))
 	}
-	found, err := e.st.SetMediaPath(ctx, messageID, path, size, e.now().UnixMilli())
+	found, err := e.st.SetMediaPath(ctx, messageID, path, file.Size(), e.now().UnixMilli())
 	if err != nil {
 		e.removeFiles([]string{path})
 		return "", fmt.Errorf("record the file: %w", err)
@@ -408,6 +421,63 @@ func sweepMedia(ctx context.Context, st *store.Store, dataDir string) error {
 	var unused []string
 	for _, entry := range entries {
 		if entry.Type().IsRegular() && !kept[entry.Name()] {
+			unused = append(unused, filepath.Join(dir, entry.Name()))
+		}
+	}
+	return store.RemoveFiles(unused)
+}
+
+// fileBox is what the engine's files are sealed in.
+func fileBox(cfg Config) (*sealed.Box, error) {
+	key := cfg.FileKey
+	if key == nil {
+		var err error
+		if key, err = sealed.KeyFrom(cfg.Key); err != nil {
+			return nil, err
+		}
+	}
+	return sealed.New(key)
+}
+
+// Files opens and seals the files the engine keeps.
+func (e *Engine) Files() *sealed.Box { return e.st.Files() }
+
+// sealMedia seals the files that an earlier version kept in the open. It goes
+// one file at a time and removes the plain one only when the sealed one is
+// recorded, so a stop in between loses nothing. Nothing may read a file meanwhile.
+func sealMedia(ctx context.Context, st *store.Store, dataDir string) error {
+	paths, err := st.PlainPaths(ctx)
+	if err != nil {
+		return fmt.Errorf("list the plain files: %w", err)
+	}
+	var failed error
+	for _, path := range paths {
+		to, err := st.Files().Seal(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // asked for again, it is fetched again
+		}
+		if err == nil {
+			err = st.MoveFile(ctx, path, to)
+		}
+		if err == nil {
+			err = store.RemoveFiles([]string{path})
+		}
+		failed = errors.Join(failed, withoutPath(err))
+	}
+	if failed != nil {
+		return failed
+	}
+	// Whatever is still plain among the pictures belongs to nobody.
+	dir := filepath.Join(dataDir, mediaDir, pictureDir)
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return withoutPath(err)
+	}
+	var unused []string
+	for _, entry := range entries {
+		if entry.Type().IsRegular() && !sealed.Is(entry.Name()) {
 			unused = append(unused, filepath.Join(dir, entry.Name()))
 		}
 	}
