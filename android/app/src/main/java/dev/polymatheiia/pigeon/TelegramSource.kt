@@ -76,12 +76,16 @@ class TelegramSource(
         }
     }
 
+    /** Every session uses the same directory. */
+    private val kept = TelegramKept(context, File(first.dir, MEDIA))
+
     private val files = TelegramFiles(object : TelegramFilesHost {
         override val session get() = this@TelegramSource.session
         override fun <T> locked(block: () -> T) = this@TelegramSource.locked(block)
         override fun later(task: () -> Unit) { afterwards += task }
         override fun progress(chat: Long, messageID: String, detail: String) = announce("progress", chat.toString(), messageID, detail)
         override fun help(task: () -> Unit) = this@TelegramSource.help(task)
+        override val kept get() = this@TelegramSource.kept
         override val mediaDir get() = File(Engine.dataDir(context), "media")
     })
     /** Who reacted with what to a message, as last reported, to tell a new reaction from one already known. Bounded. */
@@ -109,6 +113,8 @@ class TelegramSource(
 
     private val onAuth: (TgAuthState) -> Unit = { state ->
         if (state.auth == TgAuth.READY && started.compareAndSet(false, true)) loader.execute(::load)
+        // TDLib deletes its files with the login, and so do we. The app closing is no such end.
+        if (state.auth == TgAuth.ENDED && !session.isClosed) help(::wipe)
         val reason = session.stoppedReason()
         if (reason != lastReason) {
             lastReason = reason
@@ -139,6 +145,7 @@ class TelegramSource(
             old.offUpdate(onUpdate)
             old.unlisten(onAuth)
             old.close()
+            if (old.auth.auth == TgAuth.ENDED) wipe()
             val fresh = make()
             locked {
                 chats.clear()
@@ -168,6 +175,12 @@ class TelegramSource(
             if (fresh.auth.auth == TgAuth.READY && started.compareAndSet(false, true)) loader.execute(::load)
             announce("state", "", "", fresh.auth.auth.name.lowercase())
         }
+    }
+
+    /** What was fetched and what never went out, of a login that is over. */
+    private fun wipe() {
+        kept.clear()
+        File(session.dir, OUTBOX).deleteRecursively()
     }
 
     private val restarting = Any()
@@ -292,7 +305,7 @@ class TelegramSource(
             page.firstOrNull()?.optLong("id")?.let { first -> oldest[chat] = minOf(first, oldest[chat] ?: first) }
         }
         val reactions = locked { chats[chat]?.reactions }
-        return page.map { tgMessage(it, nameOf(it), quoteOf(it), reactions, ::userName) }
+        return page.map { files.shown(tgMessage(it, nameOf(it), quoteOf(it), reactions, ::userName), it) }
     }
 
     /**
@@ -535,8 +548,8 @@ class TelegramSource(
         File(session.dir, OUTBOX).listFiles()?.forEach { if (it.lastModified() < cutoff) it.deleteRecursively() }
     }
 
-    /** TDLib keeps its own record of when each file was used. */
-    override fun touch(messageIDs: List<String>) {}
+    override fun touch(messageIDs: List<String>) = kept.touch(messageIDs)
+
     /**
      * People by name among the owner's contacts, or one user by public @username. A blank query asks nothing.
      * A channel, a group or a bot found by username is not a person and is not returned.
@@ -800,6 +813,8 @@ class TelegramSource(
             "updateDeleteMessages" -> if (update.optBoolean("is_permanent") && !update.optBoolean("from_cache")) {
                 val chat = update.optLong("chat_id")
                 val gone = update.optJSONArray("message_ids")
+                val ids = List(gone?.length() ?: 0) { tgMessageID(chat, gone!!.optLong(it)) }
+                afterwards += { help { kept.forget(ids) } }
                 for (i in 0 until minOf(gone?.length() ?: 0, MAX_GONE)) {
                     val id = tgMessageID(chat, gone?.optLong(i) ?: 0)
                     this.gone.add(id)
@@ -1241,6 +1256,7 @@ class TelegramSource(
         const val LOOKUP_PAUSE_MS = 60_000L
 
         const val OUTBOX = "outbox"
+        const val MEDIA = "media"
         const val OUTBOX_DAYS = 7L
         const val PAGE_SIZE = 50
         const val FIRST_FETCH = 30

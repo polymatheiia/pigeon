@@ -257,12 +257,15 @@ fun tgPath(file: JSONObject?): String {
     return if (local.optBoolean("is_downloading_completed")) local.optString("path") else ""
 }
 
+/** The lasting name of a file, the same in every message and after a restart; "" for one that is not on the server yet. */
+fun tgUnique(file: JSONObject?): String = file?.optJSONObject("remote")?.optString("unique_id").orEmpty()
+
 fun tgSize(file: JSONObject?): Long = file?.let { maxOf(it.optLong("size"), it.optLong("expected_size")) } ?: 0L
 
-/** The file a message carries, in the app's terms, or null for a message without one. */
+/** The file a message carries, in the app's terms and without a path, or null for a message without one. */
 fun tgMedia(content: JSONObject?): Media? {
     val file = tgContentFile(content) ?: return null
-    val path = tgPath(file)
+    val path = ""
     val size = tgSize(file)
     return when (content?.optString("@type")) {
         "messagePhoto" -> {
