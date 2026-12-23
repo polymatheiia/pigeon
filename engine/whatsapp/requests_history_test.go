@@ -31,7 +31,7 @@ func TestOwnerWroteInHistoryReadsTheConnectorsTables(t *testing.T) {
 	e, err := core.Open(ctx, core.Config{DataDir: t.TempDir(), Key: make([]byte, 32), Network: network})
 	require.NoError(t, err)
 	defer e.Close()
-	wa := network.(*connector.WhatsAppConnector)
+	wa := network.(*Network).WhatsAppConnector
 
 	// The history tables hang off a login of the bridge.
 	bridgeID := wa.DB.Conversation.BridgeID

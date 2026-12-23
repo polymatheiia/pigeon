@@ -242,7 +242,7 @@ func (s *Store) PersonOfAll(ctx context.Context) (map[ChatRef]int64, error) {
 
 // LastIncomingMS is when someone else last wrote in the chat, 0 if never.
 func (s *Store) LastIncomingMS(ctx context.Context, chatID string) (ms int64, err error) {
-	err = s.db.QueryRow(ctx, "SELECT COALESCE(MAX(timestamp_ms), 0) FROM um_message WHERE chat_id = $1 AND NOT from_me", chatID).Scan(&ms)
+	err = s.db.QueryRow(ctx, "SELECT COALESCE(MAX(timestamp_ms), 0) FROM um_message WHERE chat_id = $1 AND NOT from_me AND notice = ''", chatID).Scan(&ms)
 	return
 }
 

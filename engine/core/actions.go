@@ -65,8 +65,8 @@ func (e *Engine) resolve(ctx context.Context, messageID string) (*target, error)
 
 // allowed says what can be done with a message now.
 func (e *Engine) allowed(ctx context.Context, portal *bridgev2.Portal, caps *event.RoomFeatures, m store.Message) (store.Allowed, error) {
-	// A message that has not gone, or is gone, has nothing to act on.
-	if m.Unsent || (m.FromMe && m.Status != "sent") {
+	// A message that has not gone, or is gone, and a line of the app's own, has nothing to act on.
+	if m.Unsent || m.Notice != "" || (m.FromMe && m.Status != "sent") {
 		return store.Allowed{}, nil
 	}
 	a := store.Allowed{

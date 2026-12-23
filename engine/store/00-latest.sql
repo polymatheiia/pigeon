@@ -1,4 +1,4 @@
--- v0 -> v21: Latest schema
+-- v0 -> v22: Latest schema
 
 CREATE TABLE um_chat (
 	id               TEXT    PRIMARY KEY,
@@ -27,7 +27,7 @@ CREATE TABLE um_message (
 	edited       BOOLEAN NOT NULL DEFAULT false,
 	unsent       BOOLEAN NOT NULL DEFAULT false,
 	folded       TEXT
-);
+, notice TEXT NOT NULL DEFAULT ''); -- set out as ALTER TABLE leaves it
 
 CREATE INDEX um_message_chat_idx ON um_message (chat_id, timestamp_ms);
 CREATE INDEX um_message_reply_idx ON um_message (reply_to);

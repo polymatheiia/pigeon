@@ -68,6 +68,7 @@ type Network struct {
 	acts          actions
 
 	onReadState func(context.Context, *bridgev2.Portal, connector.ThreadReadState)
+	onKeyChange func(ctx context.Context, chat networkid.PortalKey, own bool, at time.Time)
 }
 
 // SetOnThreadReadState is what the patched mautrix-meta has.
@@ -93,6 +94,24 @@ func (n *Network) ListChat(chatID string, state connector.ThreadReadState) {
 		},
 		ChatInfo: &bridgev2.ChatInfo{Name: &chatID, Members: &bridgev2.ChatMemberList{}, CanBackfill: true},
 	})
+}
+
+// SetOnKeyChange is what the patched mautrix-meta has.
+func (n *Network) SetOnKeyChange(tell func(ctx context.Context, chat networkid.PortalKey, own bool, at time.Time)) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.onKeyChange = tell
+}
+
+// ChangeKey says that the encryption key of the person in a chat changed, or of
+// one of the owner's own devices.
+func (n *Network) ChangeKey(chatID string, own bool, at time.Time) {
+	n.mu.Lock()
+	tell := n.onKeyChange
+	n.mu.Unlock()
+	if tell != nil {
+		tell(context.Background(), networkid.PortalKey{ID: networkid.PortalID(chatID), Receiver: loginID}, own, at)
+	}
 }
 
 // SentFile is a file as it reached the network.
