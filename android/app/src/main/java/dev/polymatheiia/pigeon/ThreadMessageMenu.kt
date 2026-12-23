@@ -101,8 +101,11 @@ internal class ThreadMessageMenu(
     }
 
     private fun copy(text: String) {
-        screen.getSystemService(android.content.ClipboardManager::class.java)
-            .setPrimaryClip(android.content.ClipData.newPlainText("message", text))
+        val clip = android.content.ClipData.newPlainText("message", text)
+        // Android 13 shows no preview of it then. By name: the constant is newer than the oldest Android here, and
+        // keyboards read it on older ones too.
+        clip.description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+        screen.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(clip)
     }
 
     private fun confirmUnsend(message: Message) {

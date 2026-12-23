@@ -31,7 +31,7 @@
                 android:drawablePadding="@dimen/space_m"
                 android:ellipsize="end"
                 android:hint="@string/hint_search"
-                android:imeOptions="actionSearch"
+                android:imeOptions="actionSearch|flagNoPersonalizedLearning"
                 android:inputType="text"
                 android:maxLines="1"
                 android:minHeight="@dimen/touch_min"

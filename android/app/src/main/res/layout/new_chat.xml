@@ -140,7 +140,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:hint="@string/hint_query"
-            android:imeOptions="actionSearch"
+            android:imeOptions="actionSearch|flagNoPersonalizedLearning"
             android:inputType="text"
             android:maxLines="1" />
 
