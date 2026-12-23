@@ -1,5 +1,6 @@
 package dev.polymatheiia.pigeon
 
+import android.graphics.drawable.GradientDrawable
 import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -30,7 +31,10 @@ internal class AccentSection(
             addView(presets)
         }
         for ((name, colour) in ACCENT_PRESETS) {
-            kit.button(presets, name, description = kit.string(R.string.settings_use_as_the_accent_colour, name)) { tryAccent(colour) }
+            kit.button(presets, name, description = kit.string(R.string.settings_use_as_the_accent_colour, name)) { tryAccent(colour) }.apply {
+                setCompoundDrawablesRelative(sample(colour), null, null, null)
+                compoundDrawablePadding = kit.px(R.dimen.space_s)
+            }
         }
         column.addView(scroll)
         hex = kit.field(column, R.id.settings_accent_hex, kit.string(R.string.settings_accent_colour_as_hex_like), colourText(settings.accent))
@@ -43,6 +47,15 @@ internal class AccentSection(
         column.addView(row)
         note = kit.note(column, R.id.settings_accent_note)
         preview = kit.text(column, "").also { it.id = R.id.settings_accent_preview }
+    }
+
+    /** A dot of [colour] itself, with an outline so that it shows on a button of nearly the same colour. */
+    private fun sample(colour: Int) = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(colour)
+        setStroke(kit.px(R.dimen.outline_width), kit.screen.look.palette.outline)
+        val size = Ui.dp(kit.screen, 16)
+        setBounds(0, 0, size, size)
     }
 
     private fun tryAccent(colour: Int) {
