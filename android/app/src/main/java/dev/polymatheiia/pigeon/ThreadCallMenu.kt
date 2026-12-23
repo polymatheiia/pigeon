@@ -78,7 +78,7 @@ internal class ThreadCallMenu(
         val box = LinearLayout(screen).apply {
             orientation = LinearLayout.VERTICAL
             addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            addView(remember, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(remember, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL })
         }
         screen.look.paintDialogContent(box)
         val dialog = AlertDialog.Builder(screen)
@@ -115,6 +115,7 @@ internal class ThreadCallMenu(
             row.gravity = android.view.Gravity.CENTER_VERTICAL
             row.minimumHeight = Ui.dp(screen, 56)
             row.setPaddingRelative(Ui.dp(screen, 16), 0, Ui.dp(screen, 16), 0)
+            centreWords(row)
             row.setTextColor(screen.look.palette.let { if (option.installed) it.onSurface else it.muted })
             row.alpha = if (option.installed) 1f else 0.6f
             row.isEnabled = option.installed
