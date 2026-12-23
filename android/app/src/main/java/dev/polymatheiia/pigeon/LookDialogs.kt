@@ -57,6 +57,11 @@ private fun centreButtons(dialog: AlertDialog) {
         for (i in 0 until bar.childCount) bar.getChildAt(i).let { if (it !is Button && it.visibility != View.GONE) it.visibility = View.GONE }
         if (bar.gravity and Gravity.HORIZONTAL_GRAVITY_MASK != Gravity.CENTER_HORIZONTAL) bar.gravity = Gravity.CENTER
     }
+    // The same room on both sides, so that they stay in the middle when they are stacked.
+    val apart = bar.resources.getDimensionPixelSize(R.dimen.space_s)
+    for (i in 0 until bar.childCount) (bar.getChildAt(i) as? Button)?.let { button ->
+        button.layoutParams = (button.layoutParams as LinearLayout.LayoutParams).apply { marginStart = apart; marginEnd = apart }
+    }
     centre()
     bar.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> bar.post { centre() } }
 }

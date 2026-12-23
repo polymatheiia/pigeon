@@ -89,6 +89,28 @@ class CentredMenusTest {
         assertEquals("the two buttons as one", no.rootView.width / 2f, (at.first + at.second) / 2f, 3f)
     }
 
+    /** Two answers read as one word ("CancelLog out") when only the room inside the buttons parts them. */
+    @Test
+    fun theButtonsStandApartAtAnyTextSize() {
+        try {
+            for (scale in listOf("1.0", "2.0")) {
+                putSetting("system", "font_scale", scale)
+                for (answer in listOf("Log out", "Log out and remove everything")) onDialog({
+                    AlertDialog.Builder(it).setMessage("Log out?").setNegativeButton("Cancel", null).setPositiveButton(answer, null).showThemed()
+                }) { dialog ->
+                    val no: Button = dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
+                    val yes: Button = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                    assertTrue("$scale: laid out", no.width > 0 && yes.width > 0)
+                    val (noAt, yesAt) = listOf(no, yes).map { IntArray(2).also(it::getLocationInWindow) }
+                    val gap = yesAt[0] - noAt[0] - no.width
+                    assertTrue("$scale, $answer: $gap px apart", gap >= no.resources.getDimensionPixelSize(R.dimen.space_l) - 1)
+                }
+            }
+        } finally {
+            putSetting("system", "font_scale", "1.0")
+        }
+    }
+
     @Test
     fun theNetworksToCallOn() {
         CallTargets.installed = { _, _ -> true }
