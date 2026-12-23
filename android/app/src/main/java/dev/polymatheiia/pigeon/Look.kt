@@ -84,8 +84,8 @@ class Look private constructor(internal val context: Context) {
                     "TextView" -> TextView(context, attrs)
                     "EditText" -> EditText(context, attrs)
                     "CheckedTextView" -> android.widget.CheckedTextView(context, attrs)
-                    // The dialog's title is a class of the framework's own.
-                    TITLE -> LayoutInflater.from(context).createView(context, name, null, attrs) ?: return null
+                    // The framework's own class for the title only shrinks a long one.
+                    TITLE -> SlowLine(context, attrs).apply { stillLines = 2 }
                     else -> return null
                 }
                 paintInDialog(made, parent, isTitle = name == TITLE)
