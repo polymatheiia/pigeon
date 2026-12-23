@@ -51,26 +51,32 @@ class HaltBannerLookTest {
                     assertEquals(palette().dangerContainer, fillOf(halt))
                     assertEquals(View.ACCESSIBILITY_LIVE_REGION_POLITE, halt.accessibilityLiveRegion)
                     assertEquals(View.ACCESSIBILITY_LIVE_REGION_POLITE, activity.findViewById<View>(R.id.error).accessibilityLiveRegion)
-                    assertEquals(View.ACCESSIBILITY_LIVE_REGION_POLITE, activity.findViewById<View>(R.id.connection).accessibilityLiveRegion)
                 }
             }
         }
     }
 
     @Test
-    fun theConnectionBannerAndItsReconnectButtonMeetTheFloors() {
-        fake.waitingUntil = System.currentTimeMillis() + 600_000
+    fun theChatListsOneLineAndTheButtonInSettingsMeetTheFloors() {
         fake.reconnectable = true
+        fake.haltedCode = "offline"
         launch<ChatListActivity>().use { screen ->
             eventually {
                 screen.onActivity { activity ->
-                    val connection = activity.findViewById<TextView>(R.id.connection)
-                    assertTrue(connection.isShown)
-                    assertTrue(PaletteGenerator.contrast(connection.currentTextColor, fillOf(connection)) >= PaletteGenerator.TEXT)
-                    val reconnect = activity.findViewById<Button>(R.id.reconnect)
-                    assertTrue(reconnect.isShown)
-                    assertEquals("tonal: the chat list's one filled action is New chat", palette().accentContainer, ScreenRules.fillOf(reconnect))
+                    val line = activity.findViewById<TextView>(R.id.networks_line)
+                    assertTrue(line.isShown)
+                    assertEquals("Messenger stopped. See Settings.", line.text.toString())
+                    assertTrue(PaletteGenerator.contrast(line.currentTextColor, fillOf(line)) >= PaletteGenerator.TEXT)
                     ScreenRules.check(activity.window.decorView)
+                }
+            }
+        }
+        launch<SettingsActivity>().use { screen ->
+            eventually {
+                screen.onActivity { activity ->
+                    val reconnect = ScreenRules.views(activity.window.decorView).filterIsInstance<Button>().first { it.text == "Reconnect Messenger" }
+                    assertEquals(palette().accentContainer, ScreenRules.fillOf(reconnect))
+                    assertTrue(reconnect.height >= 48 * activity.resources.displayMetrics.density)
                 }
             }
         }
@@ -81,7 +87,7 @@ class HaltBannerLookTest {
         val other = FakeSource().apply { addChat("f1", "Anna"); addStored("f1", "f-m1", "hi", 3000) }
         useFake(fake, other)
         other.currentState = SourceState(stopped = "ban")
-        launch<ChatListActivity>().use { screen ->
+        launch<SettingsActivity>().use { screen ->
             eventually {
                 screen.onActivity { activity ->
                     val banner = ScreenRules.views(activity.window.decorView).filterIsInstance<TextView>().first { it.text.endsWith("Details: ban") }

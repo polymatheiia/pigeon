@@ -59,25 +59,21 @@ class UiTest {
                 val primary = activity.findViewById<Button>(R.id.new_chat)
                 assertEquals("button new chat", p.accent, fillOf(primary))
                 assertEquals(p.onAccent, primary.textColors.getColorForState(intArrayOf(android.R.attr.state_enabled), 0))
-                // The menu's lines and its ⋮ read on the surface, not on the accent.
-                for (id in listOf(R.id.backup_open, R.id.suggestions)) {
-                    assertEquals("button $id", p.onSurface, activity.findViewById<Button>(id).textColors.getColorForState(intArrayOf(android.R.attr.state_enabled), 0))
-                }
-                assertEquals(p.onSurface, activity.findViewById<android.widget.ImageButton>(R.id.more_open).imageTintList!!.defaultColor)
+                // The settings button reads on the surface, not on the accent.
+                assertEquals(p.onSurface, activity.findViewById<android.widget.ImageButton>(R.id.settings_open).imageTintList!!.defaultColor)
             }
         }
     }
 
     @Test
-    fun theChatListHasOneFilledActionAndEveryOtherButtonOfItsHeaderIsTonal() {
+    fun theChatListHasOneFilledActionAndNoneInItsHeader() {
         launch<ChatListActivity>().use { screen ->
             screen.onActivity { activity ->
-                // New chat floats over the list; the header's prompts are tonal and none of them is filled.
+                // New chat floats over the list; nothing in the header is filled.
                 val header = activity.findViewById<View>(R.id.header_scroll)
                 val kinds = views(header).filterIsInstance<Button>().filter { it.parent !== activity.findViewById<View>(R.id.filters) }
                     .map { (it.id) to activity.look.kindOf(it) }
                 assertEquals("no filled button in the header: $kinds", emptyList<Int>(), kinds.filter { it.second == Look.Kind.FILLED }.map { it.first })
-                assertTrue(kinds.any { it.second == Look.Kind.TONAL })
                 assertEquals(LookChoices.resolved(AppSettings(context), night).accent, fillOf(activity.findViewById(R.id.new_chat)))
             }
         }

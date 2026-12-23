@@ -104,4 +104,18 @@ class SpacingAndPicturesTest {
             screen.onActivity { a -> assertTrue(a.findViewById<View>(R.id.header_scroll).isVerticalFadingEdgeEnabled) }
         }
     }
+
+    @Test
+    fun theButtonsOfTheNetworksInSettingsDoNotTouch() {
+        launch<SettingsActivity>().use { screen ->
+            eventually {
+                screen.onActivity { a ->
+                    val first = a.findViewById<View>(R.id.add_whatsapp)
+                    val second = a.findViewById<View>(R.id.add_instagram)
+                    assertNotNull("not loaded yet", first)
+                    assertTrue("${second.top - first.bottom} px apart", second.top - first.bottom >= a.resources.getDimensionPixelSize(R.dimen.space_s))
+                }
+            }
+        }
+    }
 }

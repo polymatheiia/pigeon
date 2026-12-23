@@ -67,7 +67,7 @@ class NewChatNetworkTest {
 
     private fun choose(name: String) {
         onView(withId(R.id.account)).perform(click())
-        onView(withText(name)).perform(click())
+        eventually { onView(withText(name)).perform(click()) }
     }
 
     @Test
