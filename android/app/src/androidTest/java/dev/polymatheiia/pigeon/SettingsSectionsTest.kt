@@ -44,6 +44,23 @@ class SettingsSectionsTest {
     private fun LinearLayout.radio(text: String) = all(this).filterIsInstance<RadioButton>().first { it.text == text }
 
     @Test
+    fun everyPresetShowsItsColourBesideItsName() {
+        alone { kit, column ->
+            AccentSection(kit, settings) {}.apply { build(column); refresh() }
+            for ((name, colour) in ACCENT_PRESETS) {
+                val button = all(column).filterIsInstance<android.widget.Button>().first { it.text.toString() == name }
+                val sample = button.compoundDrawablesRelative[0]
+                assertTrue("$name has no sample", sample != null)
+                val size = sample.bounds.width()
+                assertTrue("$name: $size px", size >= Ui.dp(kit.screen, 12))
+                val drawn = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+                sample.draw(android.graphics.Canvas(drawn))
+                assertEquals(name, colourText(colour), colourText(drawn.getPixel(size / 2, size / 2)))
+            }
+        }
+    }
+
+    @Test
     fun theAccentSectionRefusesWhatCannotBeReadAndTellsTheScreenWhenOneIsSaved() {
         alone { kit, column ->
             var saved = 0
