@@ -42,6 +42,13 @@ internal object Pictures {
         listeners.remove(owner)
     }
 
+    /** The network was logged out of. */
+    fun forget(network: String) {
+        bitmaps.snapshot().keys.filter { it.network == network }.forEach { bitmaps.remove(it) }
+        asked.removeAll { it.network == network }
+        retryAt.keys.removeAll { it.network == network }
+    }
+
     fun reset() {
         bitmaps.evictAll()
         asked.clear()

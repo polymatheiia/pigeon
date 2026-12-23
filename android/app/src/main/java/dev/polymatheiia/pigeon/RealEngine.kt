@@ -49,9 +49,11 @@ class RealEngine(private val session: Session) : EngineApi {
     override fun reconnectable(): Boolean = session.reconnectable()
     override fun reconnect() = session.reconnect()
     override fun resume(confirm: String) = session.resume(confirm)
+    override fun logOut(confirm: String): Boolean = session.logOut(confirm)
     override fun waitingUntil(): Long = session.waitingUntil()
     override fun linkChat(network: String, chatID: String, isGroup: Boolean) = session.linkChat(network, chatID, isGroup)
     override fun networkChanged(network: String, chats: String) = session.networkChanged(network, chats)
+    override fun forgetNetwork(network: String) = session.forgetNetwork(network)
     override fun people(): String = session.people()
     override fun suggestions(): String = session.suggestions()
     override fun dismissSuggestion(networkA: String, chatA: String, networkB: String, chatB: String) =

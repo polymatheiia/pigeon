@@ -42,6 +42,12 @@ object LoginProgress {
         codes.remove(slot)
     }
 
+    /** The network was logged out of. */
+    fun forget(network: String) {
+        steps.remove(network)
+        codes.remove(network)
+    }
+
     fun reset() {
         steps.clear()
         codes.clear()

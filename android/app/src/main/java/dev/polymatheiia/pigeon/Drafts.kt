@@ -31,6 +31,11 @@ object Drafts {
         if (screen != null) screen.giveBack(draft) else kept[slot] = draft
     }
 
+    /** The network was logged out of: what was typed for its chats goes too. */
+    fun forget(network: String) {
+        kept.keys.removeAll { it is Slot.Chat && it.key.network == network }
+    }
+
     fun reset() {
         live.clear()
         kept.clear()

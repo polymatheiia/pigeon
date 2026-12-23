@@ -26,6 +26,9 @@ data class NetworkItem(
         WayOut.NONE -> if (unfinished) NetworkStep.CONTINUE else if (!loggedIn) NetworkStep.LOG_IN else null
     }
 
+    /** There is a login, or what a stopped one left. */
+    val canLogOut get() = loggedIn || (state.stopped != "" && network != "telegram")
+
     private val isWhatsApp get() = network in WhatsAppAccounts.slots
 
     /** Messenger and Telegram are offered by every build; WhatsApp and Instagram are here because the owner added them. */

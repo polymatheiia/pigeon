@@ -1,5 +1,6 @@
 package dev.polymatheiia.pigeon
 
+import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Typeface
 import android.net.Uri
@@ -72,7 +73,14 @@ internal class NetworksSection(
             kit.text(networks, item.stateText(screen).toString())
         }
         if (item.noHistory) kit.text(networks, kit.string(R.string.notice), R.style.TextAppearance_App_Secondary)
-        val step = item.step ?: return
+        item.step?.let { addStep(item, it) }
+        if (item.canLogOut) {
+            lateinit var button: Button
+            button = kit.button(networks, kit.string(R.string.log_out_of, item.label)) { confirmLogOut(item, button) }
+        }
+    }
+
+    private fun addStep(item: NetworkItem, step: NetworkStep) {
         lateinit var button: Button
         // Several networks can ask for the same words: a screen reader also says whose button it is.
         val spoken = if (step == NetworkStep.START_AGAIN) "${item.label}: ${item.stepText(screen)}" else null
@@ -90,6 +98,35 @@ internal class NetworksSection(
                     else -> LoginActivity.intent(screen, item.network)
                 },
             )
+        }
+    }
+
+    private fun confirmLogOut(item: NetworkItem, button: Button) {
+        val telegram = item.network == "telegram"
+        AlertDialog.Builder(screen)
+            .setMessage(if (telegram) kit.string(R.string.thread_log_out_of_telegram) else kit.string(R.string.log_out_ask, item.label))
+            .setNegativeButton(kit.string(R.string.action_cancel), null)
+            .setPositiveButton(kit.string(R.string.thread_log_out)) { _, _ ->
+                if (telegram) ask(item.network, button) { (it as TelegramSource).session.logOut() } else logOut(item, button)
+            }
+            .showThemed()
+    }
+
+    private fun logOut(item: NetworkItem, button: Button) {
+        showError(null)
+        button.isEnabled = false
+        val application = screen.applicationContext
+        Engine.call(screen, { Engine.logOut(application, item.network) }) { result ->
+            button.isEnabled = true
+            if (screen.isDestroyed) return@call
+            result.onFailure(showError)
+            if (result.getOrNull() == false) {
+                AlertDialog.Builder(screen)
+                    .setMessage(kit.string(R.string.log_out_not_confirmed, item.label))
+                    .setPositiveButton(kit.string(R.string.action_ok), null)
+                    .showThemed()
+            }
+            reload()
         }
     }
 

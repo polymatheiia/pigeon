@@ -93,6 +93,8 @@ object Engine {
     private val reads = Executors.newSingleThreadExecutor()
     internal val calls = Executors.newCachedThreadPool()
 
+    internal fun onMain(work: () -> Unit) { main.post(work) }
+
     fun dataDir(context: Context) = File(context.filesDir, "engine")
 
     fun listen(listener: (String) -> Unit): Boolean {
@@ -135,6 +137,8 @@ object Engine {
     private fun openSession(context: Context): EngineApi = (
         session ?: runCatching {
             notifier = Notifier(context)
+            // Before an account can be opened or added.
+            runCatching { LoggedOut.sweep(context.applicationContext) }
             open(context.applicationContext, emit).also {
                 val made = (extraSources + builtIn(context.applicationContext)).map { make -> make(emit) } +
                     // An account whose engine does not open leaves the others running.
