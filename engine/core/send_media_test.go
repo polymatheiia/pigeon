@@ -458,7 +458,7 @@ func TestSendingLogsNoFileName(t *testing.T) {
 	require.NoError(t, err)
 	e.Close()
 
-	data, err := os.ReadFile(filepath.Join(dir, "engine.log"))
+	data, err := os.ReadFile(filepath.Join(dir, logName))
 	require.NoError(t, err)
 	require.NotEmpty(t, data)
 	assert.NotContains(t, string(data), "marker-")

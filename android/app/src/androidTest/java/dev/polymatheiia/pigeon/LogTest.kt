@@ -14,7 +14,7 @@ class LogTest {
     @Test
     fun showsTheEndOfTheEngineLog() {
         useFake(FakeEngineApi())
-        val log = File(Engine.dataDir(context), "engine.log")
+        val log = File(Engine.dataDir(context), "masked.log")
         log.parentFile!!.mkdirs()
         log.writeText("first line\n" + "x".repeat(300_000) + "\nthe last line\n")
         try {

@@ -297,7 +297,7 @@ func TestLoginSecretsAreNotLeaked(t *testing.T) {
 	failures = append(failures, err)
 	e.Close()
 
-	logged, err := os.ReadFile(filepath.Join(dir, "engine.log"))
+	logged, err := os.ReadFile(filepath.Join(dir, logName))
 	require.NoError(t, err)
 	require.NotEmpty(t, logged)
 	text := string(logged)

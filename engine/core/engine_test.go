@@ -194,7 +194,7 @@ func TestLogsCarryNoMessageText(t *testing.T) {
 	_, err = e.Send(ctx, onlyChat(t, e).ID, "marker-failed-2b8d")
 	require.NoError(t, err)
 	e.Close()
-	logs, err := filepath.Glob(filepath.Join(dir, "engine*.log"))
+	logs, err := filepath.Glob(filepath.Join(dir, "masked*.log"))
 	require.NoError(t, err)
 	require.NotEmpty(t, logs)
 	for _, path := range logs {
