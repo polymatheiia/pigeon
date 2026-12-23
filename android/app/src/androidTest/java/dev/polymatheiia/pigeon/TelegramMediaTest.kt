@@ -145,6 +145,49 @@ class TelegramMediaTest {
         assertEquals("funny.mp4", page[6].media!!.name)
     }
 
+    /** Showing it here would outlast its timer, and Telegram would never be told that it was seen. */
+    @Test
+    fun aMessageThatDeletesItselfIsNamedAndItsFileNeverTouched() {
+        val w = start { scriptDownloads(); scriptActions(me) }
+        val timer = obj("messageSelfDestructTypeTimer", "self_destruct_time" to 10)
+        val once = obj("messageSelfDestructTypeImmediately")
+        // Whole on the phone already: not even then.
+        fun whole(id: Int) = file(id, path = land(id), complete = true)
+        w.history(
+            said(1, photoContent(whole(11), caption = "secret words")).put("self_destruct_type", timer),
+            said(2, videoContent(whole(12))).put("self_destruct_type", once),
+            said(3, voiceContent(whole(13))).put("self_destruct_type", once),
+            said(4, obj("messageVideoNote")).put("self_destruct_type", once),
+            // A secret chat's, marked in the content.
+            said(5, photoContent(whole(15)).put("is_secret", true)),
+            said(6, message(1, 6, "psst").getJSONObject("content")).put("self_destruct_type", timer),
+            said(7, obj("messageExpiredPhoto")),
+            said(8, photoContent(file(18))).put("self_destruct_type", JSONObject.NULL),
+            said(9, message(1, 9, "what?").getJSONObject("content"))
+                .put("reply_to", obj("messageReplyToMessage", "chat_id" to 1L, "message_id" to 1L)),
+        )
+        val page = w.source.messages("1", 0)
+        assertEquals(
+            listOf(
+                "Photo that deletes itself. Open it in Telegram.",
+                "Video that deletes itself. Open it in Telegram.",
+                "Voice message that deletes itself. Open it in Telegram.",
+                "Video message that deletes itself. Open it in Telegram.",
+                "Photo that deletes itself. Open it in Telegram.",
+                "psst",
+                "Expired photo",
+                "",
+                "what?",
+            ),
+            page.map { it.body },
+        )
+        assertEquals(listOf("1:8"), page.filter { it.media != null }.map { it.id })
+        assertEquals("Photo that deletes itself. Open it in Telegram.", page.last().replyTo!!.body)
+        for (id in listOf("1:1", "1:2", "1:3", "1:5")) assertThrows(IllegalStateException::class.java) { w.source.fetch(id) }
+        assertEquals(0, w.td.requests("downloadFile").size)
+        assertEquals(emptyList<File>(), kept)
+    }
+
     @Test
     fun notDownloadedHasEmptyPathAndNoRequest() {
         val w = start()
