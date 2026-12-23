@@ -75,7 +75,8 @@ class InstagramInboxTest {
         ig.currentState = SourceState(stopped = "checkpoint")
         useFake(messenger, ig)
         launch<ChatListActivity>().use {
-            shows(Halts.banner("checkpoint", "Instagram").toString())
+            // The reason is in Settings; one network is named here, so the other is not stopped.
+            shows(context.getString(R.string.networks_one_stopped, "Instagram"))
             shows("Bob Messenger")
             shows("Ines Gram")
         }
