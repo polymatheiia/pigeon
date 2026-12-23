@@ -382,6 +382,20 @@ func (s *Session) Resume(confirm string) error {
 	return s.engine.Resume(confirm)
 }
 
+// LogOut ends the session on the network and removes the login, the chats and
+// their files from this phone. It returns false when the network did not end
+// it, so that the owner has to remove this device in its own app. See
+// core.Engine.LogOut.
+func (s *Session) LogOut(confirm string) (bool, error) {
+	return s.engine.LogOut(context.Background(), confirm)
+}
+
+// ForgetNetwork removes who is who, and what was organised and scheduled, for a
+// network beside Messenger that the app has logged out of.
+func (s *Session) ForgetNetwork(network string) error {
+	return s.engine.ForgetNetwork(context.Background(), network)
+}
+
 // LoggedIn reports whether there is a login.
 func (s *Session) LoggedIn() (bool, error) {
 	return s.engine.LoggedIn(context.Background())

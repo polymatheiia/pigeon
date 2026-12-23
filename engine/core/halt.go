@@ -65,6 +65,8 @@ func (e *Engine) bridge() (*bridgev2.Bridge, error) {
 		}
 	}
 	switch {
+	case e.leaving:
+		return nil, ErrLeaving
 	case e.haltCode == "":
 		return e.br, nil
 	case e.haltInMemory:
@@ -118,6 +120,9 @@ func (e *Engine) haltIfSendWarning(err error) {
 // the network also logs for harmless things. eventID is the event that the line is
 // about: a send is logged before it is answered.
 func (e *Engine) haltIfAccountLog(text, eventID string) {
+	if e.isLeaving(true) {
+		return
+	}
 	for _, account := range e.accountErrors() {
 		if !account.NotInLogs && strings.Contains(text, account.Err.Error()) {
 			e.stopFor(account.Code, true, eventID)
@@ -128,6 +133,9 @@ func (e *Engine) haltIfAccountLog(text, eventID string) {
 
 // onEvent passes events on to the app and stops on a broken login.
 func (e *Engine) onEvent(evt localmatrix.Event) {
+	if evt.Type == "state" && e.isLeaving(false) {
+		return
+	}
 	e.sink(evt)
 	if evt.Type != "state" {
 		return
@@ -153,6 +161,10 @@ func (e *Engine) haltUntilRestart(code string) { e.stopFor(code, false, "") }
 // message whose answer the stop waits for a moment, or empty.
 func (e *Engine) stopFor(code string, record bool, sending string) {
 	e.mu.Lock()
+	if e.leaving {
+		e.mu.Unlock()
+		return
+	}
 	if e.relogin {
 		// Back to the halt that the login was to end, unless there is a new warning:
 		// after a temporary one, Reconnect would connect the old login.

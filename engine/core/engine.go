@@ -80,10 +80,14 @@ type Engine struct {
 	haltInMemory bool
 	// relogin means that the halt stays, on disk too, but its bridge runs with no
 	// login connected, for the owner to log in again.
-	relogin      bool
-	stopBridge   func()
-	started      <-chan struct{} // closed once the bridge has connected or given up
-	waitingUntil time.Time       // zero unless waiting for room to connect
+	relogin bool
+	// leaving means that the owner logs out: nothing uses the bridge, and what the
+	// network says about the login ending is no warning.
+	leaving       bool
+	leavingFailed bool // an error was logged meanwhile
+	stopBridge    func()
+	started       <-chan struct{} // closed once the bridge has connected or given up
+	waitingUntil  time.Time       // zero unless waiting for room to connect
 
 	haltUnwritten  bool       // guarded by mu: the halt is recorded in memory only, its write failed
 	haltWriteTried time.Time  // guarded by mu: when that write was last tried again
@@ -292,6 +296,9 @@ func (e *Engine) matrix() *localmatrix.Connector {
 // newBridge builds a bridge on the open database without starting it, and the
 // connector it answers through. The caller installs both together.
 func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, *localmatrix.Connector, error) {
+	if err := e.finishLogOut(ctx); err != nil {
+		return nil, nil, fmt.Errorf("finish the log out: %w", err)
+	}
 	matrix := localmatrix.New(e.st, owner, e.onEvent)
 	matrix.OnSendError = e.haltIfSendWarning
 	matrix.MediaDir = filepath.Join(e.cfg.DataDir, mediaDir)
