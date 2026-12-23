@@ -56,6 +56,12 @@ func TestAnOrdinaryChatIsNotARequest(t *testing.T) {
 	assert.False(t, a.onlyChat(t).Request)
 }
 
+func TestAChatIsNotCalledEndToEndEncrypted(t *testing.T) {
+	a := newAccount(t)
+	a.chat(t)
+	assert.False(t, a.onlyChat(t).Encrypted)
+}
+
 func TestRequestDoesNotNotify(t *testing.T) {
 	a := newAccount(t)
 	var seen []bool

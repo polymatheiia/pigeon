@@ -38,6 +38,8 @@ type Chat struct {
 	Unread         bool   `json:"unread"`
 	Muted          bool   `json:"muted"` // never stored: the engine asks the network's record
 	Request        bool   `json:"request"`
+	// Encrypted is a chat only its members can read, not the network. Never stored, like Muted.
+	Encrypted bool `json:"encrypted"`
 }
 
 // Media is the file a message carries.

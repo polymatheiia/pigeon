@@ -29,6 +29,8 @@ type Member struct {
 	LastIncomingMS int64 `json:"lastIncomingMS"`
 	// Phone is the chat's contact number as "+" and digits, "" if the network gives none.
 	Phone string `json:"phone"`
+	// Encrypted is an end-to-end encrypted chat: the network cannot read it.
+	Encrypted bool `json:"encrypted"`
 }
 
 // PersonRow is one line of the inbox: a person with all their chats, or a group
@@ -72,6 +74,7 @@ func (e *Engine) localMembers(ctx context.Context) ([]Member, error) {
 		members = append(members, Member{
 			Network: store.NetworkMessenger, ChatID: c.ID, Name: c.Name, Preview: c.Preview,
 			LastActivityMS: c.LastActivityMS, Unread: c.Unread, Muted: c.Muted, Request: c.Request, IsGroup: c.IsGroup,
+			Encrypted: c.Encrypted,
 		})
 	}
 	return members, nil

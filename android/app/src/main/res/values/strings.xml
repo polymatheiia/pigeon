@@ -210,6 +210,13 @@
 
     <!-- Thread, share, login, scheduled and new chat screens -->
     <string name="thread_via">via %1$s</string>
+    <string name="thread_encrypted">End-to-end encrypted</string>
+    <string name="thread_not_encrypted">Not end-to-end encrypted</string>
+    <plurals name="thread_only_encrypted">
+        <item quantity="one">Only %1$s is end-to-end encrypted</item>
+        <item quantity="other">Only %1$s are end-to-end encrypted</item>
+    </plurals>
+    <string name="thread_partly_encrypted">Only partly end-to-end encrypted</string>
     <string name="thread_it_is_deleted_on_too">It is deleted on %1$s too.</string>
     <string name="thread_delete_this_request">Delete this request? %1$s%2$s</string>
     <string name="thread_no_app_can_open_this">No app can open this link</string>

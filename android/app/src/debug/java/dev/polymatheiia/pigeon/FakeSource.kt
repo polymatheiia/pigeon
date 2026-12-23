@@ -98,8 +98,9 @@ class FakeSource(override val network: String = "fake", override val label: Stri
         isGroup: Boolean = false,
         archived: Boolean = false,
         phone: String = "",
+        encrypted: Boolean = false,
     ) {
-        entries[id] = Chat(ChatKey(network, id), name, "", 0, isGroup, unread, muted, request, archived, phone)
+        entries[id] = Chat(ChatKey(network, id), name, "", 0, isGroup, unread, muted, request, archived, phone, encrypted = encrypted)
         stored.getOrPut(id) { mutableListOf() }
     }
 

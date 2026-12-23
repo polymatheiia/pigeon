@@ -425,8 +425,13 @@ func (e *Engine) Chats(ctx context.Context) ([]store.Chat, error) {
 	if err != nil {
 		return nil, err
 	}
+	encrypted, err := e.encrypted(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for i := range chats {
 		chats[i].Muted = muted[chats[i].ID]
+		chats[i].Encrypted = encrypted[chats[i].ID]
 	}
 	return chats, nil
 }
