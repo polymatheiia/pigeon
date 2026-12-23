@@ -139,6 +139,11 @@ fun previewOf(content: JSONObject?, outgoing: Boolean = false): String = when (c
     "messagePhoto" -> "Photo"
     "messageVideo" -> "Video"
     "messageVoiceNote" -> "Voice message"
+    "messageVideoNote" -> "Video message"
+    "messageExpiredPhoto" -> "Expired photo"
+    "messageExpiredVideo" -> "Expired video"
+    "messageExpiredVoiceNote" -> "Expired voice message"
+    "messageExpiredVideoNote" -> "Expired video message"
     "messageAudio" -> "Audio"
     "messageDocument" -> "File"
     "messageSticker" -> "Sticker"
@@ -241,6 +246,31 @@ private fun largest(photo: JSONObject?): JSONObject? {
     val sizes = photo?.optJSONArray("sizes") ?: return null
     return (0 until sizes.length()).mapNotNull { sizes.optJSONObject(it) }
         .maxByOrNull { it.optInt("width").toLong() * it.optInt("height") }
+}
+
+/**
+ * Whether the message is media that deletes itself after it was seen: once, by a timer, or in a secret chat. A text
+ * with a timer is not: there is no file to keep, and Telegram takes the text away itself.
+ */
+fun tgDeletesItself(message: JSONObject): Boolean {
+    val content = message.optJSONObject("content") ?: return false
+    if (content.optBoolean("is_secret")) return true
+    return message.optJSONObject("self_destruct_type") != null &&
+        (tgContentFile(content) != null || content.optString("@type") == "messageVideoNote")
+}
+
+/**
+ * The file this app may show and keep for the message, or null. Media that deletes itself is left to Telegram's own
+ * app: a copy here would outlast its timer, and the sender would never learn that it was seen.
+ */
+fun tgFile(message: JSONObject): JSONObject? =
+    if (tgDeletesItself(message)) null else tgContentFile(message.optJSONObject("content"))
+
+/** What a message says in the thread and in a quote. */
+fun tgWords(message: JSONObject): String {
+    val content = message.optJSONObject("content")
+    val outgoing = message.optBoolean("is_outgoing")
+    return if (tgDeletesItself(message)) "${previewOf(content, outgoing)} that deletes itself. Open it in Telegram." else tgBody(content, outgoing)
 }
 
 /** The caption of a message that carries a file, or its text, or what kind of message it is. */
@@ -372,11 +402,11 @@ fun tgMessage(
 ): Message = Message(
     id = tgMessageID(message.optLong("chat_id"), message.optLong("id")),
     senderName = senderName,
-    body = tgBody(message.optJSONObject("content"), message.optBoolean("is_outgoing")),
+    body = tgWords(message),
     status = tgStatus(message),
     timestampMS = message.optLong("date") * 1000,
     fromMe = message.optBoolean("is_outgoing"),
-    media = tgMedia(message.optJSONObject("content")),
+    media = if (tgDeletesItself(message)) null else tgMedia(message.optJSONObject("content")),
     reactions = tgReactions(message, names),
     replyTo = quote,
     edited = message.optInt("edit_date") > 0,

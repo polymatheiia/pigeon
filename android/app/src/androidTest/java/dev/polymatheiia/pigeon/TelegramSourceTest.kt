@@ -485,6 +485,8 @@ class TelegramSourceTest {
         assertEquals("File", preview("messageDocument"))
         assertEquals("Sticker", preview("messageSticker"))
         assertEquals("GIF", preview("messageAnimation"))
+        assertEquals("Video message", preview("messageVideoNote"))
+        assertEquals("Expired voice message", preview("messageExpiredVoiceNote"))
         assertEquals("Message", preview("messagePoll"))
         assertEquals("Message", preview("messageContact"))
         assertEquals("Message", previewOf(null))

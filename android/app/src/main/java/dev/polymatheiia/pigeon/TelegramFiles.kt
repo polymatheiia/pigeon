@@ -72,7 +72,7 @@ internal class TelegramFiles(private val host: TelegramFilesHost) {
     /** The message with the path of its sealed file. A file that only TDLib has is not shown: [fetch] seals it. */
     fun shown(message: Message, raw: JSONObject): Message {
         val media = message.media ?: return message
-        val path = host.kept.find(message.id, tgUnique(tgContentFile(raw.optJSONObject("content"))))?.path.orEmpty()
+        val path = host.kept.find(message.id, tgUnique(tgFile(raw)))?.path.orEmpty()
         return message.copy(media = media.copy(path = path))
     }
 
@@ -134,7 +134,7 @@ internal class TelegramFiles(private val host: TelegramFilesHost) {
         } catch (e: TdError) {
             throw IllegalStateException("$UNAVAILABLE: the message is gone")
         }
-        return tgContentFile(message.optJSONObject("content")) ?: throw IllegalStateException("This message has no file")
+        return tgFile(message) ?: throw IllegalStateException("This message has no file")
     }
 
     private fun start(download: Download) {
