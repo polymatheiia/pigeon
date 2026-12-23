@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"pigeon/engine/sealed"
 	"pigeon/engine/store"
@@ -145,9 +146,20 @@ type Result struct {
 
 // Setup makes the folder a backup folder with this passphrase, or, if it
 // already is one, checks the passphrase against it. It returns the master key,
-// which the app keeps protected. A folder with other files is refused.
+// which the app keeps protected. A folder with other files is refused, and so is
+// a weak passphrase for a new one.
 func Setup(f Folder, passphrase, tmp string) ([]byte, error) {
 	return setup(f, passphrase, tmp, defaultKDF)
+}
+
+// weak reports whether a passphrase is short or repeats a few characters. It
+// cannot tell a known phrase from a random one.
+func weak(passphrase string) bool {
+	seen := map[rune]bool{}
+	for _, r := range passphrase {
+		seen[r] = true
+	}
+	return utf8.RuneCountInString(passphrase) < 12 || len(seen) < 6
 }
 
 func setup(f Folder, passphrase, tmp string, p kdf) ([]byte, error) {
@@ -171,6 +183,9 @@ func setup(f Folder, passphrase, tmp string, p kdf) ([]byte, error) {
 	}
 	if len(names) > 0 {
 		return nil, ErrNotBackupFolder
+	}
+	if weak(passphrase) {
+		return nil, ErrWeakPassphrase
 	}
 	h, keys, err := newHeader(passphrase, p)
 	if err != nil {

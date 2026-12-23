@@ -10,6 +10,9 @@ val BackupNeedsConfirm: String get() = Mobile.BackupNeedsConfirm
 /** The start of the engine's error for a passphrase that does not open the folder. */
 val BackupWrongPassphrase: String get() = Mobile.BackupWrongPassphrase
 
+/** The start of the engine's error for a passphrase that is too easy to guess for a new backup folder. */
+val BackupWeakPassphrase: String get() = Mobile.BackupWeakPassphrase
+
 /** What a login needs to end a stop. */
 enum class LoginAgain {
     /** A login does not end it: there is another way out, or none here. */

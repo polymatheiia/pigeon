@@ -32,6 +32,9 @@ const (
 var (
 	// ErrWrongPassphrase also covers a header that is not ours or was changed.
 	ErrWrongPassphrase = errors.New("wrong passphrase")
+	// ErrWeakPassphrase refuses a passphrase for a new folder. The folder may be
+	// synced to where anyone can guess at it for years.
+	ErrWeakPassphrase = errors.New("weak passphrase")
 	// ErrDamaged means a piece did not open: it is cut off, changed or not ours.
 	ErrDamaged = errors.New("damaged piece")
 )
