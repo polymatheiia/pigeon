@@ -33,10 +33,12 @@ fun instagramSource(api: EngineNetwork) = EngineSource(api, InstagramAccount.NET
 fun openInstagramEngine(context: Context, listener: (String) -> Unit): EngineApi {
     val dir = InstagramAccount.dir(context).apply { mkdirs() }
     val key = DatabaseKey.load(File(context.filesDir, "${InstagramAccount.NETWORK}.key"), File(dir, "um.db"))
+    val fileKey = Vault.key(context)
     try {
-        return RealEngine(Mobile.openInstagram(dir.absolutePath, key, Listener { listener(it) }))
+        return RealEngine(Mobile.openInstagram(dir.absolutePath, key, fileKey, Listener { listener(it) }))
     } finally {
         key.fill(0)
+        fileKey.fill(0)
     }
 }
 

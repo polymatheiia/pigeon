@@ -18,16 +18,18 @@ import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
-fun openRealEngine(dir: File, key: ByteArray, listener: (String) -> Unit): EngineApi =
-    RealEngine(Mobile.open(dir.absolutePath, key, Listener { listener(it) }))
+fun openRealEngine(dir: File, key: ByteArray, fileKey: ByteArray, listener: (String) -> Unit): EngineApi =
+    RealEngine(Mobile.open(dir.absolutePath, key, fileKey, Listener { listener(it) }))
 
 private fun openFromStorage(context: Context, listener: (String) -> Unit): EngineApi {
     val dir = Engine.dataDir(context).apply { mkdirs() }
     val key = DatabaseKey.load(File(context.filesDir, "db.key"), File(dir, "um.db"))
+    val fileKey = Vault.key(context)
     try {
-        return openRealEngine(dir, key, listener)
+        return openRealEngine(dir, key, fileKey, listener)
     } finally {
         key.fill(0)
+        fileKey.fill(0)
     }
 }
 

@@ -18,6 +18,7 @@ import (
 
 	"pigeon/engine/core"
 	"pigeon/engine/localmatrix"
+	"pigeon/engine/sealed"
 	"pigeon/engine/store"
 )
 
@@ -55,24 +56,29 @@ type Session struct {
 const progressEvery = 250 * time.Millisecond
 
 // Open starts the engine on the data in dataDir. key is the 32 byte database
-// key. l may be nil.
-func Open(dataDir string, key []byte, l Listener) (*Session, error) {
+// key, and fileKey the 32 byte key of the files, the one the app gives NewFiles.
+// l may be nil.
+func Open(dataDir string, key, fileKey []byte, l Listener) (*Session, error) {
 	network, _, err := core.NewMeta()
 	if err != nil {
 		return nil, err
 	}
-	return open(dataDir, key, l, network)
+	return open(dataDir, key, fileKey, l, network)
 }
 
-func open(dataDir string, key []byte, l Listener, network bridgev2.NetworkConnector) (*Session, error) {
-	return openWith(dataDir, key, l, network, nil)
+func open(dataDir string, key, fileKey []byte, l Listener, network bridgev2.NetworkConnector) (*Session, error) {
+	return openWith(dataDir, key, fileKey, l, network, nil)
 }
 
 // openWith opens an engine of a network with its profile, which tags the events
 // it sends. It is also the seam of the tests.
-func openWith(dataDir string, key []byte, l Listener, network bridgev2.NetworkConnector, profile *core.Profile) (*Session, error) {
+func openWith(dataDir string, key, fileKey []byte, l Listener, network bridgev2.NetworkConnector, profile *core.Profile) (*Session, error) {
+	// Without it the engine would seal with a key the app does not have.
+	if len(fileKey) != sealed.KeySize {
+		return nil, errors.New("the key for files has the wrong length")
+	}
 	// The bytes belong to the caller again once this call returns.
-	cfg := core.Config{DataDir: dataDir, Key: bytes.Clone(key), Network: network, Profile: profile}
+	cfg := core.Config{DataDir: dataDir, Key: bytes.Clone(key), FileKey: bytes.Clone(fileKey), Network: network, Profile: profile}
 	emit := func(localmatrix.Event) {}
 	if l != nil {
 		emit = func(event localmatrix.Event) {

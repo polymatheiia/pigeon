@@ -15,9 +15,9 @@ const (
 
 // OpenWhatsApp starts an engine for one WhatsApp account on the data in dataDir.
 // source is WhatsApp1 or WhatsApp2, and key the 32 byte database key of that
-// account alone. l may be nil. Nothing connects to WhatsApp until the account is
+// account alone; fileKey is as in Open. l may be nil. Nothing connects to WhatsApp until the account is
 // linked.
-func OpenWhatsApp(dataDir string, key []byte, source string, l Listener) (*Session, error) {
+func OpenWhatsApp(dataDir string, key, fileKey []byte, source string, l Listener) (*Session, error) {
 	if source != WhatsApp1 && source != WhatsApp2 {
 		return nil, fmt.Errorf("unknown WhatsApp account %q", source)
 	}
@@ -25,5 +25,5 @@ func OpenWhatsApp(dataDir string, key []byte, source string, l Listener) (*Sessi
 	if err != nil {
 		return nil, err
 	}
-	return openWith(dataDir, key, l, network, whatsapp.Profile(source))
+	return openWith(dataDir, key, fileKey, l, network, whatsapp.Profile(source))
 }

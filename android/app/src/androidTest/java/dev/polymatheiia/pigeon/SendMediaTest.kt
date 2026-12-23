@@ -12,7 +12,6 @@ import android.os.SystemClock
 import android.provider.MediaStore
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.TextView
-import androidx.core.content.FileProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
@@ -65,7 +64,7 @@ class SendMediaTest {
     private fun picked(name: String, bytes: ByteArray): Uri {
         val dir = File(context.filesDir, "engine/media").apply { mkdirs() }
         val file = File(dir, "in-${made.size}-${System.nanoTime()}").also { it.writeBytes(bytes); made += it }
-        return FileProvider.getUriForFile(context, "${context.packageName}.media", file, name)
+        return VaultProvider.uri(context, file, name, "")
     }
 
     private fun jpeg(width: Int, height: Int, orientation: Int): ByteArray {

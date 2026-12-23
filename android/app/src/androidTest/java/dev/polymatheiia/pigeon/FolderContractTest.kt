@@ -258,7 +258,7 @@ class FakeFolderContractTest : FolderContract() {
 class RealFolderContractTest : FolderContract() {
     private val dir = File(context.cacheDir, "folder-contract-" + System.nanoTime())
 
-    override fun open(listener: (String) -> Unit): EngineApi = openRealEngine(dir.apply { deleteRecursively() }, ByteArray(32) { it.toByte() }, listener)
+    override fun open(listener: (String) -> Unit): EngineApi = openRealEngine(dir.apply { deleteRecursively() }, ByteArray(32) { it.toByte() }, ByteArray(32) { it.toByte() }, listener)
 
     @After fun clean() {
         dir.deleteRecursively()
