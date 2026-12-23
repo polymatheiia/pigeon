@@ -175,7 +175,7 @@ class ThreadLayoutTest {
                     }
                     val floor = screen.read { android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 12f, it.resources.displayMetrics) }
                     assertTrue(screen.read { it.findViewById<TextView>(R.id.text).textSize } >= floor - 0.5f)
-                    assertEquals(2, screen.read { it.findViewById<TextView>(R.id.title).maxLines })
+                    assertEquals(1, screen.read { it.findViewById<TextView>(R.id.title).maxLines })
                 }
             }
         } finally {
