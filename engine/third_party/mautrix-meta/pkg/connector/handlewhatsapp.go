@@ -95,6 +95,8 @@ func (m *MetaClient) e2eeEventHandler(rawEvt any) bool {
 			},
 			Targets: targets,
 		}).Success
+	case *events.IdentityChange: // Pigeon
+		m.handleWAIdentityChange(evt)
 	case *events.FBCallEvent:
 		return m.handleWAFBCall(evt)
 	case *events.OfflineSyncPreview:

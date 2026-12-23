@@ -1,12 +1,13 @@
 diff
 --- a/pkg/connector/connector.go
 +++ b/pkg/connector/connector.go
-@@ -24,6 +24,8 @@
+@@ -24,6 +24,9 @@
  
  	mediaEditCache     MediaEditCache
  	mediaEditCacheLock sync.RWMutex
 +
 +	onThreadReadState func(context.Context, *bridgev2.Portal, ThreadReadState) // Pigeon
++	onKeyChange       keyChangeFunc                                            // Pigeon
  }
  
  var (
@@ -33,6 +34,96 @@ diff
  			PortalKey:         tk.Portal,
  			UncertainReceiver: tk.IsUncertainReceiver(),
  			Sender:            m.selfEventSender(),
+diff
+--- a/pkg/connector/handlewhatsapp.go
++++ b/pkg/connector/handlewhatsapp.go
+@@ -95,6 +95,8 @@
+ 			},
+ 			Targets: targets,
+ 		}).Success
++	case *events.IdentityChange: // Pigeon
++		m.handleWAIdentityChange(evt)
+ 	case *events.FBCallEvent:
+ 		return m.handleWAFBCall(evt)
+ 	case *events.OfflineSyncPreview:
+diff
+--- a/pkg/connector/keychange.go
++++ b/pkg/connector/keychange.go
+@@ -0,0 +1,29 @@
++package connector
++
++import (
++	"context"
++	"time"
++
++	"go.mau.fi/whatsmeow/types/events"
++	"maunium.net/go/mautrix/bridgev2/networkid"
++
++	"go.mau.fi/mautrix-meta/pkg/metaid"
++)
++
++// This file is Pigeon's, not upstream's: see PIGEON.md at the root of this copy.
++
++type keyChangeFunc = func(ctx context.Context, chat networkid.PortalKey, own bool, at time.Time)
++
++// SetOnKeyChange sets what is told when the encryption key of the person in an encrypted one-to-one chat
++// changed, or of one of the user's own devices. The chat may not exist. Set it before the bridge starts.
++func (m *MetaConnector) SetOnKeyChange(tell keyChangeFunc) {
++	m.onKeyChange = tell
++}
++
++func (m *MetaClient) handleWAIdentityChange(evt *events.IdentityChange) {
++	if m.Main.onKeyChange == nil {
++		return
++	}
++	own := metaid.MakeUserLoginID(int64(evt.JID.UserInt())) == m.UserLogin.ID
++	m.Main.onKeyChange(m.UserLogin.Log.WithContext(m.Main.Bridge.BackgroundCtx), m.makeWAPortalKey(evt.JID), own, evt.Timestamp)
++}
+diff
+--- a/pkg/connector/keychange_test.go
++++ b/pkg/connector/keychange_test.go
+@@ -0,0 +1,41 @@
++package connector
++
++import (
++	"context"
++	"testing"
++	"time"
++
++	"go.mau.fi/whatsmeow"
++	waTypes "go.mau.fi/whatsmeow/types"
++	"go.mau.fi/whatsmeow/types/events"
++	"maunium.net/go/mautrix/bridgev2"
++	"maunium.net/go/mautrix/bridgev2/bridgeconfig"
++	"maunium.net/go/mautrix/bridgev2/database"
++	"maunium.net/go/mautrix/bridgev2/networkid"
++)
++
++func TestAChangedKeyIsTold(t *testing.T) {
++	type change struct {
++		chat networkid.PortalKey
++		own  bool
++		at   time.Time
++	}
++	var told []change
++	main := &MetaConnector{Bridge: &bridgev2.Bridge{Config: &bridgeconfig.BridgeConfig{}, BackgroundCtx: context.Background()}}
++	m := &MetaClient{Main: main, UserLogin: &bridgev2.UserLogin{UserLogin: &database.UserLogin{ID: "42"}}, E2EEClient: &whatsmeow.Client{}}
++	at := time.UnixMilli(1_700_000_000_000)
++	m.e2eeEventHandler(&events.IdentityChange{JID: waTypes.NewJID("7", waTypes.MessengerServer), Timestamp: at}) // nobody listens yet
++	main.SetOnKeyChange(func(_ context.Context, chat networkid.PortalKey, own bool, at time.Time) {
++		told = append(told, change{chat, own, at})
++	})
++	for _, user := range []string{"7", "42"} {
++		m.e2eeEventHandler(&events.IdentityChange{JID: waTypes.JID{User: user, Device: 3, Server: waTypes.MessengerServer}, Timestamp: at})
++	}
++	want := []change{
++		{networkid.PortalKey{ID: "7", Receiver: "42"}, false, at},
++		{networkid.PortalKey{ID: "42", Receiver: "42"}, true, at},
++	}
++	if len(told) != 2 || told[0] != want[0] || told[1] != want[1] {
++		t.Fatalf("told %+v, want %+v", told, want)
++	}
++}
 diff
 --- a/pkg/connector/readstate.go
 +++ b/pkg/connector/readstate.go

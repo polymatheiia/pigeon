@@ -204,7 +204,7 @@ func (s *Store) exportFolders(ctx context.Context) ([]FolderRow, error) {
 
 // ExportMessages calls fn with every message a backup keeps, by chat, then
 // time, then ID: those of chats that are not message requests, leaving out what
-// was never sent or may not have been (pending, failed or unknown). It stops at
+// was never sent or may not have been (pending, failed or unknown), and notices. It stops at
 // the first error fn returns. fn must not use the store.
 func (s *Store) ExportMessages(ctx context.Context, fn func(MessageRow) error) error {
 	reactions, err := s.exportReactions(ctx, "", "")
@@ -223,7 +223,7 @@ func (s *Store) ExportMonths(ctx context.Context) ([]ChatMonth, error) {
 		SELECT DISTINCT m.chat_id, strftime('%Y-%m', m.timestamp_ms / 1000, 'unixepoch') AS month
 		FROM um_message m
 		JOIN um_chat c ON c.id = m.chat_id AND NOT c.request
-		WHERE m.status NOT IN ('pending', 'failed', 'unknown')
+		WHERE m.status NOT IN ('pending', 'failed', 'unknown') AND m.notice = ''
 		ORDER BY m.chat_id, month`)
 	return dbutil.NewRowIterWithError(rows, func(r dbutil.Scannable) (cm ChatMonth, err error) {
 		err = r.Scan(&cm.ChatID, &cm.Month)
@@ -256,7 +256,7 @@ func (s *Store) exportRows(ctx context.Context, where string, args []any, reacti
 		JOIN um_chat c ON c.id = m.chat_id AND NOT c.request
 		LEFT JOIN um_media x ON x.message_id = m.id
 		LEFT JOIN um_timed t ON t.message_id = m.id
-		WHERE m.status NOT IN ('pending', 'failed', 'unknown') `+where+`
+		WHERE m.status NOT IN ('pending', 'failed', 'unknown') AND m.notice = '' `+where+`
 		ORDER BY m.chat_id, m.timestamp_ms, m.id`, args...)
 	if err != nil {
 		return err

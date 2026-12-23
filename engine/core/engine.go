@@ -97,17 +97,18 @@ type Engine struct {
 	historySlot  chan struct{} // held during a history request
 	historyDone  time.Time     // end of the last one, guarded by historySlot
 
-	creating   sync.Mutex // held while a chat or group is created
-	sendsMu    sync.Mutex
-	sends      []time.Time // guarded by sendsMu: when the sends of the last minute were made
-	actions    []time.Time // guarded by sendsMu: the same for reactions, edits and unsends
-	receiptsMu sync.Mutex
-	receipted  map[string]string // guarded by receiptsMu: the message a read receipt was last sent for, by chat
-	overLogged atomic.Bool       // the media cache over its limit was already logged
-	owed       map[string]bool   // guarded by receiptsMu: chats read here that the network was not yet told about; the store keeps them across a restart
-	backupMu   sync.Mutex        // held for the whole of a backup setup, run or restore: two overlapping runs would lose a delete
-	numbersMu  sync.Mutex
-	numbers    numbers
+	creating    sync.Mutex // held while a chat or group is created
+	sendsMu     sync.Mutex
+	sends       []time.Time // guarded by sendsMu: when the sends of the last minute were made
+	actions     []time.Time // guarded by sendsMu: the same for reactions, edits and unsends
+	keyChangeMu sync.Mutex  // one at a time notes a changed key
+	receiptsMu  sync.Mutex
+	receipted   map[string]string // guarded by receiptsMu: the message a read receipt was last sent for, by chat
+	overLogged  atomic.Bool       // the media cache over its limit was already logged
+	owed        map[string]bool   // guarded by receiptsMu: chats read here that the network was not yet told about; the store keeps them across a restart
+	backupMu    sync.Mutex        // held for the whole of a backup setup, run or restore: two overlapping runs would lose a delete
+	numbersMu   sync.Mutex
+	numbers     numbers
 
 	// download asks the network for a file.
 	download   func(context.Context, networkid.MediaID, map[string]string) (mediaproxy.GetMediaResponse, error)
@@ -311,6 +312,9 @@ func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, *localmatrix.
 	}
 	if network, ok := e.cfg.Network.(readStateNetwork); ok {
 		network.SetOnThreadReadState(e.threadReadState)
+	}
+	if network, ok := e.cfg.Network.(keyChangeNetwork); ok {
+		network.SetOnKeyChange(e.keyChanged)
 	}
 	// Otherwise stopping the bridge would close the database under the app.
 	br.ExternallyManagedDB = true

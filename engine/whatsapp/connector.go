@@ -13,7 +13,7 @@ import (
 // New makes the WhatsApp network with upstream's example config, changed for a
 // phone.
 func New() (bridgev2.NetworkConnector, *connector.Config, error) {
-	network := &connector.WhatsAppConnector{}
+	network := &Network{WhatsAppConnector: &connector.WhatsAppConnector{}}
 	config := &network.Config
 	if err := yaml.Unmarshal([]byte(connector.ExampleConfig), config); err != nil {
 		return nil, nil, fmt.Errorf("read the network config: %w", err)

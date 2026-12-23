@@ -26,6 +26,7 @@ type MetaConnector struct {
 	mediaEditCacheLock sync.RWMutex
 
 	onThreadReadState func(context.Context, *bridgev2.Portal, ThreadReadState) // Pigeon
+	onKeyChange       keyChangeFunc                                            // Pigeon
 }
 
 var (
