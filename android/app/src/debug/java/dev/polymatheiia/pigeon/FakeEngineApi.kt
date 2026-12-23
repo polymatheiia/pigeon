@@ -123,11 +123,13 @@ class FakeEngineApi : EngineApi {
         status: String = "",
         media: Media? = null,
         call: CallEntry? = null,
+        notice: String = "",
     ) {
         val message = JSONObject()
             .put("id", id).put("chatID", chatID).put("senderID", if (fromMe) "me" else "bob")
             .put("senderName", if (fromMe) "" else "Bob").put("body", body).put("status", status)
             .put("timestampMS", timestampMS).put("fromMe", fromMe)
+        if (notice != "") message.put("notice", notice).put("senderID", "").put("senderName", "")
         media?.let {
             message.put(
                 "media",

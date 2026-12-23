@@ -162,6 +162,8 @@ data class Message(
     val chat: ChatKey? = null,
     /** Set when the message is a call in the thread: its words are drawn from this, not from [body]. */
     val call: CallEntry? = null,
+    /** Set on a line the app itself put in the thread, such as "key-changed": nobody wrote it and nothing answers it. */
+    val notice: String = "",
 )
 
 data class Cookie(val id: String, val name: String, val domain: String, val required: Boolean)
@@ -319,6 +321,7 @@ fun parseMessages(json: String): List<Message> = JSONArray(json).objects {
         it.optBoolean("unsent"),
         it.optJSONObject("actions")?.let(::parseAllowed) ?: Allowed(),
         call = it.optJSONObject("call")?.let(::parseCall),
+        notice = it.optString("notice"),
     )
 }
 

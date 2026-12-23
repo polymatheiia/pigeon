@@ -162,10 +162,12 @@ internal object Bubbles {
         val density = context.resources.displayMetrics.density
         val rtl = context.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
         val unsent = message.unsent
-        val bubbleFill = if (message.fromMe) p.bubbleOut else p.bubbleIn
+        // A line of the app's own looks like the day's heading, not like something a person said.
+        val notice = message.notice != ""
+        val bubbleFill = if (notice) p.surfaceContainerHigh else if (message.fromMe) p.bubbleOut else p.bubbleIn
         // An unsent message is an outline with no fill: the bubble is gone, only the line that says so stays.
         val ground = if (unsent) look.ground else bubbleFill
-        val on = if (unsent) p.onSurface else if (message.fromMe) p.onBubbleOut else p.onBubbleIn
+        val on = if (unsent || notice) p.onSurface else if (message.fromMe) p.onBubbleOut else p.onBubbleIn
         val meta = if (unsent) p.muted else ThreadRows.metaColour(p, bubbleFill, on)
 
         val root = row as LinearLayout
@@ -181,9 +183,10 @@ internal object Bubbles {
         }
 
         val bubble = row.findViewById<View>(R.id.bubble)
-        (bubble.layoutParams as LinearLayout.LayoutParams).gravity = if (message.fromMe) Gravity.END else Gravity.START
+        (bubble.layoutParams as LinearLayout.LayoutParams).gravity =
+            if (notice) Gravity.CENTER_HORIZONTAL else if (message.fromMe) Gravity.END else Gravity.START
         val corners = ThreadRows.corners(message.fromMe, item.joinedAbove, item.joinedBelow, look.radiusDp)
-        bubble.background = shape(
+        bubble.background = if (notice) pill(context, bubbleFill) else shape(
             if (unsent) null else bubbleFill, radii(corners, density, rtl),
             if (unsent) p.outline else null, context.resources.getDimensionPixelSize(R.dimen.outline_width),
         )
@@ -192,6 +195,7 @@ internal object Bubbles {
         texts.forEach { row.findViewById<TextView>(it).setTextColor(on) }
         // A call has its mark beside the words, which say the same: the mark never carries the meaning alone.
         row.findViewById<TextView>(R.id.body).apply {
+            gravity = if (notice) Gravity.CENTER_HORIZONTAL else Gravity.START
             val call = message.call.takeIf { !unsent }
             val icon = call?.let { context.getDrawable(if (it.video) R.drawable.ic_call_video else R.drawable.ic_call)?.mutate() }
             val size = textSize.toInt()
@@ -344,13 +348,13 @@ internal class MessageAdapter(
     override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
         val view = (convertView ?: View.inflate(context, R.layout.message, null)) as LinearLayout
         val message = getItem(position)!!
-        val item = rows.getOrNull(position)?.takeIf { it.message === message } ?: MessageRow(message, false, false, null, !message.fromMe)
+        val item = rows.getOrNull(position)?.takeIf { it.message === message } ?: MessageRow(message, false, false, null, !message.fromMe && message.notice == "")
         view.findViewById<TextView>(R.id.network_label).apply {
             text = message.chat?.let { labels[it.network] ?: networkLabel(it.network) }.orEmpty()
             visibility = if (message.chat != null) View.VISIBLE else View.GONE
         }
         view.setOnLongClickListener { menu(message); true }
-        Ui.longPressAction(view, "React, reply, copy and more") { menu(message) }
+        Ui.longPressAction(view, if (message.notice == "") "React, reply, copy and more" else context.getString(R.string.thread_copy)) { menu(message) }
         view.findViewById<TextView>(R.id.quote).apply {
             val quote = message.replyTo.takeIf { !message.unsent }
             visibility = if (quote != null) View.VISIBLE else View.GONE
@@ -386,6 +390,7 @@ internal class MessageAdapter(
             text = ThreadRows.statusLine(message)
             visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
         }
+        view.findViewById<View>(R.id.meta).visibility = if (message.notice == "") View.VISIBLE else View.GONE
         media.bind(view, message)
         Bubbles.style(view, item, look, labels)
         if (message.id in fresh) {
