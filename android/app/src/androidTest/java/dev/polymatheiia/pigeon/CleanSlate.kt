@@ -8,6 +8,7 @@ import org.junit.runner.notification.RunListener
  * Starts every test from the state a fresh install has: the look settings, the chosen background picture, the font
  * size and animation scales and the high contrast text switch. A test that leaves one of them behind, or puts a
  * system setting back late, would otherwise change what the next test sees, on a screen that now reads all of them.
+ * Chat notifications go too.
  * What it found dirty is logged (tag CleanSlate), so that the test that leaves it can be named.
  * Registered through the runner's `listener` argument in build.gradle.kts.
  */
@@ -25,6 +26,12 @@ class CleanSlate : RunListener() {
         Hints(context).markSeen(Hints.LONG_PRESS)
         // New chat starts on the network used last, which must not be the last test's.
         context.getSharedPreferences("new-chat", android.content.Context.MODE_PRIVATE).edit().clear().commit()
+        // A notification of the last test pops up over the header, and a tap meant for a button there opens its chat.
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        manager.activeNotifications.filter { it.id == Notifier.CHAT_NOTIFICATION }.forEach {
+            dirty += "notification ${it.tag}"
+            manager.cancel(it.tag, it.id)
+        }
         val prefs = context.getSharedPreferences(AppSettings.FILE, android.content.Context.MODE_PRIVATE)
         if (prefs.all.isNotEmpty()) dirty += "look settings ${prefs.all.keys}"
         if (BackgroundPicture.exists(context)) dirty += "background picture"
