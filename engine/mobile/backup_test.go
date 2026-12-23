@@ -71,6 +71,7 @@ func TestBackupAndRestoreThroughSessions(t *testing.T) {
 
 func TestBackupErrorTextsMatchTheEngines(t *testing.T) {
 	require.Equal(t, backup.ErrWrongPassphrase.Error(), BackupWrongPassphrase)
+	require.Equal(t, backup.ErrWeakPassphrase.Error(), BackupWeakPassphrase)
 	require.Equal(t, backup.ErrNeedsConfirm.Error(), BackupNeedsConfirm)
 	require.Equal(t, backup.ErrNotBackupFolder.Error(), BackupNotFolder)
 	require.Equal(t, backup.ErrNoHeader.Error(), BackupNoBackup)
@@ -79,7 +80,7 @@ func TestBackupErrorTextsMatchTheEngines(t *testing.T) {
 func TestBackupRunRejectsBadExtra(t *testing.T) {
 	s, _, _ := openFake(t)
 	f := folder{backup.DirFolder{Dir: t.TempDir()}}
-	key, err := s.BackupSetup(f, "pass")
+	key, err := s.BackupSetup(f, "a long passphrase")
 	require.NoError(t, err)
 	_, err = s.BackupRun(f, key, `[1]`, "")
 	require.Error(t, err)

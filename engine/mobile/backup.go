@@ -21,6 +21,7 @@ type BackupFolder interface {
 // The starts of the messages of the errors the app tells apart.
 const (
 	BackupWrongPassphrase = "wrong passphrase"
+	BackupWeakPassphrase  = "weak passphrase"
 	BackupNeedsConfirm    = "the store has chats: confirm to merge the backup into them"
 	BackupNotFolder       = "folder is not a backup folder"
 	BackupNoBackup        = "folder has no backup"

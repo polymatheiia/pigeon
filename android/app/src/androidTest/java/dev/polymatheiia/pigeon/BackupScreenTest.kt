@@ -66,10 +66,18 @@ class BackupScreenTest {
     }
 
     @Test
-    fun aShortOrMismatchedPassphraseIsRefusedAndNothingIsSet() {
+    fun aWeakOrMismatchedPassphraseIsRefusedAndNothingIsSet() {
         open().use {
+            setUpWith("", "")
+            shows("Enter the passphrase of the backup.")
+            assertEquals(emptyList<String>(), fake.backupCalls)
+            // The engine decides: a folder that is already a backup opens with the passphrase it has.
+            fake.backupFailure = BackupWeakPassphrase
             setUpWith("short", "short")
-            shows("Use a passphrase of at least 8 characters.")
+            shows("That passphrase is easy to guess. Use at least 12 characters, for example four random words.")
+            assertFalse(settings.configured)
+            fake.backupFailure = null
+            fake.backupCalls.clear()
             setUpWith("long enough passphrase", "another passphrase")
             shows("The two passphrases differ.")
             assertEquals(emptyList<String>(), fake.backupCalls)

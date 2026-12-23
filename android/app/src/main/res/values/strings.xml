@@ -158,7 +158,7 @@
     <string name="backup_that_folder_has_other_files">That folder has other files in it. Choose an empty folder or a backup folder.</string>
     <string name="backup_it_did_not_work">It did not work (%1$s).</string>
     <string name="backup_choose_a_folder_first">Choose a folder first.</string>
-    <string name="backup_use_a_passphrase_of_at">Use a passphrase of at least %1$s characters.</string>
+    <string name="backup_that_passphrase_is_easy_to_guess">That passphrase is easy to guess. Use at least 12 characters, for example four random words.</string>
     <string name="backup_the_two_passphrases_differ">The two passphrases differ.</string>
     <string name="backup_setting_up">Setting up...</string>
     <string name="backup_backing_up">Backing up...</string>

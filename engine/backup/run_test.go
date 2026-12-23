@@ -390,6 +390,31 @@ func TestWrongPassphraseWritesNothing(t *testing.T) {
 	}
 }
 
+func TestWeakPassphraseMakesNoFolder(t *testing.T) {
+	for _, weak := range []string{"", "short one", "aaaaaaaaaaaaaaaaaaaa", "121212121212", "zażółć gęśl"} {
+		dir := t.TempDir()
+		if _, err := setup(DirFolder{Dir: dir}, weak, t.TempDir(), fast); !errors.Is(err, ErrWeakPassphrase) {
+			t.Fatalf("%q: %v", weak, err)
+		}
+		if left, err := os.ReadDir(dir); err != nil || len(left) > 0 {
+			t.Fatalf("%q left %v, %v", weak, left, err)
+		}
+	}
+}
+
+// The rule is newer than some folders, and they must stay reachable.
+func TestAFolderWithAWeakPassphraseStillOpens(t *testing.T) {
+	folder, tmp := DirFolder{Dir: t.TempDir()}, t.TempDir()
+	h, keys, err := newHeader("8 chars.", fast)
+	must(t, err)
+	must(t, putBytes(folder, HeaderName, h.Marshal(), tmp))
+	master, err := setup(folder, "8 chars.", tmp, fast)
+	must(t, err)
+	if !bytes.Equal(master, keys.Master()) {
+		t.Fatal("another key")
+	}
+}
+
 func TestFolderWithOtherFilesIsRefused(t *testing.T) {
 	dir := t.TempDir()
 	must(t, os.WriteFile(filepath.Join(dir, "photos.zip"), []byte("mine"), 0o600))
