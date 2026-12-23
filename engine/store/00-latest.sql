@@ -1,4 +1,4 @@
--- v0 -> v19: Latest schema
+-- v0 -> v20: Latest schema
 
 CREATE TABLE um_chat (
 	id               TEXT    PRIMARY KEY,
@@ -223,3 +223,8 @@ CREATE TABLE um_call (
 CREATE TRIGGER um_call_gone AFTER DELETE ON um_message BEGIN
 	DELETE FROM um_call WHERE call_msg = OLD.id;
 END;
+
+CREATE TABLE um_seen (
+	chat_id TEXT   PRIMARY KEY,
+	seen_ms BIGINT NOT NULL
+);

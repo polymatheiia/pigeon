@@ -209,7 +209,7 @@ func TestARequestStoredBeforeTheUpgradeStaysARequest(t *testing.T) {
 		"DROP TRIGGER um_media_fts_update",
 		"DROP TRIGGER um_media_fts_delete",
 		"ALTER TABLE um_message DROP COLUMN folded",
-		"DROP TABLE um_receipt_owed", "DROP TABLE um_call", "DROP TRIGGER um_call_gone",
+		"DROP TABLE um_receipt_owed", "DROP TABLE um_call", "DROP TABLE um_seen", "DROP TRIGGER um_call_gone",
 		"DROP TABLE um_unlinked",
 		"DROP TABLE um_folder_chat",
 		"DROP TABLE um_folder_person",

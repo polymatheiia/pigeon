@@ -1,0 +1,209 @@
+package connector
+
+import (
+	"context"
+	"slices"
+	"sync/atomic"
+	"time"
+
+	"github.com/rs/zerolog"
+	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/database"
+	"maunium.net/go/mautrix/bridgev2/networkid"
+	"maunium.net/go/mautrix/bridgev2/simplevent"
+
+	"go.mau.fi/mautrix-meta/pkg/messagix/socket"
+	"go.mau.fi/mautrix-meta/pkg/messagix/table"
+	"go.mau.fi/mautrix-meta/pkg/metaid"
+	"go.mau.fi/mautrix-meta/pkg/msgconv"
+)
+
+type pollQuery struct {
+	portal      networkid.PortalKey
+	target      networkid.MessageID
+	done        chan struct{}
+	running     atomic.Bool
+	importVotes bool
+	importing   atomic.Bool
+	requestedMS atomic.Int64
+	updatedMS   atomic.Int64
+	coveredMS   atomic.Int64
+}
+
+func (m *MetaClient) retryPendingPolls(ctx context.Context) {
+	m.pollQueries.Range(func(key, value any) bool {
+		query := value.(*pollQuery)
+		parent, err := m.Main.Bridge.DB.Message.GetPartByID(ctx, query.portal.Receiver, query.target, "")
+		if err != nil {
+			zerolog.Ctx(ctx).Err(err).Int64("poll_id", key.(int64)).Msg("Failed to find poll for retry")
+			return true
+		} else if parent == nil {
+			m.removePollQuery(key.(int64), query)
+			return true
+		}
+		m.requestPoll(ctx, query.portal, key.(int64), query.target, 0)
+		return true
+	})
+}
+
+func (m *MetaClient) removePollQuery(pollID int64, query *pollQuery) {
+	if m.pollQueries.CompareAndDelete(pollID, query) {
+		close(query.done)
+	}
+}
+
+func (m *MetaClient) requestPoll(ctx context.Context, portal networkid.PortalKey, pollID int64, target networkid.MessageID, updatedMS int64) {
+	query := &pollQuery{portal: portal, target: target, done: make(chan struct{})}
+	previous, loaded := m.pollQueries.LoadOrStore(pollID, query)
+	if loaded {
+		query = previous.(*pollQuery)
+	}
+	if updatedMS > query.updatedMS.Load() {
+		query.updatedMS.Store(updatedMS)
+	}
+	if !query.running.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		ctx = context.WithoutCancel(ctx)
+		defer query.running.Store(false)
+		var answered bool
+		for attempt := range 3 {
+			select {
+			case <-query.done:
+				return
+			default:
+			}
+			if attempt > 0 {
+				select {
+				case <-query.done:
+					return
+				case <-time.After(time.Second << (attempt - 1)):
+				}
+			}
+			client := m.Client
+			if client == nil {
+				return
+			}
+			requestCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			query.requestedMS.Store(time.Now().UnixMilli())
+			query.coveredMS.Store(query.updatedMS.Load())
+			_, err := client.ExecuteTasks(requestCtx, &socket.PollPointQueryTask{
+				ThreadKey: metaid.ParseFBPortalID(portal.ID),
+				PollID:    pollID,
+				SyncGroup: 1,
+			})
+			answered = err == nil
+			if answered {
+				select {
+				case <-query.done:
+					cancel()
+					return
+				case <-requestCtx.Done():
+					err = requestCtx.Err()
+				}
+				for query.importing.Load() {
+					select {
+					case <-query.done:
+						cancel()
+						return
+					case <-time.After(time.Second):
+					}
+				}
+			}
+			cancel()
+			zerolog.Ctx(ctx).Err(err).Int64("poll_id", pollID).Int("attempt", attempt+1).Msg("Failed to fetch poll details")
+		}
+		if answered && !query.importing.Load() && query.updatedMS.Load() <= query.coveredMS.Load() {
+			m.removePollQuery(pollID, query)
+		}
+	}()
+}
+
+func (evt *FBMessageEvent) fetchPollForVote(ctx context.Context, portal *bridgev2.Portal) bool {
+	targetID, err := evt.m.Main.DB.GetPollMessageID(ctx, portal.PortalKey, evt.PollID)
+	if err != nil || targetID == "" {
+		return false
+	}
+	target, err := evt.m.Main.Bridge.DB.Message.GetFirstPartByID(ctx, portal.Receiver, targetID)
+	if err != nil || target == nil {
+		return false
+	}
+	meta := target.Metadata.(*metaid.MessageMetadata)
+	fetched := meta.PollFetched
+	_, pending := evt.m.pollQueries.Load(evt.PollID)
+	missed := len(evt.PollVotes)+len(evt.PollRemovals) == 0 && meta.PollVotes[evt.SenderId].TimestampMS < evt.TimestampMs/1000*1000
+	if !fetched || pending || missed {
+		evt.m.requestPoll(ctx, portal.PortalKey, evt.PollID, targetID, 0)
+	}
+	return !fetched
+}
+
+func (m *MetaClient) wrapPollSnapshot(data *table.PollData) bridgev2.RemoteEvent {
+	value, ok := m.pollQueries.Load(data.PollID)
+	if !ok {
+		return nil
+	}
+	query := value.(*pollQuery)
+	var expected []networkid.PartID
+	var expectedOptions []table.PollOption
+	var importing bool
+	return &simplevent.Message[*table.PollData]{
+		EventMeta: simplevent.EventMeta{
+			Type:      bridgev2.RemoteEventMessageUpsert,
+			PortalKey: query.portal,
+			PostHandleFunc: func(ctx context.Context, portal *bridgev2.Portal) {
+				if importing {
+					query.importing.Store(false)
+				} else if query.importing.Load() {
+					return
+				}
+				parts, err := m.Main.Bridge.DB.Message.GetAllPartsByID(ctx, portal.Receiver, query.target)
+				parent := msgconv.PollRoot(parts)
+				if err == nil && parent == nil {
+					m.removePollQuery(data.PollID, query)
+					return
+				} else if err != nil || !parent.Metadata.(*metaid.MessageMetadata).PollFetched {
+					zerolog.Ctx(ctx).Err(err).Int64("poll_id", data.PollID).Msg("Poll details were not saved")
+					return
+				}
+				if !slices.Equal(parent.Metadata.(*metaid.MessageMetadata).PollAnswers, expectedOptions) {
+					return
+				}
+				for _, partID := range expected {
+					if !slices.ContainsFunc(parts, func(part *database.Message) bool { return part.PartID == partID }) {
+						return
+					}
+				}
+				if query.updatedMS.Load() > query.coveredMS.Load() {
+					return
+				}
+				m.removePollQuery(data.PollID, query)
+			},
+		},
+		ID:   query.target,
+		Data: data,
+		ConvertMessageFunc: func(context.Context, *bridgev2.Portal, bridgev2.MatrixAPI, *table.PollData) (*bridgev2.ConvertedMessage, error) {
+			return nil, bridgev2.ErrIgnoringRemoteEvent
+		},
+		HandleExistingFunc: func(
+			ctx context.Context, portal *bridgev2.Portal, intent bridgev2.MatrixAPI,
+			parts []*database.Message, data *table.PollData,
+		) (bridgev2.UpsertResult, error) {
+			parent := msgconv.PollRoot(parts)
+			if parent == nil {
+				return bridgev2.UpsertResult{}, nil
+			}
+			query.importVotes = query.importVotes || !parent.Metadata.(*metaid.MessageMetadata).PollFetched
+			importing = query.importVotes && query.importing.CompareAndSwap(false, true)
+			result, meta, partIDs, err := msgconv.ApplyPollSnapshot(
+				ctx, m.Main.Bridge, portal.PortalKey, parts, data, query.coveredMS.Load(), query.requestedMS.Load(), importing, parent.Timestamp, m.makeEventSender,
+			)
+			if meta != nil {
+				expectedOptions = meta.PollAnswers
+			}
+			expected = partIDs
+			return result, err
+		},
+	}
+}

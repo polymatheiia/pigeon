@@ -6,6 +6,9 @@ go 1.26.0
 // Re-check its go.mod on every upstream bump.
 replace github.com/imroc/req/v3 => github.com/beeper/req/v3 v3.0.0-20261112020631-42bebc180e13
 
+// A copy with a small patch: see third_party/mautrix-meta/PIGEON.md.
+replace go.mau.fi/mautrix-meta => ./third_party/mautrix-meta
+
 require (
 	github.com/ncruces/go-sqlite3 v0.39.0
 	github.com/rs/zerolog v1.35.1
