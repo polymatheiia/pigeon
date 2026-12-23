@@ -257,7 +257,14 @@ func Open(ctx context.Context, cfg Config) (_ *Engine, err error) {
 			return nil, err
 		}
 	}
-	e.close = sync.OnceFunc(stopAndClose)
+	expiring, stopExpiring := context.WithCancel(context.Background())
+	var expiry sync.WaitGroup
+	expiry.Go(func() { e.expireMessages(expiring) })
+	e.close = sync.OnceFunc(func() {
+		stopExpiring()
+		expiry.Wait()
+		stopAndClose()
+	})
 	return e, nil
 }
 

@@ -70,6 +70,7 @@ class RealEngine(private val session: Session) : EngineApi {
     override fun backupSetup(folder: BackupFolder, passphrase: String): ByteArray = session.backupSetup(folder, passphrase)
     override fun backupRun(folder: BackupFolder, key: ByteArray, extra: String, scope: String): String =
         session.backupRun(folder, key, extra, scope)
+    override fun setBackupDisappearing(keep: Boolean) = session.setBackupDisappearing(keep)
     override fun backupCancel() = session.backupCancel()
     override fun backupRestore(folder: BackupFolder, passphrase: String, scope: String, confirm: Boolean): String =
         session.backupRestore(folder, passphrase, scope, confirm)

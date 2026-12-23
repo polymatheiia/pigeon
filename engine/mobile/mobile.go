@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.mau.fi/mautrix-meta/pkg/messagix/useragent"
@@ -46,6 +47,8 @@ type Session struct {
 	// backupCancel stops the backup call that runs, if one does.
 	backupMu     sync.Mutex
 	backupCancel context.CancelFunc
+	// backupTimed is the owner's choice to keep messages that disappear in the backup.
+	backupTimed atomic.Bool
 }
 
 // progressEvery is the least time between two progress events of a download.

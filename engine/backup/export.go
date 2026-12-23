@@ -20,7 +20,7 @@ func wireChats(rows []store.ChatRow) []pchat {
 func wireMessage(m store.MessageRow) dbMsg {
 	out := dbMsg{chat: m.ChatID, pmsg: pmsg{
 		ID: m.ID, SenderID: m.SenderID, SenderName: m.SenderName, Body: m.Body, TS: m.TimestampMS, FromMe: m.FromMe,
-		ReplyTo: m.ReplyTo, ReplyGone: m.ReplyGone, Edited: m.Edited, Unsent: m.Unsent,
+		ReplyTo: m.ReplyTo, ReplyGone: m.ReplyGone, Edited: m.Edited, Unsent: m.Unsent, Timed: m.Timed, ExpiresMS: m.ExpiresMS,
 	}}
 	if m.Media != nil {
 		out.Media = &pmedia{Kind: m.Media.Kind, Name: m.Media.Name, MIME: m.Media.MIME, Size: m.Media.Size,

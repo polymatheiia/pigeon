@@ -650,6 +650,13 @@ class FakeEngineApi : EngineApi {
         return backupKeyBytes.clone()
     }
 
+    /** What the last run was told about messages that disappear. */
+    @Volatile var backupDisappearing: Boolean? = null
+
+    override fun setBackupDisappearing(keep: Boolean) {
+        backupDisappearing = keep
+    }
+
     override fun backupRun(folder: dev.polymatheiia.pigeon.mobile.BackupFolder, key: ByteArray, extra: String, scope: String): String {
         backupCalls += "run:$scope"
         backupFailure?.let { throw IllegalStateException(it) }

@@ -25,6 +25,7 @@ type env struct {
 	master []byte
 	media  string
 	clock  time.Time
+	timed  bool // the owner wants the messages that disappear in the backup
 }
 
 func newEnv(t *testing.T) *env {
@@ -47,7 +48,7 @@ func (e *env) run(extra map[string]string) Result {
 
 func (e *env) runErr(f Folder, extra map[string]string) (Result, error) {
 	e.clock = e.clock.Add(time.Hour)
-	return run(ctx, e.st, f, e.master, extra, e.tmp, "", func() time.Time { return e.clock })
+	return run(ctx, e.st, f, e.master, extra, e.tmp, "", func() time.Time { return e.clock }, e.timed)
 }
 
 func (e *env) chat(id, name string) {
@@ -276,7 +277,7 @@ func TestContentTheStoreLacksStays(t *testing.T) {
 	// And a store that has none of them leaves everything alone.
 	other := newStore(t)
 	before := e.files()
-	_, err := run(ctx, other, e.folder, e.master, nil, e.tmp, "", time.Now)
+	_, err := run(ctx, other, e.folder, e.master, nil, e.tmp, "", time.Now, false)
 	must(t, err)
 	if fmt.Sprint(before) != fmt.Sprint(e.files()) {
 		t.Fatal("an empty install changed the folder")
@@ -396,7 +397,7 @@ func TestFolderWithOtherFilesIsRefused(t *testing.T) {
 		t.Fatalf("setup: %v", err)
 	}
 	st := newStore(t)
-	_, err := run(ctx, st, DirFolder{Dir: dir}, bytes.Repeat([]byte{1}, 32), nil, t.TempDir(), "", time.Now)
+	_, err := run(ctx, st, DirFolder{Dir: dir}, bytes.Repeat([]byte{1}, 32), nil, t.TempDir(), "", time.Now, false)
 	if !errors.Is(err, ErrNotBackupFolder) {
 		t.Fatalf("run: %v", err)
 	}
@@ -570,7 +571,7 @@ func TestCancelledRunStopsBeforeTheNextPiece(t *testing.T) {
 	cancelled, cancel := context.WithCancel(ctx)
 	f := &cancelling{Folder: e.folder, cancel: cancel}
 	e.clock = e.clock.Add(time.Hour)
-	_, err := run(cancelled, e.st, f, e.master, nil, e.tmp, "", func() time.Time { return e.clock })
+	_, err := run(cancelled, e.st, f, e.master, nil, e.tmp, "", func() time.Time { return e.clock }, false)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v", err)
 	}

@@ -52,6 +52,10 @@ type pmsg struct {
 	Edited    bool        `json:"edited,omitempty"`
 	Unsent    bool        `json:"unsent,omitempty"`
 	Reactions []preaction `json:"reactions,omitempty"`
+
+	// A message that disappears, and when; without a time it had not started to run.
+	Timed     bool  `json:"timed,omitempty"`
+	ExpiresMS int64 `json:"expiresMS,omitempty"`
 }
 
 type preaction struct {
@@ -101,8 +105,9 @@ type appPiece struct {
 }
 
 type index struct {
-	Pieces  map[string][]string `json:"pieces"`  // logical name -> media hashes it uses
-	Pending []string            `json:"pending"` // files to delete that an earlier run could not
+	Pieces  map[string][]string `json:"pieces"`          // logical name -> media hashes it uses
+	Timed   []string            `json:"timed,omitempty"` // logical names of the pieces that hold messages that disappear
+	Pending []string            `json:"pending"`         // files to delete that an earlier run could not
 	DoneMS  int64               `json:"doneMS"`
 }
 
@@ -274,14 +279,15 @@ func (r *runner) getPiece(logical string, v any) (found bool, err error) {
 }
 
 type runner struct {
-	st     *store.Store
-	folder Folder
-	keys   *Keys
-	header Header
-	tmp    string
-	scope  string
-	names  map[string]bool
-	now    func() time.Time
+	keepTimed bool
+	st        *store.Store
+	folder    Folder
+	keys      *Keys
+	header    Header
+	tmp       string
+	scope     string
+	names     map[string]bool
+	now       func() time.Time
 }
 
 // Run brings the folder up to date with the store. master is the key Setup
@@ -290,10 +296,16 @@ type runner struct {
 // backup because the store lacks it, only because the store deleted it. Calls
 // must not overlap.
 func Run(ctx context.Context, st *store.Store, f Folder, master []byte, extra map[string]string, tmpRoot, scope string) (Result, error) {
-	return run(ctx, st, f, master, extra, tmpRoot, scope, time.Now)
+	return run(ctx, st, f, master, extra, tmpRoot, scope, time.Now, false)
 }
 
-func run(ctx context.Context, st *store.Store, f Folder, master []byte, extra map[string]string, tmpRoot, scope string, now func() time.Time) (res Result, err error) {
+// RunWithTimed is Run that also keeps the messages that disappear, until their time. Run leaves them out, and takes
+// out what an earlier run kept.
+func RunWithTimed(ctx context.Context, st *store.Store, f Folder, master []byte, extra map[string]string, tmpRoot, scope string) (Result, error) {
+	return run(ctx, st, f, master, extra, tmpRoot, scope, time.Now, true)
+}
+
+func run(ctx context.Context, st *store.Store, f Folder, master []byte, extra map[string]string, tmpRoot, scope string, now func() time.Time, keepTimed bool) (res Result, err error) {
 	if err = os.MkdirAll(tmpRoot, 0o700); err != nil {
 		return res, err
 	}
@@ -302,7 +314,7 @@ func run(ctx context.Context, st *store.Store, f Folder, master []byte, extra ma
 		return res, err
 	}
 	defer os.RemoveAll(tmp)
-	r := &runner{st: st, folder: f, tmp: tmp, scope: scope, now: now}
+	r := &runner{st: st, folder: f, tmp: tmp, scope: scope, now: now, keepTimed: keepTimed}
 	if r.names, err = listNames(f); err != nil {
 		return res, err
 	}
@@ -370,6 +382,11 @@ func (r *runner) run(ctx context.Context, extra map[string]string) (res Result, 
 		}
 	}
 
+	// These may hold a message whose time has run out, or one that is not to be kept any more.
+	for _, l := range old.Timed {
+		dirty[l] = true
+	}
+
 	// Pieces by chat and month, from the store.
 	// Their messages are read one piece at a time.
 	inStore := map[string]store.ChatMonth{}
@@ -403,6 +420,8 @@ func (r *runner) run(ctx context.Context, extra map[string]string) (res Result, 
 	newState := map[string]string{}
 	mediaPath := map[string]string{}
 
+	nowMS := r.now().UnixMilli()
+	leave := func(m pmsg) bool { return m.Timed && (!r.keepTimed || (m.ExpiresMS > 0 && m.ExpiresMS <= nowMS)) }
 	for _, l := range pieces {
 		// A stop from the app ends the run between two pieces, whatever the piece needs from the store.
 		if err = ctx.Err(); err != nil {
@@ -410,9 +429,14 @@ func (r *runner) run(ctx context.Context, extra map[string]string) (res Result, 
 		}
 		chat, month := splitMonth(l)
 		var dbPart []dbMsg
+		left := map[string]bool{} // messages of the store that the backup must not hold
 		if cm, ok := inStore[l]; ok {
 			if err = st.ExportMonth(ctx, cm, func(m store.MessageRow) error {
-				dbPart = append(dbPart, wireMessage(m))
+				if wired := wireMessage(m); leave(wired.pmsg) {
+					left[m.ID] = true
+				} else {
+					dbPart = append(dbPart, wired)
+				}
 				return nil
 			}); err != nil {
 				return res, err
@@ -434,7 +458,7 @@ func (r *runner) run(ctx context.Context, extra map[string]string) (res Result, 
 		}
 		merged := map[string]pmsg{}
 		for _, m := range prior.Messages {
-			if !deletedMsg[m.ID] {
+			if !deletedMsg[m.ID] && !left[m.ID] && !leave(m) {
 				merged[m.ID] = m
 			}
 		}
@@ -463,6 +487,9 @@ func (r *runner) run(ctx context.Context, extra map[string]string) (res Result, 
 		if len(list) == 0 {
 			delete(next.Pieces, l)
 			continue
+		}
+		if slices.ContainsFunc(list, func(m pmsg) bool { return m.Timed }) {
+			next.Timed = append(next.Timed, l)
 		}
 		var hashes []string
 		for _, m := range list {
@@ -668,7 +695,8 @@ func (r *runner) finish(ctx context.Context, res Result, f finishing) (Result, e
 	drop = slices.DeleteFunc(drop, func(n string) bool { return live[n] })
 	drop = slices.Compact(slices.Sorted(slices.Values(drop)))
 	next.Pending = drop
-	if unchanged := haveIndex && slices.Equal(old.Pending, next.Pending) && samePieces(old.Pieces, next.Pieces); unchanged {
+	slices.Sort(next.Timed)
+	if unchanged := haveIndex && slices.Equal(old.Pending, next.Pending) && samePieces(old.Pieces, next.Pieces) && slices.Equal(old.Timed, next.Timed); unchanged {
 		next.DoneMS = old.DoneMS
 	} else {
 		if err := r.putSealed("index", marshalPiece(next)); err != nil {

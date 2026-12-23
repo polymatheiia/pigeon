@@ -69,6 +69,10 @@ func (s *Session) BackupSetup(folder BackupFolder, passphrase string) (key []byt
 	return key, err
 }
 
+// SetBackupDisappearing says whether the next runs keep the messages that disappear, until their time. They are left
+// out unless it is called with true.
+func (s *Session) SetBackupDisappearing(keep bool) { s.backupTimed.Store(keep) }
+
 // BackupRun brings the backup up to date. extra is a JSON object of the app's
 // own data by key, as strings. scope names this engine among those that share
 // the folder. It returns the result as JSON.
@@ -85,7 +89,14 @@ func (s *Session) BackupRun(folder BackupFolder, key []byte, extra, scope string
 		if err := s.engine.BackupStore().EnableTombstones(ctx); err != nil {
 			return err
 		}
-		out, err = toJSON(backup.Run(ctx, s.engine.BackupStore(), folder, key, data, s.engine.BackupTempDir(), scope))
+		if err := s.engine.BackupStore().TakeTimers(ctx); err != nil {
+			return err
+		}
+		run := backup.Run
+		if s.backupTimed.Load() {
+			run = backup.RunWithTimed
+		}
+		out, err = toJSON(run(ctx, s.engine.BackupStore(), folder, key, data, s.engine.BackupTempDir(), scope))
 		return err
 	})
 	return out, err

@@ -126,6 +126,9 @@ interface EngineBackup {
     fun backupRun(folder: BackupFolder, key: ByteArray, extra: String, scope: String): String =
         throw UnsupportedOperationException()
 
+    /** Whether the next runs keep the messages that disappear, until their time. Left out unless this was called with true. */
+    fun setBackupDisappearing(keep: Boolean) {}
+
     /** Stops the backup run or restore that is going, between two pieces; does nothing when none is. Does not block. */
     fun backupCancel() {}
 

@@ -273,15 +273,15 @@ func TestTwoStoresShareOneFolder(t *testing.T) {
 	addMsg(t, other, "w-m1", "w1", "from whatsapp", dec2026)
 	e.chat("c1", "Anna")
 	e.msg("m1", "c1", "from messenger", dec2026)
-	_, err := run(ctx, e.st, e.folder, e.master, nil, e.tmp, "messenger", e.now)
+	_, err := run(ctx, e.st, e.folder, e.master, nil, e.tmp, "messenger", e.now, false)
 	must(t, err)
-	_, err = run(ctx, other, e.folder, e.master, nil, e.tmp, "whatsapp-1", e.now)
+	_, err = run(ctx, other, e.folder, e.master, nil, e.tmp, "whatsapp-1", e.now, false)
 	must(t, err)
 	// the first store unsends: only its own files go
 	before := len(e.files())
 	_, err = e.st.DeleteMessage(ctx, "m1")
 	must(t, err)
-	_, err = run(ctx, e.st, e.folder, e.master, nil, e.tmp, "messenger", e.now)
+	_, err = run(ctx, e.st, e.folder, e.master, nil, e.tmp, "messenger", e.now, false)
 	must(t, err)
 	if after := len(e.files()); after != before-1 {
 		t.Fatalf("files %d -> %d", before, after)

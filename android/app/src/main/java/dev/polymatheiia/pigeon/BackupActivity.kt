@@ -156,6 +156,9 @@ class BackupActivity : ThemedActivity() {
                 setOnClickListener { backUpNow() }
             }
             group.addView(now)
+            val kit = SettingsKit(this)
+            kit.switch(group, R.id.backup_disappearing, getString(R.string.backup_keep_disappearing), settings.keepDisappearing) { settings.keepDisappearing = it }
+            kit.text(group, getString(R.string.backup_keep_disappearing_note), R.style.TextAppearance_App_Secondary)
             group.addView(look.button(Look.Kind.TEXT).apply {
                 id = R.id.backup_stop
                 text = getString(R.string.backup_stop_backing_up)
