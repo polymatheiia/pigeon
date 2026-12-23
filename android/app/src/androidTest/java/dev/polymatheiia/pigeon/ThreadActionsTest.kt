@@ -108,6 +108,20 @@ class ThreadActionsTest {
         }
     }
 
+    /** Android 13 and later show a preview of what was copied, and some keyboards keep a history: neither for a message. */
+    @Test
+    fun aCopiedMessageIsMarkedSensitive() {
+        openThread().use { screen ->
+            press("see you at six?")
+            eventually { onView(withText("Copy")).perform(click()) }
+            screen.onActivity { activity ->
+                val clip = activity.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!
+                assertEquals("see you at six?", clip.getItemAt(0).text.toString())
+                assertEquals(true, clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE"))
+            }
+        }
+    }
+
     @Test
     fun aRefusedActionShowsWhy() {
         fake.actionFailure = "Too late to edit"

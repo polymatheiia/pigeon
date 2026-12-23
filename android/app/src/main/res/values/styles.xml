@@ -80,6 +80,8 @@
         <item name="android:textAppearance">@style/TextAppearance.App.Body</item>
         <item name="android:minHeight">@dimen/touch_min</item>
         <item name="android:paddingHorizontal">@dimen/space_m</item>
+        <!-- What is typed here stays out of the keyboard's dictionary. A field with its own imeOptions repeats the flag. -->
+        <item name="android:imeOptions">flagNoPersonalizedLearning</item>
     </style>
 
     <!-- The banners above every screen: a halted network or an error is said in words and in a coloured box. -->
