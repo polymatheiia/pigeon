@@ -3,9 +3,9 @@ package dev.polymatheiia.pigeon
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Handler
@@ -19,7 +19,6 @@ import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
-import androidx.core.content.FileProvider
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -291,7 +290,7 @@ internal class MediaRows(
         if (closed) return
         val target = (PHOTO_DP * activity.resources.displayMetrics.density).toInt()
         io.execute {
-            val bitmap = runCatching { decodeScaled(path, target) }.getOrNull()
+            val bitmap = runCatching { decodeScaled(activity, path, target) }.getOrNull()
             main.post {
                 if (closed) return@post
                 bitmap?.let { photos.put(path, it) }
@@ -318,7 +317,8 @@ internal class MediaRows(
                 }
                 true
             }
-            next.setDataSource(file.path)
+            // The player closes it when it is released.
+            next.setDataSource(Vault.open(activity, file).source())
             next.prepareAsync()
         } catch (e: Exception) {
             next.release()
@@ -352,9 +352,8 @@ internal class MediaRows(
     /** The provider shows the receiving app the label, not the name the file is stored under. */
     private fun uri(message: Message): Uri? {
         val file = presentFile(message) ?: return null
-        val name = safeFileName(message.media?.name.orEmpty())
         return try {
-            FileProvider.getUriForFile(activity, "${activity.packageName}.media", file, name)
+            VaultProvider.uri(activity, file, message.media?.name.orEmpty(), mimeOf(message))
         } catch (e: IllegalArgumentException) {
             showError(IllegalStateException(activity.getString(R.string.thread_this_file_cannot_be_handed)))
             null
@@ -402,7 +401,7 @@ internal class MediaRows(
         val from = File(path(message))
         io.execute {
             val saved = runCatching {
-                activity.contentResolver.openOutputStream(target, "wt")!!.use { out -> from.inputStream().use { it.copyTo(out) } }
+                activity.contentResolver.openOutputStream(target, "wt")!!.use { out -> Vault.open(activity, from).stream().use { it.copyTo(out) } }
             }
             main.post {
                 if (closed) return@post
@@ -611,11 +610,8 @@ internal fun reservedPhotoSize(width: Int, height: Int, maxPx: Int): Pair<Int, I
 }
 
 /** The picture at about the size it is shown: a power of two down from the file's own. */
-private fun decodeScaled(path: String, target: Int): Bitmap? {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(path, bounds)
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+private fun decodeScaled(context: Context, path: String, target: Int): Bitmap? = Vault.decode(context, path) { bounds ->
     var sample = 1
     while (bounds.outWidth / (sample * 2) >= target && bounds.outHeight / (sample * 2) >= target) sample *= 2
-    return BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
+    sample
 }

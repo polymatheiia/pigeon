@@ -19,8 +19,13 @@ object DatabaseKey {
      * second one: the database would be lost, and with it the login.
      */
     fun load(keyFile: File, database: File): ByteArray {
+        check(keyFile.exists() || !database.exists()) { "There is a database but its key is missing." }
+        return loadOrMake(keyFile)
+    }
+
+    /** Returns the key in the file, or makes one if there is no file. A key that cannot be unwrapped is an error. */
+    fun loadOrMake(keyFile: File): ByteArray {
         if (keyFile.exists()) return unwrap(keyFile.readBytes())
-        check(!database.exists()) { "There is a database but its key is missing." }
         val key = ByteArray(32).also { SecureRandom().nextBytes(it) }
         val temporary = File(keyFile.path + ".new")
         FileOutputStream(temporary).use {

@@ -17,7 +17,7 @@ class BackupRealEngineTest {
 
     private fun engine(name: String): Pair<File, EngineApi> {
         val dir = File(context.cacheDir, "backup-$name").apply { deleteRecursively() }
-        return dir to openRealEngine(dir, key) {}
+        return dir to openRealEngine(dir, key, key) {}
     }
 
     private fun snapshot(docs: MemoryDocuments) = docs.files.values.map { it.toList() }.sortedBy { it.hashCode() }

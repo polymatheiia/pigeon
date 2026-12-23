@@ -15,7 +15,6 @@ import android.os.Looper
 import android.provider.MediaStore
 import android.view.View
 import android.widget.TextView
-import androidx.core.content.FileProvider
 import java.io.File
 
 /**
@@ -174,7 +173,7 @@ internal class ThreadAttachments(
         camera?.let(Captures::drop)
         // The extension tells the provider, and so whoever reads it, that this is a picture.
         val file = Captures.create(screen, ".jpg")
-        val uri = FileProvider.getUriForFile(screen, "${screen.packageName}.media", file)
+        val uri = VaultProvider.uri(screen, file, file.name, "")
         camera = file
         val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, uri)
             .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -188,7 +187,7 @@ internal class ThreadAttachments(
     private fun sendCamera(file: File) {
         if (!claim()) return Captures.drop(file)
         showError(null)
-        val uri = FileProvider.getUriForFile(screen, "${screen.packageName}.media", file)
+        val uri = VaultProvider.uri(screen, file, file.name, "")
         deliver(file) { limit -> prepare(screen.applicationContext, uri, asFile = false, maxBytes = limit) }
     }
 

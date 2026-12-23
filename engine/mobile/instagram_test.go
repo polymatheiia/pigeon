@@ -17,7 +17,7 @@ import (
 func openIG(t *testing.T) (*Session, *fakeig.Network, *listener) {
 	t.Helper()
 	net, events := fakeig.New(), &listener{}
-	s, err := openWith(t.TempDir(), make([]byte, 32), events, net, instagram.Profile())
+	s, err := openWith(t.TempDir(), make([]byte, 32), make([]byte, 32), events, net, instagram.Profile())
 	require.NoError(t, err)
 	t.Cleanup(s.Close)
 	<-s.engine.Started()
@@ -26,7 +26,7 @@ func openIG(t *testing.T) (*Session, *fakeig.Network, *listener) {
 
 func TestOpenInstagramHasNobodyLoggedIn(t *testing.T) {
 	// The real connector opens, and makes no request.
-	s, err := OpenInstagram(t.TempDir(), make([]byte, 32), nil)
+	s, err := OpenInstagram(t.TempDir(), make([]byte, 32), make([]byte, 32), nil)
 	require.NoError(t, err)
 	defer s.Close()
 	in, err := s.LoggedIn()

@@ -2,7 +2,6 @@ package dev.polymatheiia.pigeon
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.drawable.Drawable
 import android.util.LruCache
 import android.view.View
@@ -67,7 +66,7 @@ internal object Pictures {
         requests += key
         Engine.call(context, { api ->
             val path = Engine.inbox(api).source(key.network).profilePicture(key.id)
-            if (path.isEmpty() || !File(path).exists()) null else decode(path)
+            if (path.isEmpty() || !File(path).exists()) null else decode(context, path)
         }) { result ->
             // The engine's limiter only asks for a wait: it is not a failure, so the next time the row is shown it asks again.
             // The same when the engine is still connecting or halted: it gives those errors as they are, and a halt may be lifted.
@@ -80,11 +79,9 @@ internal object Pictures {
         }
     }
 
-    private fun decode(path: String): Bitmap? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(path, bounds)
+    private fun decode(context: Context, path: String): Bitmap? = Vault.decode(context, path) { bounds ->
         var sample = 1
         while (bounds.outWidth / (sample * 2) >= SIZE_PX && bounds.outHeight / (sample * 2) >= SIZE_PX) sample *= 2
-        return BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
+        sample
     }
 }

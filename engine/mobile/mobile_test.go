@@ -46,7 +46,7 @@ func (l *listener) all() []string {
 func openFake(t *testing.T) (*Session, *fakenet.Network, *listener) {
 	t.Helper()
 	net, events := fakenet.New(), &listener{}
-	s, err := open(t.TempDir(), make([]byte, 32), events, net)
+	s, err := open(t.TempDir(), make([]byte, 32), make([]byte, 32), events, net)
 	require.NoError(t, err)
 	t.Cleanup(s.Close)
 	<-s.engine.Started()
@@ -337,16 +337,16 @@ func TestReconnectAndWaitingPassThrough(t *testing.T) {
 // The real network with no login: nothing is contacted.
 func TestOpenWithMessenger(t *testing.T) {
 	dir, key := t.TempDir(), make([]byte, 32)
-	s, err := Open(dir, key, nil)
+	s, err := Open(dir, key, key, nil)
 	require.NoError(t, err)
 	chats, err := s.Chats()
 	require.NoError(t, err)
 	require.Equal(t, "[]", chats)
 	s.Close()
 
-	_, err = Open(dir, []byte("short"), nil)
+	_, err = Open(dir, []byte("short"), key, nil)
 	require.Error(t, err)
-	s, err = Open(dir, key, nil)
+	s, err = Open(dir, key, key, nil)
 	require.NoError(t, err)
 	s.Close()
 }

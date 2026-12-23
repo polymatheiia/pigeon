@@ -99,7 +99,7 @@ class FakeOrganiseContractTest : OrganiseContract() {
 class RealOrganiseContractTest : OrganiseContract() {
     private val dir = File(context.cacheDir, "organise-contract-" + System.nanoTime())
 
-    override fun open(listener: (String) -> Unit): EngineApi = openRealEngine(dir.apply { deleteRecursively() }, ByteArray(32) { it.toByte() }, listener)
+    override fun open(listener: (String) -> Unit): EngineApi = openRealEngine(dir.apply { deleteRecursively() }, ByteArray(32) { it.toByte() }, ByteArray(32) { it.toByte() }, listener)
     override fun now(engine: EngineApi) = System.currentTimeMillis()
     override fun advance(engine: EngineApi, ms: Long) = Thread.sleep(ms)
 

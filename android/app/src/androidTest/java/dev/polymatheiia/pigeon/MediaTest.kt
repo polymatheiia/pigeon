@@ -58,10 +58,10 @@ class MediaTest {
         return ActivityScenario.launch(ThreadActivity.intent(context, key, "Carol Example"))
     }
 
-    /** A file where the engine keeps them, so that the provider covers it. */
+    /** A file where the engine keeps them and as it keeps them: sealed. */
     private fun stored(name: String, bytes: ByteArray): String {
         val dir = File(context.filesDir, "engine/media").apply { mkdirs() }
-        return File(dir, name).also { it.writeBytes(bytes); made += it }.path
+        return File(dir, name + Vault.SUFFIX).also { Vault.write(context, it) { out -> out.write(bytes) }; made += it }.path
     }
 
     private fun deliver(id: String, ts: Long, media: Media) = source.deliver("c1", id, "", ts, notify = false, media = media)

@@ -252,9 +252,10 @@ class ShareTest {
     }
 
     /** A file of the app's own provider, which another app has no business naming. */
-    private fun ours(): Uri = FileProvider.getUriForFile(
-        context, "${context.packageName}.media",
+    private fun ours(): Uri = VaultProvider.uri(
+        context,
         File(context.filesDir, "engine/media/own").apply { parentFile!!.mkdirs(); writeText("own"); made += this },
+        "own", "",
     )
 
     /** Shared, it shows the error, and nothing is copied, listed or sent. */

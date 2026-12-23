@@ -21,7 +21,7 @@ class RealEngineTest {
         val key = ByteArray(32) { it.toByte() }
         try {
             repeat(2) {
-                val engine = openRealEngine(dir, key) {}
+                val engine = openRealEngine(dir, key, key) {}
                 assertEquals("[]", engine.chats())
                 assertEquals(false, engine.loggedIn())
                 assertEquals("", engine.halted())
@@ -39,7 +39,7 @@ class RealEngineTest {
     fun thePeopleAndReplyTargetsTheEngineSendsParse() {
         val dir = File(context.cacheDir, "engine-people-test").apply { deleteRecursively() }
         try {
-            val engine = openRealEngine(dir, ByteArray(32) { it.toByte() }) {}
+            val engine = openRealEngine(dir, ByteArray(32) { it.toByte() }, ByteArray(32) { it.toByte() }) {}
             val external = """[{"network":"telegram","chatID":"t1","name":"Anna","preview":"hi","lastActivityMS":1000}]"""
             engine.networkChanged("telegram", external)
             val rows = parsePeopleRows(engine.people())

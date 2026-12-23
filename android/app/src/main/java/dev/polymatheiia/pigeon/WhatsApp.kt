@@ -56,10 +56,12 @@ fun Inbox.whatsAppSources(): List<Source> = sources.filter { it.engine != null &
 fun openWhatsAppEngine(context: Context, slot: String, listener: (String) -> Unit): EngineApi {
     val dir = WhatsAppAccounts.dir(context, slot).apply { mkdirs() }
     val key = DatabaseKey.load(File(context.filesDir, "$slot.key"), File(dir, "um.db"))
+    val fileKey = Vault.key(context)
     try {
-        return RealEngine(Mobile.openWhatsApp(dir.absolutePath, key, slot, Listener { listener(it) }))
+        return RealEngine(Mobile.openWhatsApp(dir.absolutePath, key, fileKey, slot, Listener { listener(it) }))
     } finally {
         key.fill(0)
+        fileKey.fill(0)
     }
 }
 
