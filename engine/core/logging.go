@@ -71,17 +71,19 @@ type logFile struct {
 	mu     sync.Mutex
 	out    io.WriteCloser
 	closed bool
-	// onError gets the error field of every line that has one.
-	onError func(string)
+	// onError gets the error field of every line that has one, and the event the
+	// line is about, if it names one.
+	onError func(text, eventID string)
 }
 
 func (f *logFile) Write(p []byte) (int, error) {
 	// Before taking the lock: reacting to an error logs more.
 	var line struct {
-		Error string `json:"error"`
+		Error   string `json:"error"`
+		EventID string `json:"event_id"`
 	}
 	if bytes.Contains(p, []byte(`"error":`)) && json.Unmarshal(p, &line) == nil && line.Error != "" {
-		f.onError(line.Error)
+		f.onError(line.Error, line.EventID)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -107,7 +109,7 @@ func (f *logFile) Close() error {
 // message text. With shared set, other engines live in this process, so only the
 // returned logger writes there: the process-wide logger, its level and the
 // standard library's log are left to the first engine.
-func openLog(dataDir string, onError func(string), shared bool) (zerolog.Logger, func() error) {
+func openLog(dataDir string, onError func(text, eventID string), shared bool) (zerolog.Logger, func() error) {
 	file := &logFile{onError: onError, out: &lumberjack.Logger{
 		Filename:   filepath.Join(dataDir, "engine.log"),
 		MaxSize:    1, // megabyte

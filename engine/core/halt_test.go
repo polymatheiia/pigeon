@@ -110,6 +110,38 @@ func TestSendWarningHalts(t *testing.T) {
 	}
 }
 
+// A network logs the warning before it answers, and the log alone halts.
+func TestWarningInTheLogKeepsTheAnswerOfTheSend(t *testing.T) {
+	e, net, dir := loggedIn(t)
+	net.FailSendsWith(httpclient.ErrCheckpointRequired)
+	net.AnswerSlowly(200 * time.Millisecond)
+	require.Equal(t, "failed", sendTo(t, e, net, "yo").Status)
+	requireStaysHalted(t, e, net, dir, "checkpoint")
+}
+
+// Nothing answers for a send once the bridge has stopped, and it may have arrived.
+func TestSendWithoutAnswerIsUnknownAfterHalt(t *testing.T) {
+	dir, net, s := t.TempDir(), fakenet.New(), &sink{}
+	e := open(t, dir, net, s)
+	require.NoError(t, net.AddLogin(ctx))
+	net.Deliver("c1", "m1", "bob", "hi")
+	chatID := onlyChat(t, e).ID
+	release := net.HoldSends()
+	sent := make(chan struct{})
+	go func() {
+		defer close(sent)
+		_, _ = e.Send(ctx, chatID, "yo")
+	}()
+	defer func() { release(); <-sent }()
+	require.Eventually(t, func() bool { return net.Attempts() == 1 }, 5*time.Second, 10*time.Millisecond)
+	net.SetState(status.BridgeState{StateEvent: status.StateBadCredentials, Error: "fb-checkpoint"})
+	require.Eventually(t, func() bool { return messages(t, e, chatID)[1].Status == "unknown" }, 5*time.Second, 10*time.Millisecond)
+	m := messages(t, e, chatID)[1]
+	require.Eventually(t, func() bool {
+		return s.has(localmatrix.Event{Type: "send_status", ChatID: chatID, MessageID: m.ID, Status: "unknown"})
+	}, 5*time.Second, 10*time.Millisecond)
+}
+
 func TestHistoryWarningHalts(t *testing.T) {
 	e, net, chats := withChats(t, "c1")
 	net.FailFetches(httpclient.ErrCheckpointRequired)
