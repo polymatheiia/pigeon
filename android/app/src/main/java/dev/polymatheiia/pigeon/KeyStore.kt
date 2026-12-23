@@ -24,17 +24,29 @@ object DatabaseKey {
     }
 
     /** Returns the key in the file, or makes one if there is no file. A key that cannot be unwrapped is an error. */
-    fun loadOrMake(keyFile: File): ByteArray {
-        if (keyFile.exists()) return unwrap(keyFile.readBytes())
+    fun loadOrMake(keyFile: File, wrapper: KeystoreWrap = this.wrapper): ByteArray {
+        if (keyFile.exists()) return open(keyFile, wrapper)
         val key = ByteArray(32).also { SecureRandom().nextBytes(it) }
-        val temporary = File(keyFile.path + ".new")
-        FileOutputStream(temporary).use {
-            it.write(wrapper.wrap(key))
-            it.fd.sync()
-        }
-        Files.move(temporary.toPath(), keyFile.toPath(), StandardCopyOption.ATOMIC_MOVE)
+        write(keyFile, wrapper.wrap(key))
         return key
     }
 
-    private fun unwrap(wrapped: ByteArray): ByteArray = wrapper.unwrap(wrapped)
+    /** The key in the file, which is there. A key that the security chip could guard and does not yet is wrapped anew. */
+    internal fun open(keyFile: File, wrapper: KeystoreWrap): ByteArray {
+        val wrapped = keyFile.readBytes()
+        val key = wrapper.unwrap(wrapped)
+        // The key stays the same, only what guards it changes. If that fails the file is as it was.
+        runCatching { wrapper.stronger(wrapped, key)?.let { write(keyFile, it) } }
+        return key
+    }
+
+    /** The file is the old one or the new one, never half of one. */
+    internal fun write(keyFile: File, wrapped: ByteArray) {
+        val temporary = File(keyFile.path + ".new")
+        FileOutputStream(temporary).use {
+            it.write(wrapped)
+            it.fd.sync()
+        }
+        Files.move(temporary.toPath(), keyFile.toPath(), StandardCopyOption.ATOMIC_MOVE)
+    }
 }
