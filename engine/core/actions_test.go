@@ -281,7 +281,7 @@ func TestWhatOthersDoIsFollowed(t *testing.T) {
 	require.Empty(t, byID(t, e, chatID, m.ID).Body)
 
 	e.Close()
-	logged, err := os.ReadFile(filepath.Join(dir, "engine.log"))
+	logged, err := os.ReadFile(filepath.Join(dir, logName))
 	require.NoError(t, err)
 	require.NotContains(t, string(logged), "NEW-WORDS")
 }
@@ -300,7 +300,7 @@ func TestReplacedAndUnsentTextIsNotKeptAnywhere(t *testing.T) {
 		require.NotContains(t, dumpText(t, e), text)
 	}
 	e.Close()
-	logged, err := os.ReadFile(filepath.Join(dir, "engine.log"))
+	logged, err := os.ReadFile(filepath.Join(dir, logName))
 	require.NoError(t, err)
 	for _, text := range []string{"second version", "FIRST-VERSION", "REPLACEMENT"} {
 		require.NotContains(t, string(logged), text)
