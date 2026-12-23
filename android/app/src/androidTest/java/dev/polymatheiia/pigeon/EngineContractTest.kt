@@ -226,6 +226,8 @@ abstract class ChatContract {
         assertTrue(last.getBoolean("fromMe"))
         assertEquals("sent", last.getString("status"))
         assertEquals("yo", w.chatState(chat).getString("preview"))
+        // A chat of a kind nobody told is not called encrypted.
+        assertFalse(w.chatState(chat).getBoolean("encrypted"))
         assertThrows(Exception::class.java) { w.engine.send("!nothing:local", "x") }
     }
 

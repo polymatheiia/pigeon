@@ -95,6 +95,7 @@ class FakeEngineApi : EngineApi {
         val muted: Boolean,
         var request: Boolean,
         val isGroup: Boolean,
+        val encrypted: Boolean,
     )
 
     private val chats = linkedMapOf<String, Entry>()
@@ -108,8 +109,9 @@ class FakeEngineApi : EngineApi {
         muted: Boolean = false,
         request: Boolean = false,
         isGroup: Boolean = false,
+        encrypted: Boolean = false,
     ) {
-        chats[chatID] = Entry(name, unread, muted, request, isGroup)
+        chats[chatID] = Entry(name, unread, muted, request, isGroup, encrypted)
         stored.getOrPut(chatID) { mutableListOf() }
     }
 
@@ -433,7 +435,7 @@ class FakeEngineApi : EngineApi {
             JSONObject()
                 .put("id", id).put("name", chat.name).put("preview", last?.getString("body") ?: "")
                 .put("lastActivityMS", last?.getLong("timestampMS") ?: 0).put("isGroup", chat.isGroup)
-                .put("unread", chat.unread).put("muted", chat.muted).put("request", chat.request)
+                .put("unread", chat.unread).put("muted", chat.muted).put("request", chat.request).put("encrypted", chat.encrypted)
         },
     ).toString()
 
@@ -942,7 +944,7 @@ class FakeEngineApi : EngineApi {
         personOf("messenger", id)
         Chat(
             messenger(id), chat.name, last?.getString("body") ?: "", last?.getLong("timestampMS") ?: 0,
-            chat.isGroup, chat.unread, chat.muted, chat.request, lastIncomingMS = incoming,
+            chat.isGroup, chat.unread, chat.muted, chat.request, lastIncomingMS = incoming, encrypted = chat.encrypted,
         )
     }
 

@@ -160,6 +160,7 @@ class ThreadActivity : Screen<ThreadState>() {
     private fun paintBar(p: Palette) {
         findViewById<TextView>(R.id.title).setTextColor(p.onSurface)
         findViewById<TextView>(R.id.via).setTextColor(p.muted)
+        findViewById<TextView>(R.id.secrecy).setTextColor(p.muted)
         for (id in listOf(R.id.back, R.id.call, R.id.more)) findViewById<android.widget.ImageButton>(id).apply {
             imageTintList = android.content.res.ColorStateList.valueOf(p.onSurface)
             background = Ui.ripple(null, p)
@@ -322,6 +323,10 @@ class ThreadActivity : Screen<ThreadState>() {
             text = if (data.row != null) getString(R.string.thread_via, networksOf(data.row, data.labels)) else getString(R.string.thread_via, label)
             visibility = View.VISIBLE
         }
+        findViewById<TextView>(R.id.secrecy).apply {
+            text = secrecyOf(data.row?.shown ?: listOfNotNull(chat), data.labels)
+            visibility = View.VISIBLE
+        }
         deleteNote = data.deleteNote.ifEmpty { getString(R.string.thread_it_is_deleted_on_too, data.label) }
         // A message request is not opened for its photos: they wait for a tap, until it is accepted.
         val wasAutomatic = media.automatic
@@ -350,6 +355,16 @@ class ThreadActivity : Screen<ThreadState>() {
         attachments.updateControls()
         markRead()
         if (media.automatic && !wasAutomatic) list.post { paging.syncVisibleMedia() }
+    }
+
+    /** Whether the networks can read these chats. Where only some can, the ones that cannot are named. */
+    private fun secrecyOf(chats: List<Chat>, labels: Map<String, String>): String {
+        if (chats.all { it.encrypted }) return getString(R.string.thread_encrypted)
+        if (chats.none { it.encrypted }) return getString(R.string.thread_not_encrypted)
+        val whole = chats.groupBy { it.key.network }.filterValues { all -> all.all { it.encrypted } }.keys
+        // One network may hold a plain and an encrypted chat with the same person.
+        if (whole.isEmpty() || chats.any { it.encrypted && it.key.network !in whole }) return getString(R.string.thread_partly_encrypted)
+        return resources.getQuantityString(R.plurals.thread_only_encrypted, whole.size, whole.joinToString(", ") { labels[it] ?: networkLabel(it) })
     }
 
     private fun networksOf(row: PersonRow, labels: Map<String, String>) =

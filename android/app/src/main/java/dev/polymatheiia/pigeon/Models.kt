@@ -29,6 +29,8 @@ data class Chat(
     val snoozedUntilMS: Long = 0,
     /** The snooze ended: the row sits at the top until the thread is opened. */
     val woken: Boolean = false,
+    /** End-to-end encrypted: the network cannot read it. False also where the engine does not know. */
+    val encrypted: Boolean = false,
 ) {
     /** Put off: out of All and Unread, and silent. */
     val snoozed get() = snoozedUntilMS > 0 && !woken
@@ -197,6 +199,7 @@ fun parseChats(json: String, network: String): List<Chat> = JSONArray(json).obje
         it.getBoolean("unread"),
         it.getBoolean("muted"),
         it.getBoolean("request"),
+        encrypted = it.optBoolean("encrypted"),
     )
 }
 
@@ -212,6 +215,7 @@ private fun JSONObject.member(network: String, id: String) = Chat(
     optBoolean("archived"),
     optString("phone"),
     optLong("lastIncomingMS"),
+    encrypted = optBoolean("encrypted"),
 )
 
 private fun parseMember(it: JSONObject) = it.member(it.getString("network"), it.getString("chatID"))
@@ -305,6 +309,7 @@ fun Chat.toMemberJSON(): JSONObject = JSONObject()
     .put("network", key.network).put("chatID", key.id).put("name", name).put("preview", preview)
     .put("lastActivityMS", lastActivityMS).put("unread", unread).put("muted", muted).put("request", request)
     .put("isGroup", isGroup).put("archived", archived).put("phone", phone).put("lastIncomingMS", lastIncomingMS)
+    .put("encrypted", encrypted)
 
 fun parseMessages(json: String): List<Message> = JSONArray(json).objects {
     Message(

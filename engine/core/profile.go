@@ -81,6 +81,10 @@ type Profile struct {
 	// RemoveUnsent removes a message that was unsent with no line in its place.
 	// Messenger and WhatsApp leave a line.
 	RemoveUnsent bool
+	// Encrypted says that the chat is end-to-end encrypted, from its ID on the
+	// network. Nil: the kind of thread that Messenger's sync gives; on a network
+	// without such kinds no chat is.
+	Encrypted func(chat networkid.PortalID) bool
 }
 
 // AccountError is an error after which nothing more may be sent, with the reason
