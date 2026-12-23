@@ -28,8 +28,37 @@ class HaltsTest {
             assertTrue(text, text.startsWith("WhatsApp 1 ") && "Nothing more is sent" in text && "Details" !in text)
         }
         assertTrue(Halts.headline("checkpoint", "Instagram").contains("log in again"))
-        assertTrue(Halts.headline("rate-limited", "Instagram").contains("Reconnect"))
+        // Only a stop that Reconnect ends may name it, and these are not: the way on is to start again after a look at the account.
+        for (code in listOf("suspended", "rate-limited", "send-rejected", "wa-temporary-ban", "wa-client-outdated")) {
+            val text = Halts.headline(code, "Instagram")
+            assertTrue(text, "start again in Settings" in text)
+            assertFalse(text, "Reconnect" in text)
+        }
+        assertFalse(Halts.headline("something-new", "Instagram").contains("Reconnect"))
         assertTrue(Halts.headline("Telegram ended the session", "Telegram").startsWith("Telegram ended"))
+    }
+
+    @Test
+    fun everyStopHasOneWayOut() {
+        fun out(code: String, reconnectable: Boolean = false, network: String = "messenger") = WayOut.of(SourceState(code, reconnectable), network)
+        assertEquals(WayOut.NONE, out(""))
+        assertEquals(WayOut.RECONNECT, out("offline", reconnectable = true))
+        for (code in listOf("logged-out", "checkpoint", "challenge", "consent", "wa-logged-out")) assertEquals(code, WayOut.LOG_IN, out(code))
+        for (code in listOf("suspended", "rate-limited", "send-rejected", "wa-temporary-ban", "wa-client-outdated", "wa-stream-replaced", "something-new")) {
+            assertEquals(code, WayOut.START_AGAIN, out(code))
+        }
+        // Telegram's stops end with a login, never from the engine.
+        assertEquals(WayOut.LOG_IN, out("Telegram ended the session", network = "telegram"))
+        assertEquals(WayOut.LOG_IN, out("something-new", network = "telegram"))
+    }
+
+    @Test
+    fun startingAgainSaysThatTheOwnerCheckedTheAccount() {
+        val fake = FakeEngineApi().apply { haltedCode = "suspended" }
+        val source = EngineSource.messenger(fake)
+        source.startAgain()
+        assertEquals(listOf(CHECKED_ACCOUNT), fake.resumeConfirmations.toList())
+        assertEquals("", source.state().stopped)
     }
 
     @Test

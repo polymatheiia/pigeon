@@ -58,6 +58,7 @@ class EngineSource(
     override fun state() = SourceState(api.halted(), api.reconnectable(), api.waitingUntil())
     override fun canStartChat() = api.halted() == "" && api.loggedIn()
     override fun reconnect() = api.reconnect()
+    override fun startAgain() = api.resume(CHECKED_ACCOUNT)
 
     override val searches get() = this
     override val schedules get() = this
