@@ -78,7 +78,7 @@ class ChatListControllerTest {
     fun theTabsCountAllOverEveryoneWhateverFolderIsChosen() {
         val c = ChatListController()
         c.load(data(listOf(plain, unread, request), listOf(folder(8, "Family")), selected = 8, folderRows = listOf(plain)))
-        assertEquals(listOf("All (1)", "Family"), c.tabs().map { it.text })
+        assertEquals(listOf("All 1", "Family"), c.tabs().map { it.text })
     }
 
     @Test

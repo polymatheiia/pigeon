@@ -2,11 +2,15 @@ package dev.polymatheiia.pigeon
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.LayerDrawable
 import android.provider.Settings
+import android.text.style.ReplacementSpan
 import android.util.AttributeSet
 import android.view.Gravity
 import android.view.View
@@ -17,8 +21,11 @@ import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 
-/** A tab: "All" (folder 0, never a real folder) or a folder. [spoken] is the name a screen reader says, with the counts. */
-class FolderTab(val folderID: Long, val name: String, val icon: String, val text: String, val spoken: String, val mutedBadge: String = "") {
+/**
+ * A tab: "All" (folder 0, never a real folder) or a folder. [count] is the unread chats that are not muted, and the
+ * end of [text] when there are any. [spoken] is the name a screen reader says, with the muted ones too.
+ */
+class FolderTab(val folderID: Long, val name: String, val icon: String, val text: String, val spoken: String, val count: Int) {
     val isAll get() = folderID == 0L
 }
 
@@ -50,7 +57,34 @@ object FolderTabs {
             if (unread > 0) add("$unread unread")
             if (muted > 0) add(if (unread > 0) "$muted more unread in muted chats" else "$muted unread in muted chats")
         }.joinToString(", ")
-        return FolderTab(id, name, icon, if (unread > 0) "$name ($unread)" else name, spoken, if (muted > 0) "+$muted" else "")
+        return FolderTab(id, name, icon, if (unread > 0) "$name $unread" else name, spoken, unread)
+    }
+}
+
+/** A number in a small filled pill, in the colours of the "Unread" badge of a row. */
+class CountPill(private val fill: Int, private val ink: Int, private val side: Int) : ReplacementSpan() {
+    private fun small(paint: Paint) = Paint(paint).apply {
+        textSize = paint.textSize * 0.8f
+        typeface = Typeface.DEFAULT_BOLD
+    }
+
+    /** Never narrower than high, so that one digit sits in a circle. */
+    override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int {
+        fm?.let { paint.getFontMetricsInt(it) }
+        val height = paint.fontMetrics.run { descent - ascent }
+        return Math.ceil(maxOf(small(paint).measureText(text, start, end) + side, height).toDouble()).toInt()
+    }
+
+    override fun draw(canvas: Canvas, text: CharSequence, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
+        val line = paint.fontMetrics
+        val width = getSize(paint, text, start, end, null)
+        val box = RectF(x, y + line.ascent, x + width, y + line.descent)
+        val number = small(paint)
+        number.color = fill
+        canvas.drawRoundRect(box, box.height() / 2, box.height() / 2, number)
+        number.color = ink
+        val middle = box.centerY() - (number.fontMetrics.ascent + number.fontMetrics.descent) / 2
+        canvas.drawText(text, start, end, x + (width - number.measureText(text, start, end)) / 2, middle, number)
     }
 }
 
@@ -112,11 +146,8 @@ class FolderTabBar @JvmOverloads constructor(context: Context, attrs: AttributeS
         tabs.forEachIndexed { index, tab ->
             val chosen = tab.folderID == selected
             val view = TextView(context).apply {
-                // The unread count is in the name; unread chats that are muted are drawn too, quieter, so that the sighted see what is spoken.
-                text = if (tab.mutedBadge.isEmpty()) tab.text else android.text.SpannableStringBuilder(tab.text).append(' ').apply {
-                    val from = length
-                    append(tab.mutedBadge)
-                    setSpan(android.text.style.ForegroundColorSpan(palette.muted), from, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                text = if (tab.count == 0) tab.text else android.text.SpannableString(tab.text).apply {
+                    setSpan(CountPill(palette.accent, palette.onAccent, px(R.dimen.space_s)), length - tab.count.toString().length, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
                 contentDescription = tab.spoken
                 setTextAppearance(R.style.TextAppearance_App_Body)
