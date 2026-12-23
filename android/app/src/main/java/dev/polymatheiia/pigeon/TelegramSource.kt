@@ -452,7 +452,7 @@ class TelegramSource(
 
     /**
      * Sends the file once. It is copied first (the screen deletes its own copy when this returns), under its own
-     * name, because TDLib sends the name of the file it is given. An empty or unreadable file, or one past
+     * name and decrypted, because TDLib reads the file itself and sends its name. An empty or unreadable file, or one past
      * [maxFileBytes], sends nothing. The copy stays until the message has gone; a failed one keeps it for [retry].
      */
     override fun sendFile(
@@ -469,7 +469,7 @@ class TelegramSource(
         val original = File(path)
         val length = try {
             if (!original.isFile || !original.canRead()) throw java.io.IOException()
-            original.length()
+            Vault.open(context, original).use { it.size }
         } catch (e: java.io.IOException) {
             throw IllegalArgumentException("The file cannot be read")
         } catch (e: SecurityException) {
@@ -479,10 +479,10 @@ class TelegramSource(
         if (length > maxFileBytes) throw IllegalArgumentException("The file is too large for Telegram")
         mayWriteTo(chat)
         val folder = File(File(session.dir, OUTBOX), java.util.UUID.randomUUID().toString())
-        val copy = File(folder, safeName(name.ifEmpty { original.name }))
+        val copy = File(folder, safeName(name.ifEmpty { original.name.removeSuffix(Vault.SUFFIX) }))
         try {
             folder.mkdirs()
-            original.inputStream().use { input -> copy.outputStream().use { output -> input.copyTo(output) } }
+            Vault.open(context, original).stream().use { input -> copy.outputStream().use { output -> input.copyTo(output) } }
             if (copy.length() == 0L) throw java.io.IOException()
         } catch (e: java.io.IOException) {
             folder.deleteRecursively()
