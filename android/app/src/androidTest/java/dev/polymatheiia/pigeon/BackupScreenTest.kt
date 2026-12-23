@@ -78,6 +78,17 @@ class BackupScreenTest {
     }
 
     @Test
+    fun theOwnerChoosesWhetherMessagesThatDisappearAreKept() {
+        settings.configure(folder, 1)
+        open().use {
+            onView(withId(R.id.backup_disappearing)).perform(androidx.test.espresso.action.ViewActions.scrollTo())
+                .check(matches(androidx.test.espresso.matcher.ViewMatchers.isNotChecked()))
+                .perform(androidx.test.espresso.action.ViewActions.click())
+            eventually { assertTrue(settings.keepDisappearing) }
+        }
+    }
+
+    @Test
     fun settingUpKeepsTheKeyProtectedBacksUpAndShowsWhen() {
         open().use {
             setUpWith("a long passphrase", "a long passphrase")

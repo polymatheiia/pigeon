@@ -155,3 +155,22 @@ func TestViewOnceShowsOpenInWhatsApp(t *testing.T) {
 		assert.Empty(t, meta.DirectMediaMeta, "no keys to fetch it kept")
 	}
 }
+
+// What the bridge knows of the timer reaches the store, which the backup asks.
+func TestTheStoreKnowsWhatDisappears(t *testing.T) {
+	a := friend(t)
+	a.net.Deliver("bob", "m0", "bob", "stays")
+	chatID := a.onlyChatID(t)
+	a.net.DeliverDisappearing("bob", "m1", "bob", "goes", time.Hour)
+	a.waitMessages(t, chatID, 2)
+	st := a.e.BackupStore()
+	require.Eventually(t, func() bool {
+		require.NoError(t, st.TakeTimers(ctx))
+		gone, err := st.Expired(ctx, time.Now().Add(2*time.Hour).UnixMilli())
+		require.NoError(t, err)
+		return len(gone) == 1 && a.hasBody(t, chatID, "goes")
+	}, 5*time.Second, 20*time.Millisecond)
+	now, err := st.Expired(ctx, time.Now().Add(30*time.Minute).UnixMilli())
+	require.NoError(t, err)
+	require.Empty(t, now)
+}

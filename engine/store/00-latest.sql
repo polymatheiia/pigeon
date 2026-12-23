@@ -1,4 +1,4 @@
--- v0 -> v20: Latest schema
+-- v0 -> v21: Latest schema
 
 CREATE TABLE um_chat (
 	id               TEXT    PRIMARY KEY,
@@ -227,4 +227,9 @@ END;
 CREATE TABLE um_seen (
 	chat_id TEXT   PRIMARY KEY,
 	seen_ms BIGINT NOT NULL
+);
+
+CREATE TABLE um_timed (
+	message_id TEXT   PRIMARY KEY REFERENCES um_message (id) ON DELETE CASCADE,
+	expires_ms BIGINT NOT NULL
 );

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"pigeon/engine/store"
 )
@@ -154,6 +155,13 @@ func restore(ctx context.Context, st *store.Store, f Folder, open func(raw []byt
 		}
 	}
 
+	// A message whose time has run out stays gone, and so does one whose time never started: nothing here would end it.
+	for i := range months {
+		months[i].Messages = slices.DeleteFunc(months[i].Messages, func(m pmsg) bool {
+			return m.Timed && m.ExpiresMS <= time.Now().UnixMilli()
+		})
+	}
+
 	// Files first: a message is stored with the path of a file that is already there.
 	paths := map[string]string{}
 	if err = os.MkdirAll(mediaDir, 0o700); err != nil {
@@ -257,7 +265,7 @@ func importApp(app appPiece) store.ImportApp {
 
 func importMessage(chat string, m pmsg, paths map[string]string) store.MessageRow {
 	out := store.MessageRow{ChatID: chat, ID: m.ID, SenderID: m.SenderID, SenderName: m.SenderName, Body: m.Body, TimestampMS: m.TS,
-		FromMe: m.FromMe, ReplyTo: m.ReplyTo, ReplyGone: m.ReplyGone, Edited: m.Edited, Unsent: m.Unsent}
+		FromMe: m.FromMe, ReplyTo: m.ReplyTo, ReplyGone: m.ReplyGone, Edited: m.Edited, Unsent: m.Unsent, Timed: m.Timed, ExpiresMS: m.ExpiresMS}
 	if m.Media != nil {
 		out.Media = &store.MediaRow{Kind: m.Media.Kind, Name: m.Media.Name, MIME: m.Media.MIME, Size: m.Media.Size,
 			Width: m.Media.Width, Height: m.Media.Height, DurationMS: m.Media.DurationMS, Path: paths[m.Media.Hash]}

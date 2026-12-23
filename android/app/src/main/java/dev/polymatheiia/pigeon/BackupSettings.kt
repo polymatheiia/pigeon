@@ -33,6 +33,11 @@ class BackupSettings(private val prefs: SharedPreferences) {
 
     fun paid(scope: String) = owe(owed - scope)
 
+    /** Whether the backup keeps the messages that disappear, until their time. Off unless the owner asks. */
+    var keepDisappearing: Boolean
+        get() = prefs.getBoolean(DISAPPEARING, false)
+        set(value) = prefs.edit().putBoolean(DISAPPEARING, value).apply()
+
     fun configure(folder: String, nowMS: Long) {
         prefs.edit().putString(FOLDER, folder).putLong(CONFIGURED, nowMS).putString(FAILURE, "").apply()
     }
@@ -58,5 +63,6 @@ class BackupSettings(private val prefs: SharedPreferences) {
         const val CONFIGURED = "configured"
         const val FAILURE = "failure"
         const val OWED = "owed"
+        const val DISAPPEARING = "keepDisappearing"
     }
 }
