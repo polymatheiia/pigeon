@@ -81,9 +81,8 @@ class WhatsAppInboxTest {
         wa1.currentState = SourceState(stopped = "checkpoint")
         useFake(messenger, wa1, wa2)
         launch<ChatListActivity>().use {
-            shows(Halts.banner("checkpoint", "WhatsApp 1").toString())
-            // Nothing is said about the others.
-            onView(withText(Halts.banner("checkpoint", "WhatsApp 2").toString())).check(doesNotExist())
+            // The reason is in Settings; one account is named here, so nothing is said about the others.
+            shows(context.getString(R.string.networks_one_stopped, "WhatsApp 1"))
             shows("Bob Messenger")
             shows("Ann One")
             shows("Cy Two")
