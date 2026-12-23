@@ -621,6 +621,23 @@ class FakeEngineApi : EngineApi {
         halt("")
     }
 
+    val logOuts = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+    /** What the network says to a log out, and what the engine fails with instead of doing it. */
+    @Volatile var logOutEnds = true
+    @Volatile var logOutError: String? = null
+
+    @Synchronized
+    override fun logOut(confirm: String): Boolean {
+        logOutError?.let { error(it) }
+        logOuts.add(confirm)
+        chats.clear()
+        stored.clear()
+        isLoggedIn = false
+        haltedCode = ""
+        return logOutEnds
+    }
+
     override fun waitingUntil() = waitingUntil
 
     @Synchronized
@@ -902,7 +919,8 @@ class FakeEngineApi : EngineApi {
         row(id).put("notified", true)
     }
 
-    override fun close() {}
+    @Volatile var closed = false
+    override fun close() { closed = true }
 
     // People. The engine's rules, as simply as the screens need them.
 
@@ -960,6 +978,15 @@ class FakeEngineApi : EngineApi {
         outside[network] = parsed
         // The engine links each one-to-one chat it learns of, once.
         for (chat in parsed) if (!chat.isGroup) persons.getOrPut(chat.key) { ++lastPerson }
+    }
+
+    val forgotten = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+    @Synchronized
+    override fun forgetNetwork(network: String) {
+        forgotten += network
+        outside.remove(network)
+        persons.keys.removeAll { it.network == network }
     }
 
     private fun told(): List<Chat> = outside.values.flatten()

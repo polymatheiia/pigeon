@@ -7,6 +7,9 @@ import dev.polymatheiia.pigeon.mobile.Session
 /** The confirmation the engine asks for before a login ends a stop. */
 const val CHECKED_ACCOUNT = "I checked the account"
 
+/** The confirmation the engine asks for before it logs out and removes what is here. */
+const val LOG_OUT = "log out and delete the chats here"
+
 /** Logging in and what the engine says about its connection. */
 interface EngineLogin {
     fun startLogin(flowID: String): String
@@ -36,6 +39,12 @@ interface EngineLogin {
 
     /** Starts the engine again after a stop it recorded, on the stored login. [confirm] as in [logInAgain]. */
     fun resume(confirm: String)
+
+    /**
+     * Ends the session on the network and removes the login, the chats and their files from this phone. False when the
+     * network did not confirm it: the owner then removes this device in the network's own app. [confirm]: [LOG_OUT].
+     */
+    fun logOut(confirm: String): Boolean
 
     /** When the engine will connect, in unix milliseconds, or 0. */
     fun waitingUntil(): Long
@@ -162,6 +171,9 @@ interface EngineRegistry {
      * gives each one-to-one chat it did not know a person. Messenger's are the engine's own and are not told.
      */
     fun networkChanged(network: String, chats: String)
+
+    /** Removes the links, and what was organised and scheduled, of a network that was logged out of. Not Messenger's: its log out does it. */
+    fun forgetNetwork(network: String)
 
     /** The inbox as JSON, one row per person, from the chats the networks last told. */
     fun people(): String

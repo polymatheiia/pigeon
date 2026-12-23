@@ -27,6 +27,10 @@
     <string name="network_connects_at">%1$s connects again at %2$s.</string>
     <string name="network_logged_in">%1$s is logged in.</string>
     <string name="network_not_logged_in">%1$s is not logged in.</string>
+    <string name="log_out_of">Log out of %1$s</string>
+    <string name="log_out_ask">Log out of %1$s? Its chats, files and scheduled messages are removed from this phone. Messages that only this phone has are lost. Backups stay as they are.</string>
+    <string name="log_out_not_confirmed">%1$s is removed from this phone, but the network did not confirm the log out. Open its own app and remove this device from the list of devices.</string>
+    <string name="action_ok">OK</string>
     <string name="reconnect_network">Reconnect %1$s</string>
     <string name="start_again">I checked the account, start again</string>
     <string name="log_in_to_again">Log in to %1$s again</string>

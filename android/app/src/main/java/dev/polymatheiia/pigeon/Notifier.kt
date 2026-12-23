@@ -404,6 +404,26 @@ class Notifier(context: Context) {
         }
     }
 
+    /**
+     * The network was logged out of: nothing may show what its chats said. A person's notification goes too if it began
+     * with that network or an earlier process posted it: which networks its lines are from is not known.
+     */
+    fun forget(network: String) {
+        Engine.read(context, { readSystem() }) { result ->
+            if (closed) return@read
+            result.onSuccess(::adopt)
+            take(network, STATE_NOTIFICATION)
+            val shown = active.filter { it.id == CHAT_NOTIFICATION }.mapNotNull { slotOf(Uri.parse(it.tag)) }.toSet() + lines.keys + waiting.keys
+            for (slot in shown) {
+                val its = when (slot) {
+                    is Slot.Chat -> slot.key.network == network
+                    is Slot.Person -> replyTo[slot].let { it == null || it.network == network }
+                }
+                if (its) drop(slot)
+            }
+        }
+    }
+
     fun close() {
         closed = true
         calls.close()

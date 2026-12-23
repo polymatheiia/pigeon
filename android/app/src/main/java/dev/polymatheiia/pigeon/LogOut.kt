@@ -1,0 +1,62 @@
+package dev.polymatheiia.pigeon
+
+import android.content.Context
+import java.io.File
+import org.json.JSONObject
+
+/** Ends in a directory's name once its account was logged out of: what is in it goes, now or at the next start. */
+private const val GONE = ".gone"
+
+/**
+ * Logs out of a network that has an engine and removes what this phone keeps of it. False when the network did not
+ * confirm the end of the session. Messenger's engine stays, as before its first login, because it knows who is who for
+ * every network; another account's engine is closed and its directory and database key go. Waits for the network.
+ */
+fun Engine.logOut(context: Context, network: String): Boolean {
+    val application = context.applicationContext
+    val session = api(application)
+    val ended = if (network == "messenger") {
+        session.logOut(LOG_OUT)
+    } else {
+        val engine = engineOf(inbox(session), network)
+        engine.logOut(LOG_OUT).also {
+            synchronized(this) {
+                others = others.filter { it.network != network }
+                runCatching { engine.close() }
+                LoggedOut.remove(application, network)
+            }
+            session.forgetNetwork(network)
+        }
+    }
+    LoginProgress.forget(network)
+    onMain {
+        Pictures.forget(network)
+        Drafts.forget(network)
+        notifier?.forget(network)
+    }
+    emit(JSONObject().put("type", "state").put("network", network).put("chatID", "").toString())
+    return ended
+}
+
+/** The directories of accounts that were logged out of. */
+internal object LoggedOut {
+    /** The rename comes first and is one step: from then on the account is not added, whatever happens to the rest. */
+    fun remove(context: Context, network: String) {
+        val dir = File(context.filesDir, network)
+        val gone = File(context.filesDir, network + GONE)
+        gone.deleteRecursively()
+        check(!dir.exists() || dir.renameTo(gone)) { "The files of the account could not be removed." }
+        sweep(context)
+    }
+
+    /** Removes what a log out left when it was cut short. The key first: without it the rest cannot be read. */
+    fun sweep(context: Context) {
+        for (network in WhatsAppAccounts.slots + InstagramAccount.NETWORK) {
+            val gone = File(context.filesDir, network + GONE)
+            if (!gone.exists()) continue
+            // An account added again since has a key of its own there.
+            if (!File(context.filesDir, network).exists()) File(context.filesDir, "$network.key").delete()
+            gone.deleteRecursively()
+        }
+    }
+}
