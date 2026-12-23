@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +16,7 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"pigeon/engine/localmatrix"
+	"pigeon/engine/sealed"
 	"pigeon/engine/store"
 )
 
@@ -56,7 +56,7 @@ func (e *Engine) SendFile(ctx context.Context, chatID, sourcePath, kind, mime, n
 	}
 	messageID := newMessageID()
 	path := e.mediaPath(messageID)
-	size, err := copyFile(sourcePath, path, limit)
+	size, err := sealFile(e.st.Files(), sourcePath, path, limit)
 	if err != nil {
 		give()
 		return "", err
@@ -144,9 +144,9 @@ func content(m store.Message) event.Content {
 	return c
 }
 
-// copyFile copies source to path through a temporary file, if it has at least one
-// byte and at most limit. The errors name no file.
-func copyFile(source, path string, limit int64) (int64, error) {
+// sealFile seals the content of source, which may be sealed itself, as path, if it
+// has at least one byte and at most limit. The errors name no file.
+func sealFile(box *sealed.Box, source, path string, limit int64) (int64, error) {
 	// Before opening: opening a pipe waits for a writer.
 	info, err := os.Stat(source)
 	switch {
@@ -154,43 +154,32 @@ func copyFile(source, path string, limit int64) (int64, error) {
 		return 0, fmt.Errorf("read the file: %w", withoutPath(err))
 	case !info.Mode().IsRegular():
 		return 0, errors.New("not a file")
-	case info.Size() > limit:
-		return 0, ErrTooLarge
 	}
-	in, err := os.Open(source)
+	in, err := box.Open(source)
 	if err != nil {
 		return 0, fmt.Errorf("read the file: %w", withoutPath(err))
 	}
 	defer in.Close()
-	dir := filepath.Dir(path)
-	if err = os.MkdirAll(dir, 0o700); err != nil {
-		return 0, fmt.Errorf("create the media directory: %w", err)
-	}
-	out, err := os.CreateTemp(dir, "*"+tempSuffix) // mode 0600
-	if err != nil {
-		return 0, fmt.Errorf("create a file: %w", err)
-	}
-	// After the rename there is nothing left to remove.
-	defer os.Remove(out.Name())
-	defer out.Close()
-	// One byte over the limit shows a file that grew since it was measured.
-	size, err := io.Copy(out, io.LimitReader(in, limit+1))
-	var pathErr *fs.PathError
 	switch {
-	case errors.As(err, &pathErr):
-		return 0, fmt.Errorf("copy the file: %w", pathErr.Err)
-	case err != nil:
-		return 0, fmt.Errorf("copy the file: %w", err)
-	case size > limit:
+	case in.Size() > limit:
 		return 0, ErrTooLarge
-	case size == 0:
+	case in.Size() == 0:
 		return 0, errEmptyFile
 	}
-	if err = out.Sync(); err != nil {
-		return 0, fmt.Errorf("write the file: %w", err)
+	if err = os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return 0, fmt.Errorf("create the media directory: %w", withoutPath(err))
 	}
-	if err = os.Rename(out.Name(), path); err != nil {
-		return 0, fmt.Errorf("keep the file: %w", err)
+	out, err := box.Create(path)
+	if err != nil {
+		return 0, fmt.Errorf("create a file: %w", withoutPath(err))
 	}
-	return size, nil
+	defer out.Close()
+	// Not past the size measured above: a file that grows meanwhile is cut there.
+	if _, err = io.Copy(out, in); err != nil {
+		return 0, fmt.Errorf("copy the file: %w", withoutPath(err))
+	}
+	if err = out.Commit(); err != nil {
+		return 0, fmt.Errorf("keep the file: %w", withoutPath(err))
+	}
+	return out.Size(), nil
 }

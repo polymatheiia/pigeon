@@ -69,7 +69,7 @@ func TestRestoreOnWipedStore(t *testing.T) {
 			photo = m
 		}
 	}
-	got, err := os.ReadFile(photo.Media.Path)
+	got, err := g.st.Files().ReadFile(photo.Media.Path)
 	if err != nil || string(got) != "PHOTO-CONTENT" || photo.Media.Name != "pic.jpg" || photo.Media.Size != 13 {
 		t.Fatalf("photo %+v %v", photo.Media, err)
 	}
@@ -183,7 +183,7 @@ func TestDamagedAndMissingPiecesAreReportedRestRestored(t *testing.T) {
 }
 
 func fileHashOf(t *testing.T, e *env, id string) string {
-	h, err := fileHash(filepath.Join(e.media, id))
+	h, err := fileHash(nil, filepath.Join(e.media, id))
 	must(t, err)
 	return h
 }
@@ -242,8 +242,10 @@ func TestRestoredFileIsTheOriginal(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatalf("%d files", len(entries))
 	}
-	b, _ := os.ReadFile(filepath.Join(g.media, entries[0].Name()))
-	if !bytes.Equal(b, []byte("PHOTO-CONTENT")) {
+	path := filepath.Join(g.media, entries[0].Name())
+	raw, _ := os.ReadFile(path)
+	b, _ := g.st.Files().ReadFile(path)
+	if !bytes.Equal(b, []byte("PHOTO-CONTENT")) || bytes.Contains(raw, b) {
 		t.Fatal("content differs")
 	}
 }
@@ -417,7 +419,7 @@ func TestRestoredFileIsFoundBySearchAndAnUnsentMessageIsNotThePreview(t *testing
 func TestRestoreFileRefusesAHashThatIsNotHex(t *testing.T) {
 	e := newEnv(t)
 	for _, hash := range []string{"short", strings.Repeat("a", 31), "../../../etc/passwd" + strings.Repeat("a", 50), strings.Repeat("g", 64)} {
-		r := &runner{folder: e.folder, keys: e.keys(), tmp: e.tmp, names: map[string]bool{}}
+		r := &runner{files: e.st.Files(), folder: e.folder, keys: e.keys(), tmp: e.tmp, names: map[string]bool{}}
 		r.names[r.name(logicalMedia(hash))] = true
 		dir := t.TempDir()
 		path, state, err := r.restoreFile(hash, dir)

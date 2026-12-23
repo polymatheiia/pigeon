@@ -28,6 +28,7 @@ import (
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
+	"pigeon/engine/sealed"
 	"pigeon/engine/store"
 )
 
@@ -100,6 +101,8 @@ type Connector struct {
 	OnSendError func(error)
 	// MediaDir holds the files being sent. Set it before the bridge starts.
 	MediaDir string
+	// Files opens them. Set it before the bridge starts.
+	Files *sealed.Box
 	// RequestPolicy decides which chats are message requests. Nil: the bridge's
 	// own message-request flag decides. Set it before the bridge starts.
 	RequestPolicy RequestPolicy

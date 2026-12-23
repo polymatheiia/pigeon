@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"pigeon/engine/sealed"
 	"pigeon/engine/store"
 )
 
@@ -95,7 +96,7 @@ func restore(ctx context.Context, st *store.Store, f Folder, open func(raw []byt
 	if err != nil {
 		return res, err
 	}
-	r := &runner{folder: f, keys: keys, tmp: tmp, scope: scope, names: names}
+	r := &runner{files: st.Files(), folder: f, keys: keys, tmp: tmp, scope: scope, names: names}
 	live, err := st.Chats(ctx)
 	if err != nil {
 		return res, err
@@ -283,7 +284,7 @@ const (
 	fileDamaged
 )
 
-// restoreFile decrypts the file with this hash into dir and checks the hash.
+// restoreFile brings the file with this hash into dir, sealed for the phone, and checks the hash.
 // state says whether it is there, missing or damaged.
 func (r *runner) restoreFile(hash, dir string) (path string, state int, err error) {
 	// The hash names a file: only a SHA-256 in hex is used as one.
@@ -294,40 +295,36 @@ func (r *runner) restoreFile(hash, dir string) (path string, state int, err erro
 	if !r.names[name] {
 		return "", fileMissing, nil
 	}
-	path = filepath.Join(dir, "restored-"+hash[:32])
+	path = filepath.Join(dir, "restored-"+hash[:32]+sealed.Suffix)
 	if _, serr := os.Stat(path); serr == nil {
-		if got, herr := fileHash(path); herr == nil && got == hash {
+		if got, herr := fileHash(r.files, path); herr == nil && got == hash {
 			return path, fileOK, nil
 		}
 	}
-	sealed, err := os.CreateTemp(r.tmp, "file-*")
+	piece, err := os.CreateTemp(r.tmp, "file-*")
 	if err != nil {
 		return "", fileDamaged, err
 	}
-	sealed.Close()
-	defer os.Remove(sealed.Name())
-	if err = r.folder.Get(name, sealed.Name()); err != nil {
+	piece.Close()
+	defer os.Remove(piece.Name())
+	if err = r.folder.Get(name, piece.Name()); err != nil {
 		return "", fileMissing, nil
 	}
-	in, err := os.Open(sealed.Name())
+	in, err := os.Open(piece.Name())
 	if err != nil {
 		return "", fileDamaged, err
 	}
 	defer in.Close()
-	partial := path + ".part"
-	out, err := os.OpenFile(partial, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	out, err := r.files.Create(path)
 	if err != nil {
 		return "", fileDamaged, err
 	}
+	defer out.Close()
 	h := sha256.New()
-	oerr := r.keys.open(io.MultiWriter(out, h), in, name)
-	cerr := out.Close()
-	if oerr != nil || cerr != nil || hex.EncodeToString(h.Sum(nil)) != hash {
-		os.Remove(partial)
+	if err = r.keys.open(io.MultiWriter(out, h), in, name); err != nil || hex.EncodeToString(h.Sum(nil)) != hash {
 		return "", fileDamaged, nil
 	}
-	if err = os.Rename(partial, path); err != nil {
-		os.Remove(partial)
+	if err = out.Commit(); err != nil {
 		return "", fileDamaged, err
 	}
 	return path, fileOK, nil

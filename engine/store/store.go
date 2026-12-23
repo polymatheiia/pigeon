@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 
 	"go.mau.fi/util/dbutil"
+
+	"pigeon/engine/sealed"
 )
 
 // NetworkMessenger is the network of every chat in this store's person links.
@@ -101,7 +103,16 @@ var upgrades = dbutil.BuildUpgradeTable().WithFS(upgradeFiles).Finish()
 type Store struct {
 	db        *dbutil.Database
 	overLimit atomic.Int64 // bytes the media cache was over its limit after the last EvictMedia
+	files     *sealed.Box
 }
+
+// SetFiles gives the store the box that the files its paths name are sealed in.
+// Call it before anything else uses the store.
+func (s *Store) SetFiles(box *sealed.Box) { s.files = box }
+
+// Files opens and seals the files that the store's paths name. Nil, which only
+// reads plain files, until SetFiles.
+func (s *Store) Files() *sealed.Box { return s.files }
 
 // CacheOverLimit is how far over its limit the media cache stayed after the last
 // EvictMedia: what is left cannot be evicted (files of unsent or failed messages,
@@ -617,6 +628,27 @@ func (s *Store) MediaPaths(ctx context.Context) ([]string, error) {
 	return dbutil.NewRowIterWithError(rows, dbutil.ScanSingleColumn[string], err).AsList()
 }
 
+// PlainPaths returns the files of messages and pictures that are not sealed yet,
+// each once.
+func (s *Store) PlainPaths(ctx context.Context) ([]string, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT path FROM um_media WHERE path <> '' AND path NOT LIKE $1
+		UNION SELECT path FROM um_picture WHERE path <> '' AND path NOT LIKE $1
+	`, "%"+sealed.Suffix)
+	return dbutil.NewRowIterWithError(rows, dbutil.ScanSingleColumn[string], err).AsList()
+}
+
+// MoveFile records that a file is now at another path, for all it belongs to.
+func (s *Store) MoveFile(ctx context.Context, from, to string) error {
+	return s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
+		if _, err := s.db.Exec(ctx, "UPDATE um_media SET path = $2 WHERE path = $1", from, to); err != nil {
+			return err
+		}
+		_, err := s.db.Exec(ctx, "UPDATE um_picture SET path = $2 WHERE path = $1", from, to)
+		return err
+	})
+}
+
 // RemoveFiles removes cached files that the store has forgotten. A file that is
 // already gone is fine. The error names no file.
 func RemoveFiles(paths []string) (err error) {
@@ -634,7 +666,7 @@ func RemoveFiles(paths []string) (err error) {
 	return err
 }
 
-// SetMediaPath records where a message's file is cached, its size on disk and
+// SetMediaPath records where a message's file is cached, the size of its content and
 // when it was last used. An empty path forgets the file, and a size of 0 keeps
 // the stored one. found is false if the message has no file to record.
 func (s *Store) SetMediaPath(ctx context.Context, messageID, path string, size, usedMS int64) (found bool, err error) {

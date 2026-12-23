@@ -465,7 +465,7 @@ func TestFetchOfACachedFileReturnsItsPath(t *testing.T) {
 	path, err := s.Fetch(messageID)
 
 	require.NoError(t, err)
-	content, err := os.ReadFile(path)
+	content, err := s.engine.Files().ReadFile(path)
 	require.NoError(t, err)
 	require.Equal(t, "picture", string(content))
 	s.Cancel(messageID)

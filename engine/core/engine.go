@@ -43,6 +43,9 @@ var ErrUnknownChat = errors.New("unknown chat")
 type Config struct {
 	DataDir string
 	Key     []byte // database key, 32 bytes
+	// FileKey seals the files the engine keeps, 32 bytes. Nil means one derived
+	// from Key.
+	FileKey []byte
 	Network bridgev2.NetworkConnector
 	Sink    func(localmatrix.Event)
 	// HistoryDelaySeconds is the least time between two history requests.
@@ -232,11 +235,21 @@ func Open(ctx context.Context, cfg Config) (_ *Engine, err error) {
 	if e.st, err = store.Open(ctx, e.db); err != nil {
 		return nil, err
 	}
+	box, err := fileBox(cfg)
+	if err != nil {
+		return nil, err
+	}
+	e.st.SetFiles(box)
 	e.reg = NewRegistry(e.st, e.localMembers)
 	// Before anything can write there. Failing leaves files, which harms less than
 	// not opening.
 	if err := sweepMedia(ctx, e.st, cfg.DataDir); err != nil {
 		log.Err(err).Msg("Failed to remove unused files")
+	}
+	// Here nothing reads a file yet. What fails stays as it was, readable, and is
+	// tried again at the next open.
+	if err := sealMedia(ctx, e.st, cfg.DataDir); err != nil {
+		log.Err(err).Msg("Failed to seal some files kept by an earlier version")
 	}
 	if e.br, e.mx, err = e.newBridge(ctx); err != nil {
 		return nil, err
@@ -281,6 +294,7 @@ func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, *localmatrix.
 	matrix := localmatrix.New(e.st, owner, e.onEvent)
 	matrix.OnSendError = e.haltIfSendWarning
 	matrix.MediaDir = filepath.Join(e.cfg.DataDir, mediaDir)
+	matrix.Files = e.st.Files()
 	matrix.SharePreviews = e.cfg.Profile != nil && e.cfg.Profile.SharePreviews
 	matrix.UnsendLine = e.cfg.Profile == nil || !e.cfg.Profile.RemoveUnsent
 	br := bridgev2.NewBridge("um", e.db, e.log, bridgeConfig(e.cfg.HistoryDelaySeconds, e.cfg.Profile), matrix, e.cfg.Network, commands.NewProcessor)

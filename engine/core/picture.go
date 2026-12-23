@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"maunium.net/go/mautrix/bridgev2"
+
+	"pigeon/engine/sealed"
 )
 
 const (
@@ -217,13 +219,10 @@ func (e *Engine) keepPicture(ctx context.Context, chatID string, data []byte) (s
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", fmt.Errorf("keep the picture: %w", withoutPath(err))
 	}
-	path := filepath.Join(dir, hex.EncodeToString(sum[:]))
+	path := filepath.Join(dir, hex.EncodeToString(sum[:])+sealed.Suffix)
 	e.mediaFiles.Lock()
 	defer e.mediaFiles.Unlock()
-	if err := os.WriteFile(path+tempSuffix, data, 0o600); err != nil {
-		return "", fmt.Errorf("keep the picture: %w", withoutPath(err))
-	}
-	if err := os.Rename(path+tempSuffix, path); err != nil {
+	if err := e.st.Files().WriteFile(path, data); err != nil {
 		return "", fmt.Errorf("keep the picture: %w", withoutPath(err))
 	}
 	if err := e.st.SetPicture(ctx, chatID, path, int64(len(data)), e.now().UnixMilli()); err != nil {
