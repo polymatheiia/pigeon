@@ -609,6 +609,14 @@ class FakeEngineApi : EngineApi {
         reconnects++
     }
 
+    /** The confirmations that starts after a recorded stop came with. */
+    val resumeConfirmations = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+    override fun resume(confirm: String) {
+        resumeConfirmations.add(confirm)
+        halt("")
+    }
+
     override fun waitingUntil() = waitingUntil
 
     @Synchronized

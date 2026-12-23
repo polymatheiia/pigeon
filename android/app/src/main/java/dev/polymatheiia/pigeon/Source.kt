@@ -149,6 +149,9 @@ interface Source {
     fun canStartChat(): Boolean = state().stopped == ""
     fun reconnect()
 
+    /** Starts the network again after a stop about the account: the owner said that the account was checked. */
+    fun startAgain(): Unit = throw UnsupportedOperationException("this network is not started again from here")
+
     /** Stops what the source runs in the background. */
     fun close() {}
 

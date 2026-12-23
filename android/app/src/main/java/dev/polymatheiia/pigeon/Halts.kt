@@ -15,16 +15,16 @@ object Halts {
             "$label wants you to confirm it is you. Open $label, confirm it, then log in again here. Nothing more is sent until then."
         "consent" ->
             "$label wants you to accept new terms. Open $label, accept them, then log in again here. Nothing more is sent until then."
-        "suspended" -> "$label suspended the account. Nothing more is sent. Check the account on $label."
+        "suspended" -> "$label suspended the account. Nothing more is sent. Check the account on $label, then start again in Settings."
         "logged-out" -> "$label logged this phone out. Log in again to continue. Nothing more is sent until then."
-        "rate-limited" -> "$label is slowing the connection down. Wait a while, then tap Reconnect. Nothing more is sent until then."
-        "send-rejected" -> "$label refused a message. Check the account on $label before sending more. Nothing more is sent."
+        "rate-limited" -> "$label is slowing the connection down. Nothing more is sent. Wait a while, then start again in Settings."
+        "send-rejected" -> "$label refused a message. Nothing more is sent. Check the account on $label, then start again in Settings."
         "wa-logged-out", "wa-main-device-gone", "wa-unknown-logout", "wa-not-logged-in" ->
             "$label unlinked this phone. Link it again to continue. Nothing more is sent until then."
-        "wa-temporary-ban" -> "$label is banned for a while. Nothing more is sent. Open WhatsApp to see for how long."
-        "wa-client-outdated" -> "$label no longer accepts this version of Pigeon. Nothing more is sent. Update Pigeon."
+        "wa-temporary-ban" -> "$label is banned for a while. Nothing more is sent. Open WhatsApp to see for how long, then start again in Settings."
+        "wa-client-outdated" -> "$label no longer accepts this version of Pigeon. Nothing more is sent. Update Pigeon, then start again in Settings."
         "Telegram ended the session" -> "Telegram ended this phone's session. Log in again to continue. Nothing more is sent until then."
-        else -> "$label stopped. Nothing more is sent. Try Reconnect or log in again, or open Log for details."
+        else -> "$label stopped. Nothing more is sent. See Networks in Settings, or open Log for details."
     }
 
     /** The banner of a stopped network: the sentence, then, only for a code the sentence does not explain, the code in small type. */

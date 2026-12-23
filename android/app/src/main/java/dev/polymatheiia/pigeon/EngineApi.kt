@@ -34,6 +34,9 @@ interface EngineLogin {
     fun reconnectable(): Boolean
     fun reconnect()
 
+    /** Starts the engine again after a stop it recorded, on the stored login. [confirm] as in [logInAgain]. */
+    fun resume(confirm: String)
+
     /** When the engine will connect, in unix milliseconds, or 0. */
     fun waitingUntil(): Long
 }

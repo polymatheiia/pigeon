@@ -35,6 +35,30 @@ enum class LoginAgain {
     }
 }
 
+/** What the owner can do about a stopped network: one thing, so that one button shows. */
+enum class WayOut {
+    /** It runs. */
+    NONE,
+
+    /** The stop says nothing about the account. */
+    RECONNECT,
+    LOG_IN,
+
+    /** The stored login still stands: the owner looks at the account, and says so. */
+    START_AGAIN,
+    ;
+
+    companion object {
+        fun of(state: SourceState, network: String): WayOut = when {
+            state.stopped == "" -> NONE
+            state.reconnectable -> RECONNECT
+            // Its session is TDLib's: only a login brings it back.
+            network == "telegram" || LoginAgain.after(state.stopped, false) != LoginAgain.NO -> LOG_IN
+            else -> START_AGAIN
+        }
+    }
+}
+
 /**
  * The engine's errors the app tells apart by more than a message. The gomobile boundary keeps only an error's text, so
  * the engine leads the text of each with a code; this is the one place that reads it.
