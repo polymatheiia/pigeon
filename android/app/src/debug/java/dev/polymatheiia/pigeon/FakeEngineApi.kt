@@ -623,8 +623,13 @@ class FakeEngineApi : EngineApi {
     override fun loadOlder(chatID: String): Boolean {
         checkNotHalted()
         olderRequests++
+        historyEnded += chatID
         return true
     }
+
+    /** The chats whose whole history is known to be stored. */
+    val historyEnded: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    override fun nothingOlder(chatID: String) = chatID in historyEnded
 
     override fun halted() = haltedCode
 

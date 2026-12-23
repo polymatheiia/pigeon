@@ -329,6 +329,12 @@ func (s *Session) LoadOlder(chatID string) (bool, error) {
 	return s.engine.LoadOlder(context.Background(), chatID)
 }
 
+// NothingOlder says, without asking the network, that LoadOlder has nothing to
+// bring. False means there may be something.
+func (s *Session) NothingOlder(chatID string) (bool, error) {
+	return s.engine.NothingOlder(context.Background(), chatID)
+}
+
 // AcceptRequest accepts a message request.
 func (s *Session) AcceptRequest(chatID string) error {
 	return s.engine.AcceptRequest(context.Background(), chatID)

@@ -175,6 +175,58 @@ class PersonThreadTest {
     }
 
     @Test
+    fun aChatKnownToHaveNothingOlderHasNoOlderMessages() {
+        val (source, inbox) = twoChats()
+        source.addStored("a", "a1", "one", 10)
+        val thread = ChatThread(listOf(a), stamped = false)
+        val shown = thread.newest(inbox).messages
+        assertTrue("never asked", thread.mayHaveOlder(inbox, shown))
+        source.historyEnded += "a"
+        assertFalse(thread.mayHaveOlder(inbox, shown))
+        assertTrue("the network was asked", source.olderAsked.isEmpty())
+    }
+
+    @Test
+    fun storedOlderMessagesCountWhateverTheNetworkHas() {
+        val (source, inbox) = twoChats(pageLimit = 1)
+        for (i in 1..3) source.addStored("a", "a$i", "$i", i * 10L)
+        source.historyEnded += "a"
+        val thread = ChatThread(listOf(a), stamped = false)
+        val newest = thread.newest(inbox).messages
+        assertTrue(thread.mayHaveOlder(inbox, newest))
+        val first = thread.loadOlder(inbox, newest)
+        assertEquals(listOf("a2"), first.messages.map { it.id })
+        assertFalse("a1 is still to come", first.atStartOfAll)
+        val second = thread.loadOlder(inbox, first.messages + newest)
+        assertEquals(listOf("a1"), second.messages.map { it.id })
+        assertTrue(second.atStartOfAll)
+        assertTrue(source.olderAsked.isEmpty())
+    }
+
+    @Test
+    fun anEmptyChatWithNothingToLoadDoesNotHoldThePersonsThread() {
+        val (source, inbox) = twoChats(pageLimit = 1)
+        for (i in 1..2) source.addStored("a", "a$i", "$i", i * 10L)
+        source.historyEnded += "b"
+        val thread = ChatThread(listOf(a, b))
+        val newest = thread.newest(inbox).messages
+        assertTrue(thread.mayHaveOlder(inbox, newest))
+        assertEquals(listOf("a1"), thread.loadOlder(inbox, newest).messages.map { it.id })
+        assertTrue("chat b was asked", source.olderAsked.isEmpty())
+    }
+
+    @Test
+    fun aChatThatIsNoLongerWithoutOlderMessagesOffersThemAgain() {
+        val (source, inbox) = twoChats()
+        source.historyEnded += "a"
+        val thread = ChatThread(listOf(a), stamped = false)
+        assertFalse(thread.mayHaveOlder(inbox, emptyList()))
+        source.historyEnded -= "a"
+        source.addStored("a", "a1", "one", 10)
+        assertTrue(thread.mayHaveOlder(inbox, thread.newest(inbox).messages))
+    }
+
+    @Test
     fun aThreadOfOneChatWithNothingShownYetAsksItsNetwork() {
         val (source, inbox) = twoChats()
         val older = ChatThread(listOf(a), stamped = false).loadOlder(inbox, emptyList())

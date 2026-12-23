@@ -27,7 +27,9 @@ internal class ThreadPaging(
     private val reloadAll: () -> Unit,
 ) {
     private var loadingOlder = false
-    private var atStart = false
+
+    /** Whether there may be older messages: as of the last load, or the last time older ones were asked for. */
+    private var mayHaveOlder = true
     private var syncPosted = false
     private val touchedFiles = HashSet<String>()
 
@@ -38,8 +40,9 @@ internal class ThreadPaging(
     }
 
     /** The button for older messages: there while there may be some, and not while they are loaded or the network is stopped. */
-    fun updateOlder() {
-        screen.findViewById<View>(R.id.load_older).visibility = if (!atStart && !loadingOlder && halted() == "") View.VISIBLE else View.GONE
+    fun updateOlder(mayHaveOlder: Boolean = this.mayHaveOlder) {
+        this.mayHaveOlder = mayHaveOlder
+        screen.findViewById<View>(R.id.load_older).visibility = if (mayHaveOlder && !loadingOlder && halted() == "") View.VISIBLE else View.GONE
     }
 
     fun scrollTo(id: String) {
@@ -98,7 +101,7 @@ internal class ThreadPaging(
 
     /** Stored messages come first; the network is asked only past them. */
     private fun loadOlder() {
-        if (loadingOlder || atStart || halted() != "") return
+        if (loadingOlder || !mayHaveOlder || halted() != "") return
         loadingOlder = true
         updateOlder()
         showError(null)
@@ -107,10 +110,9 @@ internal class ThreadPaging(
         Engine.call(screen, { api -> thread.loadOlder(Engine.inbox(api), snapshot) }) { result ->
             loadingOlder = false
             result.fold({ older ->
-                atStart = older.atStartOfAll
                 prepend(older.messages)
-                showHistoryState(if (atStart) screen.getString(R.string.thread_beginning_of_history) else null)
-                updateOlder()
+                showHistoryState(if (older.atStartOfAll) screen.getString(R.string.thread_beginning_of_history) else null)
+                updateOlder(!older.atStartOfAll)
                 // The whole shown range is merged again, so that nothing a network just loaded is left out of it.
                 if (older.asked) reloadAll()
             }, {

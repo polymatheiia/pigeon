@@ -78,6 +78,9 @@ interface Source {
     /** True means there is nothing older. */
     fun loadOlder(chatID: String): Boolean
 
+    /** Whether it is already known, without asking the network, that [loadOlder] has nothing to bring. False when it is not known. */
+    fun nothingOlder(chatID: String): Boolean = false
+
     /** Returns the sent message's ID. */
     fun send(chatID: String, text: String): String
 

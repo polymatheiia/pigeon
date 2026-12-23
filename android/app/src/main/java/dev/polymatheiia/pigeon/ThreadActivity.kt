@@ -29,6 +29,8 @@ class ThreadState(
     val labels: Map<String, String> = emptyMap(),
     /** Why each network of a person's chats has stopped, "" where it runs. */
     val stops: Map<String, String> = emptyMap(),
+    /** Whether there may be messages older than what the screen then shows. */
+    val mayHaveOlder: Boolean = true,
 )
 
 class ThreadActivity : Screen<ThreadState>() {
@@ -263,7 +265,7 @@ class ThreadActivity : Screen<ThreadState>() {
             }
         }
         val stops = chats.map { it.network }.distinct().associateWith { runCatching { inbox.source(it).state().stopped }.getOrDefault("") }
-        return ThreadState(row.primary, labels[row.primary.key.network].orEmpty(), all, complete, voiceOf, "", row, targets, labels, stops)
+        return ThreadState(row.primary, labels[row.primary.key.network].orEmpty(), all, complete, voiceOf, "", row, targets, labels, stops, thread.mayHaveOlder(inbox, shown + all))
     }
 
     private var stops = emptyMap<String, String>()
@@ -282,14 +284,14 @@ class ThreadActivity : Screen<ThreadState>() {
         if (focusID.isNotEmpty() && focusMS > 0) {
             // Page back until the found message is covered, so that nothing is skipped between it and the newest.
             val all = thread.through(inbox, newest, focusMS)
-            return ThreadState(chat, source.label, all, complete = true, voice = source.voice, deleteNote = source.requestDeleteNote)
+            return ThreadState(chat, source.label, all, complete = true, voice = source.voice, deleteNote = source.requestDeleteNote, mayHaveOlder = thread.mayHaveOlder(inbox, shown + all))
         }
-        if (!rereadLoaded) return ThreadState(chat, source.label, newest, voice = source.voice, deleteNote = source.requestDeleteNote)
+        if (!rereadLoaded) return ThreadState(chat, source.label, newest, voice = source.voice, deleteNote = source.requestDeleteNote, mayHaveOlder = thread.mayHaveOlder(inbox, shown + newest))
         rereadLoaded = false
         // Page back until the oldest message the screen shows is covered.
-        val oldest = shown.firstOrNull()?.timestampMS ?: return ThreadState(chat, source.label, newest, voice = source.voice, deleteNote = source.requestDeleteNote)
+        val oldest = shown.firstOrNull()?.timestampMS ?: return ThreadState(chat, source.label, newest, voice = source.voice, deleteNote = source.requestDeleteNote, mayHaveOlder = thread.mayHaveOlder(inbox, shown + newest))
         val all = thread.through(inbox, newest, oldest)
-        return ThreadState(chat, source.label, all, complete = true, voice = source.voice, deleteNote = source.requestDeleteNote)
+        return ThreadState(chat, source.label, all, complete = true, voice = source.voice, deleteNote = source.requestDeleteNote, mayHaveOlder = thread.mayHaveOlder(inbox, shown + all))
     }
 
     @Volatile private var rereadLoaded = false
@@ -327,7 +329,7 @@ class ThreadActivity : Screen<ThreadState>() {
             intent.removeExtra(FOCUS_ID)
             intent.removeExtra(FOCUS_MS)
         }
-        paging.updateOlder()
+        paging.updateOlder(data.mayHaveOlder)
         val request = chat?.request == true
         // A person's thread obeys the stop of the network the reply goes to, not of the chat it was opened from.
         val stopped = if (person != 0L) stops[composer.target?.network].orEmpty() else halted

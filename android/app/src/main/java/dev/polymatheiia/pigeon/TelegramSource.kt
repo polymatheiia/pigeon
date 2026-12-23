@@ -60,6 +60,9 @@ class TelegramSource(
     private val opened = HashSet<Long>()
     private val fetched = HashSet<Long>()
     private val oldest = HashMap<Long, Long>()
+
+    /** The chats Telegram has said it has nothing older of. */
+    private val ended = HashSet<Long>()
     private val retrying = HashSet<String>()
     private val outbox = HashMap<String, File>()
     /** Chats the owner started here: listed before they have a message, which TDLib does not list. */
@@ -152,6 +155,7 @@ class TelegramSource(
                 opened.clear()
                 fetched.clear()
                 oldest.clear()
+                ended.clear()
                 files.failAll()
                 shown.clear()
             }
@@ -302,7 +306,10 @@ class TelegramSource(
         repeat(OLDER_TRIES) {
             val older = history(chat, from, PAGE_SIZE + 1, onlyLocal = false)
                 .filter { from == 0L || it.optLong("id") < from }
-            if (older.isEmpty()) return got == 0
+            if (older.isEmpty()) {
+                if (got == 0) locked { ended += chat }
+                return got == 0
+            }
             got += older.size
             from = older.minOf { it.optLong("id") }
             locked { oldest[chat] = minOf(from, oldest[chat] ?: from) }
@@ -310,6 +317,8 @@ class TelegramSource(
         }
         return false
     }
+
+    override fun nothingOlder(chatID: String): Boolean = chatNumber(chatID).let { chat -> locked { chat in ended } }
 
     override fun send(chatID: String, text: String): String {
         val chat = chatNumber(chatID)

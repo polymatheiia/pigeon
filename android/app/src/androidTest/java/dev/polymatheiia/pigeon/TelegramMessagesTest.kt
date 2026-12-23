@@ -204,7 +204,10 @@ class TelegramMessagesTest {
         val w = start()
         w.history(1, said(1, 30))
         w.source.messages("1", 0)
+        assertFalse(w.source.nothingOlder("1"))
         assertTrue(w.source.loadOlder("1"))
+        assertTrue("it is remembered", w.source.nothingOlder("1"))
+        assertFalse(w.source.nothingOlder("2"))
         assertEquals(1, w.td.requests("getChatHistory").count { !it.getBoolean("only_local") && it.getLong("chat_id") == 1L })
     }
 
