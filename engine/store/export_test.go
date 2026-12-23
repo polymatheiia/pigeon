@@ -153,6 +153,7 @@ var leftOutTables = map[string]string{
 	"um_picture":      "a cache of pictures the network gives again",
 	"um_unlinked":     "the owner's unlinking, kept on this phone (owner decision 5: not in the backup)",
 	"um_receipt_owed": "a read receipt not yet sent, kept on this phone: the network is told of it from here",
+	"um_seen":         "up to when a chat without messages was read, kept on this phone: the network tells it again",
 	"um_call":         "the mark of a call in a thread: the message's line of text is in the backup, the mark is not",
 	"um_backup_tomb":  "the backup's own notes",
 	"um_backup_state": "the backup's own notes",

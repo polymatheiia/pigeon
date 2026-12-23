@@ -300,6 +300,7 @@ func (s *Store) DeleteChat(ctx context.Context, chatID string) (paths []string, 
 			"DELETE FROM um_reaction WHERE chat_id = $1",
 			"DELETE FROM um_message WHERE chat_id = $1",
 			"DELETE FROM um_chat WHERE id = $1",
+			"DELETE FROM um_seen WHERE chat_id = $1",
 		} {
 			if _, err := s.db.Exec(ctx, query, chatID); err != nil {
 				return err

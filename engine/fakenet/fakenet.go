@@ -66,6 +66,33 @@ type Network struct {
 	avatarErr     error
 	avatarFetches int
 	acts          actions
+
+	onReadState func(context.Context, *bridgev2.Portal, connector.ThreadReadState)
+}
+
+// SetOnThreadReadState is what the patched mautrix-meta has.
+func (n *Network) SetOnThreadReadState(tell func(context.Context, *bridgev2.Portal, connector.ThreadReadState)) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.onReadState = tell
+}
+
+// ListChat lists a chat without its messages and says how far the owner has read
+// it, as a first login does.
+func (n *Network) ListChat(chatID string, state connector.ThreadReadState) {
+	n.mu.Lock()
+	tell := n.onReadState
+	n.mu.Unlock()
+	br := n.bridge()
+	br.QueueRemoteEvent(br.GetCachedUserLoginByID(loginID), &simplevent.ChatResync{
+		EventMeta: simplevent.EventMeta{
+			Type:           bridgev2.RemoteEventChatResync,
+			PortalKey:      networkid.PortalKey{ID: networkid.PortalID(chatID), Receiver: loginID},
+			CreatePortal:   true,
+			PostHandleFunc: func(ctx context.Context, portal *bridgev2.Portal) { tell(ctx, portal, state) },
+		},
+		ChatInfo: &bridgev2.ChatInfo{Name: &chatID, Members: &bridgev2.ChatMemberList{}, CanBackfill: true},
+	})
 }
 
 // SentFile is a file as it reached the network.

@@ -288,6 +288,9 @@ func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, *localmatrix.
 	if network, ok := e.cfg.Network.(bridgev2.MaxFileSizeingNetwork); ok {
 		network.SetMaxFileSize(maxFileBytes) // MsgConv.MaxFileSize
 	}
+	if network, ok := e.cfg.Network.(readStateNetwork); ok {
+		network.SetOnThreadReadState(e.threadReadState)
+	}
 	// Otherwise stopping the bridge would close the database under the app.
 	br.ExternallyManagedDB = true
 	if err := br.DB.Upgrade(ctx); err != nil {
@@ -714,7 +717,9 @@ func (e *Engine) MarkRead(ctx context.Context, chatID string) error {
 		return err
 	} else if newest == "" {
 		e.setOwed(chatID, false)
-		return nil
+		// Nothing to name in a receipt. Noted, so that the network listing the chat
+		// again does not make it unread again.
+		return e.st.SetSeenMS(ctx, chatID, time.Now().UnixMilli())
 	}
 	// The bridge that took the portal may have been stopped since.
 	if br, err := e.bridge(); err != nil || br != portal.Bridge {
