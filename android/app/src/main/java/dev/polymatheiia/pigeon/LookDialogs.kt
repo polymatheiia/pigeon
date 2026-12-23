@@ -5,17 +5,22 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.AbsListView
 import android.widget.Button
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.TextView
 
 // What a screen's Look does for dialogs and for the configuration the screens run with: moved out of Look.kt, called as before.
 
-/** A view of a dialog on the palette: buttons as text on the dialog's surface, words in the text colour, a list's rows a finger high. */
-internal fun Look.paintInDialog(view: View, parent: View?) {
+/**
+ * A view of a dialog on the palette: buttons as text on the dialog's surface, words in the text colour, a list's rows a
+ * finger high. The rows, the message and the title ([isTitle]) are centred, as the buttons are (see [show]).
+ */
+internal fun Look.paintInDialog(view: View, parent: View?, isTitle: Boolean = false) {
     val p = palette
     val touch = context.resources.getDimensionPixelSize(R.dimen.touch_min)
     when {
@@ -31,8 +36,29 @@ internal fun Look.paintInDialog(view: View, parent: View?) {
             view.setTextColor(p.onSurface)
             (view as? android.widget.CheckedTextView)?.checkMarkTintList = ColorStateList.valueOf(p.accent)
             if (parent is AbsListView) view.minimumHeight = touch
+            if (isTitle || parent is AbsListView || view.id == android.R.id.message) centreWords(view)
         }
     }
+}
+
+/** Centres the words of [view] in the whole of it: what stands before them (a box to tick, an icon) gets as much room after them. */
+internal fun centreWords(view: TextView) {
+    view.textAlignment = View.TEXT_ALIGNMENT_CENTER
+    // Counted here: compoundPaddingStart leaves the drawable out until the view has been laid out.
+    val before = view.compoundDrawablesRelative[0]?.let { it.bounds.width() + view.compoundDrawablePadding } ?: 0
+    view.setPaddingRelative(view.paddingStart, view.paddingTop, maxOf(view.paddingEnd, view.paddingStart + before), view.paddingBottom)
+}
+
+/** The dialog's buttons as one group in the middle. The framework puts them at the end again when it stacks them, so this looks after each layout. */
+private fun centreButtons(dialog: AlertDialog) {
+    val bar = dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.parent as? LinearLayout ?: return
+    fun centre() {
+        // The empty view between the buttons is what pushes them apart.
+        for (i in 0 until bar.childCount) bar.getChildAt(i).let { if (it !is Button && it.visibility != View.GONE) it.visibility = View.GONE }
+        if (bar.gravity and Gravity.HORIZONTAL_GRAVITY_MASK != Gravity.CENTER_HORIZONTAL) bar.gravity = Gravity.CENTER
+    }
+    centre()
+    bar.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> bar.post { centre() } }
 }
 
 /** Views a screen builds in code for a dialog are not inflated, so the screen has them put on the palette once, as built. */
@@ -51,6 +77,7 @@ fun Look.show(dialog: AlertDialog): AlertDialog {
     // A dialog left open when its screen goes would sit on a dead window.
     Ui.activityOf(context)?.track(dialog)
     dialog.show()
+    centreButtons(dialog)
     return dialog
 }
 

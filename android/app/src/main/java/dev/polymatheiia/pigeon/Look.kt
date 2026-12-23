@@ -88,7 +88,7 @@ class Look private constructor(internal val context: Context) {
                     TITLE -> LayoutInflater.from(context).createView(context, name, null, attrs) ?: return null
                     else -> return null
                 }
-                paintInDialog(made, parent)
+                paintInDialog(made, parent, isTitle = name == TITLE)
                 return made
             }
             if (name != "Button") return null
