@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The chat list: a title bar with one menu, the prompts and filters, the list, and one primary action (New chat)
-     floating at the bottom. The actions used now and then live in the menu (more_panel) over the list. -->
+<!-- The chat list: one row with the search and the settings button, the filters, the list, and one primary action
+     (New chat) floating at the bottom. The networks and the actions used now and then are in Settings. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
@@ -15,31 +15,37 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
-            android:minHeight="64dp"
+            android:minHeight="56dp"
             android:orientation="horizontal"
             android:paddingStart="@dimen/space_l"
             android:paddingEnd="@dimen/space_xs">
 
-            <TextView
-                android:id="@+id/list_title"
+            <EditText
+                android:id="@+id/search"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:accessibilityHeading="true"
+                android:layout_marginTop="@dimen/space_xs"
+                android:layout_marginBottom="@dimen/space_xs"
+                android:drawableStart="@drawable/ic_search"
+                android:drawablePadding="@dimen/space_m"
                 android:ellipsize="end"
+                android:hint="@string/hint_search"
+                android:imeOptions="actionSearch"
+                android:inputType="text"
                 android:maxLines="1"
-                android:text="@string/list_title"
-                android:textAppearance="@style/TextAppearance.App.Title"
-                android:textSize="22sp"
-                android:textStyle="bold" />
+                android:minHeight="@dimen/touch_min"
+                android:paddingStart="@dimen/space_l"
+                android:paddingEnd="@dimen/space_l"
+                android:textAppearance="@style/TextAppearance.App.Body" />
 
             <ImageButton
-                android:id="@+id/more_open"
+                android:id="@+id/settings_open"
                 android:layout_width="@dimen/touch_min"
                 android:layout_height="@dimen/touch_min"
-                android:contentDescription="@string/more_open"
+                android:contentDescription="@string/settings_open"
                 android:scaleType="center"
-                android:src="@drawable/ic_more_vert" />
+                android:src="@drawable/ic_settings" />
         </LinearLayout>
 
         <!-- Everything above the lists scrolls and is capped at 35% of the screen, so that the list always has room:
@@ -54,87 +60,29 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical">
 
-                <include layout="@layout/banner" />
-
                 <TextView
-                    android:id="@+id/notice"
+                    android:id="@+id/error"
+                    style="@style/App.Banner.Danger"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:padding="@dimen/space_m"
-                    android:text="@string/notice"
+                    android:accessibilityLiveRegion="polite"
+                    android:textIsSelectable="true"
                     android:visibility="gone" />
 
-                <!-- What needs doing now (a login, a link, the battery setting): shown only then. Wraps, never clips. -->
-                <dev.polymatheiia.pigeon.FlowRow
-                    android:id="@+id/prompts"
+                <!-- One line, only when a network wants the owner: it opens Settings, where each has its button. -->
+                <TextView
+                    android:id="@+id/networks_line"
+                    style="@style/App.Banner"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:paddingStart="@dimen/space_l"
-                    android:paddingEnd="@dimen/space_l">
-
-                    <Button
-                        android:id="@+id/log_in"
-                        style="@style/App.Button.Tonal"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/log_in"
-                        android:visibility="gone" />
-                    <Button
-                        android:id="@+id/log_in_telegram"
-                        style="@style/App.Button.Tonal"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/log_in_telegram"
-                        android:visibility="gone" />
-                    <Button
-                        android:id="@+id/log_in_instagram"
-                        style="@style/App.Button.Tonal"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/log_in_instagram"
-                        android:visibility="gone" />
-                    <Button
-                        android:id="@+id/allow_background"
-                        style="@style/App.Button.Tonal"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/allow_background"
-                        android:visibility="gone" />
-                </dev.polymatheiia.pigeon.FlowRow>
-
-                <LinearLayout
-                    android:id="@+id/source_banners"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical" />
-
-                <!-- Under the banners: what WhatsApp's stop says comes before the button that ends it. -->
-                <dev.polymatheiia.pigeon.FlowRow
-                    android:id="@+id/whatsapp_links"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:paddingStart="@dimen/space_l"
-                    android:paddingTop="@dimen/space_xs"
-                    android:paddingEnd="@dimen/space_l" />
-
-                <EditText
-                    android:id="@+id/search"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginHorizontal="@dimen/space_l"
-                    android:layout_marginTop="@dimen/space_xs"
-                    android:layout_marginBottom="@dimen/space_xs"
-                    android:drawableStart="@drawable/ic_search"
-                    android:drawablePadding="@dimen/space_m"
-                    android:ellipsize="end"
-                    android:hint="@string/hint_search"
-                    android:imeOptions="actionSearch"
-                    android:inputType="text"
-                    android:maxLines="1"
+                    android:accessibilityLiveRegion="polite"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
                     android:minHeight="@dimen/touch_min"
-                    android:paddingStart="@dimen/space_l"
-                    android:paddingEnd="@dimen/space_l"
-                    android:textAppearance="@style/TextAppearance.App.Body" />
+                    android:paddingVertical="@dimen/space_xs"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
 
                 <dev.polymatheiia.pigeon.FolderTabBar
                     android:id="@+id/folder_tabs"
@@ -262,36 +210,4 @@
         android:paddingStart="@dimen/space_l"
         android:paddingEnd="@dimen/space_xl"
         android:text="@string/new_chat" />
-
-    <!-- Behind the open menu: a tap anywhere else closes it. -->
-    <View
-        android:id="@+id/more_scrim"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:clickable="true"
-        android:contentDescription="@string/folders_less"
-        android:focusable="false"
-        android:visibility="gone" />
-
-    <LinearLayout
-        android:id="@+id/more_panel"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="top|end"
-        android:layout_marginTop="56dp"
-        android:layout_marginEnd="@dimen/space_s"
-        android:elevation="8dp"
-        android:minWidth="232dp"
-        android:orientation="vertical"
-        android:paddingVertical="@dimen/space_s"
-        android:visibility="gone">
-
-        <Button android:id="@+id/suggestions" style="@style/App.MenuItem" android:text="@string/suggestions" />
-        <Button android:id="@+id/folders_open" style="@style/App.MenuItem" android:text="@string/folders_open" />
-        <Button android:id="@+id/backup_open" style="@style/App.MenuItem" android:text="@string/backup_open" />
-        <Button android:id="@+id/settings_open" style="@style/App.MenuItem" android:text="@string/settings_open" />
-        <Button android:id="@+id/show_log" style="@style/App.MenuItem" android:text="@string/show_log" />
-        <Button android:id="@+id/add_whatsapp" style="@style/App.MenuItem" android:text="@string/add_whatsapp" android:visibility="gone" />
-        <Button android:id="@+id/add_instagram" style="@style/App.MenuItem" android:text="@string/add_instagram" android:visibility="gone" />
-    </LinearLayout>
 </FrameLayout>

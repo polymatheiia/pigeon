@@ -7,27 +7,33 @@
     </plurals>
 
     <!-- The words of the layouts. -->
-    <string name="reconnect">Reconnect</string>
     <string name="notice">Encrypted history is not set up.</string>
-    <string name="log_in">Log in</string>
     <string name="new_chat">New chat</string>
     <string name="new_chat_network">Network</string>
     <string name="suggestions">Same person?</string>
-    <string name="more_open">More</string>
     <string name="back">Back</string>
-    <string name="list_title">Pigeon</string>
     <string name="backup_open">Backup</string>
     <string name="show_log">Log</string>
     <string name="folders_open">Folders</string>
     <string name="settings_open">Settings</string>
-    <string name="log_in_telegram">Log in to Telegram</string>
     <string name="add_instagram">Add Instagram</string>
-    <string name="log_in_instagram">Log in to Instagram</string>
     <string name="link_whatsapp_title">Link WhatsApp</string>
+    <string name="log_in">Log in</string>
+    <string name="networks">Networks</string>
+    <string name="settings_chats_and_data">Chats and data</string>
+    <string name="networks_one_stopped">%1$s stopped. See Settings.</string>
+    <string name="networks_one_logged_out">%1$s is not logged in. See Settings.</string>
+    <string name="networks_need_attention">%1$d networks need attention. See Settings.</string>
+    <string name="network_connects_at">%1$s connects again at %2$s.</string>
+    <string name="network_logged_in">%1$s is logged in.</string>
+    <string name="network_not_logged_in">%1$s is not logged in.</string>
+    <string name="reconnect_network">Reconnect %1$s</string>
+    <string name="start_again">I checked the account, start again</string>
+    <string name="log_in_to_again">Log in to %1$s again</string>
+    <string name="continue_login_to">Continue login to %1$s</string>
     <string name="log_in_to">Log in to %1$s</string>
     <string name="link_whatsapp">Link %1$s</string>
     <string name="link_whatsapp_again">Link %1$s again</string>
-    <string name="log_in_instagram_again">Log in to Instagram again</string>
     <string name="add_whatsapp">Add WhatsApp account</string>
     <string name="allow_background">Allow running in the background</string>
     <string name="hint_search">Search people, groups and messages</string>
@@ -199,10 +205,6 @@
     <string name="folders_edit_folder">Edit folder</string>
     <string name="folders_selected">Selected</string>
     <string name="folders_tab">Tab</string>
-    <string name="folders_less">Less</string>
-    <string name="folders_backup_log_folders_and_settings">Backup, Log, Folders and Settings are shown</string>
-    <string name="folders_backup_log_folders_and_settings2">Backup, Log, Folders and Settings are hidden</string>
-    <string name="folders_continue_login_to_instagram">Continue login to Instagram</string>
 
     <!-- Thread, share, login, scheduled and new chat screens -->
     <string name="thread_via">via %1$s</string>

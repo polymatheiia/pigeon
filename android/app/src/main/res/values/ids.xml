@@ -24,6 +24,11 @@
     <item name="filter_scheduled" type="id" />
     <item name="schedule" type="id" />
     <item name="settings_open" type="id" />
+    <item name="suggestions" type="id" />
+    <item name="show_log" type="id" />
+    <item name="add_whatsapp" type="id" />
+    <item name="add_instagram" type="id" />
+    <item name="allow_background" type="id" />
     <item name="settings_theme" type="id" />
     <item name="settings_accent_hex" type="id" />
     <item name="settings_accent_apply" type="id" />

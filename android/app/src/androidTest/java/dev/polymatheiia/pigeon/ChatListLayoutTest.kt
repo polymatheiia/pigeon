@@ -51,10 +51,8 @@ class ChatListLayoutTest {
                 shows("Bob Example")
                 screen.onActivity { activity ->
                     // Everything that can be asked for at once, as on a fresh install with two stopped networks.
-                    for (id in listOf(R.id.log_in, R.id.log_in_telegram, R.id.add_instagram, R.id.log_in_instagram, R.id.add_whatsapp, R.id.allow_background, R.id.reconnect, R.id.folder_tabs)) {
-                        activity.findViewById<View>(id).visibility = View.VISIBLE
-                    }
-                    for (id in listOf(R.id.halt, R.id.connection, R.id.error, R.id.notice)) {
+                    activity.findViewById<View>(R.id.folder_tabs).visibility = View.VISIBLE
+                    for (id in listOf(R.id.error, R.id.networks_line, R.id.row_hint, R.id.search_note)) {
                         activity.findViewById<TextView>(id).apply { text = "Something is wrong with this network and it needs your attention soon"; visibility = View.VISIBLE }
                     }
                 }
@@ -71,16 +69,15 @@ class ChatListLayoutTest {
     }
 
     @Test
-    fun theLessUsedActionsAreBehindMoreAndTheOthersAreInViewWithoutSideScrolling() {
+    fun theHeaderIsOneRowWithTheSearchAndSettingsWhenNothingIsWrong() {
         useFake(fake)
         launch<ChatListActivity>().use { screen ->
             shows("Bob Example")
-            for (id in listOf(R.id.new_chat, R.id.more_open)) onView(withId(id)).check(matches(isDisplayed()))
-            assertEquals(View.GONE, screen.read { it.findViewById<View>(R.id.more_panel).visibility })
-            onView(withId(R.id.more_open)).perform(click())
-            for (id in listOf(R.id.suggestions, R.id.backup_open, R.id.show_log, R.id.folders_open, R.id.settings_open)) onView(withId(id)).check(matches(isDisplayed()))
-            onView(withId(R.id.more_open)).perform(click())
-            assertEquals(View.GONE, screen.read { it.findViewById<View>(R.id.more_panel).visibility })
+            for (id in listOf(R.id.new_chat, R.id.search, R.id.settings_open)) onView(withId(id)).check(matches(isDisplayed()))
+            assertEquals(View.GONE, screen.read { it.findViewById<View>(R.id.networks_line).visibility })
+            // The search row and the row of chips, and nothing else.
+            val top = screen.read { it.findViewById<View>(R.id.top_bar).height + it.findViewById<View>(R.id.header_scroll).height }
+            assertTrue("the header is $top px", top <= 120 * context.resources.displayMetrics.density)
             // The top bar is never clipped at the side.
             val bar = screen.read { it.findViewById<ViewGroup>(R.id.top_bar) }
             for (i in 0 until bar.childCount) assertTrue(bar.getChildAt(i).right <= bar.width)
@@ -113,7 +110,7 @@ class ChatListLayoutTest {
         val empty = FakeEngineApi()
         useFake(empty)
         launch<ChatListActivity>().use { screen ->
-            eventually { assertEquals("No chats yet. Log in to a network above.", screen.read { it.findViewById<TextView>(R.id.empty).text.toString() }) }
+            eventually { assertEquals("No chats yet. Log in to a network in Settings.", screen.read { it.findViewById<TextView>(R.id.empty).text.toString() }) }
             assertEquals(View.VISIBLE, screen.read { it.findViewById<View>(R.id.empty).visibility })
             onView(withId(R.id.filter_unread)).perform(click())
             eventually { assertEquals("Nothing unread.", screen.read { it.findViewById<TextView>(R.id.empty).text.toString() }) }
