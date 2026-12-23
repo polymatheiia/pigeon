@@ -15,7 +15,7 @@ class ChatThread(chats: List<ChatKey>, private val stamped: Boolean = true) {
     class Page(val messages: List<Message>, val behind: List<ChatKey>)
 
     /**
-     * What [loadOlder] found. [atStartOfAll]: every chat's network has said it has no more. [asked]: a network was
+     * What [loadOlder] found. [atStartOfAll]: nothing older is stored, and no network has more. [asked]: a network was
      * asked in a thread of several chats, so that what it gave may belong inside what is already shown and the whole
      * shown range is to be merged again.
      */
@@ -59,7 +59,7 @@ class ChatThread(chats: List<ChatKey>, private val stamped: Boolean = true) {
             }
             if (stamped) page.map { it.copy(chat = chat) } else page
         }
-        val behind = if (beforeMS > 0) chats.filter { pages.getValue(it).isEmpty() && it !in atStart } else emptyList()
+        val behind = if (beforeMS > 0) chats.filter { pages.getValue(it).isEmpty() && !exhausted(inbox, it) } else emptyList()
         if (behind.isNotEmpty()) return Page(emptyList(), behind)
         // One chat has nothing to be cut inside of.
         val floor = if (chats.size < 2) null else pages.mapNotNull { (chat, page) ->
@@ -81,15 +81,29 @@ class ChatThread(chats: List<ChatKey>, private val stamped: Boolean = true) {
         var asked = false
         if (page.messages.isEmpty()) {
             // With nothing shown no chat holds the thread yet, and every chat that may have more is asked.
-            val holding = page.behind.ifEmpty { if (shown.isEmpty()) chats.filter { it !in atStart } else emptyList() }
+            val holding = page.behind.ifEmpty { if (shown.isEmpty()) chats.filter { !exhausted(inbox, it) } else emptyList() }
             for (chat in holding) {
                 asked = true
                 if (inbox.source(chat.network).loadOlder(chat.id)) atStart.add(chat)
             }
             page = before(inbox, shown)
         }
-        return Older(page.messages, chats.all { it in atStart }, asked && chats.size > 1)
+        return Older(page.messages, !mayHaveOlder(inbox, page.messages + shown), asked && chats.size > 1)
     }
+
+    /**
+     * Whether there may be messages older than [shown]: a network that has not said it has no more, or some that are
+     * stored. No network is asked.
+     */
+    fun mayHaveOlder(inbox: Inbox, shown: List<Message>): Boolean =
+        chats.any { !exhausted(inbox, it) } || before(inbox, shown).messages.isNotEmpty()
+
+    /**
+     * Whether the network of [chat] has nothing older to load. What the network knows is asked anew each time and not
+     * kept in [atStart]: a chat without messages has nothing to load only until one comes.
+     */
+    private fun exhausted(inbox: Inbox, chat: ChatKey) =
+        chat in atStart || runCatching { inbox.source(chat.network).nothingOlder(chat.id) }.getOrDefault(false)
 
     /** The chats of the thread that [known] does not say are read: a chat it does not list counts as unread. */
     fun unread(known: List<Chat>): List<ChatKey> = chats.filter { chat -> known.firstOrNull { it.key == chat }?.unread != false }

@@ -33,21 +33,8 @@ func (e *Engine) LoadOlder(ctx context.Context, chatID string) (atStart bool, er
 	case <-ctx.Done():
 		return false, ctx.Err()
 	}
-	task, err := br.DB.BackfillTask.GetNextForPortal(ctx, portal.PortalKey, true)
-	if err != nil {
-		return false, fmt.Errorf("read history state: %w", err)
-	} else if task != nil && task.IsDone {
-		return true, nil
-	}
-	// The encrypted side asks for history without a message to start from.
-	meta, ok := portal.Metadata.(*metaid.PortalMetadata)
-	if ok && !meta.ThreadType.IsWhatsApp() {
-		first, err := br.DB.Message.GetFirstPortalMessage(ctx, portal.PortalKey)
-		if err != nil {
-			return false, fmt.Errorf("find the oldest message: %w", err)
-		} else if first == nil {
-			return false, ErrNothingStored
-		}
+	if atStart, err = historyOver(ctx, portal); atStart || err != nil {
+		return atStart, err
 	}
 	select {
 	case <-time.After(time.Until(e.historyDone.Add(e.historyDelay))):
@@ -94,6 +81,43 @@ func (e *Engine) LoadOlder(ctx context.Context, chatID string) (atStart bool, er
 	case <-ctx.Done():
 		return false, fmt.Errorf("load history: %w", ctx.Err())
 	}
+}
+
+// NothingOlder says from what is stored, without asking the network, that
+// LoadOlder has nothing to bring. False means there may be something.
+func (e *Engine) NothingOlder(ctx context.Context, chatID string) (bool, error) {
+	portal, err := e.portal(ctx, chatID)
+	if err != nil {
+		return false, err
+	}
+	over, err := historyOver(ctx, portal)
+	if errors.Is(err, ErrNothingStored) {
+		return true, nil
+	}
+	return over, err
+}
+
+// historyOver reports whether the whole history is stored. ErrNothingStored
+// means the network cannot be asked yet.
+func historyOver(ctx context.Context, portal *bridgev2.Portal) (bool, error) {
+	db := portal.Bridge.DB
+	task, err := db.BackfillTask.GetNextForPortal(ctx, portal.PortalKey, true)
+	if err != nil {
+		return false, fmt.Errorf("read history state: %w", err)
+	} else if task != nil && task.IsDone {
+		return true, nil
+	}
+	// The encrypted side asks for history without a message to start from.
+	meta, ok := portal.Metadata.(*metaid.PortalMetadata)
+	if ok && !meta.ThreadType.IsWhatsApp() {
+		first, err := db.Message.GetFirstPortalMessage(ctx, portal.PortalKey)
+		if err != nil {
+			return false, fmt.Errorf("find the oldest message: %w", err)
+		} else if first == nil {
+			return false, ErrNothingStored
+		}
+	}
+	return false, nil
 }
 
 // armHistoryTask makes the portal's task fetch exactly one page: a batch count

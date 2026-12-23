@@ -42,6 +42,7 @@ class RealEngine(private val session: Session) : EngineApi {
     override fun startChat(personID: String): String = session.startChat(personID)
     override fun createGroup(name: String, personIDs: String): String = session.createGroup(name, personIDs)
     override fun loadOlder(chatID: String): Boolean = session.loadOlder(chatID)
+    override fun nothingOlder(chatID: String): Boolean = session.nothingOlder(chatID)
     override fun halted(): String = session.halted()
     override fun acceptRequest(chatID: String) = session.acceptRequest(chatID)
     override fun deleteRequest(chatID: String) = session.deleteRequest(chatID)

@@ -28,6 +28,7 @@ class EngineSource(
     override fun chats() = parseChats(api.chats(), network)
     override fun messages(chatID: String, beforeMS: Long, beforeID: String) = parseMessages(api.messages(chatID, beforeMS, beforeID))
     override fun loadOlder(chatID: String) = api.loadOlder(chatID)
+    override fun nothingOlder(chatID: String) = api.nothingOlder(chatID)
     override fun send(chatID: String, text: String) = api.send(chatID, text)
     override fun react(messageID: String, emoji: String) = api.react(messageID, emoji)
     override fun unreact(messageID: String, emoji: String) = api.unreact(messageID, emoji)

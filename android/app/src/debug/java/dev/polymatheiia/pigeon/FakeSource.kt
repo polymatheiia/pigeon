@@ -257,6 +257,10 @@ class FakeSource(override val network: String = "fake", override val label: Stri
         return true
     }
 
+    /** The chats this network already knows to have nothing older to load. */
+    val historyEnded = mutableSetOf<String>()
+    override fun nothingOlder(chatID: String) = chatID in historyEnded
+
     /** The pictures this network has, by chat: a path. Asked for only when one is on screen. */
     val pictures = mutableMapOf<String, String>()
     val pictureAsks = mutableListOf<String>()

@@ -227,6 +227,9 @@ func TestSendReadAndLoadOlder(t *testing.T) {
 	atStart, err = s.LoadOlder(chatID)
 	require.NoError(t, err)
 	require.True(t, atStart)
+	none, err := s.NothingOlder(chatID)
+	require.NoError(t, err)
+	require.True(t, none)
 }
 
 func TestHaltAndResume(t *testing.T) {

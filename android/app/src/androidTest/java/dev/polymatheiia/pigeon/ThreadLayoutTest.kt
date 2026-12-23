@@ -128,6 +128,16 @@ class ThreadLayoutTest {
     }
 
     @Test
+    fun theButtonForOlderMessagesIsNotThereWhenThereAreNone() {
+        fake.pageSize = 10
+        fake.historyEnded += "c1"
+        open().use { screen ->
+            shows("one")
+            assertEquals(View.GONE, screen.read { it.findViewById<View>(R.id.load_older).visibility })
+        }
+    }
+
+    @Test
     fun olderMessagesCanBeLoadedWithAButton() {
         open().use { screen ->
             shows("four")

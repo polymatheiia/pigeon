@@ -49,6 +49,9 @@ interface EngineChats {
 
     /** True means there is nothing older. */
     fun loadOlder(chatID: String): Boolean
+
+    /** Whether what is stored already says that [loadOlder] has nothing to bring. The network is not asked. */
+    fun nothingOlder(chatID: String): Boolean
     fun acceptRequest(chatID: String)
     fun deleteRequest(chatID: String)
 
