@@ -134,7 +134,7 @@ func Open(ctx context.Context, db *dbutil.Database) (*Store, error) {
 	}
 	s := &Store{db: child}
 	// A send that was in flight when the process died may or may not have arrived.
-	if _, err := s.db.Exec(ctx, "UPDATE um_message SET status='unknown' WHERE status='pending'"); err != nil {
+	if _, err := s.SettlePending(ctx); err != nil {
 		return nil, fmt.Errorf("settle pending messages: %w", err)
 	}
 	if err := s.settleScheduled(ctx); err != nil {
@@ -619,6 +619,16 @@ func (s *Store) Messages(ctx context.Context, chatID string, beforeMS int64, bef
 func (s *Store) SetStatus(ctx context.Context, messageID, status string) error {
 	_, err := s.db.Exec(ctx, "UPDATE um_message SET status = $2 WHERE id = $1", messageID, status)
 	return err
+}
+
+// SettlePending marks every pending message "unknown", for when nothing will
+// answer for it any more. It returns them, with only ID and ChatID set.
+func (s *Store) SettlePending(ctx context.Context) ([]Message, error) {
+	rows, err := s.db.Query(ctx, "UPDATE um_message SET status = 'unknown' WHERE status = 'pending' RETURNING id, chat_id")
+	return dbutil.NewRowIterWithError(rows, func(row dbutil.Scannable) (m Message, err error) {
+		err = row.Scan(&m.ID, &m.ChatID)
+		return m, err
+	}, err).AsList()
 }
 
 // Media returns a message's file. found is false if the message has none.

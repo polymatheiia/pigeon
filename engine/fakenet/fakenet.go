@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rs/zerolog"
 	"go.mau.fi/mautrix-meta/pkg/connector"
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 	"go.mau.fi/mautrix-meta/pkg/metaid"
@@ -48,6 +49,7 @@ type Network struct {
 	held         map[string]chan struct{}
 	connects     int
 	sendErr      error
+	answerDelay  time.Duration
 	fetchErr     error
 	onConnect    *status.BridgeState
 	login        loginScript
@@ -460,6 +462,14 @@ func (n *Network) FailSendsWith(err error) {
 	n.sendErr = err
 }
 
+// AnswerSlowly makes a failing send log its error, as the networks do, and
+// answer only after a delay.
+func (n *Network) AnswerSlowly(delay time.Duration) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.answerDelay = delay
+}
+
 // FailFetches makes history requests fail with a given error.
 func (n *Network) FailFetches(err error) {
 	n.mu.Lock()
@@ -700,10 +710,14 @@ func (c *client) GetCapabilities(ctx context.Context, portal *bridgev2.Portal) *
 func (c *client) HandleMatrixMessage(ctx context.Context, msg *bridgev2.MatrixMessage) (*bridgev2.MatrixMessageResponse, error) {
 	c.n.mu.Lock()
 	c.n.attempts++
-	held := c.n.heldSends
+	held, sendErr, delay := c.n.heldSends, c.n.sendErr, c.n.answerDelay
 	c.n.mu.Unlock()
 	if held != nil {
 		<-held
+	}
+	if sendErr != nil && delay > 0 {
+		zerolog.Ctx(ctx).Err(sendErr).Msg("Fake send failure")
+		time.Sleep(delay)
 	}
 	file, err := c.readFile(ctx, msg)
 	if err != nil {
