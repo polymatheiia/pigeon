@@ -159,6 +159,9 @@ class FakeTd(script: FakeTd.() -> Unit = {}) : TdTransport {
     /** The state of every file a download has finished, by id: messages show it from then on. */
     val files = ConcurrentHashMap<Int, JSONObject>()
 
+    /** Where a download lands: a test that reads the file writes it here. */
+    var landing: (Int) -> String = { "/data/tdlib/files/f$it" }
+
     /** [json] with the files in it as they are now. */
     private fun refreshed(json: JSONObject): JSONObject {
         fun walk(value: Any?): Any? {
@@ -182,7 +185,7 @@ class FakeTd(script: FakeTd.() -> Unit = {}) : TdTransport {
      */
     fun scriptDownloads(
         size: Long = 1000,
-        path: (Int) -> String = { "/data/tdlib/files/f$it" },
+        path: (Int) -> String = { landing(it) },
         steps: List<Long> = emptyList(),
         failWith: Int? = null,
         failsLater: Boolean = false,
@@ -207,6 +210,14 @@ class FakeTd(script: FakeTd.() -> Unit = {}) : TdTransport {
             }.apply { isDaemon = true }.start()
         }
         on("cancelDownloadFile") { ok() }
+        // The file goes, and may be downloaded again.
+        onAsync("deleteFile") { request, reply ->
+            val id = request.getInt("file_id")
+            files[id]?.optJSONObject("local")?.optString("path")?.let { java.io.File(it).delete() }
+            files[id] = file(id, size)
+            reply(ok())
+            update(obj("updateFile", "file" to files[id]))
+        }
         on("optimizeStorage") { obj("storageStatistics", "size" to 0, "count" to 0, "by_chat" to emptyList<Any>()) }
     }
 
@@ -551,7 +562,7 @@ class FakeTd(script: FakeTd.() -> Unit = {}) : TdTransport {
                     "localFile", "path" to path, "can_be_downloaded" to true, "is_downloading_active" to active,
                     "is_downloading_completed" to complete, "downloaded_size" to downloaded,
                 ),
-                "remote" to obj("remoteFile", "id" to "remote$id"),
+                "remote" to obj("remoteFile", "id" to "remote$id", "unique_id" to "unique$id"),
             )
 
         fun caption(text: String) = obj("formattedText", "text" to text, "entities" to emptyList<Any>())
