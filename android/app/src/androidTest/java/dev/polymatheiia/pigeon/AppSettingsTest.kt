@@ -127,7 +127,7 @@ class AppSettingsTest {
         val keys = AppSettings.SCHEMA.map { it.key }
         assertEquals(keys.size, keys.toSet().size)
         assertEquals(
-            setOf("theme", "accent", "networkColours", "text", "radius", "density", "bgKind", "bgColour", "bgDim", "lockScreenText"),
+            setOf("theme", "accent", "networkColours", "text", "radius", "density", "bgKind", "bgColour", "bgDim", "lockScreenText", "appLock", "lockedNotificationText", "hideScreens"),
             keys.toSet(),
         )
     }

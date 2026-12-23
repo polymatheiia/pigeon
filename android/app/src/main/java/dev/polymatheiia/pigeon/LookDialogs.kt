@@ -75,8 +75,10 @@ fun Look.show(dialog: AlertDialog): AlertDialog {
         setColor(palette.surfaceContainerHigh)
     })
     // A dialog left open when its screen goes would sit on a dead window.
-    Ui.activityOf(context)?.track(dialog)
+    val screen = Ui.activityOf(context)
+    screen?.track(dialog)
     dialog.show()
+    screen?.fitToLock(dialog)
     centreButtons(dialog)
     return dialog
 }

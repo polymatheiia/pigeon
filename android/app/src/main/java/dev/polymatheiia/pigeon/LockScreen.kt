@@ -29,6 +29,14 @@ object LockScreen {
             lockscreenVisibility = visibility
         }
 
+    /**
+     * With the app lock on a notification names nobody, on the unlocked phone too, unless the owner asked for it. Called
+     * last: it replaces the words that were set. What can be done from it is left out by who makes it.
+     */
+    fun quiet(context: Context, builder: Notification.Builder, title: String): Notification.Builder =
+        if (!AppSettings(context).quietNotifications) builder
+        else builder.setContentTitle(title).setContentText(null).setSubText(null).setStyle(null)
+
     /** Makes a notification private, with a public version that says nothing about who or what, unless the channel shows text. */
     fun protect(context: Context, builder: Notification.Builder, channelId: String, publicTitle: String = "New message"): Notification.Builder {
         builder.setLocalOnly(true)
