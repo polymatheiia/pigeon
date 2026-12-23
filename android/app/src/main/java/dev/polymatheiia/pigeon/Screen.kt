@@ -50,6 +50,8 @@ abstract class Screen<T> : ThemedActivity() {
         refresh()
     }
 
+    override fun onUnlocked() = refresh()
+
     override fun onPause() {
         Engine.unlisten(listener)
         super.onPause()

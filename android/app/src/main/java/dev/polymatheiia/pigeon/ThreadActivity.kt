@@ -168,10 +168,20 @@ class ThreadActivity : Screen<ThreadState>() {
 
     override fun onResume() {
         refreshLook()
+        // Behind the lock nobody sees it: it is not read, and its messages still notify.
+        if (!AppLock.locked(this)) seen()
+        super.onResume()
+    }
+
+    override fun onUnlocked() {
+        seen()
+        super.onUnlocked()
+    }
+
+    private fun seen() {
         resumed = true
         Engine.onScreen = key
         Engine.onScreenPerson = members.toSet()
-        super.onResume()
     }
 
     override fun onPause() {

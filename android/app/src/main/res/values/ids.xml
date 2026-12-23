@@ -39,6 +39,13 @@
     <item name="settings_network_colours" type="id" />
     <item name="settings_lock_text" type="id" />
     <item name="settings_radius" type="id" />
+    <item name="settings_app_lock" type="id" />
+    <item name="settings_app_lock_note" type="id" />
+    <item name="settings_lock_notify" type="id" />
+    <item name="settings_hide_screens" type="id" />
+    <item name="lock_cover" type="id" />
+    <item name="lock_note" type="id" />
+    <item name="lock_open" type="id" />
     <item name="settings_bubble_preview" type="id" />
     <item name="settings_picture_choose" type="id" />
     <item name="settings_picture_remove" type="id" />

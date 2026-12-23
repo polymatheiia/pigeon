@@ -65,6 +65,7 @@ object TestHooks {
         // Process-wide state that outlives a screen.
         BackupWork.reset()
         Drafts.reset()
+        AppLock.reset()
         return dirty
     }
 }

@@ -47,7 +47,7 @@ class SettingsActivity : Screen<NetworksState>() {
         accounts = NetworksSection(kit, ::showError, ::refresh)
         val sections = listOf(
             accounts, ThemeSection(kit, settings, ::recreate), accent, networks, TextSizeSection(kit, settings, ::recreate), bubbles,
-            DensitySection(kit, settings), background, LockScreenSection(kit, settings),
+            DensitySection(kit, settings), background, LockScreenSection(kit, settings), PrivacySection(kit, settings),
         )
         sections.forEach { it.build(column) }
 
