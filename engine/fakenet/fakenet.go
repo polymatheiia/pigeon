@@ -32,6 +32,9 @@ const (
 // Network is a bridgev2.NetworkConnector that records what the engine asks of
 // it. It survives an engine restart, so tests can see what was repeated.
 type Network struct {
+	logouts   int   // guarded by mu
+	logoutErr error // guarded by mu
+
 	mu           sync.Mutex
 	br           *bridgev2.Bridge
 	failSends    bool
@@ -656,9 +659,33 @@ func (c *client) Connect(ctx context.Context) {
 	}
 }
 
-func (c *client) Disconnect()                  {}
-func (c *client) IsLoggedIn() bool             { return true }
-func (c *client) LogoutRemote(context.Context) {}
+func (c *client) Disconnect()      {}
+func (c *client) IsLoggedIn() bool { return true }
+func (c *client) LogoutRemote(ctx context.Context) {
+	c.n.mu.Lock()
+	c.n.logouts++
+	err := c.n.logoutErr
+	c.n.mu.Unlock()
+	if err != nil {
+		zerolog.Ctx(ctx).Err(err).Msg("Failed to log out")
+	}
+	// The network ends the connection, which looks like any other ended login.
+	c.login.BridgeState.Send(status.BridgeState{StateEvent: status.StateBadCredentials, Error: "fake-logged-out"})
+}
+
+// Logouts returns how often the session was ended on the network.
+func (n *Network) Logouts() int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.logouts
+}
+
+// FailLogouts makes ending the session fail, which is only logged.
+func (n *Network) FailLogouts(err error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.logoutErr = err
+}
 
 func (c *client) IsThisUser(_ context.Context, userID networkid.UserID) bool {
 	return userID == selfID

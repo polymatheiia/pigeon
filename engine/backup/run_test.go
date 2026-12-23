@@ -608,3 +608,30 @@ func TestCancelledRunStopsBeforeTheNextPiece(t *testing.T) {
 		t.Fatal("the run after the stop did not make the backup")
 	}
 }
+
+// Logging out is not deleting: the backup keeps the chats, and still learns of
+// what is deleted later.
+func TestLogOutLeavesTheBackup(t *testing.T) {
+	e := newEnv(t)
+	e.chat("c1", "A")
+	e.msg("m1", "c1", "one", dec2026)
+	e.file("m2", "c1", "photo", dec2026+1)
+	e.run(nil)
+	paths, err := e.st.ForgetNetwork(ctx, store.NetworkMessenger)
+	must(t, err)
+	if len(paths) != 1 {
+		t.Fatalf("%d files to remove", len(paths))
+	}
+	e.chat("c2", "B")
+	e.msg("m3", "c2", "two", dec2026)
+	e.run(nil)
+	if p, _ := e.readMonth("c1", dec2026); len(p.Messages) != 2 {
+		t.Fatalf("%d messages of the old login are in the backup", len(p.Messages))
+	}
+	_, err = e.st.DeleteChat(ctx, "c2")
+	must(t, err)
+	e.run(nil)
+	if _, found := e.readMonth("c2", dec2026); found {
+		t.Fatal("a chat deleted after the log out is still in the backup")
+	}
+}
