@@ -167,6 +167,16 @@ class MatrixSourceTest {
         }
     }
 
+    @Test fun retryOfAFileSendsItAgainAndNeverItsCaptionAsText() {
+        fake.timelines["!a"] = mutableListOf(
+            matrixItem("txn1", "", own = true, kind = MatrixKind.FILE)
+                .copy(status = "failed", file = MatrixFile(MediaKind.FILE, "note.txt", "text/plain", 7, "{}")),
+        )
+        assertEquals("!a txn1", source.retry("!a txn1"))
+        assertEquals(emptyList<Pair<String, String>>(), fake.sent)
+        assertTrue("retry !a txn1" in fake.calls)
+    }
+
     @Test fun readingRequestsAndGroups() {
         source.markRead("!a")
         fake.roomsNow.add(matrixRoom("!b", invite = true))

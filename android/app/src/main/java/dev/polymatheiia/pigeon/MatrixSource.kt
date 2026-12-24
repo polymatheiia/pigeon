@@ -267,9 +267,14 @@ class MatrixSource(
     /** A new directory for a file that has to be plain for a moment. Each is deleted by who asked for it. */
     private fun plain(): File = File(session.dir, "plain/" + java.util.UUID.randomUUID()).apply { mkdirs() }
 
+    /**
+     * What failed is still in the SDK's send queue, the file with it: the queue is told to try again. Its item's body
+     * is a caption at most, never something to send as a text of its own.
+     */
     override fun retry(messageID: String): String {
-        val (room, event) = parts(messageID)
-        return send(room, item(room, event).body)
+        val (room, id) = parts(messageID)
+        posting(room) { gateway().retry(room, id) }
+        return messageID
     }
 
     override fun fetch(messageID: String): String {

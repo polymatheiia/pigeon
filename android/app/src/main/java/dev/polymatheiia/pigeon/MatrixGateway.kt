@@ -52,6 +52,9 @@ interface MatrixGateway : Closeable {
     /** Adds the owner's reaction, or takes it back if it is there. */
     fun toggleReaction(roomID: String, eventID: String, emoji: String)
 
+    /** Sends again what the send queue gave up on. [id] is the item's: it is not an event yet. */
+    fun retry(roomID: String, id: String)
+
     fun typing(roomID: String, on: Boolean)
     fun redact(roomID: String, eventID: String)
     fun markRead(roomID: String, private: Boolean)
