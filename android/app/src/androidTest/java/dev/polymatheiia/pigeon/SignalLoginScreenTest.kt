@@ -89,6 +89,24 @@ class SignalLoginScreenTest {
         }
     }
 
+    /** The other phone's camera has to see the whole code. */
+    @Test
+    fun theCodeFitsAPhoneOnItsSide() {
+        open().use { scenario ->
+            show()
+            drawn("sgnl://one")
+            scenario.onActivity { it.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+            eventually {
+                scenario.onActivity {
+                    val screen = it.window.decorView
+                    val code = it.findViewById<android.view.View>(R.id.signal_qr)
+                    assertTrue("on its side", screen.width > screen.height)
+                    assertTrue("${code.height} of ${screen.height}", code.height in 1..screen.height * 7 / 10)
+                }
+            }
+        }
+    }
+
     private fun count(view: android.view.View, id: Int): Int = (if (view.id == id) 1 else 0) +
         ((view as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).sumOf { count(g.getChildAt(it), id) } } ?: 0)
 

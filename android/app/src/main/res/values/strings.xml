@@ -49,7 +49,7 @@
     <string name="add_signal">Add a Signal account</string>
     <string name="signal_title">Link Signal</string>
     <string name="signal_second_screen">This phone shows a code, and the phone with Signal scans it with its camera. So you need a second phone or a second screen: a camera cannot see the screen it is on.</string>
-    <string name="signal_same_phone">With Signal on another phone, point it at this screen. With Signal on this phone, the code has to be on a second screen: for that, turn off \"Seal Pigeon against assistants\" in Settings while you link.</string>
+    <string name="signal_same_phone">With Signal on another phone, point it at this screen. With Signal on this phone, the code has to be on a second screen: for that, turn off \"Seal Pigeon against assistants\" and \"Lock Pigeon\" in Settings while you link. Otherwise the second screen stays black.</string>
     <string name="signal_risk">Signal does not support other apps, so it could restrict your account; by linking you accept that risk.</string>
     <string name="signal_show_code">Show the code</string>
     <string name="signal_getting_code">Getting a code from Signal…</string>

@@ -2,6 +2,7 @@ package dev.polymatheiia.pigeon
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.view.View
@@ -121,7 +122,18 @@ class SignalLoginActivity : Screen<SignalLogin>() {
             picture = it
             show(Ui.label(this, getString(R.string.signal_scan)), it)
         }
+        fit()
         image.setImageBitmap(BitmapFactory.decodeByteArray(png, 0, png.size))
+    }
+
+    /** On its side the phone is lower than the code would be wide, and a camera has to see all of it. */
+    private fun fit() {
+        picture?.maxHeight = resources.displayMetrics.heightPixels * 6 / 10
+    }
+
+    override fun onConfigurationChanged(now: Configuration) {
+        super.onConfigurationChanged(now)
+        fit()
     }
 
     private fun showFailure(failed: SignalLinking.Failed) {
