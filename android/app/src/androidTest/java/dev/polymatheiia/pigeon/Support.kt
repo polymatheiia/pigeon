@@ -172,3 +172,6 @@ fun contentOf(path: String): ByteArray = Vault.open(context, java.io.File(path))
 fun showTextInNotifications() {
     AppSettings(context).lockedNotificationText = true
 }
+
+/** The address behind a notification's tag, which to anyone else says nothing. */
+fun addressOfTag(tag: String?): String = notificationAddress(context, tag)?.toString() ?: tag.orEmpty()

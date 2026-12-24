@@ -187,6 +187,9 @@ private const val REMINDER_NOTIFICATION = 5
 private const val SCHEDULED_NOTIFICATION = 6
 const val SCHEDULED_ACTION = "scheduled_action"
 
+private fun scheduledTag(context: Context, id: String) =
+    notificationTag(context, Uri.Builder().scheme("um").authority("scheduled").appendPath(id).build())
+
 /** Says that a snooze ended, and that a scheduled message waits. */
 class OrganiseNotifier(private val context: Context) {
     companion object {
@@ -208,7 +211,7 @@ class OrganiseNotifier(private val context: Context) {
         val title = name.ifEmpty { UNNAMED }
         val channel = LockScreen.channel(context, manager, reminders)
         manager.notify(
-            chatUri(key).toString(), REMINDER_NOTIFICATION,
+            notificationTag(context, chatUri(key)), REMINDER_NOTIFICATION,
             LockScreen.quiet(context, LockScreen.protect(context, Notification.Builder(context, channel), channel, context.getString(R.string.notify_reminder))
                 .setSmallIcon(R.drawable.ic_stat_pigeon)
                 .setContentTitle(title)
@@ -254,7 +257,7 @@ class OrganiseNotifier(private val context: Context) {
         }
         if (!quiet) builder.addAction(action(message, "delete", context.getString(R.string.delete_request)))
         LockScreen.quiet(context, builder, context.getString(R.string.notify_a_scheduled_message_was_not), label)
-        manager.notify(message.id, SCHEDULED_NOTIFICATION, builder.build())
+        manager.notify(scheduledTag(context, message.id), SCHEDULED_NOTIFICATION, builder.build())
     }
 
     private fun action(message: ScheduledMessage, what: String, title: String): Notification.Action {
@@ -292,12 +295,13 @@ class ScheduledActionReceiver : BroadcastReceiver() {
             }
         }) { result ->
             val manager = context.getSystemService(NotificationManager::class.java)
-            result.fold({ manager.cancel(id, SCHEDULED_NOTIFICATION) }, { error ->
+            val tag = scheduledTag(context, id)
+            result.fold({ manager.cancel(tag, SCHEDULED_NOTIFICATION) }, { error ->
                 // Still there, with the reason, so that the owner can try again or choose another way out.
-                manager.activeNotifications.firstOrNull { it.id == SCHEDULED_NOTIFICATION && it.tag == id }?.let { shown ->
+                manager.activeNotifications.firstOrNull { it.id == SCHEDULED_NOTIFICATION && it.tag == tag }?.let { shown ->
                     val why = "Not done: ${error.message ?: error}"
                     manager.notify(
-                        id, SCHEDULED_NOTIFICATION,
+                        tag, SCHEDULED_NOTIFICATION,
                         Notification.Builder.recoverBuilder(context, shown.notification)
                             .setContentText(why).setStyle(Notification.BigTextStyle().bigText(why)).build(),
                     )

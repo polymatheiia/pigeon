@@ -120,14 +120,24 @@ class SealingTest {
     fun theDateAndTimePickersAreSealed() {
         launch<SettingsActivity>().use { scenario ->
             scenario.onActivity { TimePick.pick(it, "When") {} }
-            onView(withText("Pick a time")).inRoot(isDialog()).perform(click())
-            val sealed = androidx.test.espresso.ViewAssertion { view, missing ->
-                if (missing != null) throw missing
-                assertSealed(true, view!!)
+            fun picker(type: Class<out View>) = onView(androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom(type)).inRoot(isDialog())
+            // The list before it takes a moment to go: each picker is waited for by what only it has.
+            fun checkSealed(type: Class<out View>) = eventually {
+                picker(type).check { view, missing ->
+                    if (missing != null) throw missing
+                    assertSealed(true, view!!.rootView)
+                }
             }
-            onView(isRoot()).inRoot(isDialog()).check(sealed)
+            // A tap under load can be taken for a long press, which chooses nothing: it is tried until the picker is there.
+            eventually {
+                runCatching { onView(withText("Pick a time")).inRoot(isDialog()).perform(click()) }
+                picker(android.widget.DatePicker::class.java).check { view, missing ->
+                    if (missing != null) throw missing
+                    assertSealed(true, view!!.rootView)
+                }
+            }
             onView(withId(android.R.id.button1)).inRoot(isDialog()).perform(click())
-            onView(isRoot()).inRoot(isDialog()).check(sealed)
+            checkSealed(android.widget.TimePicker::class.java)
         }
     }
 
@@ -292,4 +302,97 @@ class SealingTest {
             it.sealed(true)
         }
     }
+    // What an app with notification access reads: all of it, shown or not.
+
+    private fun dump(value: Any?): String = when (value) {
+        null -> ""
+        is android.os.Bundle -> @Suppress("DEPRECATION") value.keySet().joinToString { "$it=" + dump(value.get(it)) }
+        is Array<*> -> value.joinToString { dump(it) }
+        is Iterable<*> -> value.joinToString { dump(it) }
+        is android.app.Person -> "${value.name} ${value.uri} ${value.key}"
+        else -> value.toString()
+    }
+
+    private fun dump(notification: Notification): String = listOf(
+        dump(notification.extras), notification.group, notification.sortKey, notification.shortcutId, notification.channelId,
+        notification.tickerText, notification.locusId,
+        notification.actions.orEmpty().joinToString { "${it.title} ${dump(it.extras)} ${it.remoteInputs?.joinToString { input -> "${input.label} ${dump(input.extras)}" }}" },
+        notification.publicVersion?.let(::dump),
+    ).joinToString(" | ")
+
+    private fun heard(): String = manager.activeNotifications.joinToString("\n") {
+        "${it.tag} | ${it.key} | ${it.groupKey} | ${it.overrideGroupKey} | ${dump(it.notification)}"
+    }
+
+    private fun assertSaysNoneOfIt(count: Int) {
+        val heard = eventually {
+            val shown = manager.activeNotifications.filter { it.id != Notifier.SUMMARY && it.tag != null }
+            assertEquals(heard(), count, shown.size)
+            heard()
+        }
+        for (secret in listOf("Zofia", "secret", "555000")) assertFalse("$secret in $heard", heard.contains(secret))
+    }
+
+    /** A chat whose name, number and message ids are all to be kept. */
+    private val number = "48555000111"
+    private val zofia = ChatKey("fake", number)
+
+    private fun addZofia() {
+        source.addChat(number, "Zofia Example")
+        fake.addChat(number, "Zofia Example")
+        fake.add(number, "wamid555000222", "secret question", 1000, fromMe = true, status = "sent")
+    }
+
+    private fun onMain(action: () -> Unit) = instrumentation.runOnMainSync(action)
+
+    @Test
+    fun aListenerLearnsNothingFromAMessageAReactionAndAFailedReply() {
+        addZofia()
+        openEngine()
+        source.deliver(number, "wamid555000444", "secret words", System.currentTimeMillis())
+        assertSaysNoneOfIt(1)
+        fake.deliverReaction(number, "wamid555000222", "❤️", "Zofia")
+        assertSaysNoneOfIt(2)
+        onMain { Engine.notifier!!.replyFailed(Slot.Chat(zofia), "secret answer", "Not sent to Zofia") }
+        eventually { assertTrue(heard(), heard().contains(context.getString(R.string.notify_may_not_have_been_sent))) }
+        assertSaysNoneOfIt(2)
+    }
+
+    @Test
+    fun aListenerLearnsNothingFromAReminderAScheduledMessageAndACall() {
+        addZofia()
+        openEngine()
+        val due = OrganiseNotifier(context)
+        due.reminder(zofia, "Zofia Example")
+        due.waiting(ScheduledMessage(zofia, "sched555000555", "secret", 1000, ScheduleState.LATE, "secret reason"), "Zofia Example", "Fake")
+        onMain { Engine.notifier!!.onEvent(SourceEvent("call", zofia, "call555000666", false, "ringing")) }
+        assertSaysNoneOfIt(3)
+    }
+
+    @Test
+    fun theWordsOfAReplyThatFailedOutlastTheProcessAndComeBackOnce() {
+        addZofia()
+        openEngine()
+        val slot = Slot.Chat(zofia)
+        onMain { Engine.notifier!!.replyFailed(slot, "secret answer", "why") }
+        assertSaysNoneOfIt(1)
+        // As a new process does: all of it from what is on the disk.
+        Engine.reset()
+        useFake(fake, source)
+        openEngine()
+        assertEquals("secret answer", Notifier.unsentText(context, slot)?.toString())
+        assertNull(Notifier.unsentText(context, slot))
+    }
+
+    @Test
+    fun whatAnOlderVersionPostedUnderTheChatsAddressIsTakenAway() {
+        manager.createNotificationChannel(android.app.NotificationChannel("messages", "Messages", NotificationManager.IMPORTANCE_HIGH))
+        val old = Notification.Builder(context, "messages").setSmallIcon(R.drawable.ic_stat_pigeon).setContentTitle("Zofia").build()
+        manager.notify("um://chat/fake/$number", Notifier.CHAT_NOTIFICATION, old)
+        manager.notify("sched555000555", 6, old)
+        eventually { assertEquals(2, manager.activeNotifications.count { it.tag != null }) }
+        openEngine()
+        eventually { assertEquals(0, manager.activeNotifications.count { it.tag != null }) }
+    }
+
 }

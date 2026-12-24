@@ -126,7 +126,7 @@ class CallRinger(private val context: Context, private val manager: Notification
 
     /** The text was turned off while a call showed: it names nobody either, and does not ring anew. */
     internal fun quieten(shown: Notifier.Active) {
-        val network = Uri.parse(shown.tag).pathSegments.firstOrNull() ?: return
+        val network = notificationAddress(context, shown.tag)?.pathSegments?.firstOrNull() ?: return
         val builder = Notification.Builder.recoverBuilder(context, shown.notification).setOnlyAlertOnce(true)
         LockScreen.quiet(context, builder, context.getString(R.string.call_incoming_public), networkLabel(network))
         val notification = builder.build()
@@ -143,7 +143,8 @@ class CallRinger(private val context: Context, private val manager: Notification
         closed = true
     }
 
-    private fun tagOf(network: String, callID: String) = callUri(network, callID, false).buildUpon().clearQuery().build().toString()
+    private fun tagOf(network: String, callID: String) =
+        notificationTag(context, callUri(network, callID, false).buildUpon().clearQuery().build())
 
     private companion object {
         const val MAX_ENDED = 50
