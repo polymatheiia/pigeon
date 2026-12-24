@@ -1,3 +1,4 @@
+import java.security.MessageDigest
 import java.util.Properties
 
 plugins {
@@ -10,6 +11,25 @@ val local = Properties().apply {
     val file = rootProject.file("local.properties")
     if (file.exists()) file.inputStream().use { load(it) }
 }
+
+val matrixSdkVersion = "2026.12.22"
+val matrixSdkSha256 = "8c5edfad7ad42875afb79f9561f0a9a47e90bf05db7afc6a297ccee0055e367a"
+
+// The project verifies no other download, so this one, a prebuilt library that holds keys, is checked by hand.
+val matrixSdkFile = configurations.detachedConfiguration(
+    dependencies.create("org.matrix.rustcomponents:sdk-android:$matrixSdkVersion@aar"),
+)
+val verifyMatrixSdk = tasks.register("verifyMatrixSdk") {
+    val files: FileCollection = matrixSdkFile
+    val expected = matrixSdkSha256
+    inputs.files(files)
+    doLast {
+        val actual = MessageDigest.getInstance("SHA-256").digest(files.singleFile.readBytes())
+            .joinToString("") { "%02x".format(it) }
+        check(actual == expected) { "The Matrix SDK that was downloaded is not the pinned one: $actual" }
+    }
+}
+tasks.named("preBuild") { dependsOn(verifyMatrixSdk) }
 
 android {
     namespace = "dev.polymatheiia.pigeon"
@@ -68,6 +88,11 @@ dependencies {
     implementation("androidx.webkit:webkit:1.18.0")
     // FileProvider, to hand a file to another app under its label.
     implementation("androidx.core:core:1.16.0")
+
+    // Matrix: the Rust SDK's Kotlin bindings, pinned. [verifyMatrixSdk] checks that what was downloaded is that file.
+    implementation("org.matrix.rustcomponents:sdk-android:$matrixSdkVersion")
+    // Its calls are suspending ones.
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test:rules:1.7.0")
