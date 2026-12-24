@@ -30,9 +30,12 @@ class MatrixLoginActivity : MatrixScreen() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         slot = intent.getStringExtra(MATRIX_SLOT) ?: state?.getString(MATRIX_SLOT) ?: waiting?.first ?: ""
+        // An answer can come to a process that did not ask: not even the account is known then.
+        if (slot.isEmpty() && intent.data != null && waiting == null) return showLost()
         if (!MatrixAccounts.isSlot(slot)) return finish()
         showServer("")
-        intent.data?.let(::comeBack)
+        // A screen that is made again has had this answer already.
+        if (state == null) intent.data?.let(::comeBack)
     }
 
     override fun onSaveInstanceState(out: Bundle) {
@@ -70,6 +73,12 @@ class MatrixLoginActivity : MatrixScreen() {
                 if (offers.oauth) browse(gateway, create = true) else showElement(offers.url, server.text.toString().trim())
             }
         }
+    }
+
+    private fun showLost(): Unit = step { column ->
+        kit.text(column, getString(R.string.matrix_login_title), R.style.TextAppearance_App_Title)
+        kit.text(column, getString(R.string.matrix_sign_in_lost))
+        kit.button(column, getString(R.string.action_ok), R.id.matrix_close, kind = Look.Kind.FILLED) { finish() }
     }
 
     private fun showElement(homeserver: String, typed: String) = step { column ->
@@ -120,7 +129,7 @@ class MatrixLoginActivity : MatrixScreen() {
     /** The browser came back. Only a sign-in that is waiting takes it; the SDK checks that the answer is for it. */
     private fun comeBack(address: Uri) {
         if (!address.toString().startsWith(MatrixOAuth.REDIRECT_URI)) return
-        val (of, gateway) = waiting ?: return
+        val (of, gateway) = waiting ?: return say(getString(R.string.matrix_sign_in_lost))
         waiting = null
         slot = of
         work({

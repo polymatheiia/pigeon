@@ -46,4 +46,5 @@
     <string name="matrix_turn_on_backup">Turn on key backup</string>
     <string name="matrix_new_key">Your recovery key. Write it down or put it in a password manager now: Pigeon does not keep it and shows it only this once.</string>
     <string name="matrix_done">Done</string>
+    <string name="matrix_sign_in_lost">The answer from the browser came, but the app had closed in the meantime, so this sign-in cannot be finished. Start the sign-in again.</string>
 </resources>

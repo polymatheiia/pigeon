@@ -110,4 +110,5 @@
     <item type="id" name="matrix_emojis" />
     <item type="id" name="matrix_match" />
     <item type="id" name="matrix_no_match" />
+    <item name="matrix_close" type="id" />
 </resources>
