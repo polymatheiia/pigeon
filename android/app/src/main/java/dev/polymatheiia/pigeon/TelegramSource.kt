@@ -33,24 +33,12 @@ class TelegramSource(
 
     override val network = first.network
     override val calls: CallControl get() = this
-    /** "Telegram" while it is the only account; else its number and, once known, its name. */
-    override val label: String get() {
-        if (!severalAccounts()) return NetworkKind.TELEGRAM.label
-        val name = session.myName
-        return if (name.isEmpty()) Accounts.name(network) else context.getString(R.string.tg_account_named, Accounts.name(network), name)
-    }
+    override val label: String get() = Accounts.label(network) { session.myName }
 
-    /** Kept with the change it was read after: a label is read for every row, and the answer is five files on disk. */
-    @Volatile private var several: Pair<Int, Boolean>? = null
-
-    private fun severalAccounts(): Boolean {
-        val change = TelegramAccounts.changes.get()
-        several?.let { (read, answer) -> if (read == change) return answer }
-        return (Accounts.added(context, NetworkKind.TELEGRAM).size > 1).also { several = change to it }
-    }
-
+    /** The account said its name, which may be another one's than before a new login. */
     private fun named() {
-        if (severalAccounts()) announce("state", "", "", session.auth.auth.name.lowercase())
+        Accounts.forget(network)
+        if (label != NetworkKind.TELEGRAM.label) announce("state", "", "", session.auth.auth.name.lowercase())
     }
     override val groupNotice = "not end-to-end encrypted: Telegram keeps group messages on its servers"
     override val requestDeleteNote = "It is deleted from this phone only. The sender is not told."

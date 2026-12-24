@@ -46,6 +46,10 @@ class SmallFixesTest {
     @Test
     fun aWhatsAppLabelAsksForTheNumberUntilItHasOneAndThenKeepsIt() {
         val api = FakeEngineApi()
+        // With two accounts, so that the label tells them apart.
+        wipeWhatsApp()
+        Accounts.mark(context, "whatsapp1")
+        Accounts.mark(context, "whatsapp2")
         val source = whatsAppSource("whatsapp1", api)
         assertEquals("WhatsApp 1", source.label)
         assertEquals("WhatsApp 1", source.label)
@@ -54,6 +58,7 @@ class SmallFixesTest {
         assertEquals("WhatsApp 1 +48123456789", source.label)
         repeat(5) { source.label }
         assertEquals(3, api.accountNameCalls)
+        wipeWhatsApp()
     }
 
     @Test

@@ -119,26 +119,26 @@ class InstagramSourceTest {
 
     @Test
     fun addedOnce() {
-        assertFalse(InstagramAccount.added(context))
-        InstagramAccount.add(context)
-        InstagramAccount.add(context)
+        assertFalse(Accounts.isAdded(context, "instagram"))
+        Accounts.mark(context, "instagram")
+        Accounts.mark(context, "instagram")
 
-        assertTrue(InstagramAccount.added(context))
+        assertTrue(Accounts.isAdded(context, "instagram"))
         assertTrue(File(context.filesDir, "instagram").isDirectory)
     }
 
     @Test
     fun nothingOpensWhenNotAdded() {
-        assertEquals(0, instagramSources(context).size)
-        InstagramAccount.add(context)
-        assertEquals(1, instagramSources(context).size)
+        assertEquals(0, Engine.accountSources(context).size)
+        Accounts.mark(context, "instagram")
+        assertEquals(1, Engine.accountSources(context).size)
     }
 
     @Test
     fun addingOpensTheEngineNow() {
         Engine.reset()
         Engine.open = { _, listener -> messenger.also { it.listener = listener } }
-        Engine.instagramFactory = { _ ->
+        Engine.instagramFactory = { _, _ ->
             { emit ->
                 instagram.listener = emit
                 instagram.network = "instagram"
@@ -152,13 +152,13 @@ class InstagramSourceTest {
         Engine.addInstagram(context)
 
         assertEquals(listOf("Messenger", "Instagram"), Engine.inbox(messenger).sources.map { it.label })
-        assertTrue(InstagramAccount.added(context))
+        assertTrue(Accounts.isAdded(context, "instagram"))
     }
 
     @Test
     fun keyIsSeparate() {
-        InstagramAccount.dir(context).mkdirs()
-        val key = DatabaseKey.load(File(context.filesDir, "instagram.key"), File(InstagramAccount.dir(context), "um.db"))
+        Accounts.dir(context, "instagram").mkdirs()
+        val key = DatabaseKey.load(File(context.filesDir, "instagram.key"), File(Accounts.dir(context, "instagram"), "um.db"))
         val messengerKey = DatabaseKey.load(File(context.filesDir, "ig-test-other.key"), File(context.filesDir, "ig-test-other.db"))
 
         assertTrue(File(context.filesDir, "instagram.key").exists())

@@ -3,7 +3,6 @@ package dev.polymatheiia.pigeon
 import android.content.Context
 import org.json.JSONObject
 import java.io.File
-import java.util.concurrent.atomic.AtomicInteger
 
 // The Telegram accounts beside the first: each has a directory, a database key and a TDLib client of its own.
 
@@ -24,13 +23,6 @@ internal object TelegramAccounts {
     /** One for each slot: whoever opens or removes its directory holds it. Taken before the Engine's lock, never after. */
     val locks = extra.associateWith { Any() }
 
-    /** Goes up when an account is added or removed, so that what was read of the accounts is read again. */
-    val changes = AtomicInteger()
-
-    fun changed() {
-        changes.incrementAndGet()
-    }
-
     /** The key goes before the files, which cannot be read without it. The rename takes the marker away in one step. */
     fun discard(context: Context, slot: String) {
         val dir = Accounts.dir(context, slot)
@@ -39,7 +31,8 @@ internal object TelegramAccounts {
         check(!dir.exists() || dir.renameTo(gone)) { "The files of the account could not be removed." }
         File(context.filesDir, "$slot.key").delete()
         gone.deleteRecursively()
-        changed()
+        Accounts.forget(slot)
+        Accounts.refresh(context)
     }
 }
 
@@ -65,7 +58,6 @@ fun Engine.addTelegram(context: Context, slot: String) {
                 val source = TelegramAccounts.factory(application, slot)(emit)
                 // Marked once it is open: a build without Telegram adds nothing.
                 Accounts.mark(application, slot)
-                TelegramAccounts.changed()
                 others = others + source.also { inForeground(it) }
             }
         }
