@@ -125,6 +125,8 @@ type Engine struct {
 
 	pictures pictureFetcher
 	due      scheduler
+
+	stopping atomic.Bool // the bridge is being stopped
 }
 
 func bridgeConfig(historyDelaySeconds int, profile *Profile) *bridgeconfig.BridgeConfig {
@@ -328,6 +330,9 @@ func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, *localmatrix.
 	}
 	if network, ok := e.cfg.Network.(keyChangeNetwork); ok {
 		network.SetOnKeyChange(e.keyChanged)
+	}
+	if network, ok := e.cfg.Network.(HistoryNetwork); ok {
+		network.SetOnHistory(e.historyChanged)
 	}
 	// Otherwise stopping the bridge would close the database under the app.
 	br.ExternallyManagedDB = true
