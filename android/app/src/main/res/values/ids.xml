@@ -95,6 +95,9 @@
     <item name="call_options" type="id" />
     <item name="call_remember" type="id" />
     <item name="sx_status" type="id" />
+    <item name="sx_move_link" type="id" />
+    <item name="sx_move_download" type="id" />
+    <item name="sx_move_status" type="id" />
     <item name="sx_error" type="id" />
     <item name="sx_remove" type="id" />
     <item name="sx_source" type="id" />

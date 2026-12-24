@@ -441,9 +441,15 @@
     <string name="sx_add">Add SimpleX</string>
     <string name="sx_manage">%1$s: connect and address</string>
     <string name="sx_source">Source code of the SimpleX core</string>
-    <string name="sx_move_heading">Move a profile from a file</string>
+    <string name="sx_move_heading">Move a profile here</string>
     <string name="sx_move_note">In the SimpleX app that has the profile: set a database passphrase of your own, stop the chat and export the database. Then choose that file here. One profile runs in one place only, so the old app must not run it again after the move.</string>
     <string name="sx_move">Choose the exported file</string>
+    <string name="sx_move_link_hint">Or paste a migration link</string>
+    <string name="sx_move_link_note">In the SimpleX app that has the profile: choose \"Migrate to another device\" and copy the link it shows. That app stops the chat by itself. Keep it installed until you have started using the profile here.</string>
+    <string name="sx_move_download">Download the profile</string>
+    <string name="sx_move_downloading">Downloading: %1$d%%.</string>
+    <string name="sx_move_bad_link">That is not a migration link, or it can no longer be used. Nothing was moved.</string>
+    <string name="sx_move_download_failed">The download did not finish. Nothing was moved.</string>
     <string name="sx_move_working">Working on the file. This can take a while.</string>
     <string name="sx_move_passphrase">Database passphrase set in the old app</string>
     <string name="sx_move_unlock">Open</string>
