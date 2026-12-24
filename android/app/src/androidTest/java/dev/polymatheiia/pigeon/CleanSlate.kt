@@ -5,8 +5,8 @@ import org.junit.runner.Description
 import org.junit.runner.notification.RunListener
 
 /**
- * Starts every test from the state a fresh install has: the look settings, the chosen background picture, the font
- * size and animation scales and the high contrast text switch. A test that leaves one of them behind, or puts a
+ * Starts every test from the state a fresh install has, but with no movement between windows: the look settings,
+ * the chosen background picture, the font size and animation scales and the high contrast text switch. A test that leaves one of them behind, or puts a
  * system setting back late, would otherwise change what the next test sees, on a screen that now reads all of them.
  * Chat notifications and the kept words of failed replies go too.
  * What it found dirty is logged (tag CleanSlate), so that the test that leaves it can be named.
@@ -52,15 +52,16 @@ class CleanSlate : RunListener() {
 
         /**
          * The system settings that are not as a fresh install has them, as key to value now. Read in-process: a setting
-         * that was never written reads as its default (which is the normal value), and no shell is started per test.
+         * that was never written reads as its default, and no shell is started per test.
          */
         fun dirtySystem(): List<Pair<String, String>> {
             val resolver = context.contentResolver
             return SYSTEM.mapNotNull { (namespace, key, normal) ->
+                val unset = if (key.endsWith("_scale")) 1f else 0f
                 val now = when (namespace) {
-                    "system" -> android.provider.Settings.System.getFloat(resolver, key, normal.toFloat())
-                    "global" -> android.provider.Settings.Global.getFloat(resolver, key, normal.toFloat())
-                    else -> android.provider.Settings.Secure.getFloat(resolver, key, normal.toFloat())
+                    "system" -> android.provider.Settings.System.getFloat(resolver, key, unset)
+                    "global" -> android.provider.Settings.Global.getFloat(resolver, key, unset)
+                    else -> android.provider.Settings.Secure.getFloat(resolver, key, unset)
                 }
                 if (now != normal.toFloat()) key to now.toString() else null
             }
@@ -69,8 +70,9 @@ class CleanSlate : RunListener() {
         private val SYSTEM = listOf(
             Triple("system", "font_scale", "1.0"),
             Triple("global", "animator_duration_scale", "1.0"),
-            Triple("global", "transition_animation_scale", "1.0"),
-            Triple("global", "window_animation_scale", "1.0"),
+            // Off, unlike on a new phone: a tap sent while a screen still slides in lands beside a small button.
+            Triple("global", "transition_animation_scale", "0"),
+            Triple("global", "window_animation_scale", "0"),
             Triple("secure", "high_text_contrast_enabled", "0"),
         )
     }
