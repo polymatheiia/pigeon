@@ -7,6 +7,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipException
@@ -46,7 +47,6 @@ class SimplexMove(context: Context, val slot: String, private val space: (File) 
     }
 
     /** Takes the export from [source] and has the core unpack it. [size] is its length, or -1. */
-    @Synchronized
     fun read(source: InputStream, size: Long) = take { archive ->
         needs(size)
         archive.outputStream().use(source::copyTo)
@@ -56,7 +56,6 @@ class SimplexMove(context: Context, val slot: String, private val space: (File) 
      * Takes what the old app uploaded and gave [link] for. A profile made only for this downloads it, as the core has
      * no other way to; it and its database go with the temporary folder. [tor] is the slot's own setting.
      */
-    @Synchronized
     fun download(link: String, tor: Boolean, progress: (Long, Long) -> Unit) = take { archive ->
         val address = link.trim()
         if (LINKS.none(address::startsWith) || address.any(Char::isWhitespace)) throw SxMoveError(SxMoveFault.LINK)
@@ -112,7 +111,14 @@ class SimplexMove(context: Context, val slot: String, private val space: (File) 
     }
 
     /** Has [fill] put the export in the incoming folder, and the core unpack it. */
-    private fun take(fill: (File) -> Unit) = orNothing {
+    private fun take(fill: (File) -> Unit) = alone {
+        // Given up while another move was still at work here.
+        if (stopped) throw SxMoveError(SxMoveFault.FAILED)
+        holders[slot] = this
+        orNothing { unpack(fill) }
+    }
+
+    private fun unpack(fill: (File) -> Unit) {
         erase()
         val files = File(dir, SimplexSession.FILES)
         val assets = File(dir, "assets")
@@ -133,8 +139,7 @@ class SimplexMove(context: Context, val slot: String, private val space: (File) 
     }
 
     /** Opens what arrived with the passphrase of the old app and puts it under this phone's key. */
-    @Synchronized
-    fun unlock(passphrase: String): SxArrived {
+    fun unlock(passphrase: String): SxArrived = alone {
         if (passphrase.isEmpty()) throw SxMoveError(SxMoveFault.WRONG_PASSPHRASE)
         orNothing {
             val keys = JSONObject().put("currentKey", passphrase).put("newKey", ownKey())
@@ -151,7 +156,7 @@ class SimplexMove(context: Context, val slot: String, private val space: (File) 
             }
             tidy()
         }
-        return orNothing { withCore(ownKey(), ::look) }.also { arrived = it }
+        orNothing { withCore(ownKey(), ::look) }.also { arrived = it }
     }
 
     private fun look(core: SxTransport): SxArrived {
@@ -170,8 +175,7 @@ class SimplexMove(context: Context, val slot: String, private val space: (File) 
      * Takes the slot's place. Only for a slot with no profile, and with its core closed. [tor] is the slot's own
      * setting, which stays. The owner accepted the Conditions of use before the file was read.
      */
-    @Synchronized
-    fun install(tor: Boolean) {
+    fun install(tor: Boolean) = alone {
         val what = checkNotNull(arrived) { "Nothing has arrived." }
         File(dir, "added").createNewFile()
         File(dir, "conditions").writeText("accepted")
@@ -185,8 +189,11 @@ class SimplexMove(context: Context, val slot: String, private val space: (File) 
         Accounts.refresh(app)
     }
 
-    @Synchronized
-    fun discard() = erase()
+    /** Deletes what this move brought. The folder may hold a later move's by now, which stays. */
+    fun discard() = alone { if (holders[slot] === this) erase() }
+
+    /** The owner can leave a move that is at work and begin another in the same folder: that one waits here. */
+    private fun <T> alone(work: () -> T): T = synchronized(lanes.getOrPut(slot) { Any() }, work)
 
     private fun erase() {
         arrived = null
@@ -250,6 +257,10 @@ class SimplexMove(context: Context, val slot: String, private val space: (File) 
 
     companion object {
         private const val INCOMING = ".incoming"
+        private val lanes = ConcurrentHashMap<String, Any>()
+
+        /** The move that last put something in the slot's incoming folder. */
+        private val holders = ConcurrentHashMap<String, SimplexMove>()
 
         /** In the account's folder while the owner has not said that the old app is done with: what arrived. */
         const val MOVED = "moved"

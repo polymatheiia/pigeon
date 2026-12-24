@@ -241,6 +241,29 @@ class SimplexFilesTest {
         assertEquals(listOf("/fcancel 1"), core.sent("/fcancel"))
     }
 
+    /** The core was still being asked what the message holds. */
+    @Test
+    fun cancellingBeforeTheCoreIsAskedForTheFileStopsIt() {
+        val asked = java.util.concurrent.CountDownLatch(1)
+        val go = java.util.concurrent.CountDownLatch(1)
+        core.on("/_get chat @3") {
+            if (Thread.currentThread().name == "fetch") {
+                asked.countDown()
+                go.await(10, java.util.concurrent.TimeUnit.SECONDS)
+            }
+            SxFixtures.page(bob, fileItem(7, "rcvInvitation"))
+        }
+        core.on("/freceive") { JSONObject().put("type", "rcvFileAccepted").put("chatItem", entry(fileItem(7, "rcvAccepted"))) }
+        var failed: Throwable? = null
+        val waiting = Thread({ failed = runCatching { source.fetch("@3/7") }.exceptionOrNull() }, "fetch").apply { start() }
+        assertTrue(asked.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        source.cancel("@3/7")
+        go.countDown()
+        waiting.join(5000)
+        assertEquals("Cancelled", failed?.message)
+        assertEquals(emptyList<String>(), core.sent("/freceive"))
+    }
+
     /** Cancelling would delete the upload, which the other side still waits for. */
     @Test
     fun cancellingNeverStopsAnUpload() {

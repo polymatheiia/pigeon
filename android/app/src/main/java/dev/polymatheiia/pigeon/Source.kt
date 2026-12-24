@@ -26,10 +26,10 @@ data class SourceEvent(
     val video: Boolean = false,
 )
 
-/** The Go engine names no network: its events are Messenger's. */
 /** A file that is fetched only with the owner's yes. The message is the question put to them. */
 class NeedsApproval(question: String) : Exception(question)
 
+/** The Go engine names no network: its events are Messenger's. */
 fun parseEvent(json: String): SourceEvent = JSONObject(json).let {
     SourceEvent(
         it.getString("type"),
