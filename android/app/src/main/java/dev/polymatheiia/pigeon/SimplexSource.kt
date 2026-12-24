@@ -419,11 +419,13 @@ class SimplexSource(
     override fun acceptRequest(chatID: String) {
         val chat = chatOf(chatID)
         check(chat.request) { "Not a request" }
-        if (chat.isGroup) session.send("/_join $chatID") else session.send("/_accept ${chat.requestID}")
+        val answer = if (chat.isGroup) session.send("/_join $chatID") else session.send("/_accept ${chat.requestID}")
         synchronized(lock) {
             // A request with no contact yet comes back under the contact's own key.
             if (chatID.startsWith("!")) known.remove(chatID) else known[chatID]?.let { known[chatID] = it.copy(request = false) }
         }
+        // A contact that was not there before is in the answer: the chat is it from now, connected or not yet.
+        if (!chat.isGroup) changedChat("acceptingContactRequest", answer)
         linkAll()
         announce("chat", chatID)
     }

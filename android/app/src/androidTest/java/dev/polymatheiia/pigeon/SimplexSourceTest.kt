@@ -164,6 +164,22 @@ class SimplexSourceTest {
         assertEquals(false, source.chats().any { it.key.id == "@7" })
     }
 
+    /** A request the core made no contact of yet: the answer to accepting it carries the contact. */
+    @Test
+    fun anAcceptedRequestWithNoContactYetStaysAsItsContact() {
+        val request = SxFixtures.result("receivedContactRequest")
+        request.getJSONObject("contactRequest").put("contactRequestId", 9).remove("contactId_")
+        request.remove("chat_")
+        emit(request)
+        assertEquals(true, chat("!9").request)
+        core.on("/_accept 9") {
+            JSONObject().put("type", "acceptingContactRequest").put("contact", SxFixtures.contact(8, "new friend"))
+        }
+        source.acceptRequest("!9")
+        assertEquals(false, source.chats().any { it.key.id == "!9" })
+        assertEquals("new friend" to false, chat("@8").let { it.name to it.request })
+    }
+
     @Test
     fun aPageStartsBeforeTheOneGiven() {
         core.on("/_get chat @3") { SxFixtures.page(bob, SxFixtures.item(4, "old"), SxFixtures.item(5, "newer")) }
