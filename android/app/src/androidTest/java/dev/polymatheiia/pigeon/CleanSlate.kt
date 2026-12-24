@@ -34,6 +34,8 @@ class CleanSlate : RunListener() {
             dirty += "notification ${it.tag}"
             manager.cancel(it.tag, it.id)
         }
+        // Left without chats for three seconds, Android takes the summary away itself and drops the next ones too.
+        manager.cancel(Notifier.SUMMARY)
         // The words of a reply that failed would turn up in another test's thread of the same chat.
         context.getSharedPreferences("unsent-replies", android.content.Context.MODE_PRIVATE).edit().clear().commit()
         val prefs = context.getSharedPreferences(AppSettings.FILE, android.content.Context.MODE_PRIVATE)
