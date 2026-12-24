@@ -18,6 +18,10 @@ class FakeSource(override val network: String = "fake", override val label: Stri
 
     /** Makes fetch, retry, search, startChat or createGroup fail with this message. */
     var fetchError: String? = null
+
+    /** Messages whose file fetch asks for the owner's yes first, and the yeses given. */
+    val needsApproval = mutableSetOf<String>()
+    val approved = mutableListOf<String>()
     var retryError: String? = null
     var searchError: String? = null
     var startError: String? = null
@@ -349,6 +353,7 @@ class FakeSource(override val network: String = "fake", override val label: Stri
             }
         }
         fetchError?.let { error(it) }
+        synchronized(this) { if (messageID in needsApproval && messageID !in approved) throw NeedsApproval("Ask me first") }
         val (chatID, path) = synchronized(this) {
             val (chatID, list) = stored.entries.first { (_, list) -> list.any { it.id == messageID } }
             var path = ""
@@ -363,6 +368,11 @@ class FakeSource(override val network: String = "fake", override val label: Stri
         }
         announce("message", chatID, messageID)
         return path
+    }
+
+    @Synchronized
+    override fun approve(messageID: String) {
+        approved.add(messageID)
     }
 
     @Synchronized

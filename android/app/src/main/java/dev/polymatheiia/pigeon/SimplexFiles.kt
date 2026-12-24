@@ -48,8 +48,14 @@ internal class SimplexFiles(context: Context, private val host: SimplexFilesHost
 
     private val receiving = ConcurrentHashMap<Long, Receiving>()
 
-    /** The messages whose file the owner was asked about: asking for one of them again is the yes. */
-    private val asked = ConcurrentHashMap.newKeySet<String>()
+    /** The messages whose file the owner said may be received from a server that sees the phone's address. */
+    private val approved = ConcurrentHashMap.newKeySet<String>()
+
+    fun approve(messageID: String) {
+        approved.add(messageID)
+    }
+
+    private fun question() = NeedsApproval(context.getString(R.string.sx_file_unapproved))
 
     fun keptPath(messageID: String, file: SxFile): String = kept.find(messageID, file.id.toString())?.path.orEmpty()
 
@@ -69,19 +75,18 @@ internal class SimplexFiles(context: Context, private val host: SimplexFilesHost
     private fun receive(messageID: String, file: SxFile): JSONObject {
         val waiter = receiving.getOrPut(file.id) { Receiving(messageID) }
         try {
-            accept(file.id, session.tor || messageID in asked)?.let { waiter.done.complete(it) }
+            accept(file.id, session.tor || messageID in approved)?.let { waiter.done.complete(it) }
             while (true) {
                 try {
                     return waiter.done.get(1, TimeUnit.SECONDS)
                 } catch (e: TimeoutException) {
                     if (System.nanoTime() - waiter.lastUpdate > STALL_NS) throw IllegalStateException("Unavailable: the download stalled")
                 } catch (e: ExecutionException) {
-                    throw IllegalStateException(e.cause?.message ?: GONE)
+                    throw e.cause as? NeedsApproval ?: IllegalStateException(e.cause?.message ?: GONE)
                 }
             }
         } catch (e: SxError) {
-            if (e.type == "fileNotApproved") asked.add(messageID)
-            throw e
+            throw if (e.type == "fileNotApproved") question() else e
         } finally {
             receiving.remove(file.id, waiter)
         }
@@ -140,6 +145,15 @@ internal class SimplexFiles(context: Context, private val host: SimplexFilesHost
             }
             "sndFileCompleteXFTP", "sndFileError" -> host.announce("message", chat, messageID, "")
         }
+    }
+
+    /**
+     * An item changed. A file that goes back to be received while it is waited for was refused: its description came
+     * after it was accepted, and named a server that would see the phone's address.
+     */
+    fun updated(item: JSONObject) {
+        val file = sxFile(item) ?: return
+        if (file.status == "rcvInvitation" || file.status == "rcvAborted") receiving[file.id]?.done?.completeExceptionally(question())
     }
 
     fun cancel(messageID: String) {

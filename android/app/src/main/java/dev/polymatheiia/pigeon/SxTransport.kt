@@ -38,7 +38,7 @@ class SxOpenError(val type: String) : Exception(
 /** A sentence for an error of the core. A type that is not known is a refusal; its name is not secret. */
 internal fun sxWords(type: String, detail: String): String = when (type) {
     "chatNotStarted" -> "SimpleX is still starting. Try again in a moment."
-    "fileNotApproved" -> "This file is on a server you have not approved; downloading it shows that server your IP address. Tap again to download it."
+    "fileNotApproved" -> "This file is on a server you have not approved."
     "BROKER" -> "No connection to the SimpleX server. Check the network and try again."
     "CMD" -> "SimpleX cannot send in this chat now."
     "fileCancelled", "fileNotFound", "fileNotReceived" -> "Unavailable: the file is gone."

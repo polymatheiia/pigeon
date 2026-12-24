@@ -18,6 +18,8 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.ViewAssertion
 import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.assertion.ViewAssertions.doesNotExist
+import androidx.test.espresso.matcher.RootMatchers.isDialog
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.ViewMatchers.Visibility
 import androidx.test.espresso.matcher.ViewMatchers.hasDescendant
@@ -39,6 +41,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+
+private const val ASK = "Ask me first"
 
 class MediaTest {
     @get:Rule val permission = notifications()
@@ -149,6 +153,30 @@ class MediaTest {
             source.fetchError = null
             onView(withText("Unavailable. Tap to retry")).perform(click())
             eventually { assertEquals(2, source.fetched.size) }
+            eventually { onView(withText("Unavailable. Tap to retry")).check(notShown) }
+        }
+    }
+
+    /** A file on a server that would see the phone's address is fetched only after the owner's yes to that. */
+    @Test
+    fun aFileThatNeedsApprovalIsAskedAboutOnlyOnATap() {
+        source.needsApproval += "p1"
+        deliver("p1", 1000, photo)
+        open().use {
+            shows("Unavailable. Tap to retry")
+            settles()
+            onView(withText(ASK)).check(doesNotExist())
+
+            onView(withText("Unavailable. Tap to retry")).perform(click())
+            eventually { onView(withText(ASK)).inRoot(isDialog()).check(matches(isDisplayed())) }
+            onView(withId(android.R.id.button2)).inRoot(isDialog()).perform(click())
+            settles()
+            assertEquals(emptyList<String>(), source.approved.toList())
+
+            onView(withText("Unavailable. Tap to retry")).perform(click())
+            eventually { onView(withText(ASK)).inRoot(isDialog()).check(matches(isDisplayed())) }
+            onView(withId(android.R.id.button1)).inRoot(isDialog()).perform(click())
+            eventually { assertEquals(listOf("p1"), source.approved.toList()) }
             eventually { onView(withText("Unavailable. Tap to retry")).check(notShown) }
         }
     }

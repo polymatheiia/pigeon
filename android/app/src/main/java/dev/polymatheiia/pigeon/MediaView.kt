@@ -1,6 +1,7 @@
 package dev.polymatheiia.pigeon
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Context
@@ -231,16 +232,34 @@ internal class MediaRows(
                 Fetches.progress.remove(job.id)
                 // Here and not in the rows: they may be gone, and the next ones must not ask again.
                 if (result.isFailure) Fetches.failed += job.id
-                current?.landed(job.id, result)
+                current?.landed(job, result)
             }
             current?.pump()
         }
         redraw(job.id)
     }
 
-    private fun landed(id: String, result: Result<String>) {
-        result.onSuccess { paths[id] = it }
-        redraw(id)
+    private fun landed(job: Job, result: Result<String>) {
+        result.onSuccess { paths[job.id] = it }
+        redraw(job.id)
+        // Only the owner's own tap is answered with a question; what the screen wanted waits for one.
+        if (!job.auto) (result.exceptionOrNull() as? NeedsApproval)?.let { ask(job, it) }
+    }
+
+    private var question: AlertDialog? = null
+
+    private fun ask(job: Job, needed: NeedsApproval) {
+        if (closed || activity.isFinishing) return
+        question?.dismiss()
+        question = AlertDialog.Builder(activity)
+            .setMessage(needed.message)
+            .setNegativeButton(R.string.action_cancel, null)
+            .setPositiveButton(R.string.sx_file_download) { _, _ ->
+                Engine.call(app, { Engine.inbox(it).source(job.network).approve(job.id) }) { result ->
+                    if (!closed) result.fold({ download(job.id) }, showError)
+                }
+            }
+            .showThemed()
     }
 
     /** The owner stops a download, or the screen no longer needs it. */
@@ -415,6 +434,7 @@ internal class MediaRows(
     fun close() {
         for (job in Fetches.jobs.values.filter { it.auto && it.by === token }) cancel(job.id, byOwner = false)
         closed = true
+        question?.dismiss()
         if (Fetches.rows === this) Fetches.rows = null
         stopPlayback()
         io.shutdown()
