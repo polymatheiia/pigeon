@@ -331,7 +331,7 @@ func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, *localmatrix.
 	if err := e.adoptRequests(ctx); err != nil {
 		return nil, nil, err
 	}
-	if e.cfg.Profile == nil {
+	if e.takesMissed() {
 		if listed, err := chatsListed(ctx, br); err != nil {
 			return nil, nil, err
 		} else if listed {

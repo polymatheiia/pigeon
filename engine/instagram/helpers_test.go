@@ -70,7 +70,7 @@ func openAccount(t *testing.T, dir string, net *fakeig.Network) *account {
 	a := &account{net: net, dir: dir, events: &events{}}
 	e, err := core.Open(ctx, core.Config{
 		DataDir: dir, Key: make([]byte, 32), Network: net, Sink: a.events.add,
-		Profile: instagram.Profile(), ConnectWindow: time.Millisecond, HistoryDelaySeconds: 1,
+		Profile: instagram.Profile(instagram.Source), ConnectWindow: time.Millisecond, HistoryDelaySeconds: 1,
 	})
 	require.NoError(t, err)
 	t.Cleanup(e.Close)
