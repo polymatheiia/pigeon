@@ -422,6 +422,7 @@
     <string name="sx_timer_off">Off</string>
     <string name="sx_invited">Group invitation</string>
     <string name="sx_deleted">Message deleted</string>
+    <string name="sx_menu_of">%1$s: %2$s</string>
     <string name="sx_verify">Verify security code</string>
     <string name="sx_code_title">Security code</string>
     <string name="sx_code_compare">Compare it with the code on your contact\'s screen, in person or over another channel. They are the same while nobody is between you.</string>

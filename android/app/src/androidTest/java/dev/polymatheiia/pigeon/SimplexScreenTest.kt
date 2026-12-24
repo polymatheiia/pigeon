@@ -88,6 +88,25 @@ class SimplexScreenTest {
         assertEquals(false to false, item.removable to item.canLogOut)
     }
 
+    /** A person may be reached on two SimpleX chats: each has its own code and timer. */
+    @Test
+    fun aPersonsMenuOffersEachSimplexChatByName() {
+        openEngine()
+        ActivityScenario.launch(AccountsActivity::class.java).use {
+            it.onActivity { screen ->
+                val chats = listOf(ChatKey("simplex", "@3"), ChatKey("fake", "a"), ChatKey("simplex2", "@4"))
+                val titles = simplexMenu(screen, chats, { key -> "account ${key.network}" }) {}.map { item -> item.first }
+                val verify = screen.getString(R.string.sx_verify)
+                assertEquals(4, titles.size)
+                assertEquals(
+                    listOf("simplex", "simplex2").map { name -> screen.getString(R.string.sx_menu_of, "account $name", verify) },
+                    listOf(titles[0], titles[2]),
+                )
+                assertEquals(verify, simplexMenu(screen, chats.take(2), { "unused" }) {}.first().first)
+            }
+        }
+    }
+
     @Test
     fun aPastedLinkIsAskedAboutAndTheOwnAddressShownAsACode() {
         core.user = true
