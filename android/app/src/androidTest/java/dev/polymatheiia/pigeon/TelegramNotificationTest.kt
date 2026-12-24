@@ -113,10 +113,10 @@ class TelegramNotificationTest {
     }
 
     private fun posted() = manager.activeNotifications.filter { it.id == Notifier.CHAT_NOTIFICATION }
-    private fun tags() = posted().map { it.tag }.sorted()
+    private fun tags() = posted().map { addressOfTag(it.tag) }.sorted()
     private fun summaries() = manager.activeNotifications.count { it.id == Notifier.SUMMARY }
     private fun expect(vararg tags: String) = eventually { assertEquals(tags.sorted(), tags()) }
-    private fun shownFor(tag: String) = posted().single { it.tag == tag }.notification
+    private fun shownFor(tag: String) = posted().single { addressOfTag(it.tag) == tag }.notification
     private fun textOf(tag: String) = shownFor(tag).extras.getCharSequence(Notification.EXTRA_TEXT).toString()
 
     /** A live message, as TDLib sends it: the message, then the chat's newest message, then the unread count. */

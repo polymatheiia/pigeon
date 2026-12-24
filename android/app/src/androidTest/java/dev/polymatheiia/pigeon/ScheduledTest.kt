@@ -291,7 +291,7 @@ class ScheduledTest {
         fake.nowMS += 120_000
         runDue()
         val shown = postedOne(5)
-        assertEquals("um://chat/messenger/c1", shown.tag)
+        assertEquals("um://chat/messenger/c1", addressOfTag(shown.tag))
         assertEquals("Bob Example", shown.notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
         assertEquals("reminders", shown.notification.channelId)
         manager.cancelAll()
@@ -305,7 +305,7 @@ class ScheduledTest {
         useFake(fake)
         runDue()
         val shown = postedOne(6)
-        assertEquals("a", shown.tag)
+        assertEquals("um://scheduled/a", addressOfTag(shown.tag))
         assertEquals(listOf("Send now", "Move", "Delete"), shown.notification.actions.map { it.title.toString() })
         assertTrue(shown.notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("over an hour late"))
         manager.cancelAll()

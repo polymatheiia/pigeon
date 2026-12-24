@@ -25,7 +25,6 @@ private val STOPPED_SPEC = LockScreen.Spec("stopped", "Stopped connection", Noti
 private const val GROUP = "chats"
 private const val STOPPED = "stopped"
 private const val MAX_LINES = 25
-private const val UNSENT = "unsent"
 
 // Kept in a chat's notification, for when it has to be made quiet later: the networks of its lines, whether the news is a
 // reaction, and whether it says that a reply did not go.
@@ -88,6 +87,9 @@ class Notifier(context: Context) {
      * half typed would otherwise change where it goes under the owner's fingers.
      */
     private val replyTo = mutableMapOf<Slot, ChatKey>()
+
+    /** Declared above the init block, whose thread uses it. */
+    private val unsent = UnsentReplies(context)
 
     /** What each network is called, for the notifications of networks beside Messenger. */
     private val labels = mutableMapOf<String, String>()
@@ -213,7 +215,7 @@ class Notifier(context: Context) {
         for (spec in listOf(MESSAGES_SPEC, REACTIONS_SPEC)) LockScreen.channel(context, manager, spec, mayShowText = false)
         LockScreen.channel(context, manager, STOPPED_SPEC, mayShowText = false)
         // What an earlier process posted, for the first thing that needs to know.
-        Thread { runCatching { readSystem() }.onSuccess { fresh -> main.post { if (!closed) adopt(fresh) } } }.start()
+        Thread { runCatching { clearOldTags(); readSystem() }.onSuccess { fresh -> main.post { if (!closed) adopt(fresh) } } }.start()
     }
 
     fun onEvent(event: SourceEvent) {
@@ -288,10 +290,29 @@ class Notifier(context: Context) {
         )
     }
 
+    private fun tagOf(slot: Slot) = notificationTag(context, slotUri(slot))
+
+    private fun slotOfTag(tag: String?) = slotOf(notificationAddress(context, tag))
+
+    /**
+     * An earlier version's tags were the addresses themselves, phone numbers and all. Those notifications are taken
+     * away, the words of a failed reply kept; the messages are still unread in the app.
+     */
+    private fun clearOldTags() {
+        val numbered = setOf(CHAT_NOTIFICATION, CALL_NOTIFICATION) + OrganiseNotifier.IDS
+        for (one in manager.activeNotifications) {
+            val tag = one.tag ?: continue
+            if (one.id !in numbered || notificationAddress(context, tag) != null) continue
+            val words = one.notification.extras.getCharSequence("unsent")
+            if (words != null && one.id == CHAT_NOTIFICATION) slotOf(Uri.parse(tag))?.let { unsent.add(it, words.toString()) }
+            manager.cancel(tag, one.id)
+        }
+    }
+
     /** The reply went out, which reads the chat. */
     fun replySent(key: Slot, text: String) {
         // Android 15 and later hold a replied-to notification against cancel until it is updated.
-        shown(key)?.let { post(slotUri(key).toString(), CHAT_NOTIFICATION, allowed(key, withLine(it, text, null))) }
+        shown(key)?.let { post(tagOf(key), CHAT_NOTIFICATION, allowed(key, withLine(it, text, null))) }
         drop(key)
     }
 
@@ -321,10 +342,9 @@ class Notifier(context: Context) {
             .setContentIntent(open(key, name.toString()))
             .addAction(replyAction(key, replyTo[key], replyTo[key]?.let { labels[it.network] ?: networkLabel(it.network) }))
             .build()
-        val earlier = shown?.extras?.getCharSequence(UNSENT)
         // As if from the chat: the collapsed notification shows only what came in.
         val failed = withLine(notification, line, person(name.toString()))
-        failed.extras.putCharSequence(UNSENT, if (earlier == null) text else "$earlier\n$text")
+        unsent.add(key, text)
         failed.extras.putBoolean(FAILED, true)
         if (made) (replyTo[key] ?: (key as? Slot.Chat)?.key)?.let { failed.extras.putCharSequence(NETWORKS, label(it.network)) }
         publish(key, failed)
@@ -332,7 +352,7 @@ class Notifier(context: Context) {
 
     /** The chat's notification as it is, or is about to be. */
     private fun shown(key: Slot): Notification? = waiting[key] ?: active
-        .firstOrNull { it.id == CHAT_NOTIFICATION && it.tag == slotUri(key).toString() }
+        .firstOrNull { it.id == CHAT_NOTIFICATION && it.tag == tagOf(key) }
         ?.notification
 
     /** The notification with one more line, and no sound for it. No sender means the owner. */
@@ -380,8 +400,6 @@ class Notifier(context: Context) {
             .build()
         quiet.extras.putCharSequence(NETWORKS, networks)
         for (mark in listOf(REACTION, FAILED)) quiet.extras.putBoolean(mark, old.getBoolean(mark))
-        // The owner's own words, not shown: the thread takes them back from here.
-        old.getCharSequence(UNSENT)?.let { quiet.extras.putCharSequence(UNSENT, it) }
         return quiet
     }
 
@@ -390,13 +408,13 @@ class Notifier(context: Context) {
         if (closed) return@read
         result.onSuccess(::adopt)
         for (one in active.filter { it.id == CHAT_NOTIFICATION }) {
-            val slot = slotOf(Uri.parse(one.tag)) ?: continue
+            val slot = slotOfTag(one.tag) ?: continue
             publish(slot, Notification.Builder.recoverBuilder(context, waiting[slot] ?: one.notification).setOnlyAlertOnce(true).build())
         }
         for (slot in waiting.keys.toList()) waiting[slot] = allowed(slot, waiting.getValue(slot))
         // A call has the same number as a reminder, and its own address.
         val (ringing, timers) = active.filter { it.id == CALL_NOTIFICATION || it.id in OrganiseNotifier.IDS }
-            .partition { it.tag?.startsWith("um://call/") == true }
+            .partition { notificationAddress(context, it.tag)?.authority == "call" }
         ringing.forEach(calls::quieten)
         // A reminder or a scheduled message is said once and not again: it is in the app.
         for (one in timers) take(one.tag, one.id)
@@ -405,7 +423,7 @@ class Notifier(context: Context) {
     private fun flush() {
         val (key, notification) = waiting.entries.firstOrNull()?.toPair() ?: return
         waiting.remove(key)
-        post(slotUri(key).toString(), CHAT_NOTIFICATION, notification)
+        post(tagOf(key), CHAT_NOTIFICATION, notification)
         // Posted again, it would use up the allowance for nothing.
         if (active.none { it.id == SUMMARY }) {
             post(
@@ -424,14 +442,15 @@ class Notifier(context: Context) {
         waiting.remove(key)
         // Left behind, the next turn would let one post follow another too closely.
         if (waiting.isEmpty()) main.removeCallbacks(postNext)
-        take(slotUri(key).toString(), CHAT_NOTIFICATION)
+        take(tagOf(key), CHAT_NOTIFICATION)
+        unsent.remove(key)
     }
 
     /** Cancels one chat's notification, and the summary if it was the last. */
     private fun drop(key: Slot) {
         cancel(key)
         if (waiting.isEmpty() && active.none {
-                it.id == CHAT_NOTIFICATION && it.tag != slotUri(key).toString()
+                it.id == CHAT_NOTIFICATION && it.tag != tagOf(key)
             }
         ) {
             take(null, SUMMARY)
@@ -447,7 +466,8 @@ class Notifier(context: Context) {
             if (closed) return@read
             result.onSuccess(::adopt)
             take(network, STATE_NOTIFICATION)
-            val shown = active.filter { it.id == CHAT_NOTIFICATION }.mapNotNull { slotOf(Uri.parse(it.tag)) }.toSet() + lines.keys + waiting.keys
+            unsent.forget(network)
+            val shown = active.filter { it.id == CHAT_NOTIFICATION }.mapNotNull { slotOfTag(it.tag) }.toSet() + lines.keys + waiting.keys
             for (slot in shown) {
                 val its = when (slot) {
                     is Slot.Chat -> slot.key.network == network
@@ -612,7 +632,7 @@ class Notifier(context: Context) {
         }
         val shown = active
             .filter { it.id == CHAT_NOTIFICATION }
-            .mapNotNull { slotOf(Uri.parse(it.tag)) }
+            .mapNotNull { slotOfTag(it.tag) }
             .toSet() + lines.keys + waiting.keys
         val read = shown.filter { key ->
             if (key in reactionOnly) return@filter false
@@ -679,7 +699,6 @@ class Notifier(context: Context) {
                 }
             }
             .build()
-        shown(slot)?.extras?.getCharSequence(UNSENT)?.let { notification.extras.putCharSequence(UNSENT, it) }
         val networks = lines.getValue(slot).mapNotNull { it.message.chat?.network }.distinct().ifEmpty { listOf(chat.key.network) }
         notification.extras.putCharSequence(NETWORKS, networks.joinToString(", ", transform = ::label))
         notification.extras.putBoolean(REACTION, reaction)
@@ -740,11 +759,7 @@ class Notifier(context: Context) {
         const val CALL_NOTIFICATION = 5
         const val REPLY = "reply"
 
-        /** What was typed into this chat's notification and did not go out. */
-        fun unsentText(context: Context, key: Slot): CharSequence? = context
-            .getSystemService(NotificationManager::class.java)
-            .activeNotifications
-            .firstOrNull { it.id == CHAT_NOTIFICATION && it.tag == slotUri(key).toString() }
-            ?.notification?.extras?.getCharSequence(UNSENT)
+        /** What was typed into this chat's notification and did not go out; asked for once. */
+        fun unsentText(context: Context, key: Slot): CharSequence? = UnsentReplies(context).take(key)
     }
 }
