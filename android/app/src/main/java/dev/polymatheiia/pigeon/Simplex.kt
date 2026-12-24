@@ -1,6 +1,9 @@
 package dev.polymatheiia.pigeon
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import java.io.File
 
 /** SimpleX accounts: the slots the owner added, each with its own database, key and core. */
@@ -18,10 +21,35 @@ object Simplex {
         val app = context.applicationContext
         val dir = Accounts.dir(app, slot)
         val session = SimplexSession(slot, dir, { testCore?.invoke(slot) ?: NativeSx.open(File(dir, DATABASE).path, key(app, slot)) }, emit)
-        val source = SimplexSource(session, app)
+        val source = SimplexSource(session, app) { chatID, isGroup ->
+            Engine.call(app, { api -> api.linkChat(slot, chatID, isGroup) }) {}
+        }
+        watchNetwork(app, session)
         source.emit = emit
         session.start()
         return source
+    }
+
+    /** The core is told when the phone's connection changes, so that it connects again without waiting. */
+    private fun watchNetwork(context: Context, session: SimplexSession) {
+        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, can: NetworkCapabilities) {
+                val type = when {
+                    can.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+                    can.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+                    can.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+                    else -> "other"
+                }
+                session.networkChanged(type, true)
+            }
+
+            override fun onLost(network: Network) = session.networkChanged("none", false)
+        }
+        runCatching {
+            manager.registerDefaultNetworkCallback(callback)
+            session.closing = { runCatching { manager.unregisterNetworkCallback(callback) } }
+        }
     }
 
     /** The core takes the key as text. */
