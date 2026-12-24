@@ -47,6 +47,9 @@ class SimplexSession(
     /** What the phone last said of its connection, told to the core once it runs. */
     @Volatile private var network: Pair<String, Boolean>? = null
 
+    /** Run once when the session is closed. */
+    @Volatile var closing: () -> Unit = {}
+
     @Volatile var userID: Long = 0
         private set
 
@@ -125,6 +128,7 @@ class SimplexSession(
 
     /** The phone's connection changed. [type] is "wifi", "cellular", "ethernet", "other" or "none". */
     fun networkChanged(type: String, online: Boolean) {
+        if (network == type to online) return
         network = type to online
         post { tellNetwork() }
     }
@@ -171,6 +175,7 @@ class SimplexSession(
     fun close() {
         if (closed) return
         closed = true
+        closing()
         worker.shutdown()
         runCatching { worker.awaitTermination(5, TimeUnit.SECONDS) }
         drop()
