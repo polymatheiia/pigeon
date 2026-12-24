@@ -109,7 +109,7 @@ class MatrixSource(
     override fun chats(): List<Chat> = shown ?: refresh()
 
     private fun notify(roomID: String, eventID: String) {
-        val item = gateway().items(roomID).lastOrNull { it.eventID == eventID }
+        val item = gateway().peek(roomID, eventID)
         val room = gateway().rooms().firstOrNull { it.id == roomID }
         val quiet = item?.own == true || room?.muted == true || room?.invite == true
         announce("message", roomID, id(roomID, eventID), notify = !quiet)
@@ -176,6 +176,11 @@ class MatrixSource(
         if (beforeMS == 0L) return all.takeLast(PAGE)
         val at = all.indexOfFirst { it.id == beforeID }
         return (if (at >= 0) all.subList(0, at) else all.filter { it.timestampMS < beforeMS }).takeLast(PAGE)
+    }
+
+    override fun arrived(chatID: String, messageID: String): Message? {
+        val (room, event) = parts(messageID)
+        return gateway().peek(room, event)?.let { message(room, it) }
     }
 
     override fun loadOlder(chatID: String): Boolean {

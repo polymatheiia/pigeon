@@ -127,6 +127,17 @@ class MatrixSourceTest {
         assertEquals(listOf(true, false, false), told().map { it.notify })
     }
 
+    /** Each open timeline holds listeners and memory: a room that only notified keeps none. */
+    @Test fun aNotificationLeavesNoTimelineOpen() {
+        fake.roomsNow.add(matrixRoom("!a"))
+        fake.timelines["!a"] = mutableListOf(matrixItem("\$1"))
+        fake.listener.notification("!a", "\$1")
+        assertEquals(listOf(true), told().map { it.notify })
+        // What the notification then reads of it.
+        assertEquals("hi", source.arrived("!a", "!a \$1")?.body)
+        assertEquals(emptySet<String>(), fake.opened)
+    }
+
     @Test fun aNewIdentityPutsOneLineInTheThread() {
         fake.timelines["!a"] = mutableListOf(matrixItem("\$1", at = 5))
         fake.listener.identityChanged("!a", "@alice:test")

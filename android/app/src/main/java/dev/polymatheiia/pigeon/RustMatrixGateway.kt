@@ -285,9 +285,35 @@ class RustMatrixGateway(
         }
     }
 
-    override fun items(roomID: String): List<MatrixItem> {
-        val opened = opened(roomID)
-        return synchronized(opened.items) { opened.items.toList() }.mapNotNull { it.asEvent()?.let(::item) }
+    override fun items(roomID: String): List<MatrixItem> = read(opened(roomID).items)
+
+    private fun read(items: List<TimelineItem>): List<MatrixItem> =
+        synchronized(items) { items.toList() }.mapNotNull { it.asEvent()?.let(::item) }
+
+    override fun peek(roomID: String, eventID: String): MatrixItem? {
+        if (timelines.containsKey(roomID)) return items(roomID).firstOrNull { it.eventID == eventID }
+        return runBlocking {
+            room(roomID).timeline().use { timeline ->
+                val items = ArrayList<TimelineItem>()
+                val handle = timeline.addListener(object : TimelineListener {
+                    override fun onUpdate(diff: List<TimelineDiff>) {
+                        synchronized(items) { diff.forEach { apply(items, it) } }
+                    }
+                })
+                try {
+                    var found: MatrixItem? = null
+                    var polls = 0
+                    while (found == null && polls++ < PEEK_POLLS) {
+                        found = read(items).firstOrNull { it.eventID == eventID }
+                        if (found == null) delay(SEND_POLL_MS)
+                    }
+                    found
+                } finally {
+                    handle.cancel()
+                    handle.close()
+                }
+            }
+        }
     }
 
     private fun item(event: EventTimelineItem): MatrixItem? {
@@ -505,5 +531,6 @@ class RustMatrixGateway(
         const val OLDER = 30
         const val SEND_POLLS = 1200
         const val SEND_POLL_MS = 100L
+        const val PEEK_POLLS = 20
     }
 }

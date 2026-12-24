@@ -73,6 +73,9 @@ interface Source {
      */
     fun messages(chatID: String, beforeMS: Long, beforeID: String = ""): List<Message>
 
+    /** The message a notification is about, among the newest, or null. */
+    fun arrived(chatID: String, messageID: String): Message? = messages(chatID, 0).firstOrNull { it.id == messageID }
+
     /** True means there is nothing older. */
     fun loadOlder(chatID: String): Boolean
 

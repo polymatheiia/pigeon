@@ -40,7 +40,10 @@ class FakeMatrix(var login: MatrixSaved = MatrixSaved("access-1", "refresh-1", "
     override fun logout() = call("logout")
     override fun close() { calls.add("close") }
     override fun rooms(): List<MatrixRoom> = roomsNow.toList()
-    override fun items(roomID: String): List<MatrixItem> = timelines[roomID].orEmpty().toList()
+    /** The rooms whose timeline was opened and so is kept. */
+    val opened = mutableSetOf<String>()
+    override fun items(roomID: String): List<MatrixItem> = timelines[roomID].orEmpty().toList().also { opened.add(roomID) }
+    override fun peek(roomID: String, eventID: String) = timelines[roomID].orEmpty().firstOrNull { it.eventID == eventID }
     override fun older(roomID: String): Boolean {
         call("older $roomID")
         val batches = history[roomID]

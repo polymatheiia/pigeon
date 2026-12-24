@@ -128,6 +128,8 @@ class MatrixServerTest {
             again.restore(saved)
             again.start()
             try {
+                // One message is read without opening the room.
+                wait("the message by itself") { again.peek(room, event)?.takeIf { it.body == body } }
                 wait("the history after a restart") { again.items(room).firstOrNull { it.body == body } }
             } finally {
                 again.close()
