@@ -69,6 +69,8 @@
     <string name="same_person">Same person?</string>
     <string name="empty">Nothing to suggest</string>
     <string name="tg_title">Log in to Telegram</string>
+    <string name="tg_title_named">Log in to %1$s</string>
+    <string name="tg_account_named">%1$s (%2$s)</string>
     <string name="tg_notice">Unofficial client. Uses the Telegram API.</string>
     <string name="tg_phone_label">Phone number</string>
     <string name="hint_tg_phone">Phone number with country code</string>

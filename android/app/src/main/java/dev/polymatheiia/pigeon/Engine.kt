@@ -142,7 +142,8 @@ object Engine {
             open(context.applicationContext, emit).also {
                 val made = (extraSources + builtIn(context.applicationContext)).map { make -> make(emit) } +
                     // An account whose engine does not open leaves the others running.
-                    (whatsAppSources(context.applicationContext) + instagramSources(context.applicationContext))
+                    (whatsAppSources(context.applicationContext) + instagramSources(context.applicationContext) +
+                        telegramExtraSources(context.applicationContext))
                         .mapNotNull { runCatching { it(emit) }.getOrNull() }
                 others = made
                 made.forEach { restoreOwed(context.applicationContext, it) }
