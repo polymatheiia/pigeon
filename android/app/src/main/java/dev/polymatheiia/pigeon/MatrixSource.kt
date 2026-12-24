@@ -99,6 +99,8 @@ class MatrixSource(
         checkNotNull(session.gateway.takeIf { session.loggedIn }) { context.getString(R.string.matrix_not_signed_in) }
 
     private fun refresh(): List<Chat> {
+        // A login that the server ended has no client: its chats stay as they were.
+        if (session.gateway == null && session.stoppedReason().isNotEmpty()) return shown.orEmpty()
         val listed = session.gateway?.rooms().orEmpty()
         news.values.removeIf { System.currentTimeMillis() - it > NEWS_MS }
         val unlisted = news.keys.filter { id -> listed.none { it.id == id } }.mapNotNull { session.gateway?.roomNow(it) }
