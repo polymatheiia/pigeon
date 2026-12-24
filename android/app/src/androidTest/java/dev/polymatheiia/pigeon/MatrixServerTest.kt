@@ -97,6 +97,11 @@ class MatrixServerTest {
             // A second device of alice, verified by emoji with the first.
             val more = device("alice2", "alice").also { second = it }
             wait("another device to verify with") { more.gateway.trust().takeIf { it.otherDevices } }
+            // Not verified yet: it can send nothing to an encrypted room.
+            wait("the new device seeing the room") { more.gateway.rooms().firstOrNull { it.id == room && it.encrypted } }
+            val early = runCatching { more.gateway.send(room, "m.room.message", content) }
+            assertTrue("sent from an unverified login", early.isFailure)
+            assertTrue("${early.exceptionOrNull()?.message}", "not verified" in early.exceptionOrNull()?.message.orEmpty())
             more.gateway.requestVerification()
             alice.next<MatrixVerification.Requested>()
             alice.gateway.acceptVerification()
@@ -111,6 +116,7 @@ class MatrixServerTest {
             alice.next<MatrixVerification.Done>()
             more.next<MatrixVerification.Done>()
             wait("the second device as verified") { more.gateway.trust().takeIf { it.verified } }
+            wait("the verified device sending") { runCatching { more.gateway.send(room, "m.room.message", content) }.getOrNull() }
 
             val recovery = alice.gateway.enableRecovery()
             assertTrue(recovery.length > 20)

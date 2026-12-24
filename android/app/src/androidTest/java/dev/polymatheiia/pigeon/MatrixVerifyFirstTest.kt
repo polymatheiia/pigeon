@@ -1,0 +1,56 @@
+package dev.polymatheiia.pigeon
+
+import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.action.ViewActions.closeSoftKeyboard
+import androidx.test.espresso.action.ViewActions.replaceText
+import androidx.test.espresso.assertion.ViewAssertions.matches
+import androidx.test.espresso.matcher.ViewMatchers.withId
+import androidx.test.espresso.matcher.ViewMatchers.withText
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+
+/** A login that is not verified yet cannot send to an encrypted room: the thread says so and leads to the way out. */
+class MatrixVerifyFirstTest {
+    @get:Rule val permission = notifications()
+
+    private val matrix = FakeMatrix()
+
+    @Before fun signIn() {
+        MatrixAccounts.useForTests { _, _, _ -> matrix }
+        useFake(FakeEngineApi())
+        matrix.roomsNow.add(matrixRoom("!a"))
+        matrix.timelines["!a"] = mutableListOf(matrixItem("\$1", "hello there"))
+        val session = MatrixAccounts.session(context, "matrix")
+        session.finish(session.begin("http://server"))
+        Engine.addMatrix(context, "matrix")
+    }
+
+    @After fun clean() {
+        Engine.reset()
+        runCatching { MatrixAccounts.remove(context, "matrix") }
+        MatrixAccounts.useForTests(null)
+    }
+
+    @Test fun aSendThatIsRefusedSaysToVerifyAndLeadsThere() {
+        matrix.refuses = "encryption failed"
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        ActivityScenario.launch<ThreadActivity>(ThreadActivity.intent(context, ChatKey("matrix", "!a"), "Alice")).use {
+            shows("hello there")
+            onView(withId(R.id.text)).perform(replaceText("yo"), closeSoftKeyboard())
+            onView(withId(R.id.send)).perform(click())
+            val words = context.getString(R.string.matrix_verify_first)
+            eventually { onView(withId(R.id.error)).check(matches(withText(words))) }
+            onView(withId(R.id.text)).check(matches(withText("yo")))
+            val monitor = instrumentation.addMonitor(MatrixVerifyActivity::class.java.name, null, false)
+            onView(withId(R.id.error)).perform(click())
+            val screen = instrumentation.waitForMonitorWithTimeout(monitor, 5000)
+            instrumentation.removeMonitor(monitor)
+            checkNotNull(screen) { "the verification screen did not open" }.finish()
+        }
+    }
+}
