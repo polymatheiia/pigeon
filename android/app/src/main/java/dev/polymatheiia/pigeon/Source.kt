@@ -3,8 +3,6 @@ package dev.polymatheiia.pigeon
 import org.json.JSONArray
 import org.json.JSONObject
 
-private const val MESSENGER = "messenger"
-
 /** What a failed createGroup's message starts with when the group may be on the network already. */
 const val GROUP_MAYBE_CREATED = "group-maybe-created:"
 
@@ -32,7 +30,7 @@ data class SourceEvent(
 fun parseEvent(json: String): SourceEvent = JSONObject(json).let {
     SourceEvent(
         it.getString("type"),
-        ChatKey(it.optString("network").ifEmpty { MESSENGER }, it.optString("chatID")),
+        ChatKey(it.optString("network").ifEmpty { Accounts.HOME }, it.optString("chatID")),
         it.optString("messageID"),
         it.optBoolean("notify"),
         it.optString("status"),
@@ -246,7 +244,7 @@ class Inbox(
      */
     private fun read(source: Source, api: EngineRegistry?): List<Chat> {
         val engine = api ?: registry
-        if (engine == null || source.network == MESSENGER) return snapshot.chats(source)
+        if (engine == null || source.network == Accounts.HOME) return snapshot.chats(source)
         return snapshot.chats(source, engine) { chats ->
             engine.networkChanged(source.network, JSONArray(chats.map { it.toMemberJSON() }).toString())
         }
@@ -256,7 +254,7 @@ class Inbox(
     private fun outside(api: EngineRegistry): Pair<List<Chat>, List<String>> {
         val failures = mutableListOf<String>()
         val chats = mutableListOf<Chat>()
-        for (source in sources.filter { it.network != MESSENGER }) {
+        for (source in sources.filter { it.network != Accounts.HOME }) {
             runCatching { read(source, api) }.fold({ chats += it }, { failures += it.message ?: it.toString() })
         }
         return chats to failures

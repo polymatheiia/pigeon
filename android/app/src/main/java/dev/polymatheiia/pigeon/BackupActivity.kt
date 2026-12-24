@@ -266,7 +266,7 @@ class BackupActivity : ThemedActivity() {
         val app = applicationContext
         BackupWork.begin(getString(R.string.backup_setting_up))
         val folder = Backup.folderFactory(app, Uri.parse(uri))
-        Engine.callFor(app, "messenger", { api -> api.backupSetup(folder, first) }) { result ->
+        Engine.callFor(app, Accounts.HOME, { api -> api.backupSetup(folder, first) }) { result ->
             BackupWork.screen?.clearPassphrases()
             result.fold({ key ->
                 Backup.keyStore(app).save(key)

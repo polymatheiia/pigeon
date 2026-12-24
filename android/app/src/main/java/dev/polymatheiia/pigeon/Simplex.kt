@@ -63,47 +63,15 @@ object Simplex {
         }
     }
 
-    /** Deletes what a removal left when it was cut short. The key first: without it the rest cannot be read. */
-    fun sweep(context: Context) {
-        for (slot in Accounts.slots(NetworkKind.SIMPLEX)) {
-            val gone = File(context.filesDir, slot + GONE)
-            if (!gone.exists()) continue
-            // An account added again since has a key of its own.
-            if (!Accounts.isAdded(context, slot)) File(context.filesDir, "$slot.key").delete()
-            gone.deleteRecursively()
-        }
-    }
-
-    /** The rename is one step: from then on the account is not added, whatever happens to the rest. */
-    internal fun remove(context: Context, slot: String) {
-        val dir = Accounts.dir(context, slot)
-        val gone = File(context.filesDir, slot + GONE)
-        gone.deleteRecursively()
-        check(!dir.exists() || dir.renameTo(gone)) { "The files of the account could not be removed." }
-        sweep(context)
-    }
-
     private const val DATABASE = "sx"
-    private const val GONE = ".gone"
 }
+
+/** The account of a slot, started. */
+internal fun simplexAccount(context: Context, slot: String): ((String) -> Unit) -> Source = { emit -> Simplex.source(context, slot, emit) }
 
 /** A source for each added account; none where there is no core. */
-fun simplexSources(context: Context): List<((String) -> Unit) -> Source> {
-    Simplex.sweep(context)
-    if (!Simplex.available) return emptyList()
-    return Accounts.added(context, NetworkKind.SIMPLEX).map { slot -> { emit -> Simplex.source(context, slot, emit) } }
-}
-
-/** Adds the account and starts it now, as a start of the app would. */
-fun Engine.addSimplex(context: Context, slot: String) = synchronized(this) {
-    val application = context.applicationContext
-    // The session first: a failure to open it stays.
-    api(application)
-    Accounts.mark(application, slot)
-    if (others.none { it.network == slot }) {
-        others = others + Simplex.source(application, slot, emit).also { inForeground(it) }
-    }
-}
+fun simplexSources(context: Context): List<((String) -> Unit) -> Source> =
+    if (!Simplex.available) emptyList() else Accounts.added(context, NetworkKind.SIMPLEX).map { simplexAccount(context, it) }
 
 /**
  * Removes the profile and everything of it from this phone. SimpleX keeps no copy anywhere, so it cannot be had back;
@@ -111,20 +79,5 @@ fun Engine.addSimplex(context: Context, slot: String) = synchronized(this) {
  */
 fun Engine.removeSimplex(context: Context, slot: String) {
     require(Simplex.isSlot(slot)) { "unknown account" }
-    val application = context.applicationContext
-    val session = api(application)
-    synchronized(this) {
-        val gone = others.firstOrNull { it.network == slot }
-        others = others.filter { it.network != slot }
-        gone?.close()
-        Simplex.remove(application, slot)
-    }
-    session.forgetNetwork(slot)
-    LoginProgress.forget(slot)
-    onMain {
-        Pictures.forget(slot)
-        Drafts.forget(slot)
-        notifier?.forget(slot)
-    }
-    emit(org.json.JSONObject().put("type", "state").put("network", slot).put("chatID", "").toString())
+    removeAccount(context, slot)
 }

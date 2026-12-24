@@ -53,6 +53,7 @@ class OneThreadTest {
 
     @Before
     fun clear() {
+        showTextInNotifications()
         manager.cancelAll()
         eventually { assertEquals(0, posted().size) }
     }
@@ -75,7 +76,9 @@ class OneThreadTest {
         val scenario = launch<ChatListActivity>()
         shows("Anna")
         onView(withText("Anna")).perform(click())
-        eventually { onView(withId(R.id.target)).check(matches(withEffectiveVisibility(Visibility.VISIBLE))) }
+        // The line under the title comes with the first load. The reply chip is there before it, and a menu opened
+        // that early has none of the person's entries.
+        eventually { onView(withId(R.id.via)).check(matches(withEffectiveVisibility(Visibility.VISIBLE))) }
         return scenario
     }
 
@@ -377,7 +380,7 @@ class OneThreadTest {
         link()
         thread().use {
             onView(withId(R.id.more)).perform(click())
-            onView(withText("Choose name")).perform(click())
+            eventually { onView(withText("Choose name")).inRoot(isDialog()).perform(click()) }
             onView(withText("Typed name")).perform(click())
             onView(isAssignableFrom(EditText::class.java)).inRoot(isDialog()).perform(replaceText("Anna K"))
             onView(withText("Save")).perform(click())
@@ -451,7 +454,7 @@ class OneThreadTest {
         manager.cancelAll()
         eventually { assertEquals(0, posted().size) }
         other.deliver("f1", "f-m2", "hello from Fake", 4000)
-        eventually { assertEquals(listOf("um://chat/person/${person()}"), posted().map { it.tag }) }
+        eventually { assertEquals(listOf("um://chat/person/${person()}"), posted().map { addressOfTag(it.tag) }) }
         fake.deliver("c1", "m2", "hello from Messenger", 5000)
         eventually {
             val notification = posted().single().notification
@@ -508,14 +511,14 @@ class OneThreadTest {
         manager.cancelAll()
         eventually { assertEquals(0, posted().size) }
         other.deliver("f1", "f-m2", "hello from Fake", 4000)
-        eventually { assertEquals(listOf("um://chat/person/${person()}"), posted().map { it.tag }.map { it.substringBefore('?') }) }
+        eventually { assertEquals(listOf("um://chat/person/${person()}"), posted().map { addressOfTag(it.tag) }.map { it.substringBefore('?') }) }
 
         // Bob writes, and the person's chats cannot be listed meanwhile: nobody read Anna's.
         fake.peopleError = "the engine is busy"
         fake.deliver("c2", "m10", "hi again", 9000)
         eventually { assertEquals(2, posted().size) }
         SystemClock.sleep(1000)
-        assertTrue(posted().any { it.tag.startsWith("um://chat/person/") })
+        assertTrue(posted().any { addressOfTag(it.tag).startsWith("um://chat/person/") })
     }
 
     @Test
@@ -527,7 +530,7 @@ class OneThreadTest {
         eventually { assertEquals(0, posted().size) }
         fake.deliverReaction("c1", "mine", "❤️", "Anna")
         eventually { assertEquals(1, posted().size) }
-        assertTrue(posted().single().tag.startsWith("um://chat/person/"))
+        assertTrue(addressOfTag(posted().single().tag).startsWith("um://chat/person/"))
 
         // A message on the other network joins it, and taking the reaction back takes its line away.
         other.deliver("f1", "f-m2", "hello from Fake", 4000)

@@ -7,7 +7,7 @@ import java.util.Date
 /** The one thing a network asks of the owner now. */
 enum class NetworkStep { RECONNECT, START_AGAIN, LOG_IN, LOG_IN_AGAIN, CONTINUE }
 
-/** A network as Settings lists it, and as the chat list judges whether it wants the owner. */
+/** An account as the Accounts screen lists it, and as the chat list judges whether it wants the owner. */
 data class NetworkItem(
     val network: String,
     val label: String,
@@ -17,24 +17,35 @@ data class NetworkItem(
     val unfinished: Boolean = false,
     /** Messenger's encrypted history was not set up. */
     val noHistory: Boolean = false,
+    /** False for an added account whose engine did not open at the start: nothing of it runs. */
+    val opened: Boolean = true,
 ) {
     /** Null while it runs and is logged in. */
-    val step: NetworkStep? get() = when (WayOut.of(state, network)) {
+    val step: NetworkStep? get() = if (!opened) null else when (WayOut.of(state, network)) {
         WayOut.RECONNECT -> NetworkStep.RECONNECT
         WayOut.START_AGAIN -> NetworkStep.START_AGAIN
         WayOut.LOG_IN -> NetworkStep.LOG_IN_AGAIN
         WayOut.NONE -> if (unfinished) NetworkStep.CONTINUE else if (!loggedIn) NetworkStep.LOG_IN else null
     }
 
-    /** There is a login, or what a stopped one left. */
-    val canLogOut get() = !Simplex.isSlot(network) && loggedIn || (state.stopped != "" && network != "telegram" && !Simplex.isSlot(network))
+    /** There is a login, or what a stopped one left. A SimpleX profile has none: it is removed where it is set up. */
+    val canLogOut get() = kind != NetworkKind.SIMPLEX && (loggedIn || (state.stopped != "" && kind != NetworkKind.TELEGRAM))
 
-    private val isWhatsApp get() = network in WhatsAppAccounts.slots
+    /** Null for a network that is no account. */
+    val kind get() = Accounts.kindOf(network)
 
-    /** Messenger and Telegram are offered by every build; WhatsApp and Instagram are here because the owner added them. */
-    private val addedByOwner get() = isWhatsApp || Simplex.isSlot(network) || network == InstagramAccount.NETWORK
+    private val isWhatsApp get() = kind == NetworkKind.WHATSAPP
 
-    val needsOwner get() = state.stopped != "" || step == NetworkStep.CONTINUE || (step == NetworkStep.LOG_IN && addedByOwner)
+    /** The first Messenger and Telegram accounts are there in every build; any other is here because the owner added it. */
+    private val addedByOwner get() = kind != null && network != Accounts.HOME && network != NetworkKind.TELEGRAM.id
+
+    /** An account the owner added and never logged in to, or logged out of where that keeps it. */
+    val removable get() = addedByOwner && !canLogOut && !profileKept
+
+    /** A SimpleX profile exists nowhere else: one tap in a list does not remove it. */
+    private val profileKept get() = kind == NetworkKind.SIMPLEX && opened && (loggedIn || state.stopped != "")
+
+    val needsOwner get() = !opened || state.stopped != "" || step == NetworkStep.CONTINUE || (step == NetworkStep.LOG_IN && addedByOwner)
 
     fun stepText(context: Context): String = when (step) {
         null -> ""
@@ -47,6 +58,7 @@ data class NetworkItem(
 
     /** How it is, in words; a stop says why. */
     fun stateText(context: Context): CharSequence = when {
+        !opened -> context.getString(R.string.network_not_opened, label)
         state.stopped != "" -> Halts.banner(state.stopped, label)
         state.waitingUntilMS > 0 -> context.getString(R.string.network_connects_at, label, clock(context, state.waitingUntilMS))
         loggedIn -> context.getString(R.string.network_logged_in, label)
@@ -62,14 +74,24 @@ internal fun networksLine(context: Context, items: List<NetworkItem>): String? {
     val wanting = items.filter { it.needsOwner }
     val one = wanting.singleOrNull()
     return when {
-        one != null -> context.getString(if (one.state.stopped != "") R.string.networks_one_stopped else R.string.networks_one_logged_out, one.label)
+        one != null -> context.getString(if (one.state.stopped != "" || !one.opened) R.string.networks_one_stopped else R.string.networks_one_logged_out, one.label)
         wanting.isNotEmpty() -> context.getString(R.string.networks_need_attention, wanting.size)
         else -> items.firstOrNull { it.state.waitingUntilMS > 0 }?.stateText(context)?.toString()
     }
 }
 
 /** The networks of [inbox]. Runs in the background. [askHistory]: also ask Messenger whether its history is set up. */
-internal fun networkItems(inbox: Inbox, askHistory: Boolean = false): List<NetworkItem> = inbox.sources.map { source ->
+internal fun networkItems(context: Context, inbox: Inbox, askHistory: Boolean = false): List<NetworkItem> =
+    openItems(inbox, askHistory) + unopenedItems(context, inbox)
+
+/** Added accounts that have no source: what they get does not arrive, so the owner has to know, and can remove them. */
+private fun unopenedItems(context: Context, inbox: Inbox): List<NetworkItem> {
+    val open = inbox.sources.map { it.network }.toSet() + Accounts.HOME + NetworkKind.TELEGRAM.id
+    return NetworkKind.entries.flatMap { Accounts.added(context, it) }.filter { it !in open }
+        .map { NetworkItem(it, Accounts.label(it), SourceState(), loggedIn = false, opened = false) }
+}
+
+private fun openItems(inbox: Inbox, askHistory: Boolean): List<NetworkItem> = inbox.sources.map { source ->
     val state = runCatching { source.state() }.getOrDefault(SourceState())
     val api = (source as? EngineSource)?.api
     val loggedIn = when (source) {
@@ -81,25 +103,33 @@ internal fun networkItems(inbox: Inbox, askHistory: Boolean = false): List<Netwo
         source.network, source.label, state, loggedIn,
         unfinished = LoginProgress.pendingStepFor(source.network) != null,
         // While a login step runs this is refused; the next load asks again.
-        noHistory = askHistory && source.network == "messenger" && state.stopped == "" && loggedIn &&
+        noHistory = askHistory && Accounts.kindOf(source.network) == NetworkKind.MESSENGER && state.stopped == "" && loggedIn &&
             !runCatching { api!!.historySetUp() }.getOrDefault(true),
     )
 }
 
-/** What the Networks area of Settings shows. */
+/** What Settings and the Accounts screen show of the accounts. */
 data class NetworksState(
     val items: List<NetworkItem>,
-    /** The WhatsApp slot that is still free, if any. */
-    val freeSlot: String?,
-    val instagramAdded: Boolean,
+    /** The slot the next account of a kind takes; a kind with no room, or that this build has not, is left out. */
+    val free: Map<NetworkKind, String>,
+    /** The kinds that have an account already: one more is warned about. */
+    val taken: Set<NetworkKind>,
     /** Android lets the app run in the background. */
     val backgroundAllowed: Boolean,
 ) {
     companion object {
         fun load(context: Context, inbox: Inbox): NetworksState {
-            val added = WhatsAppAccounts.added(context)
+            val items = networkItems(context, inbox, askHistory = true)
+            // Telegram's first account is there in every build that has Telegram at all.
+            // SimpleX is offered only where its core is.
+            val kinds = NetworkKind.entries.filter { kind ->
+                (kind != NetworkKind.TELEGRAM || items.any { it.kind == kind }) && (kind != NetworkKind.SIMPLEX || Simplex.available)
+            }
             return NetworksState(
-                networkItems(inbox, askHistory = true), WhatsAppAccounts.slots.firstOrNull { it !in added }, InstagramAccount.added(context),
+                items,
+                kinds.mapNotNull { kind -> Accounts.free(context, kind)?.let { kind to it } }.toMap(),
+                kinds.filter { Accounts.added(context, it).isNotEmpty() }.toSet(),
                 context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName),
             )
         }

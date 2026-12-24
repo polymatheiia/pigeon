@@ -143,29 +143,29 @@ class WhatsAppSourceTest {
 
     @Test
     fun slotsAreAddedOnce() {
-        assertEquals(emptyList<String>(), WhatsAppAccounts.added(context))
-        WhatsAppAccounts.add(context, "whatsapp2")
-        WhatsAppAccounts.add(context, "whatsapp1")
-        WhatsAppAccounts.add(context, "whatsapp1")
+        assertEquals(emptyList<String>(), Accounts.added(context, NetworkKind.WHATSAPP))
+        Accounts.mark(context, "whatsapp2")
+        Accounts.mark(context, "whatsapp1")
+        Accounts.mark(context, "whatsapp1")
 
-        assertEquals(listOf("whatsapp1", "whatsapp2"), WhatsAppAccounts.added(context))
+        assertEquals(listOf("whatsapp1", "whatsapp2"), Accounts.added(context, NetworkKind.WHATSAPP))
         assertTrue(File(context.filesDir, "whatsapp1").isDirectory)
-        assertFalse(runCatching { WhatsAppAccounts.add(context, "whatsapp3") }.isSuccess)
-        assertEquals(listOf("whatsapp1", "whatsapp2"), WhatsAppAccounts.added(context))
+        assertFalse(runCatching { Accounts.mark(context, "whatsapp6") }.isSuccess)
+        assertEquals(listOf("whatsapp1", "whatsapp2"), Accounts.added(context, NetworkKind.WHATSAPP))
     }
 
     @Test
     fun nothingOpensForUnaddedSlots() {
-        assertEquals(0, whatsAppSources(context).size)
-        WhatsAppAccounts.add(context, "whatsapp2")
-        assertEquals(1, whatsAppSources(context).size)
+        assertEquals(0, Engine.accountSources(context).size)
+        Accounts.mark(context, "whatsapp2")
+        assertEquals(1, Engine.accountSources(context).size)
     }
 
     @Test
     fun keysAreSeparate() {
-        val keys = WhatsAppAccounts.slots.map { slot ->
-            File(context.filesDir, "$slot.key").also { WhatsAppAccounts.dir(context, slot).mkdirs() }
-            DatabaseKey.load(File(context.filesDir, "$slot.key"), File(WhatsAppAccounts.dir(context, slot), "um.db"))
+        val keys = listOf("whatsapp1", "whatsapp2").map { slot ->
+            File(context.filesDir, "$slot.key").also { Accounts.dir(context, slot).mkdirs() }
+            DatabaseKey.load(File(context.filesDir, "$slot.key"), File(Accounts.dir(context, slot), "um.db"))
         }
 
         assertTrue(File(context.filesDir, "whatsapp1.key").exists())

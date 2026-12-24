@@ -311,7 +311,7 @@ class ThreadActivity : Screen<ThreadState>() {
         chat = data.chat ?: return finish()
         label = data.label
         voice = data.voice
-        messages.shares = key.network == InstagramAccount.NETWORK
+        messages.shares = Accounts.kindOf(key.network) == NetworkKind.INSTAGRAM
         // In a chat with one person every message is theirs or the owner's: the name is in the title bar.
         messages.group = chat?.isGroup == true
         data.row?.let { showPerson(it, data) }

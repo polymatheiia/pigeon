@@ -40,6 +40,7 @@ class CallRingTest {
 
     @Before
     fun clean() {
+        showTextInNotifications()
         dir.deleteRecursively()
         manager.cancelAll()
         eventually { assertEquals(0, rings().size) }

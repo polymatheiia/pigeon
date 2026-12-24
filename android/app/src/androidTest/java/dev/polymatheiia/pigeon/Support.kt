@@ -167,3 +167,11 @@ fun settle(td: FakeTd, source: TelegramSource) {
 
 /** What a file the app keeps says, sealed or not. */
 fun contentOf(path: String): ByteArray = Vault.open(context, java.io.File(path)).stream().use { it.readBytes() }
+
+/** The owner's choice of sender, text and reply in notifications; without it they name only the network. */
+fun showTextInNotifications() {
+    AppSettings(context).lockedNotificationText = true
+}
+
+/** The address behind a notification's tag, which to anyone else says nothing. */
+fun addressOfTag(tag: String?): String = notificationAddress(context, tag)?.toString() ?: tag.orEmpty()

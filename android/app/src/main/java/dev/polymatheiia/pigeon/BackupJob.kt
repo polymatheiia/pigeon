@@ -53,11 +53,12 @@ object Backup {
 
     /** Every engine with its own store (Messenger's is the api itself, and is listed once), with the name its pieces carry in the folder. */
     fun engines(api: EngineApi): List<Pair<String, EngineBackup>> =
-        listOf<Pair<String, EngineBackup>>("messenger" to api) +
-            Engine.inbox(api).sources.filter { it.engine != null && it.network != "messenger" }.map { it.network to it.engine!! }
+        listOf<Pair<String, EngineBackup>>(Accounts.HOME to api) +
+            Engine.inbox(api).sources.filter { it.engine != null && it.network != Accounts.HOME }.map { it.network to it.engine!! }
 
-    /** The scopes of the accounts that can be added later; Messenger's is always there. */
-    val accountScopes: List<String> = WhatsAppAccounts.slots + InstagramAccount.NETWORK
+    /** The scopes of the accounts that can be added later; the session's own is always there, and Telegram and SimpleX keep none. */
+    val accountScopes: List<String> =
+        NetworkKind.entries.filter { it != NetworkKind.TELEGRAM && it != NetworkKind.SIMPLEX }.flatMap(Accounts::slots) - Accounts.HOME
 
     /** After a restore: the scopes it did not reach for want of an engine are owed, and restored when theirs is made. */
     fun oweScopesWithoutEngine(context: Context, restored: Collection<String>) {
@@ -148,7 +149,7 @@ object Backup {
                     if (stopRequested) return@mapNotNull IllegalStateException(STOPPED)
                     runCatching {
                         engine.setBackupDisappearing(settings.keepDisappearing)
-                        engine.backupRun(folder, key, if (scope == "messenger") extra else "", scope)
+                        engine.backupRun(folder, key, if (scope == Accounts.HOME) extra else "", scope)
                     }.exceptionOrNull()
                 }.firstOrNull()
                 if (stopRequested) STOPPED else failure?.let { describe(it) }

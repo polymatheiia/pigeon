@@ -44,7 +44,7 @@ class NotifierPacingTest {
         b.deliver("b1", "y1", "hello", 2000)
         eventually { assertEquals(2, posted()) }
         // A swipe away is seen by the next burst, not by a read on the main thread.
-        manager.cancel(slotUri(Slot.Chat(ChatKey("alpha", "a1"))).toString(), Notifier.CHAT_NOTIFICATION)
+        manager.cancel(notificationTag(context, slotUri(Slot.Chat(ChatKey("alpha", "a1")))), Notifier.CHAT_NOTIFICATION)
         a.deliver("a1", "x2", "second", 3000)
         eventually { assertEquals(2, posted()) }
         engineIdle()

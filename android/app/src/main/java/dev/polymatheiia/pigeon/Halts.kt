@@ -15,20 +15,20 @@ object Halts {
             "$label wants you to confirm it is you. Open $label, confirm it, then log in again here. Nothing more is sent until then."
         "consent" ->
             "$label wants you to accept new terms. Open $label, accept them, then log in again here. Nothing more is sent until then."
-        "suspended" -> "$label suspended the account. Nothing more is sent. Check the account on $label, then start again in Settings."
+        "suspended" -> "$label suspended the account. Nothing more is sent. Check the account on $label, then start again in Accounts."
         "logged-out" -> "$label logged this phone out. Log in again to continue. Nothing more is sent until then."
-        "rate-limited" -> "$label is slowing the connection down. Nothing more is sent. Wait a while, then start again in Settings."
-        "send-rejected" -> "$label refused a message. Nothing more is sent. Check the account on $label, then start again in Settings."
+        "rate-limited" -> "$label is slowing the connection down. Nothing more is sent. Wait a while, then start again in Accounts."
+        "send-rejected" -> "$label refused a message. Nothing more is sent. Check the account on $label, then start again in Accounts."
         "wa-logged-out", "wa-main-device-gone", "wa-unknown-logout", "wa-not-logged-in" ->
             "$label unlinked this phone. Link it again to continue. Nothing more is sent until then."
-        "wa-temporary-ban" -> "$label is banned for a while. Nothing more is sent. Open WhatsApp to see for how long, then start again in Settings."
-        "wa-client-outdated" -> "$label no longer accepts this version of Pigeon. Nothing more is sent. Update Pigeon, then start again in Settings."
+        "wa-temporary-ban" -> "$label is banned for a while. Nothing more is sent. Open WhatsApp to see for how long, then start again in Accounts."
+        "wa-client-outdated" -> "$label no longer accepts this version of Pigeon. Nothing more is sent. Update Pigeon, then start again in Accounts."
         "Telegram ended the session" -> "Telegram ended this phone's session. Log in again to continue. Nothing more is sent until then."
-        SX_ANOTHER_CLIENT -> "$label is also running on another device, which took its connections. Stop it there, then start again in Settings."
+        SX_ANOTHER_CLIENT -> "$label is also running on another device, which took its connections. Stop it there, then start again in Accounts."
         SX_NEWER -> "$label's database is from a newer version. Nothing was deleted. Update Pigeon."
         SX_OPEN -> "$label's database could not be opened. Nothing was deleted."
-        SX_START -> "$label could not start. Start it again in Settings."
-        else -> "$label stopped. Nothing more is sent. See Networks in Settings, or open Log for details."
+        SX_START -> "$label could not start. Start it again in Accounts."
+        else -> "$label stopped. Nothing more is sent. See Accounts, or open Log for details."
     }
 
     /** The banner of a stopped network: the sentence, then, only for a code the sentence does not explain, the code in small type. */
