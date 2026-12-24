@@ -65,24 +65,6 @@ class SettingsScreenTest {
 
     private fun type(id: Int, text: String) = onView(withId(id)).perform(reveal(), replaceText(text), closeSoftKeyboard())
 
-    /** Scrolls the screen so the view is in the middle: Espresso's own scrollTo gives up on this long page. */
-    private fun reveal() = object : ViewAction {
-        override fun getConstraints(): Matcher<View> = androidx.test.espresso.matcher.ViewMatchers.isDescendantOfA(isAssignableFrom(android.widget.ScrollView::class.java))
-        override fun getDescription() = "scroll into view"
-        override fun perform(ui: UiController, view: View) {
-            var top = 0
-            var node: View = view
-            while (node.parent !is android.widget.ScrollView) {
-                top += node.top
-                node = node.parent as View
-            }
-            top += node.top
-            val scroll = node.parent as android.widget.ScrollView
-            scroll.scrollTo(0, maxOf(0, top - scroll.height / 2))
-            ui.loopMainThreadUntilIdle()
-        }
-    }
-
     private fun progress(value: Int) = object : ViewAction {
         override fun getConstraints(): Matcher<View> = isAssignableFrom(SeekBar::class.java)
         override fun getDescription() = "set progress $value"

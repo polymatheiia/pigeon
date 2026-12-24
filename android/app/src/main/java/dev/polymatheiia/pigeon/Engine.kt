@@ -53,6 +53,15 @@ object Engine {
     /** Makes the source of an Instagram account. Tests put fakes here. */
     var instagramFactory: (Context, String) -> (((String) -> Unit) -> Source) = ::instagramAccount
 
+    /** Makes the source of the Signal account. Tests put fakes here. */
+    var signalFactory: (Context, String) -> (((String) -> Unit) -> Source) = ::signalAccount
+
+    /**
+     * Names the engine's directory for temporary files, the app's cache: once, before any engine opens. Tests put
+     * fakes here.
+     */
+    var setTempDir: (String) -> Unit = Mobile::setTempDir
+
     /** The chat whose thread is being looked at. */
     var onScreen: ChatKey? = null
 
@@ -140,6 +149,8 @@ object Engine {
             runCatching { LoggedOut.sweep(context.applicationContext) }
             // Before a label is read.
             Accounts.refresh(context.applicationContext)
+            // Without it the engine makes one of its own, so a failure does not stop the app.
+            runCatching { setTempDir(context.applicationContext.cacheDir.absolutePath) }
             open(context.applicationContext, emit).also {
                 val made = (extraSources + builtIn(context.applicationContext)).map { make -> make(emit) } +
                     // An account whose engine does not open leaves the others running.
@@ -215,6 +226,8 @@ object Engine {
         messengerFactory = ::messengerAccount
         whatsAppFactory = ::whatsAppAccount
         instagramFactory = ::instagramAccount
+        signalFactory = ::signalAccount
+        SignalLink.reset()
         TelegramAccounts.reset()
         Accounts.reset()
         listeners.clear()
