@@ -6,11 +6,14 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.util.UUID
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.util.zip.ZipException
 import java.util.zip.ZipFile
 
 /** Why a profile was not moved in, as the screen words it. Only a wrong passphrase leaves anything to go on with. */
-enum class SxMoveFault { WRONG_PASSPHRASE, DAMAGED, NO_SPACE, NEWER, FAILED }
+enum class SxMoveFault { WRONG_PASSPHRASE, DAMAGED, NO_SPACE, NEWER, LINK, DOWNLOAD, FAILED }
 
 class SxMoveError(val fault: SxMoveFault) : Exception()
 
@@ -18,7 +21,7 @@ class SxMoveError(val fault: SxMoveFault) : Exception()
 data class SxArrived(val name: String, val chats: Int, val others: List<String>, val missing: Int)
 
 /**
- * A profile on its way from the old app's export into [slot]. It is put together in `<slot>.incoming/` under a key of
+ * A profile on its way from the old app, as its export or by the link of its "Migrate to another device", into [slot]. It is put together in `<slot>.incoming/` under a key of
  * this phone, and takes the slot's place in [install]. Nothing here starts the chat, so no server hears of it and the
  * old app stays usable: the account waits, marked [MOVED], until the owner says that the old app is done with.
  * Whatever fails before [install], and [sweep] after a stop there, leaves nothing of it. The calls block, one at a time.
@@ -35,16 +38,87 @@ class SimplexMove(context: Context, val slot: String, private val space: (File) 
     var arrived: SxArrived? = null
         private set
 
+    /** The owner gave up: a download that is waited for ends. */
+    @Volatile private var stopped = false
+
+    fun stop() {
+        stopped = true
+    }
+
     /** Takes the export from [source] and has the core unpack it. [size] is its length, or -1. */
     @Synchronized
-    fun read(source: InputStream, size: Long) = orNothing {
+    fun read(source: InputStream, size: Long) = take { archive ->
+        needs(size)
+        archive.outputStream().use(source::copyTo)
+    }
+
+    /**
+     * Takes what the old app uploaded and gave [link] for. A profile made only for this downloads it, as the core has
+     * no other way to; it and its database go with the temporary folder. [tor] is the slot's own setting.
+     */
+    @Synchronized
+    fun download(link: String, tor: Boolean, progress: (Long, Long) -> Unit) = take { archive ->
+        val address = link.trim()
+        if (LINKS.none(address::startsWith) || address.any(Char::isWhitespace)) throw SxMoveError(SxMoveFault.LINK)
+        val own = File(temporary, "link")
+        val files = File(own, "files")
+        val scratch = File(own, "tmp")
+        val wallpapers = File(own, "assets/wallpapers")
+        listOf(files, scratch, wallpapers).forEach { it.mkdirs() }
+        withCore(File(own, Simplex.DATABASE).path, UUID.randomUUID().toString()) { core ->
+            val events = LinkedBlockingQueue<JSONObject>()
+            core.listen { events.add(it) }
+            val user = try {
+                core.send("/u")
+            } catch (e: SxError) {
+                if (e.type != "noActiveUser") throw e
+                val profile = JSONObject().put("displayName", "Temp").put("fullName", "")
+                core.send("/_create user " + JSONObject().put("profile", profile).put("pastTimestamp", false))
+            }.getJSONObject("user").getLong("userId")
+            val paths = JSONObject().put("appFilesFolder", files.path).put("appTempFolder", scratch.path)
+                .put("appAssetsFolder", wallpapers.parentFile!!.path)
+            core.send("/set file paths $paths")
+            if (tor) {
+                val config = core.send("/network").getJSONObject("networkConfig")
+                core.send("/_network " + config.put("socksProxy", SimplexSession.TOR).put("socksMode", "always"))
+            }
+            core.send("/_start main=on")
+            try {
+                core.send("/_download $user $address ${archive.path}")
+            } catch (e: SxError) {
+                throw SxMoveError(SxMoveFault.LINK)
+            }
+            await(events, progress)
+        }
+        own.deleteRecursively()
+    }
+
+    private fun await(events: LinkedBlockingQueue<JSONObject>, progress: (Long, Long) -> Unit) {
+        var heard = System.nanoTime()
+        while (true) {
+            if (stopped || System.nanoTime() - heard > STALL_NS) throw SxMoveError(SxMoveFault.DOWNLOAD)
+            val event = events.poll(200, TimeUnit.MILLISECONDS) ?: continue
+            when (event.optString("type")) {
+                "rcvStandaloneFileComplete" -> return
+                "rcvFileError" -> throw SxMoveError(SxMoveFault.DOWNLOAD)
+                "rcvFileProgressXFTP" -> {
+                    heard = System.nanoTime()
+                    val total = event.optLong("totalSize")
+                    needs(total)
+                    progress(event.optLong("receivedSize"), total)
+                }
+            }
+        }
+    }
+
+    /** Has [fill] put the export in the incoming folder, and the core unpack it. */
+    private fun take(fill: (File) -> Unit) = orNothing {
         erase()
         val files = File(dir, SimplexSession.FILES)
         val assets = File(dir, "assets")
         listOf(files, temporary, File(assets, "wallpapers")).forEach { it.mkdirs() }
-        needs(size)
         val archive = File(temporary, "archive.zip")
-        archive.outputStream().use(source::copyTo)
+        fill(archive)
         // The core unpacks it, then copies what it unpacked into place.
         needs(2 * unpackedSize(archive))
         withCore(ownKey()) { core ->
@@ -122,8 +196,10 @@ class SimplexMove(context: Context, val slot: String, private val space: (File) 
 
     private fun ownKey() = Simplex.keyText(keyFile, File(database.path + "_chat.db"))
 
-    private fun <T> withCore(key: String, work: (SxTransport) -> T): T {
-        val core = Simplex.testImport?.invoke(database.path, key) ?: NativeSx.open(database.path, key)
+    private fun <T> withCore(key: String, work: (SxTransport) -> T): T = withCore(database.path, key, work)
+
+    private fun <T> withCore(path: String, key: String, work: (SxTransport) -> T): T {
+        val core = Simplex.testImport?.invoke(path, key) ?: NativeSx.open(path, key)
         return try {
             work(core)
         } finally {
@@ -178,6 +254,8 @@ class SimplexMove(context: Context, val slot: String, private val space: (File) 
         /** In the account's folder while the owner has not said that the old app is done with: what arrived. */
         const val MOVED = "moved"
         private const val MARGIN = 50L shl 20
+        private const val STALL_NS = 120_000_000_000L
+        private val LINKS = listOf("simplex:/file", "https://simplex.chat/file")
         private val FULL = listOf("No space left", "ENOSPC", "quota exceeded", "disk is full")
 
         /** What waits to be confirmed in the account folder [dir], null for nothing. */

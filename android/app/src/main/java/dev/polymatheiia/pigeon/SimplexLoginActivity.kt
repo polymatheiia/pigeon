@@ -31,7 +31,7 @@ private const val SOURCE_URL = "https://github.com/simplex-chat/simplex-chat/tre
 private const val CONDITIONS_URL = "https://github.com/simplex-chat/simplex-chat/blob/v7.1.10/PRIVACY.md"
 
 /**
- * One SimpleX account: making its profile or moving one in from a file, connecting by link, the owner's own link, the Tor switch and removing it.
+ * One SimpleX account: making its profile or moving one in from a file or by link, connecting by link, the owner's own link, the Tor switch and removing it.
  * What it shows follows the [SimplexSession].
  */
 class SimplexLoginActivity : ThemedActivity() {
@@ -55,6 +55,9 @@ class SimplexLoginActivity : ThemedActivity() {
         var working = true
         var fault: SxMoveFault? = null
         var installed = false
+        /** Set while a link is downloaded: how much of it is here. */
+        var link = false
+        var percent = 0
     }
 
     override fun onCreate(saved: Bundle?) {
@@ -164,15 +167,23 @@ class SimplexLoginActivity : ThemedActivity() {
                 Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK,
             )
         }
+        val link = kit.field(column, R.id.sx_move_link, getString(R.string.sx_move_link_hint), "")
+        link.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        kit.text(column, getString(R.string.sx_move_link_note), R.style.TextAppearance_App_Secondary)
+        val fetch = kit.button(column, getString(R.string.sx_move_download), R.id.sx_move_download) {
+            download(session, link.text.toString())
+        }
         moveBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(moveBox)
         fun mayCreate() {
             create.isEnabled = moving == null && accept.isChecked && name.text.isNotBlank()
             pick.isEnabled = moving == null && accept.isChecked
+            fetch.isEnabled = pick.isEnabled && link.text.isNotBlank()
         }
         mayMove = ::mayCreate
         accept.setOnCheckedChangeListener { _, _ -> mayCreate() }
         name.addTextChangedListener(changed(::mayCreate))
+        link.addTextChangedListener(changed(::mayCreate))
         mayCreate()
     }
 
@@ -182,19 +193,45 @@ class SimplexLoginActivity : ThemedActivity() {
         if (request == PICK && result == RESULT_OK && uri != null) picked(uri)
     }
 
+    private fun begin(): Moving? {
+        if (moving != null) return null
+        showError("")
+        return Moving(SimplexMove(applicationContext, slot)).also {
+            it.screen = this
+            moving = it
+        }
+    }
+
+    /** The owner pasted the link of the old app's "Migrate to another device". */
+    private fun download(session: SimplexSession, link: String) {
+        val taken = begin() ?: return
+        taken.link = true
+        val tor = session.tor
+        moveStep(taken) {
+            taken.move.download(link, tor) { done, total ->
+                val percent = if (total > 0) (done * 100 / total).toInt() else 0
+                if (percent == taken.percent) return@download
+                taken.percent = percent
+                taken.screen?.let { it.runOnUiThread { it.showPercent() } }
+            }
+            taken.link = false
+        }
+    }
+
+    private fun showPercent() {
+        val taken = moving ?: return
+        column.findViewById<TextView>(R.id.sx_move_status)?.text = getString(R.string.sx_move_downloading, taken.percent)
+    }
+
     /** The owner chose the file. Its content is only ever in the app's own folder, and only until it is unpacked. */
     internal fun picked(uri: Uri) {
-        if (moving != null) return
         val application = applicationContext
-        val taken = Moving(SimplexMove(application, slot)).also { it.screen = this }
-        moving = taken
-        showError("")
+        val taken = begin() ?: return
         moveStep(taken) {
             val resolver = application.contentResolver
             val size = resolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: -1
             checkNotNull(resolver.openInputStream(uri)).use { taken.move.read(it, size) }
         }
-        if (::moveBox.isInitialized) mayMove()
     }
 
     /** One step of the move, off the main thread. Its end is shown by the screen there is then. */
@@ -222,22 +259,33 @@ class SimplexLoginActivity : ThemedActivity() {
         moveBox.removeAllViews()
         mayMove()
         if (taken.working) {
-            kit.text(moveBox, getString(R.string.sx_move_working))
+            if (!taken.link) {
+                kit.text(moveBox, getString(R.string.sx_move_working))
+                return
+            }
+            kit.text(moveBox, "").id = R.id.sx_move_status
+            showPercent()
+            kit.button(moveBox, getString(R.string.sx_move_cancel), R.id.sx_move_cancel) { dropMove() }
             return
         }
         val fault = taken.fault ?: return askPassphrase(taken)
         if (fault == SxMoveFault.WRONG_PASSPHRASE) askPassphrase(taken) else dropMove()
-        showError(
-            getString(
+        // Beside what was just touched: the screen is long.
+        val refusal = TextView(this, null, 0, R.style.App_Banner_Danger).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            text = getString(
                 when (fault) {
                     SxMoveFault.WRONG_PASSPHRASE -> R.string.sx_move_wrong_passphrase
                     SxMoveFault.DAMAGED -> R.string.sx_move_damaged
                     SxMoveFault.NO_SPACE -> R.string.sx_move_no_space
                     SxMoveFault.NEWER -> R.string.sx_move_newer
+                    SxMoveFault.LINK -> R.string.sx_move_bad_link
+                    SxMoveFault.DOWNLOAD -> R.string.sx_move_download_failed
                     SxMoveFault.FAILED -> R.string.sx_move_failed
                 },
-            ),
-        )
+            )
+        }
+        moveBox.addView(refusal, 0)
     }
 
     private fun askPassphrase(taken: Moving) {
@@ -261,6 +309,7 @@ class SimplexLoginActivity : ThemedActivity() {
     private fun dropMove() {
         val dropped = moving ?: return
         moving = null
+        dropped.move.stop()
         // It waits for a step that is running, so not here.
         Engine.calls.execute { dropped.move.discard() }
         if (!isDestroyed && ::moveBox.isInitialized) {

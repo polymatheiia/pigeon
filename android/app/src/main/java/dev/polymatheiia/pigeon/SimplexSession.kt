@@ -324,6 +324,6 @@ class SimplexSession(
         const val FILES = "files"
         const val TEMPORARY = "tmp"
         /** This phone's own port, which the core takes written without a host, and refuses as "localhost". */
-        private const val TOR = ":9050"
+        const val TOR = ":9050"
     }
 }

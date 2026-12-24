@@ -75,7 +75,35 @@ class SimplexMoveTest {
         }
     }
 
+    /** What the download of a link does: null for a file that arrives. */
+    private var downloadFails: String? = null
+    private var downloadHangs = false
+
+    /** The profile made only to download with, which the real core runs like any other. */
+    private fun temporaryCore(): SxTransport {
+        val core = FakeSx(user = false).also { cores += it }
+        core.on("/_download") { command ->
+            val (user, link, path) = command.removePrefix("/_download ").split(" ")
+            assertEquals("1" to LINK, user to link)
+            assertTrue(path.startsWith(incoming.path))
+            val transfer = JSONObject().put("fileId", 4)
+            fun event(type: String) = core.emit(JSONObject().put("type", type).put("rcvFileTransfer", transfer))
+            if (!downloadHangs) Thread {
+                core.emit(
+                    JSONObject().put("type", "rcvFileProgressXFTP").put("receivedSize", 1).put("totalSize", 2)
+                        .put("rcvFileTransfer", transfer),
+                )
+                if (downloadFails != null) return@Thread event("rcvFileError")
+                archive.copyTo(File(path), overwrite = true)
+                event("rcvStandaloneFileComplete")
+            }.start()
+            JSONObject().put("type", "rcvStandaloneFileCreated").put("rcvFileTransfer", transfer)
+        }
+        return core
+    }
+
     private fun importCore(path: String, key: String): SxTransport {
+        if ("/link/" in path) return temporaryCore()
         if (newer) throw SxOpenError("errorMigration")
         val database = File(path + "_chat.db")
         if (database.exists() && key != databaseKey) throw SxOpenError("errorNotADatabase")
@@ -237,6 +265,57 @@ class SimplexMoveTest {
     }
 
     @Test
+    fun aLinkIsDownloadedByAThrowawayProfileAndTakenLikeAFile() {
+        val move = move()
+        var seen = 0L to 0L
+        move.download(LINK, tor = false) { done, total -> seen = done to total }
+        assertEquals(1L to 2L, seen)
+        assertFalse(left().toString(), left().any { it.endsWith(".zip") })
+        assertFalse(File(incoming, "tmp/link").exists())
+        assertEquals("moved", move.unlock(THEIRS).name)
+        val temporary = cores.first { core -> core.commands.any { it.startsWith("/_download") } }
+        assertTrue(temporary.commands.any { it == "/_start main=on" })
+        assertTrue(temporary.closed)
+        // Only the throwaway profile was ever started.
+        assertEquals(1, cores.count { core -> core.commands.any { it.startsWith("/_start") } })
+    }
+
+    @Test
+    fun aLinkThatIsNoneOrDoesNotDownloadLeavesNothing() {
+        failsWith(SxMoveFault.LINK) { move().download("https://example.org/file", tor = false) { _, _ -> } }
+        failsWith(SxMoveFault.LINK) { move().download("$LINK and more", tor = false) { _, _ -> } }
+        nothingLeft()
+        downloadFails = "gone"
+        failsWith(SxMoveFault.DOWNLOAD) { move().download(LINK, tor = false) { _, _ -> } }
+        nothingLeft()
+    }
+
+    @Test
+    fun aDownloadCanBeStopped() {
+        downloadHangs = true
+        val move = move()
+        var failed: Throwable? = null
+        val running = Thread { failed = runCatching { move.download(LINK, tor = false) { _, _ -> } }.exceptionOrNull() }
+        running.start()
+        eventually { assertTrue(cores.any { core -> core.commands.any { it.startsWith("/_download") } }) }
+        move.stop()
+        running.join(10_000)
+        assertTrue(failed.toString(), failed is SxMoveError)
+        nothingLeft()
+    }
+
+    @Test
+    fun aPastedMigrationLinkIsTakenOnTheScreen() {
+        screen().use {
+            eventually { onView(withId(R.id.sx_accept)).perform(scrollTo(), click()) }
+            onView(withId(R.id.sx_move_link)).perform(scrollTo(), replaceText(LINK))
+            onView(withId(R.id.sx_move_download)).perform(scrollTo(), click())
+            eventually { onView(withId(R.id.sx_passphrase)).perform(scrollTo()).check(matches(isDisplayed())) }
+        }
+        eventually { nothingLeft() }
+    }
+
+    @Test
     fun aWrongPassphraseIsAskedForAgain() {
         val move = move()
         move.read()
@@ -356,5 +435,6 @@ class SimplexMoveTest {
 
     private companion object {
         const val THEIRS = "their passphrase"
+        const val LINK = "simplex:/file#/?v=2-3&data=x"
     }
 }
