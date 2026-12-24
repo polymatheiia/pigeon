@@ -50,6 +50,10 @@ internal class SimplexFiles(context: Context, private val host: SimplexFilesHost
 
     private val receiving = ConcurrentHashMap<Long, Receiving>()
 
+    /** The messages whose file is asked for just now, and those of them given up before the core was told. */
+    private val fetching = ConcurrentHashMap.newKeySet<String>()
+    private val cancelled = ConcurrentHashMap.newKeySet<String>()
+
     /** The messages whose file the owner said may be received from a server that sees the phone's address. */
     private val approved = ConcurrentHashMap.newKeySet<String>()
 
@@ -63,6 +67,16 @@ internal class SimplexFiles(context: Context, private val host: SimplexFilesHost
 
     /** The path of the message's sealed file, received first if need be. */
     fun fetch(messageID: String): String {
+        fetching.add(messageID)
+        try {
+            return fetched(messageID)
+        } finally {
+            fetching.remove(messageID)
+            cancelled.remove(messageID)
+        }
+    }
+
+    private fun fetched(messageID: String): String {
         val item = host.itemOf(messageID)
         val file = sxFile(item) ?: throw IllegalStateException("This message has no file")
         kept.findAny(messageID, file.id.toString())?.let { return it.path }
@@ -77,6 +91,8 @@ internal class SimplexFiles(context: Context, private val host: SimplexFilesHost
     private fun receive(messageID: String, file: SxFile): JSONObject {
         val waiter = receiving.getOrPut(file.id) { Receiving(messageID) }
         try {
+            // After the waiter is there for [cancel] to find: one of the two sees the other.
+            if (messageID in cancelled) throw IllegalStateException("Cancelled")
             try {
                 accept(file.id, session.tor || messageID in approved)?.let { waiter.done.complete(it) }
             } catch (e: SxError) {
@@ -172,6 +188,7 @@ internal class SimplexFiles(context: Context, private val host: SimplexFilesHost
      * it has, which would undo its own download of a picture, and for a file going out would delete the upload.
      */
     fun cancel(messageID: String) {
+        if (messageID in fetching) cancelled.add(messageID)
         val item = host.itemOf(messageID)
         val file = sxFile(item) ?: return
         val waiter = receiving[file.id] ?: return

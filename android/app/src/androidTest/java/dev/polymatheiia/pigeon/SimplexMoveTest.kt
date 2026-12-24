@@ -304,6 +304,50 @@ class SimplexMoveTest {
         nothingLeft()
     }
 
+    /** The owner left while the core was at work, came back and chose the file again. */
+    @Test
+    fun aMoveThatWasLeftDoesNotTakeTheNextOneWithIt() {
+        val first = move()
+        val second = move()
+        val reading = java.util.concurrent.CountDownLatch(1)
+        val go = java.util.concurrent.CountDownLatch(1)
+        val slow = object : java.io.FilterInputStream(archive.inputStream()) {
+            override fun read(into: ByteArray, from: Int, length: Int): Int {
+                reading.countDown()
+                go.await(20, java.util.concurrent.TimeUnit.SECONDS)
+                return super.read(into, from, length)
+            }
+        }
+        val one = Thread { runCatching { slow.use { first.read(it, archive.length()) } } }.apply { start() }
+        reading.await()
+        first.stop()
+        var failed: Throwable? = null
+        val two = Thread { failed = runCatching { second.read() }.exceptionOrNull() }.apply { start() }
+        Thread.sleep(300)
+        go.countDown()
+        one.join(10_000)
+        two.join(10_000)
+        first.discard()
+        assertEquals(null, failed)
+        assertEquals("moved", second.unlock(THEIRS).name)
+        second.discard()
+        nothingLeft()
+    }
+
+    /** The core that downloads keeps the way it began with, so the switch cannot promise another. */
+    @Test
+    fun torCannotBeSwitchedDuringADownload() {
+        downloadHangs = true
+        screen().use {
+            eventually { onView(withId(R.id.sx_accept)).perform(scrollTo(), click()) }
+            onView(withId(R.id.sx_tor)).check(matches(isEnabled()))
+            onView(withId(R.id.sx_move_link)).perform(scrollTo(), replaceText(LINK))
+            onView(withId(R.id.sx_move_download)).perform(scrollTo(), click())
+            eventually { onView(withId(R.id.sx_tor)).check(matches(not(isEnabled()))) }
+        }
+        eventually { nothingLeft() }
+    }
+
     @Test
     fun aPastedMigrationLinkIsTakenOnTheScreen() {
         screen().use {

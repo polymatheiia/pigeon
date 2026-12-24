@@ -179,6 +179,8 @@ class SimplexLoginActivity : ThemedActivity() {
             create.isEnabled = moving == null && accept.isChecked && name.text.isNotBlank()
             pick.isEnabled = moving == null && accept.isChecked
             fetch.isEnabled = pick.isEnabled && link.text.isNotBlank()
+            // A download goes on the way it began: the switch is not to say Tor while it goes without.
+            column.findViewById<View>(R.id.sx_tor)?.isEnabled = moving == null
         }
         mayMove = ::mayCreate
         accept.setOnCheckedChangeListener { _, _ -> mayCreate() }
