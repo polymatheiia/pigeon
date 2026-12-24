@@ -52,7 +52,7 @@ class ThreadActivity : Screen<ThreadState>() {
     private var rowMembers = emptyList<Chat>()
     private lateinit var messages: MessageAdapter
     private val personMenu: ThreadPersonMenu by lazy {
-        ThreadPersonMenu(this, key, { intent.getStringExtra(NAME).orEmpty() }, person, { rowMembers }, { labels }, ::showError, ::refresh, ::finish, { callMenu.menuItems() + simplexMenu(this, rowMembers.ifEmpty { listOfNotNull(chat) }.map { it.key }, ::showError) })
+        ThreadPersonMenu(this, key, { intent.getStringExtra(NAME).orEmpty() }, person, { rowMembers }, { labels }, ::showError, ::refresh, ::finish, { callMenu.menuItems() + simplexMenu(this, rowMembers.ifEmpty { listOfNotNull(chat) }.map { it.key }, ::describe, ::showError) })
     }
     private val callMenu: ThreadCallMenu by lazy {
         ThreadCallMenu(this, person, { rowMembers.ifEmpty { listOfNotNull(chat) } }, { labels }, ::showError)
@@ -380,6 +380,13 @@ class ThreadActivity : Screen<ThreadState>() {
         val targets = data.targets ?: return
         stops = data.stops
         composer.setTargets(targets, stops)
+    }
+
+    /** Which of a person's chats is meant: its account, and its name where the account has more than one of them. */
+    private fun describe(of: ChatKey): String {
+        val account = labels[of.network] ?: networkLabel(of.network)
+        if (rowMembers.count { it.key.network == of.network } < 2) return account
+        return getString(R.string.sx_menu_of, account, rowMembers.firstOrNull { it.key == of }?.name.orEmpty())
     }
 
     private fun refOf(message: Message) = MessageRef(message.chat?.network ?: key.network, message.id)

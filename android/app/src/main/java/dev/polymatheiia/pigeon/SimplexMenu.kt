@@ -13,23 +13,32 @@ private val TIMERS = listOf(
     604800 to R.string.sx_timer_1w,
 )
 
-/** What a thread's menu offers for the SimpleX chat in it: nothing for a thread without one. */
-internal fun simplexMenu(screen: ThemedActivity, chats: List<ChatKey>, showError: (Throwable?) -> Unit): List<Pair<String, () -> Unit>> {
-    val key = chats.firstOrNull { Simplex.isSlot(it.network) } ?: return emptyList()
-    val menu = SimplexChatMenu(screen, key, showError)
-    return when (key.id.firstOrNull()) {
-        '@' -> listOf(
-            screen.getString(R.string.sx_verify) to menu::verify,
-            screen.getString(R.string.sx_timer) to menu::timer,
-        )
-        '#' -> listOf(screen.getString(R.string.sx_leave) to menu::leave)
-        else -> emptyList()
+/**
+ * What a thread's menu offers for the SimpleX chats in it: nothing for a thread without one. Where there are several,
+ * each entry says which it is for, in the words of [describe].
+ */
+internal fun simplexMenu(
+    screen: ThemedActivity, chats: List<ChatKey>, describe: (ChatKey) -> String, showError: (Throwable?) -> Unit,
+): List<Pair<String, () -> Unit>> {
+    val simplex = chats.filter { Simplex.isSlot(it.network) }
+    return simplex.flatMap { key ->
+        val menu = SimplexChatMenu(screen, key, showError)
+        val items = when (key.id.firstOrNull()) {
+            '@' -> listOf(
+                screen.getString(R.string.sx_verify) to menu::verify,
+                screen.getString(R.string.sx_timer) to menu::timer,
+            )
+            '#' -> listOf(screen.getString(R.string.sx_leave) to menu::leave)
+            else -> emptyList()
+        }
+        if (simplex.size == 1) items
+        else items.map { (title, act) -> screen.getString(R.string.sx_menu_of, describe(key), title) to act }
     }
 }
 
 /** The menu of a SimpleX group's thread: a group is linked to no person, so it has only what is SimpleX's. */
 internal fun showSimplexMenu(screen: ThemedActivity, key: ChatKey, showError: (Throwable?) -> Unit) {
-    val items = simplexMenu(screen, listOf(key), showError)
+    val items = simplexMenu(screen, listOf(key), { "" }, showError)
     AlertDialog.Builder(screen)
         .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
         .showThemed()
