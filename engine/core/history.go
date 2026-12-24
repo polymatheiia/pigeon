@@ -14,6 +14,15 @@ import (
 
 const historyTimeout = time.Minute
 
+// historyNetwork is a network whose older messages are handed over once, some
+// time after the login.
+type historyNetwork interface {
+	HistoryPending() bool
+}
+
+// ErrHistoryPending means the older messages are not here yet: ask again later.
+var ErrHistoryPending = errors.New("the older messages are still coming from your phone: try again later")
+
 // LoadOlder asks the network for one page of messages older than the stored
 // ones. atStart means there is nothing older, and nothing was asked. Requests
 // run one at a time and are paced across all chats.
@@ -21,6 +30,11 @@ func (e *Engine) LoadOlder(ctx context.Context, chatID string) (atStart bool, er
 	portal, err := e.portal(ctx, chatID)
 	if err != nil {
 		return false, err
+	}
+	// The network would answer that there is nothing, and the bridge would keep
+	// that answer for good.
+	if network, ok := e.cfg.Network.(historyNetwork); ok && network.HistoryPending() {
+		return false, ErrHistoryPending
 	}
 	br := portal.Bridge
 	login, err := defaultLogin(ctx, br)
