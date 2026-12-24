@@ -48,6 +48,8 @@ class SimplexLoginActivity : ThemedActivity() {
     private var move: SimplexMove? = null
     private var mayMove: () -> Unit = {}
     private lateinit var moveBox: LinearLayout
+    /** A file chosen before there was a screen to take it: Android may make the screen anew behind the picker. */
+    private var chosen: Uri? = null
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
@@ -155,6 +157,10 @@ class SimplexLoginActivity : ThemedActivity() {
             pick.isEnabled = move == null && accept.isChecked
         }
         mayMove = ::mayCreate
+        chosen?.let {
+            chosen = null
+            picked(it)
+        }
         accept.setOnCheckedChangeListener { _, _ -> mayCreate() }
         name.addTextChangedListener(changed(::mayCreate))
         mayCreate()
@@ -168,6 +174,10 @@ class SimplexLoginActivity : ThemedActivity() {
 
     /** The owner chose the file. Its content is only ever in the app's own folder, and only until it is unpacked. */
     internal fun picked(uri: Uri) {
+        if (!::moveBox.isInitialized) {
+            chosen = uri
+            return
+        }
         if (move != null) return
         val taken = SimplexMove(applicationContext, slot)
         move = taken
