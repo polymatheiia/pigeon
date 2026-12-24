@@ -39,8 +39,9 @@
         android:textAppearance="@style/TextAppearance.App.Caption"
         android:visibility="gone" />
 
-    <Spinner
+    <dev.polymatheiia.pigeon.SealedSpinner
         android:id="@id/account"
+        android:spinnerMode="dialog"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:minHeight="@dimen/touch_min"

@@ -44,15 +44,14 @@ object Engine {
     /** The networks this build has of its own. Tests put none here, or a build with the api keys would reach Telegram. */
     var builtIn: (Context) -> List<((String) -> Unit) -> Source> = ::builtInSources
 
-    /** Makes the source of a WhatsApp account. Tests put fakes here. */
-    var whatsAppFactory: (Context, String) -> (((String) -> Unit) -> Source) = { context, slot ->
-        { emit -> whatsAppSource(slot, openWhatsAppEngine(context, slot, emit)) }
-    }
+    /** Makes the source of a Messenger account beside the session's own. Tests put fakes here. */
+    var messengerFactory: (Context, String) -> (((String) -> Unit) -> Source) = ::messengerAccount
 
-    /** Makes the source of the Instagram account. Tests put a fake here. */
-    var instagramFactory: (Context) -> (((String) -> Unit) -> Source) = { context ->
-        { emit -> instagramSource(openInstagramEngine(context, emit)) }
-    }
+    /** Makes the source of a WhatsApp account. Tests put fakes here. */
+    var whatsAppFactory: (Context, String) -> (((String) -> Unit) -> Source) = ::whatsAppAccount
+
+    /** Makes the source of an Instagram account. Tests put fakes here. */
+    var instagramFactory: (Context, String) -> (((String) -> Unit) -> Source) = ::instagramAccount
 
     /** The chat whose thread is being looked at. */
     var onScreen: ChatKey? = null
@@ -139,10 +138,12 @@ object Engine {
             notifier = Notifier(context)
             // Before an account can be opened or added.
             runCatching { LoggedOut.sweep(context.applicationContext) }
+            // Before a label is read.
+            Accounts.refresh(context.applicationContext)
             open(context.applicationContext, emit).also {
                 val made = (extraSources + builtIn(context.applicationContext)).map { make -> make(emit) } +
                     // An account whose engine does not open leaves the others running.
-                    (whatsAppSources(context.applicationContext) + instagramSources(context.applicationContext) + simplexSources(context.applicationContext))
+                    (accountSources(context.applicationContext) + telegramExtraSources(context.applicationContext))
                         .mapNotNull { runCatching { it(emit) }.getOrNull() }
                 others = made
                 made.forEach { restoreOwed(context.applicationContext, it) }
@@ -182,7 +183,7 @@ object Engine {
      */
     fun <T> callFor(context: Context, network: String, work: (EngineNetwork) -> T, done: (Result<T>) -> Unit) =
         call(context, { api ->
-            if (network == "messenger") work(api) else work(engineOf(inbox(api), network))
+            if (network == Accounts.HOME) work(api) else work(engineOf(inbox(api), network))
         }, done)
 
     /** Runs a read in the background and hands the result to the main thread. */
@@ -211,8 +212,11 @@ object Engine {
         onScreenPerson = emptySet()
         snapshot.reset()
         LoginProgress.reset()
-        whatsAppFactory = { context, slot -> { emit -> whatsAppSource(slot, openWhatsAppEngine(context, slot, emit)) } }
-        instagramFactory = { context -> { emit -> instagramSource(openInstagramEngine(context, emit)) } }
+        messengerFactory = ::messengerAccount
+        whatsAppFactory = ::whatsAppAccount
+        instagramFactory = ::instagramAccount
+        TelegramAccounts.reset()
+        Accounts.reset()
         listeners.clear()
     }
 }

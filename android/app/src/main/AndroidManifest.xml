@@ -45,6 +45,7 @@
             </intent-filter>
         </activity>
         <activity android:name=".SettingsActivity" android:exported="false" />
+        <activity android:name=".AccountsActivity" android:exported="false" />
         <activity android:name=".FolderEditorActivity" android:exported="false" />
         <activity
             android:name=".ThreadActivity"

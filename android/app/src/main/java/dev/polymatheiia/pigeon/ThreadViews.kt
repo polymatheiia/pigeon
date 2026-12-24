@@ -382,7 +382,7 @@ internal class MessageAdapter(
             setOnClickListener { decline(message) }
         }
         view.findViewById<Button>(R.id.open_in_instagram).apply {
-            val link = if (shares || message.chat?.network == InstagramAccount.NETWORK) instagramLink(message.body) else null
+            val link = if (shares || message.chat?.let { Accounts.kindOf(it.network) } == NetworkKind.INSTAGRAM) instagramLink(message.body) else null
             visibility = if (link != null) View.VISIBLE else View.GONE
             setOnClickListener { link?.let(open) }
         }

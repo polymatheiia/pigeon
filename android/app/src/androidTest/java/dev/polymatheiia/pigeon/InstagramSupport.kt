@@ -10,11 +10,11 @@ fun useInstagram(messenger: FakeEngineApi, instagram: FakeEngineApi? = null) {
     Engine.reset()
     Engine.open = { _, listener -> messenger.also { it.listener = listener } }
     if (instagram != null) {
-        InstagramAccount.add(context)
-        Engine.instagramFactory = { _ ->
+        Accounts.mark(context, "instagram")
+        Engine.instagramFactory = { _, _ ->
             { emit ->
                 instagram.listener = emit
-                instagram.network = InstagramAccount.NETWORK
+                instagram.network = "instagram"
                 instagramSource(instagram)
             }
         }
@@ -23,6 +23,9 @@ fun useInstagram(messenger: FakeEngineApi, instagram: FakeEngineApi? = null) {
 
 /** What the account left on this device, removed so that a test starts from a fresh install. */
 fun wipeInstagram() {
-    InstagramAccount.dir(context).deleteRecursively()
-    File(context.filesDir, "${InstagramAccount.NETWORK}.key").delete()
+    for (slot in Accounts.slots(NetworkKind.INSTAGRAM)) {
+        Accounts.dir(context, slot).deleteRecursively()
+        File(context.filesDir, "$slot.key").delete()
+    }
+    Accounts.reset()
 }

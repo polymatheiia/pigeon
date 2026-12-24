@@ -44,7 +44,7 @@ object AppLock {
 
     fun locked(context: Context) = !open && AppSettings(context).appLock
 
-    /** Whether screens are kept out of screenshots and the recent-apps card. */
+    /** Whether the screens are sealed (see [seal]). */
     fun hides(context: Context) = AppSettings(context).run { appLock || hideScreens }
 
     fun lock() {
@@ -173,12 +173,11 @@ internal fun lockCover(screen: ThemedActivity): View {
     }
 }
 
-/** The app lock, what notifications say with it, and screenshots. The lock is changed only by the owner. */
+/** The app lock, what notifications say, and the sealing against assistants. The lock is changed only by the owner. */
 internal class PrivacySection(private val kit: SettingsKit, private val settings: AppSettings) : SettingsSection {
     override fun build(column: LinearLayout) {
         kit.heading(column, kit.string(R.string.settings_privacy))
         kit.text(column, kit.string(R.string.settings_app_lock_note), R.style.TextAppearance_App_Secondary)
-        lateinit var texts: android.widget.Switch
         lateinit var note: TextView
         lateinit var lock: android.widget.Switch
         // Set while the switch is put back, which is no choice of the owner's.
@@ -187,7 +186,6 @@ internal class PrivacySection(private val kit: SettingsKit, private val settings
             settling = true
             lock.isChecked = settings.appLock
             settling = false
-            texts.isEnabled = settings.appLock
         }
         lock = kit.switch(column, R.id.settings_app_lock, kit.string(R.string.settings_app_lock), settings.appLock) { on ->
             if (settling) return@switch
@@ -210,11 +208,12 @@ internal class PrivacySection(private val kit: SettingsKit, private val settings
             }
         }
         note = kit.note(column, R.id.settings_app_lock_note)
-        texts = kit.switch(column, R.id.settings_lock_notify, kit.string(R.string.settings_lock_notify), settings.lockedNotificationText) {
+        kit.switch(column, R.id.settings_lock_notify, kit.string(R.string.settings_lock_notify), settings.lockedNotificationText) {
             settings.lockedNotificationText = it
+            // The other switch of notifications, built above this one, only matters while there is text to show.
+            column.findViewById<View>(R.id.settings_lock_text)?.isEnabled = it
             if (settings.quietNotifications) Engine.notifier?.quieten()
         }
-        texts.isEnabled = settings.appLock
         kit.text(column, kit.string(R.string.settings_lock_notify_note), R.style.TextAppearance_App_Secondary)
         kit.switch(column, R.id.settings_hide_screens, kit.string(R.string.settings_hide_screens), settings.hideScreens) {
             settings.hideScreens = it

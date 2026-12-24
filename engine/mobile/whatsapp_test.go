@@ -25,21 +25,6 @@ func openWA(t *testing.T, source string) (*Session, *fakewa.Network, *listener) 
 	return s, net, events
 }
 
-func TestOpenWhatsAppRejectsOtherSources(t *testing.T) {
-	for _, source := range []string{"", "whatsapp", "whatsapp3", "messenger", "WhatsApp1"} {
-		s, err := OpenWhatsApp(t.TempDir(), make([]byte, 32), make([]byte, 32), source, nil)
-		require.Error(t, err, source)
-		assert.Nil(t, s)
-	}
-	// The real connector opens and has nobody linked.
-	s, err := OpenWhatsApp(t.TempDir(), make([]byte, 32), make([]byte, 32), WhatsApp2, nil)
-	require.NoError(t, err)
-	defer s.Close()
-	in, err := s.LoggedIn()
-	require.NoError(t, err)
-	assert.False(t, in)
-}
-
 func TestWhatsAppEventsAreTagged(t *testing.T) {
 	s, net, events := openWA(t, "whatsapp2")
 	require.NoError(t, net.AddLogin(t.Context()))

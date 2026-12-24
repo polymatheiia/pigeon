@@ -30,8 +30,8 @@ object CallTargets {
     /** The networks that have an official app to call on. */
     fun hasApp(network: String) = app(network) in PACKAGES
 
-    /** The official app a network's chats belong to: both WhatsApp accounts ("whatsapp1", "whatsapp2") are WhatsApp's. */
-    private fun app(network: String) = if (network.startsWith("whatsapp")) "whatsapp" else network
+    /** The official app an account's chats belong to: every account of a kind has the same one. */
+    private fun app(network: String) = Accounts.kindOf(network)?.id ?: network
 
     /**
      * The networks of [chats] that have an app to call on, the one whose chat spoke last first. A network that is not

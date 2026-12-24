@@ -27,6 +27,9 @@ internal interface TelegramFilesHost {
 
     /** Where Messenger keeps its media: what Telegram's share of the cache is measured against. */
     val mediaDir: File
+
+    /** How many Telegram accounts share the room for files. */
+    val accounts: Int
 }
 
 /**
@@ -201,10 +204,13 @@ internal class TelegramFiles(private val host: TelegramFilesHost) {
         if (downloads[download.fileID] === download) downloads.remove(download.fileID)
     }
 
-    /** Keeps Telegram's files within what is left of the 1 GB cache once Messenger's share is taken off. */
+    /**
+     * Keeps this account's files within its share of what is left of the 1 GB cache once Messenger's is taken off. The
+     * accounts share it evenly, so that five of them take no more than one did.
+     */
     private fun optimize() {
         val used = host.mediaDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-        val size = maxOf(MIN_CACHE, CACHE - used)
+        val size = maxOf(MIN_CACHE, CACHE - used) / maxOf(1, host.accounts)
         host.kept.trim(size)
         try {
             host.session.td.call(

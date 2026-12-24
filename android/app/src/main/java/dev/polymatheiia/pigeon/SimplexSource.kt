@@ -19,7 +19,7 @@ class SimplexSource(
     private val link: (chatID: String, isGroup: Boolean) -> Unit = { _, _ -> },
 ) : Source, Searchable {
     override val network = session.slot
-    override val label = Accounts.name(session.slot)
+    override val label: String get() = Accounts.label(network) { session.state.name }
     override val groupNotice = ""
     override val maxFileBytes = 1L shl 30
 
@@ -305,7 +305,7 @@ class SimplexSource(
 
     /** The chat, if something can be written or changed in it now. */
     private fun writable(id: String): SxChat {
-        if (session.state.stopped.isNotEmpty()) throw IllegalStateException("SimpleX stopped. See Networks in Settings.")
+        if (session.state.stopped.isNotEmpty()) throw IllegalStateException("SimpleX stopped. See Accounts.")
         val chat = chatOf(id)
         if (chat.request) throw IllegalStateException("Accept the request before replying")
         if (chat.closedWhy.isNotEmpty()) throw IllegalStateException(chat.closedWhy)

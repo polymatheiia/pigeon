@@ -5,6 +5,7 @@ import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.action.ViewActions.replaceText
 import androidx.test.espresso.action.ViewActions.scrollTo
+import androidx.test.espresso.assertion.ViewAssertions.doesNotExist
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.RootMatchers.isDialog
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
@@ -70,6 +71,21 @@ class SimplexScreenTest {
                 org.junit.Assert.assertTrue(core.closed)
             }
         }
+    }
+
+    /** It exists nowhere else: the list offers its screen, where removing is asked about, and no button that removes. */
+    @Test
+    fun theAccountsScreenLeadsToTheProfileAndRemovesNothing() {
+        core.user = true
+        java.io.File(Accounts.dir(context, "simplex"), "conditions").writeText("done")
+        openEngine()
+        ActivityScenario.launch(AccountsActivity::class.java).use {
+            shows(context.getString(R.string.sx_manage, "SimpleX"))
+            onView(withText(context.getString(R.string.remove_account))).check(doesNotExist())
+            onView(withId(R.id.sx_add)).perform(scrollTo()).check(matches(isDisplayed()))
+        }
+        val item = NetworkItem("simplex", "SimpleX", SourceState(), loggedIn = true)
+        assertEquals(false to false, item.removable to item.canLogOut)
     }
 
     @Test
