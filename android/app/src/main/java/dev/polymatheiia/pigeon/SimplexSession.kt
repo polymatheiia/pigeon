@@ -217,7 +217,7 @@ class SimplexSession(
         try {
             dir.mkdirs()
             val opened = open()
-            transport = opened
+            if (!keep(opened)) return
             opened.listen { event -> post { handle(event) } }
             val user = try {
                 send("/u")
@@ -302,6 +302,21 @@ class SimplexSession(
         change(SxState(SxPhase.STOPPED, code, name = state.name))
     }
 
+    /**
+     * Takes the core that was just opened. Opening can outlast the wait of [close], which has set [closed] before it
+     * drops: one that comes after that is closed here.
+     */
+    @Synchronized
+    private fun keep(opened: SxTransport): Boolean {
+        if (closed) {
+            runCatching { opened.close() }
+            return false
+        }
+        transport = opened
+        return true
+    }
+
+    @Synchronized
     private fun drop() {
         val open = transport ?: return
         transport = null
