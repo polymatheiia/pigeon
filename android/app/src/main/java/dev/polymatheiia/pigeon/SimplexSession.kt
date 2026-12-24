@@ -250,7 +250,7 @@ class SimplexSession(
     /** The server operators' conditions, accepted by the owner on the setup screen, are told to the core once. */
     private fun acceptConditions() {
         if (conditions.readText() == "done") return
-        val offered = send("/_server_operators").getJSONObject("conditions")
+        val offered = send("/_operators").getJSONObject("conditions")
         val id = offered.getJSONObject("currentConditions").getLong("conditionsId")
         val operators = offered.optJSONArray("serverOperators") ?: JSONArray()
         val enabled = (0 until operators.length()).map(operators::getJSONObject).filter { it.optBoolean("enabled") }
@@ -309,6 +309,7 @@ class SimplexSession(
     companion object {
         const val FILES = "files"
         const val TEMPORARY = "tmp"
-        private const val TOR = "localhost:9050"
+        /** This phone's own port, which the core takes written without a host, and refuses as "localhost". */
+        private const val TOR = ":9050"
     }
 }

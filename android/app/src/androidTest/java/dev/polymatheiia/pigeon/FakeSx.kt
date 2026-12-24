@@ -125,13 +125,11 @@ class FakeSx(
             command == "/u" -> if (user) SxFixtures.result("activeUser") else throw SxError("noActiveUser")
             command.startsWith("/_create user") -> SxFixtures.result("activeUser").also { user = true }
             command.startsWith("/_start") -> SxFixtures.result("chatStarted")
-            command.startsWith("/network") -> JSONObject().put("type", "networkConfig")
-                .put("networkConfig", JSONObject().put("socksMode", "always").put("smpProxyMode", "unknown").put("kept", 7))
-            command.startsWith("/_server_operators") -> JSONObject().put("type", "serverOperatorConditions").put(
-                "conditions",
-                JSONObject().put("currentConditions", JSONObject().put("conditionsId", 3))
-                    .put("serverOperators", JSONArray().put(JSONObject().put("operatorId", 1).put("enabled", true))),
-            )
+            command.startsWith("/network") -> SxFixtures.result("networkConfig")
+            // As the real core: it has no such command, and no proxy written this way.
+            command.startsWith("/_server_operators") -> throw SxError("commandError")
+            command.startsWith("/_network {") && "localhost:9050" in command -> throw SxError("commandError")
+            command.startsWith("/_operators") -> SxFixtures.result("serverOperatorConditions")
             command.startsWith("/_get chats") -> SxFixtures.chats()
             else -> JSONObject().put("type", "cmdOk")
         }
