@@ -65,7 +65,12 @@ func (e *Engine) WaitLogin(ctx context.Context) (Step, error) {
 	defer cancel()
 	next, err := process.Wait(ctx)
 	if err != nil {
-		return Step{}, e.loginFailed("Waiting for the code failed", err)
+		err = e.loginFailed("Waiting for the code failed", err)
+		// The network's refusal of another account, without what was wrapped around it.
+		if errors.Is(err, ErrOtherAccount) && !errors.Is(err, ErrHalted) {
+			err = ErrOtherAccount
+		}
+		return Step{}, err
 	}
 	// The login is saved and connected.
 	if next.Type == bridgev2.LoginStepTypeComplete {
