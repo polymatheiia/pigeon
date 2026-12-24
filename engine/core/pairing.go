@@ -61,7 +61,9 @@ func (e *Engine) WaitLogin(ctx context.Context) (Step, error) {
 	if !ok || e.login.br != br || e.login.step.Type != string(bridgev2.LoginStepTypeDisplayAndWait) {
 		return Step{}, errors.New("no code is expected now")
 	}
-	ctx, cancel := context.WithTimeout(e.log.WithContext(ctx), e.cfg.PairingWait)
+	ctx, ended := e.cancellable(e.log.WithContext(ctx))
+	defer ended()
+	ctx, cancel := context.WithTimeout(ctx, e.cfg.PairingWait)
 	defer cancel()
 	next, err := process.Wait(ctx)
 	if err != nil {
@@ -70,7 +72,7 @@ func (e *Engine) WaitLogin(ctx context.Context) (Step, error) {
 		if errors.Is(err, ErrOtherAccount) && !errors.Is(err, ErrHalted) {
 			err = ErrOtherAccount
 		}
-		return Step{}, err
+		return Step{}, cancelledOr(ctx, err)
 	}
 	// The login is saved and connected.
 	if next.Type == bridgev2.LoginStepTypeComplete {
