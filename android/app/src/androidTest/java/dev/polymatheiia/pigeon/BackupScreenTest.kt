@@ -141,7 +141,8 @@ class BackupScreenTest {
             shows("Restored 1 chats and 2 messages.")
             assertEquals(listOf("restore:messenger:false", "setup:17"), fake.backupCalls)
             // The accounts that have no engine here yet are owed their scopes, restored when they are added.
-            assertEquals(setOf("whatsapp1", "whatsapp2", "instagram"), settings.owed)
+            val later = (2..5).map { "messenger$it" } + (1..5).map { "whatsapp$it" } + "instagram" + (2..5).map { "instagram$it" }
+            assertEquals(later.toSet(), settings.owed)
             assertTrue(settings.configured)
             assertNotNull(Backup.keyStore(context).load())
         }
