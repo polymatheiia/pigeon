@@ -4,6 +4,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -24,6 +25,9 @@ class AppSettingsTest {
         assertEquals(Density.COMFORTABLE, settings.density)
         assertEquals(BackgroundKind.NONE, settings.backgroundKind)
         assertFalse(settings.lockScreenText)
+        // Sealed, and no names in notifications, until the owner says otherwise.
+        assertTrue(settings.hideScreens)
+        assertFalse(settings.lockedNotificationText)
     }
 
     @Test

@@ -70,11 +70,12 @@ object TimePick {
 
     private fun custom(activity: Activity, done: (Long) -> Unit) {
         val now = Calendar.getInstance()
-        DatePickerDialog(activity, { _, year, month, day ->
-            TimePickerDialog(activity, { _, hour, minute ->
+        fun show(dialog: android.app.Dialog) = (activity as? ThemedActivity)?.showTracked(dialog) ?: dialog.show()
+        show(DatePickerDialog(activity, { _, year, month, day ->
+            show(TimePickerDialog(activity, { _, hour, minute ->
                 done(Calendar.getInstance().apply { set(year, month, day, hour, minute, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis)
-            }, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), android.text.format.DateFormat.is24HourFormat(activity)).also { (activity as? ThemedActivity)?.track(it) }.show()
-        }, now.get(Calendar.YEAR), now.get(Calendar.MONTH), now.get(Calendar.DAY_OF_MONTH)).also { (activity as? ThemedActivity)?.track(it) }.show()
+            }, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), android.text.format.DateFormat.is24HourFormat(activity)))
+        }, now.get(Calendar.YEAR), now.get(Calendar.MONTH), now.get(Calendar.DAY_OF_MONTH)))
     }
 }
 
@@ -219,7 +220,7 @@ class OrganiseNotifier(private val context: Context) {
                         context, 0, ThreadActivity.intent(context, key, name).setData(chatUri(key)),
                         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                     ),
-                ), context.getString(R.string.notify_reminder))
+                ), context.getString(R.string.notify_reminder), networkLabel(key.network))
                 .build(),
         )
     }
@@ -245,14 +246,14 @@ class OrganiseNotifier(private val context: Context) {
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 ),
             )
-        // Nothing is sent or deleted from outside a locked app: a tap opens the list.
+        // A quiet notification has no actions: a tap opens the list.
         val quiet = AppSettings(context).quietNotifications
         if (resendable && !quiet) {
             builder.addAction(action(message, "send", context.getString(R.string.notify_send_now)))
             builder.addAction(action(message, "move", context.getString(R.string.notify_move)))
         }
         if (!quiet) builder.addAction(action(message, "delete", context.getString(R.string.delete_request)))
-        LockScreen.quiet(context, builder, context.getString(R.string.notify_a_scheduled_message_was_not))
+        LockScreen.quiet(context, builder, context.getString(R.string.notify_a_scheduled_message_was_not), label)
         manager.notify(message.id, SCHEDULED_NOTIFICATION, builder.build())
     }
 

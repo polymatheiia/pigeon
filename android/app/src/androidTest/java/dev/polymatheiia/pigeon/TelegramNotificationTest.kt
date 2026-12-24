@@ -53,6 +53,7 @@ class TelegramNotificationTest {
 
     @Before
     fun clean() {
+        showTextInNotifications()
         dir.deleteRecursively()
         manager.cancelAll()
         eventually { assertEquals(0, posted().size + summaries()) }

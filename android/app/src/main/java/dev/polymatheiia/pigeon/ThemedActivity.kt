@@ -32,9 +32,23 @@ open class ThemedActivity : Activity() {
     private var cover: View? = null
     private var inFront = false
 
-    private fun applySecure() {
-        val flag = android.view.WindowManager.LayoutParams.FLAG_SECURE
-        if (secure || AppLock.hides(this)) window.addFlags(flag) else window.clearFlags(flag)
+    private val sealed: Boolean get() = secure || AppLock.hides(this)
+
+    private fun applySecure() = window.seal(sealed)
+
+    // FLAG_SECURE keeps the picture and the views from the assistant; these keep what the activity itself would add,
+    // such as the address of the chat that it was opened with.
+    override fun onProvideAssistData(data: android.os.Bundle) {
+        super.onProvideAssistData(data)
+        if (sealed) data.clear()
+    }
+
+    override fun onProvideAssistContent(outContent: android.app.assist.AssistContent) {
+        super.onProvideAssistContent(outContent)
+        if (!sealed) return
+        outContent.intent = null
+        outContent.webUri = null
+        outContent.clipData = null
     }
 
     override fun onStart() {
@@ -90,9 +104,7 @@ open class ThemedActivity : Activity() {
 
     /** A dialog is a window of its own, over the cover: it is away while the app is locked. */
     internal fun fitToLock(dialog: android.app.Dialog) {
-        if (window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0) {
-            dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-        }
+        dialog.window?.seal(sealed)
         if (cover != null) {
             if (dialog.isShowing) {
                 dialog.hide()
@@ -133,6 +145,14 @@ open class ThemedActivity : Activity() {
     fun track(dialog: android.app.Dialog) {
         dialogs.removeAll { !it.isShowing && it !in away }
         dialogs.add(dialog)
+    }
+
+    /** Shows a dialog of this screen: tracked, and sealed from its first frame. */
+    fun showTracked(dialog: android.app.Dialog) {
+        track(dialog)
+        dialog.window?.seal(sealed)
+        dialog.show()
+        fitToLock(dialog)
     }
 
     override fun onDestroy() {

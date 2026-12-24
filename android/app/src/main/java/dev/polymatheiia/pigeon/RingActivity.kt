@@ -38,7 +38,8 @@ class RingActivity : ThemedActivity() {
         fitSystemBars(findViewById(android.R.id.content))
         val label = networkLabel(network)
         findViewById<TextView>(R.id.ring_name).text =
-            if (AppSettings(this).quietNotifications) getString(R.string.call_incoming_public) else intent.getStringExtra(NAME).orEmpty()
+            // Kept without the text in notifications too: only a locked app must not name who is calling.
+            if (AppSettings(this).appLock) getString(R.string.call_incoming_public) else intent.getStringExtra(NAME).orEmpty()
         findViewById<TextView>(R.id.ring_kind).text = getString(if (video) R.string.call_incoming_video else R.string.call_incoming_voice, label)
         findViewById<TextView>(R.id.ring_note).text = getString(R.string.call_ring_note, label)
         findViewById<Button>(R.id.ring_decline).setOnClickListener { decline() }

@@ -31,6 +31,7 @@ class NotificationTest {
 
     @Before
     fun start() {
+        showTextInNotifications()
         useFake(fake)
         manager.cancelAll()
         // Not the service's own, which cannot be cancelled.

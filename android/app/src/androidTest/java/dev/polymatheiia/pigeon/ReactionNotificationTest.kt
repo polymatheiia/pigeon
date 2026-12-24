@@ -25,6 +25,7 @@ class ReactionNotificationTest {
 
     @Before
     fun start() {
+        showTextInNotifications()
         useFake(fake)
         manager.cancelAll()
         eventually { assertEquals(0, posted().size) }
