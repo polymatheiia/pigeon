@@ -181,4 +181,18 @@ class MatrixAccountsTest {
             assertFalse(screen.name, context.packageManager.getActivityInfo(ComponentName(context, screen), 0).exported)
         }
     }
+
+    /** Continue pressed a second time: the first client holds the store that is about to be wiped. */
+    @Test fun aSecondSignInClosesTheFirstOnesClient() {
+        val made = mutableListOf<FakeMatrix>()
+        val session = MatrixSession(context, java.io.File(context.cacheDir, "matrix-twice")) { FakeMatrix().also(made::add) }
+        try {
+            val first = session.begin("https://server")
+            session.begin("https://server")
+            org.junit.Assert.assertTrue("close" in made[0].calls)
+            org.junit.Assert.assertThrows(IllegalStateException::class.java) { session.finish(first) }
+        } finally {
+            session.logOut()
+        }
+    }
 }
