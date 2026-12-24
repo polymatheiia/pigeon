@@ -34,6 +34,25 @@ class SimplexSessionTest {
         idle()
     }
 
+    /** The account is removed while the database still opens, longer than closing waits. */
+    @Test
+    fun aCoreThatOpensAfterTheAccountWasClosedIsClosedAtOnce() {
+        val opening = java.util.concurrent.CountDownLatch(1)
+        val opened = java.util.concurrent.CountDownLatch(1)
+        val core = FakeSx()
+        val session = SimplexSession("simplex", java.io.File(context.filesDir, "simplex-late"), {
+            opened.countDown()
+            opening.await()
+            core
+        }, {})
+        session.start()
+        opened.await()
+        session.close()
+        opening.countDown()
+        eventually { assertTrue(core.closed) }
+        assertEquals(emptyList<String>(), core.commands.toList())
+    }
+
     @Test
     fun withoutAProfileNothingIsStarted() {
         val core = FakeSx(user = false)
