@@ -250,6 +250,33 @@ class SimplexFilesTest {
     }
 
     @Test
+    fun aRetriedFileGoesUnderItsOwnCopyWithTheQuote() {
+        files.mkdirs()
+        File(files, "doc.bin").writeText("sealed")
+        val failed = fileItem(4, "sndError", sent = true, path = "doc.bin", itemStatus = "sndError")
+            .put("quotedItem", JSONObject().put("itemId", 2))
+        failed.getJSONObject("file").getJSONObject("fileSource")
+            .put("cryptoArgs", JSONObject().put("fileKey", "k").put("fileNonce", "n"))
+        core.on("/_get chat @3") { SxFixtures.page(bob, failed) }
+        var message = JSONObject()
+        core.on("/_send") { command ->
+            message = JSONArray(command.removePrefix("/_send @3 json ")).getJSONObject(0)
+            val name = message.getJSONObject("fileSource").getString("filePath")
+            SxFixtures.newItems(bob, fileItem(5, "sndStored", sent = true, path = name, itemStatus = "sndNew"))
+        }
+        core.on("/_delete item") {
+            // As the core does: the file of the item goes with it.
+            File(files, "doc.bin").delete()
+            JSONObject().put("type", "chatItemsDeleted").put("chatItemDeletions", JSONArray())
+        }
+        source.retry("@3/4")
+        val source = message.getJSONObject("fileSource")
+        assertEquals("sealed", File(files, source.getString("filePath")).readText())
+        assertEquals("k", source.getJSONObject("cryptoArgs").getString("fileKey"))
+        assertEquals(2L, message.getLong("quotedItemId"))
+    }
+
+    @Test
     fun aFailedMessageIsSentAgainAndTheOldOneRemoved() {
         core.on("/_get chat @3") { SxFixtures.page(bob, SxFixtures.item(4, "lost", sent = true, status = "sndError")) }
         core.on("/_send") { SxFixtures.newItems(bob, SxFixtures.item(5, "lost", sent = true, status = "sndNew")) }

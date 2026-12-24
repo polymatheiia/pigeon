@@ -244,6 +244,23 @@ internal class SimplexFiles(context: Context, private val host: SimplexFilesHost
         }
     }
 
+    /**
+     * The file of a message that is sent again, under a name of its own: taking the old message off the phone takes its
+     * file with it. The copy is as encrypted as the file, under the same key.
+     */
+    fun copy(source: JSONObject): JSONObject {
+        val from = File(files, source.optString("filePath"))
+        if (!from.isFile) throw IllegalStateException(GONE)
+        val to = unused(from.name)
+        from.copyTo(to)
+        return JSONObject(source.toString()).put("filePath", to.name)
+    }
+
+    /** Drops a [copy] that did not go out. */
+    fun dropCopy(source: JSONObject) {
+        File(files, source.optString("filePath")).delete()
+    }
+
     /** The message went out as [messageID]: the owner's own copy is kept for the screen. */
     fun sent(messageID: String, outgoing: Outgoing) {
         sxFile(host.itemOf(messageID))?.let { runCatching { kept.keep(messageID, it.id.toString(), outgoing.plain) } }
