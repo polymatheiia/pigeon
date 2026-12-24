@@ -112,7 +112,7 @@ func TestFetchWritesFileWithWhatsAppIDs(t *testing.T) {
 	ref := string(waid.MakeMediaID(&types.MessageInfo{
 		MessageSource: types.MessageSource{Chat: types.NewJID("48123", types.DefaultUserServer), Sender: types.NewJID("48123", types.DefaultUserServer)},
 		ID:            "3EB0AAAA",
-	}, "", "login", []byte{1, 2, 3}))
+	}, "", "login", []byte{1, 2, 3}, ""))
 	a.net.Serve(ref, []byte("photo bytes"))
 	a.net.DeliverMedia("bob", "m1", "bob", fakewa.Media{Kind: "photo", Name: "a.jpg", MIME: "image/jpeg", Size: 11, Ref: []byte(ref)})
 	msg := a.waitMessages(t, a.onlyChatID(t), 1)[0]

@@ -137,6 +137,8 @@ func bridgeConfig(historyDelaySeconds int, profile *Profile) *bridgeconfig.Bridg
 		},
 		// Without this, direct chats get no name.
 		PrivateChatPortalMeta: true,
+		// Chats muted on the network are muted here: off unless asked for.
+		BridgeMute: true,
 		// Old history loads only through LoadOlder: no initial fetch (newBridge
 		// allows Messenger one message once its chats are listed), and with
 		// no batches allowed the queue itself fetches nothing. The queue stays
