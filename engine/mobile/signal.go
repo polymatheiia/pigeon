@@ -21,14 +21,16 @@ func OpenSignal(dataDir string, key, fileKey []byte, source string, l Listener) 
 	if source != Signal {
 		return nil, fmt.Errorf("unknown Signal account %q", source)
 	}
-	// The history that the phone hands over is read through a temporary file, and
-	// Android has no directory that every app may write to.
-	tmp := filepath.Join(dataDir, "tmp")
-	if err := os.MkdirAll(tmp, 0o700); err != nil {
-		return nil, fmt.Errorf("create the temporary directory: %w", err)
-	}
-	if err := os.Setenv("TMPDIR", tmp); err != nil {
-		return nil, fmt.Errorf("set the temporary directory: %w", err)
+	// The history that the phone hands over is read through a temporary file. An
+	// app that has not named a directory (SetTempDir) gets one in Signal's data.
+	if !tempDirSet.Load() {
+		tmp := filepath.Join(dataDir, "tmp")
+		if err := os.MkdirAll(tmp, 0o700); err != nil {
+			return nil, fmt.Errorf("create the temporary directory: %w", err)
+		}
+		if err := os.Setenv("TMPDIR", tmp); err != nil {
+			return nil, fmt.Errorf("set the temporary directory: %w", err)
+		}
 	}
 	network, _, err := signal.New()
 	if err != nil {

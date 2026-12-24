@@ -263,6 +263,7 @@ func Open(ctx context.Context, cfg Config) (_ *Engine, err error) {
 	if err := sealMedia(ctx, e.st, cfg.DataDir); err != nil {
 		log.Err(err).Msg("Failed to seal some files kept by an earlier version")
 	}
+	e.removeTempFiles()
 	if e.br, e.mx, err = e.newBridge(ctx); err != nil {
 		return nil, err
 	}
