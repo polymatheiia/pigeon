@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # A throwaway Matrix homeserver for MatrixServerTest: Synapse with simplified sliding sync, no federation, reachable
-# only from this machine. Its two users and their password are for this test.
+# only from this machine. Its users and their password are for this test, and a run
+# needs a fresh server: a user's first device is the one the SDK verifies by itself.
 # The emulator reaches it after `adb reverse tcp:8008 tcp:8008` (10.0.2.2 does not on every setup); without that the
 # test is skipped.
 #   scripts/matrix-test-server.sh start | stop
@@ -51,7 +52,7 @@ for _ in $(seq 60); do
 	curl -sf http://127.0.0.1:8008/_matrix/client/versions >/dev/null && break
 	sleep 1
 done
-for user in alice bob; do
+for user in alice bob carol; do
 	docker exec "$NAME" register_new_matrix_user -u "$user" -p "$PASSWORD" --no-admin -k throwaway http://localhost:8008 >/dev/null
 done
-echo "running on 127.0.0.1:8008 with @alice:localhost and @bob:localhost"
+echo "running on 127.0.0.1:8008 with @alice:localhost, @bob:localhost and @carol:localhost"
