@@ -235,6 +235,8 @@ class RustMatrixGateway(
         synchronized(roomList) { roomList.toList() }.mapNotNull { room -> runCatching { read(room) }.getOrNull() }
     }
 
+    override fun roomNow(roomID: String): MatrixRoom? = runBlocking { client().getRoom(roomID)?.let { read(it) } }
+
     private suspend fun read(room: Room): MatrixRoom? {
         val info = room.roomInfo()
         if (info.isSpace || info.membership == Membership.LEFT || info.membership == Membership.BANNED) return null
@@ -326,7 +328,8 @@ class RustMatrixGateway(
         synchronized(items) { items.toList() }.mapNotNull { it.asEvent()?.let(::item) }
 
     override fun peek(roomID: String, eventID: String): MatrixItem? {
-        if (timelines.containsKey(roomID)) return items(roomID).firstOrNull { it.eventID == eventID }
+        // An open timeline may not have the event yet either.
+        if (timelines.containsKey(roomID)) return runBlocking { awaited(eventID) { items(roomID) } }
         return runBlocking {
             room(roomID).timeline().use { timeline ->
                 val items = ArrayList<TimelineItem>()
@@ -336,19 +339,24 @@ class RustMatrixGateway(
                     }
                 })
                 try {
-                    var found: MatrixItem? = null
-                    var polls = 0
-                    while (found == null && polls++ < PEEK_POLLS) {
-                        found = read(items).firstOrNull { it.eventID == eventID }
-                        if (found == null) delay(SEND_POLL_MS)
-                    }
-                    found
+                    awaited(eventID) { read(items) }
                 } finally {
                     handle.cancel()
                     handle.close()
                 }
             }
         }
+    }
+
+    /** The event of [eventID] among what [items] gives, waiting a moment for it to get there. */
+    private suspend fun awaited(eventID: String, items: () -> List<MatrixItem>): MatrixItem? {
+        var found: MatrixItem? = null
+        var polls = 0
+        while (found == null && polls++ < PEEK_POLLS) {
+            found = items().firstOrNull { it.eventID == eventID }
+            if (found == null) delay(SEND_POLL_MS)
+        }
+        return found
     }
 
     private fun item(event: EventTimelineItem): MatrixItem? {

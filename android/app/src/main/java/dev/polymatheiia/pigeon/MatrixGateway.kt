@@ -37,6 +37,9 @@ interface MatrixGateway : Closeable {
 
     fun rooms(): List<MatrixRoom>
 
+    /** One room by itself, asked of the client: [rooms] may not have heard of it, or of its news, yet. */
+    fun roomNow(roomID: String): MatrixRoom?
+
     /** The loaded part of a room's timeline, oldest first. Opening a room is the first call for it. */
     fun items(roomID: String): List<MatrixItem>
 

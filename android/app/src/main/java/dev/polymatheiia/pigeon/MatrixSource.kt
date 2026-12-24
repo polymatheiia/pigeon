@@ -41,6 +41,12 @@ class MatrixSource(
     /** The rooms whose first message has been loaded: there is nothing older. */
     private val ended = ConcurrentHashMap.newKeySet<String>()
 
+    /**
+     * Rooms that a notification was for, and when. The SDK says so before its room list and unread counts have caught
+     * up, and the notifier posts nothing for a chat that is missing or read.
+     */
+    private val news = ConcurrentHashMap<String, Long>()
+
     private val kept = TelegramKept(context, File(session.dir, "media"))
     private val notices = File(session.dir, "notices" + Vault.SUFFIX)
 
@@ -93,7 +99,14 @@ class MatrixSource(
         checkNotNull(session.gateway.takeIf { session.loggedIn }) { context.getString(R.string.matrix_not_signed_in) }
 
     private fun refresh(): List<Chat> {
-        val rooms = session.gateway?.rooms().orEmpty()
+        val listed = session.gateway?.rooms().orEmpty()
+        news.values.removeIf { System.currentTimeMillis() - it > NEWS_MS }
+        val unlisted = news.keys.filter { id -> listed.none { it.id == id } }.mapNotNull { session.gateway?.roomNow(it) }
+        val rooms = (unlisted + listed).map { room ->
+            // Once the SDK counts it itself, its count is what goes.
+            if (room.unread) news.remove(room.id)
+            if (news.containsKey(room.id)) room.copy(unread = true) else room
+        }
         val now = rooms.map { room ->
             Chat(
                 ChatKey(network, room.id), room.name, room.preview, room.lastActivityMS,
@@ -112,8 +125,10 @@ class MatrixSource(
 
     private fun notify(roomID: String, eventID: String) {
         val item = gateway().peek(roomID, eventID)
-        val room = gateway().rooms().firstOrNull { it.id == roomID }
+        val room = gateway().roomNow(roomID)
         val quiet = item?.own == true || room?.muted == true || room?.invite == true
+        if (!quiet) news[roomID] = System.currentTimeMillis()
+        refresh()
         announce("message", roomID, id(roomID, eventID), notify = !quiet)
     }
 
@@ -320,7 +335,10 @@ class MatrixSource(
         connect()
     }
 
-    override fun markRead(chatID: String) = gateway().markRead(chatID, private = !publicReceipts())
+    override fun markRead(chatID: String) {
+        news.remove(chatID)
+        gateway().markRead(chatID, private = !publicReceipts())
+    }
 
     override fun acceptRequest(chatID: String) {
         gateway().accept(chatID)
@@ -378,6 +396,8 @@ class MatrixSource(
     }
 
     private companion object {
+        /** How long a notification keeps its room unread while the SDK has not said so itself. */
+        const val NEWS_MS = 60_000L
         const val PAGE = 50
         const val MAX_MEDIA_BYTES = 1L shl 30
     }

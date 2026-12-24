@@ -52,6 +52,19 @@ class MatrixNotificationTest {
         action.actionIntent.send(context, 0, filled)
     }
 
+    /** The SDK tells of a notification before its room list has caught up with the same sync. */
+    @Test fun aNotificationThatComesBeforeTheRoomListIsStillShown() {
+        matrix.timelines["!b"] = mutableListOf(matrixItem("\$2", "from a room not listed yet"))
+        matrix.unlisted.add(matrixRoom("!b", "Bea"))
+        matrix.listener.notification("!b", "\$2")
+        eventually { assertEquals(listOf("from a room not listed yet"), lines(posted())) }
+        // The list arrives, and still says nothing is unread: the notification stays.
+        matrix.roomsNow.add(matrixRoom("!b", "Bea"))
+        matrix.listener.roomsChanged()
+        engineIdle()
+        assertEquals(listOf("from a room not listed yet"), lines(posted()))
+    }
+
     /** What the SDK returns an ID for is at the server: there is no copy of it in the timeline to look for yet. */
     @Test fun aReplyFromANotificationCountsAsSent() {
         matrix.listener.notification("!a", "\$1")

@@ -124,7 +124,7 @@ class MatrixSourceTest {
         fake.listener.notification("!a", "\$1")
         fake.listener.notification("!m", "\$2")
         fake.listener.timelineChanged("!a")
-        assertEquals(listOf(true, false, false), told().map { it.notify })
+        assertEquals(listOf(true, false, false), told().filter { it.type == "message" }.map { it.notify })
     }
 
     /** Each open timeline holds listeners and memory: a room that only notified keeps none. */
@@ -132,7 +132,7 @@ class MatrixSourceTest {
         fake.roomsNow.add(matrixRoom("!a"))
         fake.timelines["!a"] = mutableListOf(matrixItem("\$1"))
         fake.listener.notification("!a", "\$1")
-        assertEquals(listOf(true), told().map { it.notify })
+        assertEquals(listOf(true), told().filter { it.type == "message" }.map { it.notify })
         // What the notification then reads of it.
         assertEquals("hi", source.arrived("!a", "!a \$1")?.body)
         assertEquals(emptySet<String>(), fake.opened)

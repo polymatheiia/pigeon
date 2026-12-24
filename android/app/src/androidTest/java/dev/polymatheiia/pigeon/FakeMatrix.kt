@@ -41,6 +41,9 @@ class FakeMatrix(var login: MatrixSaved = MatrixSaved("access-1", "refresh-1", "
     override fun logout() = call("logout")
     override fun close() { calls.add("close") }
     override fun rooms(): List<MatrixRoom> = roomsNow.toList()
+    /** Rooms the client has and the room list does not yet. */
+    val unlisted = mutableListOf<MatrixRoom>()
+    override fun roomNow(roomID: String) = (roomsNow + unlisted).firstOrNull { it.id == roomID }
     /** The rooms whose timeline was opened and so is kept. */
     val opened = mutableSetOf<String>()
     override fun items(roomID: String): List<MatrixItem> = timelines[roomID].orEmpty().toList().also { opened.add(roomID) }
