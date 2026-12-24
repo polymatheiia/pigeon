@@ -21,8 +21,7 @@ internal fun telegramSource(app: Context, slot: String, emit: (String) -> Unit):
     dir.mkdirs()
     val key = DatabaseKey.load(File(app.filesDir, "$slot.key"), File(dir, "db/td.binlog"))
     val session = { TelegramSession(dir, key, { TdJson.open() }, BuildConfig.TELEGRAM_API_ID, BuildConfig.TELEGRAM_API_HASH, emit) }
-    lateinit var source: TelegramSource
-    source = TelegramSource(session(), app, newSession = session, onLoggedOut = { Engine.removeLoggedOut(app, source) }) { chatID, isGroup ->
+    val source = TelegramSource(session(), app, newSession = session, onLoggedOut = { Engine.removeLoggedOut(app, it) }) { chatID, isGroup ->
         Engine.call(app, { api -> api.linkChat(slot, chatID, isGroup) }) {}
     }
     source.emit = emit

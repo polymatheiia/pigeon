@@ -20,8 +20,10 @@ import org.junit.Test
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 /** Two and more Telegram accounts in one app, each with its own scripted TDLib. */
 class TelegramAccountsTest {
@@ -74,12 +76,18 @@ class TelegramAccountsTest {
     }.also { fakes += it }
 
     /** A source of [slot] over a TDLib of its own, as the app makes one. */
-    private fun open(slot: String, td: FakeTd = fake()): TelegramSource {
-        val session = { TelegramSession(dir(slot), key, { td }, 12345, "hash-abc", { events += it }) }
+    private fun open(
+        slot: String,
+        td: FakeTd = fake(),
+        transport: TdTransport = td,
+        before: (TelegramSession) -> Unit = {},
+    ): TelegramSource {
+        val session = { TelegramSession(dir(slot), key, { transport }, 12345, "hash-abc", { events += it }) }
         dir(slot).mkdirs()
         File(context.filesDir, "$slot.key").writeText("key")
-        lateinit var source: TelegramSource
-        source = TelegramSource(session(), context, newSession = session, onLoggedOut = { Engine.removeLoggedOut(context, source) })
+        val first = session()
+        before(first)
+        val source = TelegramSource(first, context, newSession = session, onLoggedOut = { Engine.removeLoggedOut(context, it) })
         source.emit = { events += it }
         sources[slot] = source
         tds[slot] = td
@@ -146,11 +154,82 @@ class TelegramAccountsTest {
         val first = ready(open("telegram"))
         assertEquals("Telegram", first.label)
         Accounts.mark(context, "telegram2")
+        assertEquals("the answer is kept", "Telegram", first.label)
+        TelegramAccounts.changed()
         val second = open("telegram2")
         assertEquals("Telegram 2", second.label)
         ready(second)
         eventually { assertEquals("Telegram 2 (Me)", second.label) }
         eventually { assertEquals("Telegram (Me)", first.label) }
+    }
+
+    @Test
+    fun addingAndRemovingAnAccountChangesTheLabels() {
+        Engine.extraSources = listOf { emit -> open("telegram").also { it.emit = emit } }
+        Engine.api(context)
+        val first = sources.getValue("telegram")
+        assertEquals("Telegram", first.label)
+        Engine.addTelegram(context, "telegram2")
+        assertEquals("Telegram", Accounts.name("telegram"))
+        assertEquals("Telegram 2", sources.getValue("telegram2").label)
+        Engine.removeTelegram(context, "telegram2")
+        assertEquals("Telegram", first.label)
+    }
+
+    @Test
+    fun anAccountThatIsGoneBeforeItsSourceIsMadeIsRemoved() {
+        Accounts.mark(context, "telegram2")
+        File(dir("telegram2"), "leaving").writeText("")
+        TelegramAccounts.factory = { _, slot ->
+            { emit ->
+                val td = fake()
+                open(slot, td) { session ->
+                    td.update(authState("authorizationStateWaitPhoneNumber"))
+                    eventually { assertTrue(session.auth.gone) }
+                }.also { it.emit = emit }
+            }
+        }
+        Engine.addTelegram(context, "telegram2")
+        eventually { assertFalse(Accounts.isAdded(context, "telegram2")) }
+        assertEquals(emptyList<String>(), others())
+    }
+
+    @Test
+    fun aSlowCloseHoldsNothingButItsOwnSlot() {
+        val closing = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val td = fake()
+        val slow = object : TdTransport by td {
+            override fun close() {
+                closing.countDown()
+                release.await(20, TimeUnit.SECONDS)
+                td.close()
+            }
+        }
+        var opened = 0
+        TelegramAccounts.factory = { _, slot ->
+            { emit -> (if (opened++ == 0) open(slot, td, slow) else open(slot)).also { it.emit = emit } }
+        }
+        Engine.addTelegram(context, "telegram2")
+        val api = Engine.api(context)
+        val removal = thread { Engine.removeTelegram(context, "telegram2") }
+        assertTrue(closing.await(5, TimeUnit.SECONDS))
+
+        val read = thread { Engine.inbox(api) }
+        read.join(3_000)
+        assertFalse("another network's read waits for Telegram", read.isAlive)
+
+        val again = thread { Engine.addTelegram(context, "telegram2") }
+        again.join(500)
+        assertTrue("opened while its directory is being removed", again.isAlive)
+
+        release.countDown()
+        removal.join(5_000)
+        again.join(5_000)
+        assertFalse(removal.isAlive || again.isAlive)
+        assertEquals(listOf("telegram2"), others())
+        assertTrue(Accounts.isAdded(context, "telegram2"))
+        assertTrue(File(context.filesDir, "telegram2.key").exists())
     }
 
     @Test

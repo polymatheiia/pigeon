@@ -24,7 +24,7 @@ class TelegramSource(
     /** How long a send waits for Telegram's answer before it says the message is still pending. */
     private val sendWaitMS: Long = 15_000,
     /** Told when the owner's log out has finished. */
-    private val onLoggedOut: () -> Unit = {},
+    private val onLoggedOut: (TelegramSource) -> Unit = {},
     private val link: (chatID: String, isGroup: Boolean) -> Unit = { _, _ -> },
 ) : Source, Searchable, Schedulable, CallControl {
     /** The current session: [restart] replaces it, because an ended session is never reused. */
@@ -40,7 +40,14 @@ class TelegramSource(
         return if (name.isEmpty()) Accounts.name(network) else context.getString(R.string.tg_account_named, Accounts.name(network), name)
     }
 
-    private fun severalAccounts() = Accounts.added(context, NetworkKind.TELEGRAM).size > 1
+    /** Kept with the change it was read after: a label is read for every row, and the answer is five files on disk. */
+    @Volatile private var several: Pair<Int, Boolean>? = null
+
+    private fun severalAccounts(): Boolean {
+        val change = TelegramAccounts.changes.get()
+        several?.let { (read, answer) -> if (read == change) return answer }
+        return (Accounts.added(context, NetworkKind.TELEGRAM).size > 1).also { several = change to it }
+    }
 
     private fun named() {
         if (severalAccounts()) announce("state", "", "", session.auth.auth.name.lowercase())
@@ -134,7 +141,7 @@ class TelegramSource(
             lastReason = reason
             announce("state", "", "", state.auth.name.lowercase())
         }
-        if (state.gone) onLoggedOut()
+        if (state.gone) onLoggedOut(this)
     }
     private val onUpdate: (JSONObject) -> Unit = { update -> locked { handle(update) } }
 
@@ -143,7 +150,7 @@ class TelegramSource(
         session.listen(onAuth)
         session.onNamed = ::named
         help { sweepOutbox() }
-        if (session.auth.gone) onLoggedOut()
+        if (session.auth.gone) onLoggedOut(this)
         // A session that was ready before this source existed.
         if (session.auth.auth == TgAuth.READY && started.compareAndSet(false, true)) loader.execute(::load)
     }
