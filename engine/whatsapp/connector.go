@@ -4,11 +4,23 @@ package whatsapp
 
 import (
 	"fmt"
+	"sync"
 
 	"go.mau.fi/mautrix-whatsapp/pkg/connector"
 	"gopkg.in/yaml.v3"
 	"maunium.net/go/mautrix/bridgev2"
 )
+
+// Init of the library's connector writes what the whole process says about its
+// device (store.DeviceProps), and accounts can start side by side.
+var initMu sync.Mutex
+
+// Init is the connector's, one account at a time.
+func (n *Network) Init(br *bridgev2.Bridge) {
+	initMu.Lock()
+	defer initMu.Unlock()
+	n.WhatsAppConnector.Init(br)
+}
 
 // New makes the WhatsApp network with upstream's example config, changed for a
 // phone.
