@@ -415,6 +415,8 @@
     <string name="sx_remove">Remove this profile</string>
     <string name="sx_remove_ask">Remove this SimpleX profile and everything in it from this phone? Its contacts, groups and messages cannot be had back: SimpleX keeps no copy of them anywhere. Your contacts are not told.</string>
     <string name="sx_licences">The SimpleX core is free software by SimpleX Chat under AGPL-3.0, with OpenSSL (Apache-2.0), SQLCipher (BSD), GMP (LGPL) and the GHC runtime.</string>
+    <string name="sx_file_unapproved">This file is on a server you have not approved. Downloading it shows that server your IP address.</string>
+    <string name="sx_file_download">Download</string>
     <string name="sx_unsupported">Unsupported message</string>
     <string name="sx_code_changed">The security code has changed. Verify it again.</string>
     <string name="sx_timer_off">Off</string>

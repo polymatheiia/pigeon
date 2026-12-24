@@ -188,6 +188,7 @@ class SimplexSource(
 
     private fun updated(entry: JSONObject) {
         val (id, item) = noted(entry) ?: return
+        files.updated(item)
         synchronized(lock) {
             val chat = known[id] ?: return@synchronized
             // Only the newest item is what the list shows.
@@ -563,6 +564,7 @@ class SimplexSource(
 
     override fun fetch(messageID: String): String = files.fetch(messageID)
     override fun cancel(messageID: String) = files.cancel(messageID)
+    override fun approve(messageID: String) = files.approve(messageID)
     override fun touch(messageIDs: List<String>) = files.touch(messageIDs)
 
     override fun profilePicture(chatID: String): String =

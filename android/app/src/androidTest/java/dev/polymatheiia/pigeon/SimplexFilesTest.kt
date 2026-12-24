@@ -142,9 +142,27 @@ class SimplexFilesTest {
             File(files, "doc.bin").writeText("hello")
             JSONObject().put("type", "rcvFileAccepted").put("chatItem", entry(fileItem(7, "rcvComplete", path = "doc.bin")))
         }
-        val refused = assertThrows(SxError::class.java) { source.fetch("@3/7") }
+        val refused = assertThrows(NeedsApproval::class.java) { source.fetch("@3/7") }
         assertTrue(refused.message!!.contains("IP address"))
+        // Asking again is not the owner's yes: the core is not told that it was approved.
+        assertThrows(NeedsApproval::class.java) { source.fetch("@3/7") }
+        assertEquals(List(2) { "/freceive 1 encrypt=on" }, core.sent("/freceive"))
+        source.approve("@3/7")
         assertEquals("hello", read(source.fetch("@3/7")))
+    }
+
+    /** The description of a file can come after it was accepted: the refusal is then an event. */
+    @Test
+    fun aRefusalThatComesLaterIsAskedAboutToo() {
+        core.on("/_get chat @3") { SxFixtures.page(bob, fileItem(7, "rcvInvitation")) }
+        core.on("/freceive") {
+            Thread {
+                Thread.sleep(200)
+                core.emit(JSONObject().put("type", "chatItemUpdated").put("chatItem", entry(fileItem(7, "rcvAborted"))))
+            }.start()
+            JSONObject().put("type", "rcvFileAccepted").put("chatItem", entry(fileItem(7, "rcvAccepted")))
+        }
+        assertThrows(NeedsApproval::class.java) { source.fetch("@3/7") }
     }
 
     @Test
