@@ -3,6 +3,7 @@ package dev.polymatheiia.pigeon
 import android.content.Context
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import org.matrix.rustcomponents.sdk.*
 import uniffi.matrix_sdk.BackupDownloadStrategy
@@ -532,6 +533,12 @@ class RustMatrixGateway(
         client().encryption().enableRecovery(false, null, object : EnableRecoveryProgressListener {
             override fun onUpdate(status: EnableRecoveryProgress) {}
         })
+    }
+
+    /** The SDK's wait ends when nothing is left to upload, and throws when it cannot upload. */
+    override fun uploadKeys(limitMS: Long): Boolean = runBlocking {
+        val encryption = client().encryption()
+        withTimeoutOrNull(limitMS) { encryption.waitForBackupUploadSteadyState(null) } != null
     }
 
     private companion object {

@@ -15,6 +15,7 @@ import androidx.test.espresso.matcher.RootMatchers.isDialog
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.espresso.matcher.ViewMatchers.isRoot
 import androidx.test.espresso.matcher.ViewMatchers.withId
+import androidx.test.espresso.matcher.ViewMatchers.withSubstring
 import androidx.test.espresso.matcher.ViewMatchers.withText
 import java.io.File
 import org.junit.After
@@ -56,6 +57,11 @@ class MatrixAccountsScreenTest {
         session.finish(session.begin("http://server"))
         MatrixAccounts.useForTests { _, _, _ -> matrix }
     }
+
+    /** The account's source went on with the kept login, as it does right after a start. */
+    private fun connected() = eventually { assertTrue(MatrixAccounts.session(context, "matrix").gateway != null) }
+
+    private fun warns(id: Int) = eventually { onView(withSubstring(context.getString(id))).inRoot(isDialog()).check(matches(isDisplayed())) }
 
     private fun open() = ActivityScenario.launch(AccountsActivity::class.java)
 
@@ -102,21 +108,71 @@ class MatrixAccountsScreenTest {
     @Test fun logOutRemovesItAndAsksInASealedDialog() {
         AppSettings(context).hideScreens = true
         signedIn()
+        matrix.trustNow = MatrixTrust(true, MatrixTrust.Recovery.ON, otherDevices = true)
         open().use {
+            connected()
             tap("Log out of Matrix")
+            shows(context.getString(R.string.matrix_log_out_ask, "Matrix"))
             eventually {
                 onView(isRoot()).inRoot(isDialog()).check { root, _ ->
                     val flags = (root.rootView.layoutParams as WindowManager.LayoutParams).flags
                     assertTrue(flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
                 }
             }
-            onView(withText(context.getString(R.string.matrix_log_out_ask, "Matrix"))).inRoot(isDialog()).check(matches(isDisplayed()))
+            // Everything is in the backup and another device can read it: nothing to warn of.
+            shows(context.getString(R.string.matrix_log_out_ask, "Matrix"))
             answer("Log out")
             eventually { assertEquals(emptyList<String>(), added()) }
         }
-        assertTrue("logout" in matrix.calls)
+        assertTrue("uploadKeys" in matrix.calls && "logout" in matrix.calls)
         assertFalse(Accounts.dir(context, "matrix").exists())
         assertFalse(File(context.filesDir, "matrix.key").exists())
+    }
+
+    @Test fun theOnlyVerifiedDeviceWithoutABackupIsSaidToLoseItsMessages() {
+        signedIn()
+        matrix.trustNow = MatrixTrust(true, MatrixTrust.Recovery.OFF, otherDevices = false)
+        open().use {
+            connected()
+            tap("Log out of Matrix")
+            warns(R.string.matrix_log_out_only_device)
+            answer(context.getString(R.string.action_cancel))
+            assertEquals(listOf("matrix"), added())
+        }
+        assertFalse("logout" in matrix.calls)
+    }
+
+    @Test fun keysThatDidNotGetToTheBackupAreSaidAndCanBeWaitedFor() {
+        signedIn()
+        matrix.trustNow = MatrixTrust(true, MatrixTrust.Recovery.ON, otherDevices = false)
+        matrix.uploads = false
+        open().use {
+            connected()
+            tap("Log out of Matrix")
+            warns(R.string.matrix_log_out_not_uploaded)
+            matrix.uploads = true
+            answer(context.getString(R.string.matrix_log_out_wait))
+            warns(R.string.matrix_log_out_recovery_needed)
+            answer("Log out")
+            eventually { assertEquals(emptyList<String>(), added()) }
+        }
+    }
+
+    @Test fun theOwnerNeedNotWaitForTheUpload() {
+        signedIn()
+        matrix.trustNow = MatrixTrust(true, MatrixTrust.Recovery.ON, otherDevices = false)
+        matrix.uploadHold = java.util.concurrent.CountDownLatch(1)
+        try {
+            open().use {
+                connected()
+                tap("Log out of Matrix")
+                shows(context.getString(R.string.matrix_log_out_checking, "Matrix"))
+                answer(context.getString(R.string.matrix_log_out_anyway))
+                eventually { assertEquals(emptyList<String>(), added()) }
+            }
+        } finally {
+            matrix.uploadHold?.countDown()
+        }
     }
 
     @Test fun aLogOutTheServerDidNotConfirmIsSaid() {
@@ -124,7 +180,8 @@ class MatrixAccountsScreenTest {
         matrix.unreachable = 1000
         open().use {
             tap("Log out of Matrix")
-            answer("Log out")
+            warns(R.string.matrix_log_out_unchecked)
+            answer(context.getString(R.string.matrix_log_out_anyway))
             shows(context.getString(R.string.log_out_not_confirmed, "Matrix"))
             eventually { assertEquals(emptyList<String>(), added()) }
         }

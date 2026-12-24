@@ -87,6 +87,14 @@ class FakeMatrix(var login: MatrixSaved = MatrixSaved("access-1", "refresh-1", "
     override fun confirmEmoji() = call("confirmEmoji")
     override fun cancelVerification() = call("cancelVerification")
     override fun recover(recoveryKey: String) = call("recover")
+    /** Whether the keys get to the backup in time, and what holds the answer back. */
+    @Volatile var uploads = true
+    @Volatile var uploadHold: java.util.concurrent.CountDownLatch? = null
+    override fun uploadKeys(limitMS: Long): Boolean {
+        call("uploadKeys")
+        uploadHold?.await(20, java.util.concurrent.TimeUnit.SECONDS)
+        return uploads
+    }
     override fun enableRecovery() = "EsT0 abcd".also { call("enableRecovery") }
 }
 
