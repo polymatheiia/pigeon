@@ -417,6 +417,11 @@ class RustMatrixGateway(
         runBlocking { opened(roomID).timeline.toggleReaction(EventOrTransactionId.EventId(eventID), emoji) }
     }
 
+    override fun retry(roomID: String, id: String) = runBlocking {
+        opened(roomID).timeline.retrySend(EventOrTransactionId.TransactionId(id), SendTarget.Event)
+        // A failure that could pass turns the room's queue off.
+        room(roomID).enableSendQueue(true)
+    }
     override fun typing(roomID: String, on: Boolean) = runBlocking { room(roomID).typingNotice(on) }
     override fun redact(roomID: String, eventID: String) = runBlocking { room(roomID).redact(eventID, null) }
 
