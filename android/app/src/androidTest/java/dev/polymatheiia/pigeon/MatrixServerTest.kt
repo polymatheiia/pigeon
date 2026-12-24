@@ -17,13 +17,19 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
 /**
- * The real SDK against the throwaway server of scripts/matrix-test-server.sh. Skipped when it does not run. It shows
+ * The real SDK against the throwaway server of scripts/matrix-test-server.sh. Skipped, and said so in the run's
+ * output, when the server cannot be reached: an emulator needs `adb reverse tcp:8008 tcp:8008` first, and the text
+ * output of `am instrument` counts a skipped test among the "OK" ones. It shows
  * that two accounts talk encrypted, that a second device is verified by emoji, and what the stores hold in the clear.
  */
 @RunWith(AndroidJUnit4::class)
 class MatrixServerTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val base = File(context.cacheDir, "matrix-server")
+
+    private companion object {
+        const val SKIPPED = "SKIPPED MatrixServerTest: the throwaway server is not reachable (adb reverse tcp:8008 tcp:8008)"
+    }
 
     private class Device(val gateway: MatrixGateway, val dir: File, val key: ByteArray) : MatrixListener {
         val steps = LinkedBlockingQueue<MatrixVerification>()
@@ -59,7 +65,10 @@ class MatrixServerTest {
     }
 
     @Test fun twoUsersTalkEncryptedAndTheStoresHoldNothingPlain() {
-        assumeTrue("the throwaway server is not running or not reachable", server.isNotEmpty())
+        if (server.isEmpty()) {
+            InstrumentationRegistry.getInstrumentation().sendStatus(0, android.os.Bundle().apply { putString("stream", "\n$SKIPPED\n") })
+        }
+        assumeTrue(SKIPPED, server.isNotEmpty())
         base.deleteRecursively()
         val run = System.currentTimeMillis()
         val roomName = "roomname$run"

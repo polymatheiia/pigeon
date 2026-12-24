@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # A throwaway Matrix homeserver for MatrixServerTest: Synapse with simplified sliding sync, no federation, reachable
-# only from this machine (the emulator sees it as 10.0.2.2:8008). Its two users and their password are for this test.
+# only from this machine. Its two users and their password are for this test.
+# The emulator reaches it after `adb reverse tcp:8008 tcp:8008` (10.0.2.2 does not on every setup); without that the
+# test is skipped.
 #   scripts/matrix-test-server.sh start | stop
 set -euo pipefail
 
