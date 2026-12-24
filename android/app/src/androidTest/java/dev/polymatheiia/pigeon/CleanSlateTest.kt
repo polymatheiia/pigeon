@@ -40,12 +40,14 @@ class CleanSlateTest {
     fun aGroupSummaryGoesWithTheLastTestsChats() {
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(CHANNEL, CHANNEL, NotificationManager.IMPORTANCE_LOW))
-        fun shown() = manager.activeNotifications.map { it.id }.toSet()
+        val both = setOf(Notifier.CHAT_NOTIFICATION, Notifier.SUMMARY)
+        // The connection's own notification may still be there from the test before.
+        fun shown() = manager.activeNotifications.map { it.id }.toSet() intersect both
         fun one() = Notification.Builder(context, CHANNEL).setSmallIcon(android.R.drawable.stat_notify_chat).setGroup(CHANNEL)
         try {
             manager.notify("a", Notifier.CHAT_NOTIFICATION, one().build())
             manager.notify(Notifier.SUMMARY, one().setGroupSummary(true).build())
-            eventually { assertEquals(setOf(Notifier.CHAT_NOTIFICATION, Notifier.SUMMARY), shown()) }
+            eventually { assertEquals(both, shown()) }
             CleanSlate().testStarted(Description.createTestDescription(CleanSlateTest::class.java, "next"))
             // Not eventually: after three seconds Android would have done it.
             SystemClock.sleep(1000)
