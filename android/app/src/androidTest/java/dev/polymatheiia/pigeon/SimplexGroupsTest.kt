@@ -9,10 +9,12 @@ import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.espresso.matcher.ViewMatchers.withText
 import org.hamcrest.Matchers.containsString
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -79,6 +81,20 @@ class SimplexGroupsTest {
         emit(update("receivedGroupInvitation", SxFixtures.group(4, "Spam", "invited")))
         source.deleteRequest("#4")
         assertEquals(listOf("/_delete #4 full notify=off"), core.sent("/_delete #"))
+    }
+
+    @Test
+    fun messagesThatGoWithTheirWriterLeaveTheThreadAndTheList() {
+        emit(SxFixtures.newItems(club, SxFixtures.item(5, "spam", member = "eve")))
+        assertEquals("spam", chat("#1").preview)
+        core.on("/_get chat #1 count=1") { SxFixtures.page(club) }
+        events.clear()
+        emit(
+            JSONObject().put("type", "groupChatItemsDeleted").put("groupInfo", club.getJSONObject("groupInfo"))
+                .put("chatItemIDs", JSONArray().put(5)).put("byUser", false),
+        )
+        assertEquals("", chat("#1").preview)
+        assertTrue(events.any { it.type == "message" && it.key.id == "#1" && it.messageID == "#1/5" })
     }
 
     @Test

@@ -50,7 +50,7 @@ class SimplexSessionTest {
         assertEquals(SxPhase.READY, session.state.phase)
         assertEquals("Vera", session.state.name)
         assertEquals("/_create user {\"profile\":{\"displayName\":\"Vera\",\"fullName\":\"\"},\"pastTimestamp\":false}", core.sent("/_create user")[0])
-        val order = listOf("/_create user", "/set file paths", "/_files_encrypt on", "/_network {", "/_accept_conditions 3 1", "/_start main=on", "/_set receipts contacts 1 on")
+        val order = listOf("/_create user", "/set file paths", "/_files_encrypt on", "/_network {", "/_operators", "/_accept_conditions 2 1,2", "/_start main=on", "/_set receipts contacts 1 on")
         val at = order.map { wanted -> core.commands.indexOfFirst { it.startsWith(wanted) } }
         assertEquals(order.toString(), at.sorted(), at)
         assertTrue(at.first() >= 0)
@@ -87,10 +87,10 @@ class SimplexSessionTest {
         session.make("Vera")
         fun config() = JSONObject(core.sent("/_network {").last().removePrefix("/_network "))
         assertEquals(false, config().has("socksProxy"))
-        assertEquals("unknown", config().getString("smpProxyMode"))
+        assertEquals("never", config().getString("smpProxyMode"))
         session.setTor(true)
-        assertEquals("localhost:9050" to "always", config().getString("socksProxy") to config().getString("socksMode"))
-        assertEquals(7, config().getInt("kept"))
+        assertEquals(":9050" to "always", config().getString("socksProxy") to config().getString("socksMode"))
+        assertEquals("onionViaSocks", config().getString("hostMode"))
     }
 
     @Test

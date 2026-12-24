@@ -142,6 +142,7 @@ class SimplexSource(
             "chatItemUpdated" -> event.optJSONObject("chatItem")?.let(::updated)
             "chatItemsDeleted" -> deleted(event)
             "chatItemReaction" -> reacted(event)
+            "groupChatItemsDeleted" -> removedInGroup(event)
             "receivedContactRequest" -> requested(event)
             "rcvFileComplete", "rcvFileError", "rcvFileWarning", "rcvFileProgressXFTP", "rcvFileSndCancelled",
             "sndFileCompleteXFTP", "sndFileError", "rcvFileStart", "rcvFileAccepted",
@@ -212,6 +213,18 @@ class SimplexSource(
             files.forget(messages)
             messages.forEach { announce("message", id, it) }
         }
+    }
+
+    /** A member's messages went with them: only their numbers are told. */
+    private fun removedInGroup(event: JSONObject) {
+        changedChat("groupChatItemsDeleted", event)
+        val id = sxChatID(JSONObject().put("type", "group").put("groupInfo", event.optJSONObject("groupInfo"))) ?: return
+        val numbers = event.optJSONArray("chatItemIDs") ?: return
+        val messages = (0 until numbers.length()).map { "$id/${numbers.getLong(it)}" }
+        synchronized(lock) { messages.forEach(items::remove) }
+        runCatching { refreshLast(id) }
+        files.forget(messages)
+        messages.forEach { announce("message", id, it) }
     }
 
     /** Reads what the newest item of a chat is now. */
