@@ -232,7 +232,7 @@ class ShareActivity : Screen<ShareState>() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, back)
+        back.take()
         content(R.layout.share)
         chats = ChatAdapter(this)
         findViewById<ListView>(R.id.chats).apply {
@@ -297,7 +297,7 @@ class ShareActivity : Screen<ShareState>() {
     }
 
     override fun onDestroy() {
-        onBackInvokedDispatcher.unregisterOnBackInvokedCallback(back)
+        back.release()
         Pictures.unlisten(this)
         confirming?.dismiss()
         share?.let {
@@ -308,10 +308,17 @@ class ShareActivity : Screen<ShareState>() {
         super.onDestroy()
     }
 
-    /** Back does nothing while the upload runs: the result would have nowhere to go. (The old onBackPressed is not called at this target.) */
-    private val back = android.window.OnBackInvokedCallback {
+    /** Back does nothing while the upload runs: the result would have nowhere to go. */
+    private fun leave() {
         if (share?.phase != Share.Phase.SENDING) finish()
     }
+
+    private val back = BackTaken(this, ::leave)
+
+    /** What Android calls before 16, see [BackTaken]. */
+    @Deprecated("Deprecated in Java")
+    @android.annotation.SuppressLint("GestureBackNavigation") // from 16 on, back does it
+    override fun onBackPressed() = leave()
 
     private fun render() {
         val share = share ?: return

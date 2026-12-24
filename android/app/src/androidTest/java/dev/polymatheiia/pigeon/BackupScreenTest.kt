@@ -113,6 +113,17 @@ class BackupScreenTest {
     }
 
     @Test
+    fun theDailyJobWaitsForTheFirstBackup() {
+        // The system may start the job as soon as it has it, and of two runs at once one is refused with a failure.
+        Backup.place = { _, _ -> fake.backupCalls.add("job") }
+        open().use {
+            setUpWith("a long passphrase", "a long passphrase")
+            eventually { assertEquals(4, fake.backupCalls.size) }
+            assertEquals(listOf("setup:17", "run:messenger", "job", "job"), fake.backupCalls)
+        }
+    }
+
+    @Test
     fun aWrongPassphraseIsExplainedAndSetsNothing() {
         fake.backupFailure = BackupWrongPassphrase
         open().use {

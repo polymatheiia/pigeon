@@ -143,6 +143,24 @@ class ShareTest {
         }
     }
 
+    /** Before Android 16 Back arrives here. */
+    @Test
+    fun theOldBackDoesNothingEitherWhileTheUploadRuns() {
+        val gate = CountDownLatch(1)
+        source.sendGate = gate
+        open(sharing(shared("notes.txt", "some notes".toByteArray()))).use { scenario ->
+            choose("Carol Example")
+            confirm()
+            eventually { assertEquals(1, source.sentFiles.size) }
+            @Suppress("DEPRECATION")
+            scenario.onActivity { it.onBackPressed() }
+            settles()
+            assertTrue("the screen stays: the result would have nowhere to go", scenario.state != androidx.lifecycle.Lifecycle.State.DESTROYED)
+            gate.countDown()
+            eventually { assertEquals(emptyList<File>(), captures()) }
+        }
+    }
+
     @Test
     fun recreateDoesNotSendAgain() {
         val gate = CountDownLatch(1)

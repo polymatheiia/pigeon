@@ -5,7 +5,7 @@ import org.junit.runner.Description
 import org.junit.runner.notification.RunListener
 
 /**
- * Starts every test from the state a fresh install has, but with no movement between windows: the look settings,
+ * Starts every test from the state a fresh install has, but with no movement between windows and no notifications popping up: the look settings,
  * the chosen background picture, the font size and animation scales and the high contrast text switch. A test that leaves one of them behind, or puts a
  * system setting back late, would otherwise change what the next test sees, on a screen that now reads all of them.
  * Chat notifications and the kept words of failed replies go too.
@@ -22,6 +22,8 @@ class CleanSlate : RunListener() {
         TestHooks.resetAll().let { if (it.isNotEmpty()) dirty += "hooks $it" }
         // A build with the api keys would open the real Telegram beside a test's fake one.
         Engine.builtIn = { emptyList() }
+        // The system starts a daily backup at once while charging, and it would run into the next test's engine.
+        Backup.place = { _, _ -> }
         // The first-run lines are not what a test is about; the test of one clears it first.
         Hints(context).markSeen(Hints.LONG_PRESS)
         // New chat starts on the network used last, which must not be the last test's.
@@ -32,6 +34,8 @@ class CleanSlate : RunListener() {
             dirty += "notification ${it.tag}"
             manager.cancel(it.tag, it.id)
         }
+        // Left without chats for three seconds, Android takes the summary away itself and drops the next ones too.
+        manager.cancel(Notifier.SUMMARY)
         // The words of a reply that failed would turn up in another test's thread of the same chat.
         context.getSharedPreferences("unsent-replies", android.content.Context.MODE_PRIVATE).edit().clear().commit()
         val prefs = context.getSharedPreferences(AppSettings.FILE, android.content.Context.MODE_PRIVATE)
@@ -57,7 +61,7 @@ class CleanSlate : RunListener() {
         fun dirtySystem(): List<Pair<String, String>> {
             val resolver = context.contentResolver
             return SYSTEM.mapNotNull { (namespace, key, normal) ->
-                val unset = if (key.endsWith("_scale")) 1f else 0f
+                val unset = if (key.endsWith("_scale") || key == "heads_up_notifications_enabled") 1f else 0f
                 val now = when (namespace) {
                     "system" -> android.provider.Settings.System.getFloat(resolver, key, unset)
                     "global" -> android.provider.Settings.Global.getFloat(resolver, key, unset)
@@ -73,6 +77,8 @@ class CleanSlate : RunListener() {
             // Off, unlike on a new phone: a tap sent while a screen still slides in lands beside a small button.
             Triple("global", "transition_animation_scale", "0"),
             Triple("global", "window_animation_scale", "0"),
+            // A pop-up of an earlier test stays up for seconds after its notification is gone, and takes the tap meant for the screen.
+            Triple("global", "heads_up_notifications_enabled", "0"),
             Triple("secure", "high_text_contrast_enabled", "0"),
         )
     }
