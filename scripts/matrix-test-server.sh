@@ -52,7 +52,7 @@ for _ in $(seq 60); do
 	curl -sf http://127.0.0.1:8008/_matrix/client/versions >/dev/null && break
 	sleep 1
 done
-for user in alice bob carol; do
+for user in alice bob carol dave; do
 	docker exec "$NAME" register_new_matrix_user -u "$user" -p "$PASSWORD" --no-admin -k throwaway http://localhost:8008 >/dev/null
 done
-echo "running on 127.0.0.1:8008 with @alice:localhost, @bob:localhost and @carol:localhost"
+echo "running on 127.0.0.1:8008 with @alice, @bob, @carol and @dave on localhost"
