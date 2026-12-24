@@ -197,6 +197,13 @@ class MatrixSourceTest {
         assertTrue(session.loggedIn)
     }
 
+    /** A process that was killed while a file was being sent or fetched left it there, decrypted. */
+    @Test fun plainCopiesLeftByAnEarlierRunAreDeleted() {
+        val left = File(dir, "plain/earlier/secret.txt").apply { parentFile!!.mkdirs(); writeText("plain") }
+        MatrixSource(session, "matrix").close()
+        assertTrue(!left.exists())
+    }
+
     @Test fun readingRequestsAndGroups() {
         source.markRead("!a")
         fake.roomsNow.add(matrixRoom("!b", invite = true))

@@ -73,6 +73,8 @@ class MatrixSource(
     }
 
     init {
+        // One source to a process and account: what is there now was left by a run that was killed.
+        File(session.dir, "plain").deleteRecursively()
         session.listen(heard)
     }
 
