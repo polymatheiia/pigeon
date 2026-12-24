@@ -117,11 +117,21 @@ class CallRinger(private val context: Context, private val manager: Notification
             .setTimeoutAfter(RING_MS)
             .setContentIntent(screen)
             .addAction(Notification.Action.Builder(null, context.getString(R.string.call_decline), decline).build())
-        LockScreen.quiet(context, builder, context.getString(R.string.call_incoming_public))
+        LockScreen.quiet(context, builder, context.getString(R.string.call_incoming_public), label)
         if (!quiet) builder.setFullScreenIntent(screen, true)
         val notification = builder.build()
         if (!quiet) notification.flags = notification.flags or Notification.FLAG_INSISTENT
         manager.notify(tagOf(network, event.messageID), Notifier.CALL_NOTIFICATION, notification)
+    }
+
+    /** The text was turned off while a call showed: it names nobody either, and does not ring anew. */
+    internal fun quieten(shown: Notifier.Active) {
+        val network = Uri.parse(shown.tag).pathSegments.firstOrNull() ?: return
+        val builder = Notification.Builder.recoverBuilder(context, shown.notification).setOnlyAlertOnce(true)
+        LockScreen.quiet(context, builder, context.getString(R.string.call_incoming_public), networkLabel(network))
+        val notification = builder.build()
+        notification.flags = shown.notification.flags or Notification.FLAG_ONLY_ALERT_ONCE
+        manager.notify(shown.tag, shown.id, notification)
     }
 
     /** Takes the ring away: the call ended, or was declined. */

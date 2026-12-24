@@ -44,6 +44,7 @@ class ScheduledTest {
     private var disarmed = 0
 
     @Before fun start() {
+        showTextInNotifications()
         TimePick.picker = { _, _, done -> done(chosenTime) }
         DueWork.arm = { _, at -> armed.add(at) }
         DueWork.disarm = { disarmed++ }
