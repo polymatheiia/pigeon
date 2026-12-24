@@ -48,8 +48,12 @@ class FakeMatrix(var login: MatrixSaved = MatrixSaved("access-1", "refresh-1", "
         timelines.getOrPut(roomID) { mutableListOf() }.addAll(0, batches.removeAt(batches.lastIndex))
         return false
     }
+    /** Sending fails with this, and nothing else does. */
+    var refuses: String? = null
+
     override fun send(roomID: String, type: String, content: String): String {
         call("send $roomID $type")
+        refuses?.let { error(it) }
         sent.add(roomID to content)
         return "\$sent${sent.size}"
     }

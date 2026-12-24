@@ -8,6 +8,9 @@ import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 
+/** A send that failed because this login is not verified: the screen that shows it leads to where that is done. */
+class MatrixUnverified(val slot: String, message: String, cause: Throwable) : IllegalStateException(message, cause)
+
 /**
  * One Matrix account as a [Source]. A message's ID is its room's and its event's, because actions get only that. The
  * chat list is kept in memory and read anew on the source's own thread: the SDK's callbacks must not wait for the SDK.
@@ -185,7 +188,21 @@ class MatrixSource(
     private fun text(body: String) = JSONObject().put("msgtype", "m.text").put("body", body)
 
     private fun post(roomID: String, content: JSONObject): String =
-        id(roomID, gateway().send(roomID, "m.room.message", content.toString()))
+        posting(roomID) { id(roomID, gateway().send(roomID, "m.room.message", content.toString())) }
+
+    /**
+     * An encrypted room takes nothing from a login that is not verified: the SDK will not hand it the room's key. That
+     * failure is said as what the owner can do about it, and any other as it is.
+     */
+    private fun <T> posting(roomID: String, send: () -> T): T = try {
+        send()
+    } catch (e: Exception) {
+        val unverified = runCatching {
+            gateway().rooms().any { it.id == roomID && it.encrypted } && !gateway().trust().verified
+        }.getOrDefault(false)
+        if (unverified) throw MatrixUnverified(network, context.getString(R.string.matrix_verify_first), e)
+        throw e
+    }
 
     override fun send(chatID: String, text: String): String = post(chatID, text(text))
 
@@ -228,7 +245,8 @@ class MatrixSource(
             val from = File(path)
             if (from.name.endsWith(Vault.SUFFIX)) Vault.open(context, from).stream().use { input -> copy.outputStream().use(input::copyTo) }
             else from.copyTo(copy)
-            return id(chatID, gateway().sendFile(chatID, MatrixUpload(copy.path, kind, mime, width, height, durationMS)))
+            val upload = MatrixUpload(copy.path, kind, mime, width, height, durationMS)
+            return posting(chatID) { id(chatID, gateway().sendFile(chatID, upload)) }
         } finally {
             copy.parentFile?.deleteRecursively()
         }

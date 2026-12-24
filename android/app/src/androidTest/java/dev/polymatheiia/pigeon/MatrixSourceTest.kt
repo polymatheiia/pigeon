@@ -184,6 +184,18 @@ class MatrixSourceTest {
         assertTrue("logout" in fake.calls)
     }
 
+    @Test fun anUnverifiedLoginIsToldToVerifyOnlyWhenThatIsWhatStopsIt() {
+        fake.roomsNow.add(matrixRoom("!a"))
+        fake.timelines["!a"] = mutableListOf(matrixItem("\$1"))
+        fake.refuses = "encryption failed"
+        fake.trustNow = MatrixTrust(false, MatrixTrust.Recovery.ON, otherDevices = true)
+        val words = context.getString(R.string.matrix_verify_first)
+        assertEquals(words, assertThrows(IllegalStateException::class.java) { source.send("!a", "yo") }.message)
+        assertEquals(words, assertThrows(IllegalStateException::class.java) { source.reply("!a \$1", "yo") }.message)
+        fake.trustNow = MatrixTrust(true, MatrixTrust.Recovery.ON, otherDevices = true)
+        assertEquals("encryption failed", assertThrows(IllegalStateException::class.java) { source.send("!a", "yo") }.message)
+    }
+
     /** The process started again: a session over the same directory, which has to restore. */
     private fun restarted(pauseMS: Long): MatrixSource {
         source.close()
