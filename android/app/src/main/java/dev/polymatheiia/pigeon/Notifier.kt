@@ -540,7 +540,7 @@ class Notifier(context: Context) {
         // An unsent message is gone from here, whether the network leaves a line for it or not.
         if (now != null && !now.unsent) {
             if (now.body == shown[index].message.body) return
-            shown[index] = Line(now)
+            shown[index] = Line(now.copy(chat = changed.key))
         } else {
             // Older than the page is out of reach, which is not the same as gone.
             val first = changed.page.firstOrNull()
