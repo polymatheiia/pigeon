@@ -54,6 +54,17 @@ class MatrixAccountsTest {
         assertEquals("logout", fake.calls.first { it == "logout" })
     }
 
+    @Test fun anAccountWhoseServerIsGoneCanBeRemoved() {
+        Accounts.mark(context, "matrix")
+        val first = MatrixAccounts.session(context, "matrix")
+        first.finish(first.begin("http://server"))
+        MatrixAccounts.useForTests { _, _, _ -> fake }
+        fake.unreachable = 1000
+        assertFalse("not confirmed", MatrixAccounts.remove(context, "matrix"))
+        assertFalse(Accounts.isAdded(context, "matrix"))
+        assertFalse(Accounts.dir(context, "matrix").exists())
+    }
+
     /** The app starts without a network: the account says so, and the owner can tap Reconnect. */
     @Test fun anAccountThatCouldNotBeReachedSaysSo() {
         Accounts.mark(context, "matrix")
