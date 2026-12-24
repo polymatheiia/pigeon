@@ -1,5 +1,7 @@
 package dev.polymatheiia.pigeon
 
+import android.content.Intent
+import android.net.Uri
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.closeSoftKeyboard
@@ -95,6 +97,26 @@ class MatrixLoginTest {
             eventually { onView(withId(R.id.matrix_emojis)).check(matches(withSubstring("Dog"))) }
             tap(R.id.matrix_match)
             eventually { check("confirmEmoji" in fake.calls) }
+        }
+    }
+
+    private val answer = Uri.parse(MatrixOAuth.REDIRECT_URI + "?code=1&state=2")
+
+    /** The process ended while the browser was open: what waited for its answer is gone. */
+    @Test fun anAnswerNothingWaitsForSaysToStartAgain() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val monitor = instrumentation.addMonitor(MatrixLoginActivity::class.java.name, null, false)
+        context.startActivity(Intent(Intent.ACTION_VIEW, answer).setPackage(context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val screen = instrumentation.waitForMonitorWithTimeout(monitor, 5000)
+        try {
+            says("Start the sign-in again")
+        } finally {
+            screen?.finish()
+            instrumentation.removeMonitor(monitor)
+        }
+        // And with the slot still known, as when Android brings the screen back.
+        ActivityScenario.launch<MatrixLoginActivity>(MatrixLoginActivity.intent(context, slot).setData(answer)).use {
+            says("Start the sign-in again")
         }
     }
 }
