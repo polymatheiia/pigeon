@@ -117,9 +117,13 @@ class MatrixStoreTest {
         val later = RustMatrixGateway(context, "http://127.0.0.1:1", dir, ByteArray(32) { it.toByte() })
         assertThrows(Exception::class.java) { later.restore(MatrixSaved(TOKEN, null, "@me:localhost", "DEVICE", "http://127.0.0.1:1", null)) }
         later.close()
-        val files = dir.walk().filter { it.isFile }.toList()
-        val found = files.flatMap { file ->
-            val bytes = file.readBytes().toString(Charsets.ISO_8859_1)
+        // SQLite takes its side files away a moment after the close: read the whole again if one went while being read.
+        val kept = wait({ "the files kept changing" }) {
+            runCatching { dir.walk().filter { it.isFile }.toList().map { it to it.readBytes() } }.getOrNull()
+        }
+        val files = kept.map { it.first }
+        val found = kept.flatMap { (file, content) ->
+            val bytes = content.toString(Charsets.ISO_8859_1)
             listOf(BODY, NAME, TOKEN, "@other:localhost", "!room:localhost").filter { it in bytes }.map { "$it in ${file.name}" }
         }
         android.util.Log.i("MatrixStoreTest", "files: " + files.joinToString { "${it.name} ${it.length()}" })
