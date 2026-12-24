@@ -11,6 +11,9 @@ val local = Properties().apply {
     if (file.exists()) file.inputStream().use { load(it) }
 }
 
+// Built by scripts/fetch-simplex.sh (git-ignored). The app builds without it.
+val simplex = file("simplex/libs/arm64-v8a/libsimplex.so").exists()
+
 android {
     namespace = "dev.polymatheiia.pigeon"
     compileSdk = 37
@@ -28,6 +31,7 @@ android {
         // them the app builds and Telegram is not offered.
         buildConfigField("int", "TELEGRAM_API_ID", (local.getProperty("telegramApiId")?.trim()?.toIntOrNull() ?: 0).toString())
         buildConfigField("String", "TELEGRAM_API_HASH", "\"" + (local.getProperty("telegramApiHash")?.trim() ?: "").replace("\\", "\\\\").replace("\"", "\\\"") + "\"")
+        buildConfigField("boolean", "SIMPLEX", simplex.toString())
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
@@ -43,6 +47,8 @@ android {
     }
 
     buildTypes {
+        // -PappIdSuffix=.sxspike builds a debug app that sits beside the installed one, for a try on a real phone.
+        debug { providers.gradleProperty("appIdSuffix").orNull?.let { applicationIdSuffix = it } }
         release {
             signingConfig = signingConfigs.findByName("release")
         }
@@ -50,10 +56,14 @@ android {
 
     buildFeatures { buildConfig = true }
 
+    // The SimpleX core is over 200 MB unpacked: with it the libraries are compressed in the APK and unpacked at install.
+    packaging { jniLibs { useLegacyPackaging = simplex } }
+
     // Built by scripts/build-tdlib.sh (git-ignored). The app builds without it.
     sourceSets.getByName("main") {
         if (file("tdlib/libs").exists()) jniLibs.srcDir("tdlib/libs")
         if (file("tdlib/java").exists()) java.srcDir("tdlib/java")
+        if (simplex) jniLibs.srcDir("simplex/libs")
     }
 
     compileOptions {
