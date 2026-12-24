@@ -370,10 +370,11 @@
     <string name="settings_privacy">Privacy</string>
     <string name="settings_app_lock">Lock Pigeon</string>
     <string name="settings_app_lock_note">Opening Pigeon takes your fingerprint, face or the phone\'s PIN, each time you come back to it. Messages still arrive while it is locked, and an incoming call can still be declined.</string>
-    <string name="settings_lock_notify">Names and text in notifications while the lock is on</string>
-    <string name="settings_lock_notify_note">Off: a notification says only that a message came, and you cannot reply from it. On: anyone with your unlocked phone can read it and reply.</string>
-    <string name="settings_hide_screens">Block screenshots</string>
-    <string name="settings_hide_screens_note">Also hides Pigeon in the list of recent apps. The lock does this by itself.</string>
+    <string name="settings_lock_notify">Show sender and text in notifications</string>
+    <string name="settings_lock_notify_note">Off: a notification says only that a message came and on which network, and you cannot reply from it. On: anyone with your unlocked phone, and any app that reads your notifications, can read it.</string>
+    <string name="settings_hide_screens">Seal Pigeon against assistants</string>
+    <string name="settings_hide_screens_note">Assistants and other apps get no picture of Pigeon and cannot read its screens, so screenshots are blocked too and the list of recent apps shows nothing. From Android 14, only accessibility tools such as TalkBack can read or tap it. The lock does this by itself. No app can protect you from the phone\'s own system, or from the other person\'s phone. Android\'s settings may also let you forbid automation of an app.</string>
+    <string name="notify_new_reaction">New reaction</string>
     <string name="lock_prompt">Unlock Pigeon</string>
     <string name="lock_note">Pigeon is locked.</string>
     <string name="lock_open">Unlock</string>

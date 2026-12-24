@@ -18,7 +18,9 @@ object LockScreen {
     /** The channel to post to; makes it first. [priv] is always made, the text twin only once the owner asks. */
     fun channel(context: Context, manager: NotificationManager, spec: Spec, mayShowText: Boolean = true): String {
         manager.createNotificationChannel(make(spec, spec.id, spec.name, Notification.VISIBILITY_PRIVATE))
-        if (!mayShowText || !AppSettings(context).lockScreenText) return spec.id
+        // A quiet notification has no text to show, wherever it is.
+        val settings = AppSettings(context)
+        if (!mayShowText || settings.quietNotifications || !settings.lockScreenText) return spec.id
         manager.createNotificationChannel(make(spec, spec.id + TEXT, spec.name + ", text on the lock screen", Notification.VISIBILITY_PUBLIC))
         return spec.id + TEXT
     }
@@ -30,12 +32,13 @@ object LockScreen {
         }
 
     /**
-     * With the app lock on a notification names nobody, on the unlocked phone too, unless the owner asked for it. Called
-     * last: it replaces the words that were set. What can be done from it is left out by who makes it.
+     * A notification names nobody, on the unlocked phone too, unless the owner asked for it: only [title] and the
+     * [network] are left. Called last: it replaces the words that were set. What can be done from it is left out by who
+     * makes it.
      */
-    fun quiet(context: Context, builder: Notification.Builder, title: String): Notification.Builder =
+    fun quiet(context: Context, builder: Notification.Builder, title: String, network: String): Notification.Builder =
         if (!AppSettings(context).quietNotifications) builder
-        else builder.setContentTitle(title).setContentText(null).setSubText(null).setStyle(null)
+        else builder.setContentTitle(title).setContentText(null).setSubText(network).setStyle(null)
 
     /** Makes a notification private, with a public version that says nothing about who or what, unless the channel shows text. */
     fun protect(context: Context, builder: Notification.Builder, channelId: String, publicTitle: String = "New message"): Notification.Builder {

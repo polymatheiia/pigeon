@@ -17,7 +17,10 @@ class SecureScreensTest {
 
     @Before fun start() = useFake(FakeEngineApi().apply { addChat("c1", "Bob Example") })
 
-    @After fun stop() = Engine.reset()
+    @After fun stop() {
+        AppSettings(context).clear()
+        Engine.reset()
+    }
 
     private fun secure(intent: Intent): Boolean {
         var flag = false
@@ -40,7 +43,8 @@ class SecureScreensTest {
     }
 
     @Test
-    fun theChatListIsNot() {
+    fun theChatListIsNotWhenTheOwnerTurnedTheSealOff() {
+        AppSettings(context).hideScreens = false
         assertEquals(false, secure(Intent(context, ChatListActivity::class.java)))
     }
 }

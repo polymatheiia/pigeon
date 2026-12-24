@@ -158,6 +158,8 @@ class SettingsScreenTest {
 
     @Test
     fun theLockScreenShowsNoTextUntilTheOwnerSwitchesItOn() {
+        // The lock-screen choice only matters while notifications show text.
+        showTextInNotifications()
         open().use { scenario ->
             onView(withId(R.id.settings_lock_text)).perform(reveal()).check(matches(androidx.test.espresso.matcher.ViewMatchers.isNotChecked()))
             onView(withText("Show message text on the lock screen")).check(matches(androidx.test.espresso.matcher.ViewMatchers.isDisplayed()))

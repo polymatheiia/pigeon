@@ -81,9 +81,7 @@ fun Look.show(dialog: AlertDialog): AlertDialog {
     })
     // A dialog left open when its screen goes would sit on a dead window.
     val screen = Ui.activityOf(context)
-    screen?.track(dialog)
-    dialog.show()
-    screen?.fitToLock(dialog)
+    if (screen != null) screen.showTracked(dialog) else dialog.show()
     centreButtons(dialog)
     return dialog
 }
