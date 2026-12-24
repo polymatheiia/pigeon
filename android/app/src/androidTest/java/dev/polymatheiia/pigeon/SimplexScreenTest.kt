@@ -56,6 +56,23 @@ class SimplexScreenTest {
     }
 
     @Test
+    fun removingAProfileIsAskedAboutAndTakesEverything() {
+        core.user = true
+        java.io.File(Accounts.dir(context, "simplex"), "conditions").writeText("done")
+        screen().use {
+            eventually { onView(withId(R.id.sx_remove)).perform(scrollTo(), click()) }
+            eventually { onView(withText(R.string.sx_remove_ask)).inRoot(isDialog()).check(matches(isDisplayed())) }
+            assertEquals(true, Accounts.isAdded(context, "simplex"))
+            onView(withId(android.R.id.button1)).inRoot(isDialog()).perform(click())
+            eventually {
+                assertFalse(Accounts.dir(context, "simplex").exists())
+                assertFalse(java.io.File(context.filesDir, "simplex.key").exists())
+                org.junit.Assert.assertTrue(core.closed)
+            }
+        }
+    }
+
+    @Test
     fun aPastedLinkIsAskedAboutAndTheOwnAddressShownAsACode() {
         core.user = true
         java.io.File(Accounts.dir(context, "simplex"), "conditions").writeText("done")

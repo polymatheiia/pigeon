@@ -10,6 +10,9 @@ import java.time.Instant
 /** The words the app puts in a thread itself, from its resources. */
 data class SxWords(val unsupported: String, val codeChanged: String, val timerOff: String, val invited: String)
 
+/** A contact's security code, and whether the owner marked it as compared. */
+data class SxCode(val code: String, val verified: Boolean)
+
 /** A chat of the core as the app keeps it. [id] is "@contact", "#group", or "!request" for a request with no contact yet. */
 data class SxChat(
     val id: String,

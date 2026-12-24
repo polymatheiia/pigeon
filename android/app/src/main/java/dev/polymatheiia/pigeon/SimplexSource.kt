@@ -465,6 +465,47 @@ class SimplexSource(
         return hits.sortedByDescending { it.timestampMS }
     }
 
+    // Security codes, disappearing messages and groups.
+
+    /** The code both sides of a contact see alike while nobody is between them. */
+    fun securityCode(chatID: String): SxCode {
+        require(chatID.startsWith("@")) { "Only a contact has a security code" }
+        writable(chatID)
+        val answer = session.send("/_get code $chatID")
+        changedChat("contactCode", answer)
+        return SxCode(answer.getString("connectionCode"), chatOf(chatID).verified)
+    }
+
+    /** Marks the contact as verified with [code], which the owner compared; null takes the mark away. */
+    fun setVerified(chatID: String, code: String?): Boolean {
+        require(chatID.startsWith("@")) { "Only a contact has a security code" }
+        writable(chatID)
+        val answer = session.send("/_verify code $chatID" + code?.let { " $it" }.orEmpty())
+        val verified = answer.optBoolean("verified")
+        synchronized(lock) { known[chatID]?.let { known[chatID] = it.copy(verified = verified) } }
+        return verified
+    }
+
+    fun timer(chatID: String): Int = chatOf(chatID).timerSeconds
+
+    /**
+     * After how long messages with the contact disappear, on both phones; 0 turns it off. It holds once the other
+     * side allows it too.
+     */
+    fun setTimer(chatID: String, seconds: Int) {
+        require(chatID.startsWith("@")) { "A group's timer is set by its owner" }
+        val preferences = JSONObject(writable(chatID).preferences)
+        val timed = JSONObject().put("allow", if (seconds == 0) "no" else "yes")
+        if (seconds > 0) timed.put("ttl", seconds)
+        changedChat("contactPrefsUpdated", session.send("/_set prefs $chatID ${preferences.put("timedMessages", timed)}"))
+    }
+
+    fun leaveGroup(chatID: String) {
+        require(chatID.startsWith("#")) { "Not a group" }
+        writable(chatID)
+        changedChat("leftMemberUser", session.send("/_leave $chatID"))
+    }
+
     // Files.
 
     private val host = object : SimplexFilesHost {
