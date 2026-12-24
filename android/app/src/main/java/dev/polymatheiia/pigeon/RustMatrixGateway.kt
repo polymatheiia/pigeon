@@ -280,7 +280,8 @@ class RustMatrixGateway(
             info.isMarkedUnread || info.numUnreadMessages > 0u,
             info.cachedUserDefinedNotificationMode == RoomNotificationMode.MUTE,
             info.membership == Membership.INVITED,
-            info.encryptionState != EncryptionState.NOT_ENCRYPTED,
+            // Not known yet is not encrypted: no lock is shown on what may be plain.
+            info.encryptionState != EncryptionState.NOT_ENCRYPTED && info.encryptionState != EncryptionState.UNKNOWN,
             incoming,
         )
     }

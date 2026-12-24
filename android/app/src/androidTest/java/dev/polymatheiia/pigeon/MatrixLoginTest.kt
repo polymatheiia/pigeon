@@ -192,6 +192,17 @@ class MatrixLoginTest {
         }
     }
 
+    /** Not known yet is not "off": the owner is not to think their keys are saved nowhere. */
+    @Test fun aBackupWhoseStateIsNotKnownIsNotSaidToBeOff() {
+        val session = MatrixAccounts.session(context, slot)
+        session.finish(session.begin("http://server"))
+        fake.trustNow = MatrixTrust(true, MatrixTrust.Recovery.UNKNOWN, otherDevices = false)
+        ActivityScenario.launch<MatrixVerifyActivity>(MatrixVerifyActivity.intent(context, slot)).use {
+            says(context.getString(R.string.matrix_backup_unknown))
+            onView(withText(R.string.matrix_backup_off)).check(doesNotExist())
+        }
+    }
+
     private val answer = Uri.parse(MatrixOAuth.REDIRECT_URI + "?code=1&state=2")
 
     /** The process ended while the browser was open: what waited for its answer is gone. */
