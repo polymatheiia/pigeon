@@ -16,10 +16,11 @@ import (
 	"pigeon/engine/localmatrix"
 )
 
-// Source tags the events of the Instagram engine, and is its network's name.
+// Source is the first Instagram account, and the network's name.
 const Source = "instagram"
 
-// Profile is what core needs to run the Instagram account. Other engines share
+// Profile is what core needs to run one Instagram account. source tags its
+// events, such as "instagram2". Other engines share
 // the process, so it takes over no logger.
 //
 // Connection states are read as Messenger's are (core.DefaultStateHalt): the
@@ -30,9 +31,9 @@ const Source = "instagram"
 // retries do not stop it. One state is Instagram's: the main stream that closed
 // again and again is a connection that failed, not a warning, so it stops the
 // engine until Reconnect and records nothing.
-func Profile() *core.Profile {
+func Profile(source string) *core.Profile {
 	return &core.Profile{
-		Source:        Source,
+		Source:        source,
 		SharedProcess: true,
 		AccountErrors: []core.AccountError{
 			{Err: httpclient.ErrCheckpointRequired, Code: "checkpoint"},

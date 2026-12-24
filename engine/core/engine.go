@@ -286,6 +286,12 @@ func Open(ctx context.Context, cfg Config) (_ *Engine, err error) {
 	return e, nil
 }
 
+// Context is what a call to this engine runs in: what the libraries log while
+// serving it is this account's.
+func (e *Engine) Context() context.Context {
+	return e.log.WithContext(context.Background())
+}
+
 // matrix returns the connector of the current bridge.
 func (e *Engine) matrix() *localmatrix.Connector {
 	e.mu.Lock()
@@ -331,7 +337,7 @@ func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, *localmatrix.
 	if err := e.adoptRequests(ctx); err != nil {
 		return nil, nil, err
 	}
-	if e.cfg.Profile == nil {
+	if e.takesMissed() {
 		if listed, err := chatsListed(ctx, br); err != nil {
 			return nil, nil, err
 		} else if listed {
