@@ -4,8 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.text.InputType
-import android.window.OnBackInvokedCallback
-import android.window.OnBackInvokedDispatcher
 
 private const val VERIFY_SLOT = "slot"
 
@@ -33,10 +31,16 @@ class MatrixVerifyActivity : MatrixScreen() {
         set(value) {
             if (field == value) return
             field = value
-            if (value) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, stay)
-            else onBackInvokedDispatcher.unregisterOnBackInvokedCallback(stay)
+            if (value) stay.take() else stay.release()
         }
-    private val stay = OnBackInvokedCallback {}
+    private val stay = BackTaken(this) {}
+
+    /** What Android calls before 16, see [BackTaken]. */
+    @Deprecated("Deprecated in Java")
+    @android.annotation.SuppressLint("GestureBackNavigation") // from 16 on, stay does it
+    override fun onBackPressed() {
+        if (!holding) finish()
+    }
 
     private val listener = object : MatrixListener {
         override fun verification(step: MatrixVerification) = runOnUiThread { show(step) }
@@ -61,7 +65,7 @@ class MatrixVerifyActivity : MatrixScreen() {
 
     private fun refresh(): Unit = work({ gateway().trust() to session.userID }) { (trust, user) -> showTrust(trust, user.orEmpty()) }
 
-    private fun showTrust(trust: MatrixTrust, user: String) = step { column ->
+    private fun showTrust(trust: MatrixTrust, user: String): Unit = step { column ->
         kit.text(column, getString(R.string.matrix_verify_title), R.style.TextAppearance_App_Title)
         kit.text(column, getString(R.string.matrix_signed_in_as, user), R.style.TextAppearance_App_Secondary)
         kit.text(column, getString(if (trust.verified) R.string.matrix_verified else R.string.matrix_unverified))
@@ -93,7 +97,16 @@ class MatrixVerifyActivity : MatrixScreen() {
         if (trust.recovery == MatrixTrust.Recovery.OFF) {
             kit.button(column, getString(R.string.matrix_turn_on_backup), R.id.matrix_backup) {
                 holding = true
-                work({ gateway().enableRecovery() }, failed = { holding = false }, done = ::showKey)
+                // Nothing to tap meanwhile: leaving would lose the key, and asking twice would replace it.
+                step {}
+                work(
+                    { gateway().enableRecovery() },
+                    failed = {
+                        holding = false
+                        showTrust(trust, user)
+                    },
+                    done = ::showKey,
+                )
             }
         }
         kit.button(column, getString(R.string.matrix_done), R.id.matrix_done) { finish() }

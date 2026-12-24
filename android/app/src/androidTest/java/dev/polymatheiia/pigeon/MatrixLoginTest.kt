@@ -178,17 +178,42 @@ class MatrixLoginTest {
         ActivityScenario.launch<MatrixVerifyActivity>(MatrixVerifyActivity.intent(context, slot)).use {
             tap(R.id.matrix_backup)
             eventually { check("enableRecovery" in fake.calls) }
+            // Leaving now would lose the key, and a second tap would make another one.
+            onView(withId(R.id.matrix_done)).check(doesNotExist())
+            onView(withId(R.id.matrix_backup)).check(doesNotExist())
             androidx.test.espresso.Espresso.pressBackUnconditionally()
+            oldBack(it)
             made.countDown()
             val key = { onView(withId(R.id.matrix_new_key)).check(matches(withText("EsT0 abcd"))) }
             eventually { key() }
             androidx.test.espresso.Espresso.pressBackUnconditionally()
+            oldBack(it)
             fake.listener.verification(MatrixVerification.Done)
             fake.listener.verification(MatrixVerification.Cancelled)
             Thread.sleep(700)
             key()
             tap(R.id.matrix_done)
             eventually { onView(withId(R.id.matrix_new_key)).check(doesNotExist()) }
+        }
+    }
+
+    /** What Back is before Android 16. */
+    @Suppress("DEPRECATION")
+    private fun oldBack(scenario: ActivityScenario<MatrixVerifyActivity>) {
+        scenario.onActivity { it.onBackPressed() }
+    }
+
+    @Test fun aRecoveryKeyThatCouldNotBeMadeCanBeAskedForAgain() {
+        val session = MatrixAccounts.session(context, slot)
+        session.finish(session.begin("http://server"))
+        ActivityScenario.launch<MatrixVerifyActivity>(MatrixVerifyActivity.intent(context, slot)).use {
+            eventually { onView(withId(R.id.matrix_backup)).check(matches(withText(R.string.matrix_turn_on_backup))) }
+            fake.fails = "no room for keys"
+            tap(R.id.matrix_backup)
+            says("no room for keys")
+            fake.fails = null
+            tap(R.id.matrix_backup)
+            eventually { onView(withId(R.id.matrix_new_key)).check(matches(withText("EsT0 abcd"))) }
         }
     }
 
