@@ -68,7 +68,10 @@ class AccountsScreenTest {
     private fun others(vararg slots: String): List<FakeSource> {
         val sources = slots.map { FakeSource(it, Accounts.name(it)) }
         slots.forEach { Accounts.mark(context, it) }
-        useFake(messenger, *sources.toTypedArray())
+        // Made where a start makes them: as extra sources they would stand beside the real engines of the same slots.
+        val make: (Context, String) -> ((String) -> Unit) -> Source = { _, slot -> { emit -> sources.single { it.network == slot }.also { it.emit = emit } } }
+        Engine.messengerFactory = make
+        Engine.instagramFactory = make
         return sources
     }
 
@@ -95,7 +98,7 @@ class AccountsScreenTest {
         open().use { scenario ->
             shows("Messenger 2 is logged in.")
             val wanted = listOf(
-                "Messenger", "Messenger is logged in.", "Log out of Messenger", "Messenger 2 is logged in.", "Log out of Messenger 2",
+                "Messenger", "Messenger 1 is logged in.", "Log out of Messenger 1", "Messenger 2 is logged in.", "Log out of Messenger 2",
                 "Add a Messenger account", "WhatsApp", "Add a WhatsApp account", "Instagram", "Instagram is logged in.",
                 "Log out of Instagram", "Add an Instagram account",
             )
@@ -161,7 +164,7 @@ class AccountsScreenTest {
     fun fiveOfANetworkLeaveNoButtonForMore() {
         others("messenger2", "messenger3", "messenger4", "messenger5")
         open().use {
-            shows("Messenger 5 is logged in.")
+            eventually { onView(withText("Messenger 5 is logged in.")).perform(scrollTo()).check(matches(isDisplayed())) }
             onView(withId(R.id.add_messenger)).check(doesNotExist())
             onView(withId(R.id.add_instagram)).check(matches(withEffectiveVisibility(Visibility.VISIBLE)))
         }
@@ -175,14 +178,30 @@ class AccountsScreenTest {
         val removed = mutableListOf<String>()
         AccountSteps.remove = { _, slot -> removed += slot }
         open().use { scenario ->
-            shows("Link WhatsApp 1")
+            shows("Link WhatsApp")
             // The first Messenger account is the app's own: logged out or not, it stays.
             scenario.onActivity { a ->
                 val buttons = views(a.findViewById(android.R.id.content)).filterIsInstance<Button>().filter { it.text == "Remove" }
-                assertEquals(listOf("Remove WhatsApp 1"), buttons.map { it.contentDescription.toString() })
+                assertEquals(listOf("Remove WhatsApp"), buttons.map { it.contentDescription.toString() })
             }
             tap("Remove")
             eventually { assertEquals(listOf("whatsapp1"), removed) }
+        }
+    }
+
+    @Test
+    fun anAccountWhoseEngineDoesNotOpenIsShownAndRemovedOnlyAfterAsking() {
+        Accounts.mark(context, "instagram")
+        Engine.instagramFactory = { _, _ -> { error("damaged") } }
+        val removed = mutableListOf<String>()
+        AccountSteps.remove = { _, slot -> removed += slot }
+        open().use {
+            shows(context.getString(R.string.network_not_opened, "Instagram"))
+            tap("Remove")
+            shows(context.getString(R.string.remove_unopened_ask, "Instagram"))
+            assertTrue(removed.isEmpty())
+            eventually { onView(withText("Remove")).inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).perform(click()) }
+            eventually { assertEquals(listOf("instagram"), removed) }
         }
     }
 
@@ -193,7 +212,8 @@ class AccountsScreenTest {
             tap("Log out of WhatsApp 2")
             eventually { onView(withText("Log out")).perform(click()) }
             eventually { onView(withText("WhatsApp 2 is logged in.")).check(doesNotExist()) }
-            shows("WhatsApp 1 is logged in.")
+            // The only one of its kind again, so it has no number.
+            shows("WhatsApp is logged in.")
         }
         assertEquals(listOf(LOG_OUT), phones.getValue("whatsapp2").logOuts)
         assertTrue(phones.getValue("whatsapp1").logOuts.isEmpty())

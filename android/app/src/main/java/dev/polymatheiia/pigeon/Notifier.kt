@@ -694,7 +694,7 @@ class Notifier(context: Context) {
             .apply {
                 if (row != null) {
                     setSubText(lines.getValue(slot).mapNotNull { it.message.chat?.network }.distinct().joinToString(", ") { labels[it] ?: networkLabel(it) })
-                } else if (chat.key.network != "messenger") {
+                } else if (chat.key.network != Accounts.HOME || Accounts.label(Accounts.HOME) != NetworkKind.MESSENGER.label) {
                     labels[chat.key.network]?.let { setSubText(it) }
                 }
             }
