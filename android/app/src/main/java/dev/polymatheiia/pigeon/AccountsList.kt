@@ -52,7 +52,7 @@ internal class AccountsList(
     }
 
     private fun addAccount(item: NetworkItem) {
-        if (item.state.stopped != "") {
+        if (item.state.stopped != "" || !item.opened) {
             list.addView(TextView(screen, null, 0, R.style.App_Banner_Danger).apply {
                 text = item.stateText(screen)
                 setTypeface(typeface, Typeface.BOLD)
@@ -69,9 +69,15 @@ internal class AccountsList(
         }
         if (item.removable) {
             lateinit var button: Button
-            // Nothing was ever kept for it, so there is nothing to ask about.
+            fun remove() = run(button, { AccountSteps.remove(screen.applicationContext, item.network) })
             button = kit.button(list, kit.string(R.string.remove_account), description = kit.string(R.string.remove_account_of, item.label)) {
-                run(button, { AccountSteps.remove(screen.applicationContext, item.network) })
+                // Nothing was ever kept for an account that was not logged in, so there is nothing to ask about.
+                if (item.opened) return@button remove()
+                AlertDialog.Builder(screen)
+                    .setMessage(kit.string(R.string.remove_unopened_ask, item.label))
+                    .setNegativeButton(kit.string(R.string.action_cancel), null)
+                    .setPositiveButton(kit.string(R.string.remove_account)) { _, _ -> remove() }
+                    .showThemed()
             }
         }
     }

@@ -17,9 +17,11 @@ data class NetworkItem(
     val unfinished: Boolean = false,
     /** Messenger's encrypted history was not set up. */
     val noHistory: Boolean = false,
+    /** False for an added account whose engine did not open at the start: nothing of it runs. */
+    val opened: Boolean = true,
 ) {
     /** Null while it runs and is logged in. */
-    val step: NetworkStep? get() = when (WayOut.of(state, network)) {
+    val step: NetworkStep? get() = if (!opened) null else when (WayOut.of(state, network)) {
         WayOut.RECONNECT -> NetworkStep.RECONNECT
         WayOut.START_AGAIN -> NetworkStep.START_AGAIN
         WayOut.LOG_IN -> NetworkStep.LOG_IN_AGAIN
@@ -40,7 +42,7 @@ data class NetworkItem(
     /** An account the owner added and never logged in to, or logged out of where that keeps it. */
     val removable get() = addedByOwner && !canLogOut
 
-    val needsOwner get() = state.stopped != "" || step == NetworkStep.CONTINUE || (step == NetworkStep.LOG_IN && addedByOwner)
+    val needsOwner get() = !opened || state.stopped != "" || step == NetworkStep.CONTINUE || (step == NetworkStep.LOG_IN && addedByOwner)
 
     fun stepText(context: Context): String = when (step) {
         null -> ""
@@ -53,6 +55,7 @@ data class NetworkItem(
 
     /** How it is, in words; a stop says why. */
     fun stateText(context: Context): CharSequence = when {
+        !opened -> context.getString(R.string.network_not_opened, label)
         state.stopped != "" -> Halts.banner(state.stopped, label)
         state.waitingUntilMS > 0 -> context.getString(R.string.network_connects_at, label, clock(context, state.waitingUntilMS))
         loggedIn -> context.getString(R.string.network_logged_in, label)
@@ -68,14 +71,24 @@ internal fun networksLine(context: Context, items: List<NetworkItem>): String? {
     val wanting = items.filter { it.needsOwner }
     val one = wanting.singleOrNull()
     return when {
-        one != null -> context.getString(if (one.state.stopped != "") R.string.networks_one_stopped else R.string.networks_one_logged_out, one.label)
+        one != null -> context.getString(if (one.state.stopped != "" || !one.opened) R.string.networks_one_stopped else R.string.networks_one_logged_out, one.label)
         wanting.isNotEmpty() -> context.getString(R.string.networks_need_attention, wanting.size)
         else -> items.firstOrNull { it.state.waitingUntilMS > 0 }?.stateText(context)?.toString()
     }
 }
 
 /** The networks of [inbox]. Runs in the background. [askHistory]: also ask Messenger whether its history is set up. */
-internal fun networkItems(inbox: Inbox, askHistory: Boolean = false): List<NetworkItem> = inbox.sources.map { source ->
+internal fun networkItems(context: Context, inbox: Inbox, askHistory: Boolean = false): List<NetworkItem> =
+    openItems(inbox, askHistory) + unopenedItems(context, inbox)
+
+/** Added accounts that have no source: what they get does not arrive, so the owner has to know, and can remove them. */
+private fun unopenedItems(context: Context, inbox: Inbox): List<NetworkItem> {
+    val open = inbox.sources.map { it.network }.toSet() + Accounts.HOME + NetworkKind.TELEGRAM.id
+    return NetworkKind.entries.flatMap { Accounts.added(context, it) }.filter { it !in open }
+        .map { NetworkItem(it, Accounts.label(it), SourceState(), loggedIn = false, opened = false) }
+}
+
+private fun openItems(inbox: Inbox, askHistory: Boolean): List<NetworkItem> = inbox.sources.map { source ->
     val state = runCatching { source.state() }.getOrDefault(SourceState())
     val api = (source as? EngineSource)?.api
     val loggedIn = when (source) {
@@ -103,7 +116,7 @@ data class NetworksState(
 ) {
     companion object {
         fun load(context: Context, inbox: Inbox): NetworksState {
-            val items = networkItems(inbox, askHistory = true)
+            val items = networkItems(context, inbox, askHistory = true)
             // Telegram's first account is there in every build that has Telegram at all.
             val kinds = NetworkKind.entries.filter { kind -> kind != NetworkKind.TELEGRAM || items.any { it.kind == kind } }
             return NetworksState(

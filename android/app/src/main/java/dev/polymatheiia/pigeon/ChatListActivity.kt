@@ -115,7 +115,7 @@ class ChatListActivity : Screen<ChatListState>() {
         val chosen = model.folderId.takeIf { id -> folders.any { it.id == id } } ?: 0L
         val inFolder = if (chosen == 0L) null else runCatching { inbox.folderRows(chosen) }.getOrNull()
         return ChatListState(
-            rows, labels, failures, networkItems(inbox),
+            rows, labels, failures, networkItems(applicationContext, inbox),
             folders = folders, selectedFolder = if (inFolder == null) 0L else chosen, folderRows = inFolder,
         )
     }

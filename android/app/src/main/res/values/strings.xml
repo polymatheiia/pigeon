@@ -49,6 +49,8 @@
     <string name="add_account_warning">More accounts on one phone raise the chance that the network limits or bans them, all of them and not only the new one.</string>
     <string name="add_anyway">Add anyway</string>
     <string name="remove_account">Remove</string>
+    <string name="network_not_opened">%1$s could not be opened, so its messages do not arrive. Close Pigeon and start it again. If that does not help, remove the account and add it again.</string>
+    <string name="remove_unopened_ask">Remove %1$s with its chats from this phone? The network is not told: open its own app and remove this device from the list of devices.</string>
     <string name="remove_account_of">Remove %1$s</string>
     <string name="allow_background">Allow running in the background</string>
     <string name="hint_search">Search people, groups and messages</string>
