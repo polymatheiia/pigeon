@@ -177,6 +177,78 @@ class SimplexFilesTest {
         assertEquals(1, core.sent("/freceive").size)
     }
 
+    private fun complete(type: String = "file") {
+        files.mkdirs()
+        File(files, "doc.bin").writeText("hello")
+        core.emit(JSONObject().put("type", "rcvFileComplete").put("chatItem", entry(fileItem(7, "rcvComplete", type, path = "doc.bin"))))
+    }
+
+    private fun later(what: () -> Unit) = Thread {
+        Thread.sleep(300)
+        what()
+    }.apply { start() }
+
+    @Test
+    fun aFileTheCoreIsAlreadyReceivingIsWaitedFor() {
+        core.on("/_get chat @3") { SxFixtures.page(bob, fileItem(7, "rcvAccepted")) }
+        core.on("/freceive") {
+            later { complete() }
+            throw SxError("fileAlreadyReceiving")
+        }
+        assertEquals("hello", read(source.fetch("@3/7")))
+    }
+
+    /** It can be done between the look at the message and the core's answer. */
+    @Test
+    fun aFileThatArrivedMeanwhileIsNotWaitedFor() {
+        core.on("/_get chat @3") { SxFixtures.page(bob, fileItem(7, "rcvAccepted")) }
+        source.messages("@3", 0)
+        core.on("/freceive") {
+            complete()
+            session.idle()
+            throw SxError("fileAlreadyReceiving")
+        }
+        // As if the event had been handled before anyone waited: only the item says so.
+        assertEquals("hello", read(source.fetch("@3/7")))
+    }
+
+    /** A screen lets go of what it asked for by itself; the download the core started on its own goes on. */
+    @Test
+    fun cancellingDoesNotStopTheCoresOwnDownload() {
+        core.on("/_get chat @3") { SxFixtures.page(bob, fileItem(7, "rcvAccepted", "voice", size = 4000)) }
+        core.fail("/freceive", "fileAlreadyReceiving")
+        source.messages("@3", 0)
+        source.cancel("@3/7")
+        var failed: Throwable? = null
+        val waiting = Thread { failed = runCatching { source.fetch("@3/7") }.exceptionOrNull() }.apply { start() }
+        while (core.sent("/freceive").isEmpty()) Thread.sleep(20)
+        Thread.sleep(200)
+        source.cancel("@3/7")
+        waiting.join(5000)
+        assertEquals("Cancelled", failed?.message)
+        assertEquals(emptyList<String>(), core.sent("/fcancel"))
+    }
+
+    @Test
+    fun cancellingADownloadTheOwnerAskedForStopsIt() {
+        core.on("/_get chat @3") { SxFixtures.page(bob, fileItem(7, "rcvInvitation")) }
+        core.on("/freceive") { JSONObject().put("type", "rcvFileAccepted").put("chatItem", entry(fileItem(7, "rcvAccepted"))) }
+        val waiting = Thread { runCatching { source.fetch("@3/7") } }.apply { start() }
+        while (core.sent("/freceive").isEmpty()) Thread.sleep(20)
+        Thread.sleep(200)
+        source.cancel("@3/7")
+        waiting.join(5000)
+        assertEquals(listOf("/fcancel 1"), core.sent("/fcancel"))
+    }
+
+    /** Cancelling would delete the upload, which the other side still waits for. */
+    @Test
+    fun cancellingNeverStopsAnUpload() {
+        core.on("/_get chat @3") { SxFixtures.page(bob, fileItem(5, "sndStored", "file", sent = true, path = "gone.bin")) }
+        source.cancel("@3/5")
+        assertEquals(emptyList<String>(), core.sent("/fcancel"))
+    }
+
     @Test
     fun aFailedMessageIsSentAgainAndTheOldOneRemoved() {
         core.on("/_get chat @3") { SxFixtures.page(bob, SxFixtures.item(4, "lost", sent = true, status = "sndError")) }
