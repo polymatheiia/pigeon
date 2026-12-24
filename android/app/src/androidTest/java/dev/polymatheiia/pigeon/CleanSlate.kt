@@ -5,7 +5,7 @@ import org.junit.runner.Description
 import org.junit.runner.notification.RunListener
 
 /**
- * Starts every test from the state a fresh install has, but with no movement between windows: the look settings,
+ * Starts every test from the state a fresh install has, but with no movement between windows and no notifications popping up: the look settings,
  * the chosen background picture, the font size and animation scales and the high contrast text switch. A test that leaves one of them behind, or puts a
  * system setting back late, would otherwise change what the next test sees, on a screen that now reads all of them.
  * Chat notifications and the kept words of failed replies go too.
@@ -59,7 +59,7 @@ class CleanSlate : RunListener() {
         fun dirtySystem(): List<Pair<String, String>> {
             val resolver = context.contentResolver
             return SYSTEM.mapNotNull { (namespace, key, normal) ->
-                val unset = if (key.endsWith("_scale")) 1f else 0f
+                val unset = if (key.endsWith("_scale") || key == "heads_up_notifications_enabled") 1f else 0f
                 val now = when (namespace) {
                     "system" -> android.provider.Settings.System.getFloat(resolver, key, unset)
                     "global" -> android.provider.Settings.Global.getFloat(resolver, key, unset)
@@ -75,6 +75,8 @@ class CleanSlate : RunListener() {
             // Off, unlike on a new phone: a tap sent while a screen still slides in lands beside a small button.
             Triple("global", "transition_animation_scale", "0"),
             Triple("global", "window_animation_scale", "0"),
+            // A pop-up of an earlier test stays up for seconds after its notification is gone, and takes the tap meant for the screen.
+            Triple("global", "heads_up_notifications_enabled", "0"),
             Triple("secure", "high_text_contrast_enabled", "0"),
         )
     }
