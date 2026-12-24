@@ -187,6 +187,16 @@ class MatrixSourceTest {
         assertEquals(1, source.chats().size)
     }
 
+    @Test fun aSignInWhoseSyncDoesNotStartIsKeptAndStartedAgain() {
+        session.logOut()
+        fake.calls.clear()
+        fake.startFails = 1
+        session.finish(session.begin("http://server"))
+        assertTrue(session.kept)
+        eventually { assertEquals("${fake.calls}", 2, synchronized(fake.calls) { fake.calls.count { it == "start" } }) }
+        assertTrue(session.loggedIn)
+    }
+
     @Test fun readingRequestsAndGroups() {
         source.markRead("!a")
         fake.roomsNow.add(matrixRoom("!b", invite = true))

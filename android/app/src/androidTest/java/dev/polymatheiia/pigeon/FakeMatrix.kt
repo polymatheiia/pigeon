@@ -37,7 +37,15 @@ class FakeMatrix(var login: MatrixSaved = MatrixSaved("access-1", "refresh-1", "
         }
     }
     override fun saved() = login
-    override fun start() = call("start")
+    /** How many more starts fail. */
+    var startFails = 0
+    override fun start() {
+        call("start")
+        if (startFails > 0) {
+            startFails--
+            error("the sync did not start")
+        }
+    }
     override fun logout() = call("logout")
     override fun close() { calls.add("close") }
     override fun rooms(): List<MatrixRoom> = roomsNow.toList()
