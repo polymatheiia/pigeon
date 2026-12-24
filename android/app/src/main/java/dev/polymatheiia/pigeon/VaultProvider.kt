@@ -93,7 +93,7 @@ class VaultProvider : ContentProvider() {
         private val handler by lazy { Handler(HandlerThread("vault-files").apply { start() }.looper) }
 
         private fun roots(context: Context): Map<String, File> =
-            (listOf("engine", "telegram", InstagramAccount.NETWORK) + WhatsAppAccounts.slots)
+            (listOf("engine", InstagramAccount.NETWORK) + Accounts.slots(NetworkKind.TELEGRAM) + WhatsAppAccounts.slots)
                 .associateWith { File(context.filesDir, "$it/media").canonicalFile }
 
         /**
