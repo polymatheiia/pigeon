@@ -25,6 +25,7 @@ class ReactionNotificationTest {
 
     @Before
     fun start() {
+        showTextInNotifications()
         useFake(fake)
         manager.cancelAll()
         eventually { assertEquals(0, posted().size) }
@@ -33,7 +34,7 @@ class ReactionNotificationTest {
     }
 
     private fun posted() = manager.activeNotifications.filter { it.id == Notifier.CHAT_NOTIFICATION }
-    private fun expect(vararg tags: String) = eventually { assertEquals(tags.toList(), posted().map { it.tag }.sorted()) }
+    private fun expect(vararg tags: String) = eventually { assertEquals(tags.toList(), posted().map { addressOfTag(it.tag) }.sorted()) }
 
     private fun lines(): List<String> = eventually {
         posted().single().notification.extras.getParcelableArray(Notification.EXTRA_MESSAGES)!!

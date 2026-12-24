@@ -180,7 +180,7 @@ class SearchOrganiseScreenTest {
         fake.deliver("c1", "m3", "psst", 4000)
         fake.deliver("c2", "m4", "hello from Dan", 5000)
         eventually { assertEquals(1, manager.activeNotifications.count { it.id == Notifier.CHAT_NOTIFICATION }) }
-        assertEquals("um://chat/messenger/c2", manager.activeNotifications.first { it.id == Notifier.CHAT_NOTIFICATION }.tag)
+        assertEquals("um://chat/messenger/c2", addressOfTag(manager.activeNotifications.first { it.id == Notifier.CHAT_NOTIFICATION }.tag))
     }
 
     @Test

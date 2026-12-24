@@ -46,7 +46,7 @@ class ChatListActivity : Screen<ChatListState>() {
         actions = ChatListActions(this, ::showError, ::refresh)
         search = ChatListSearch(this, ::showError)
         // A login that was killed midway must not leave its cookies behind.
-        if (LoginProgress.pendingStep == null && LoginProgress.pendingStepFor("instagram") == null) LoginWeb.wipe(null)
+        if (!LoginProgress.anyPendingStep && !LoginActivity.webOpen) LoginWeb.wipe(null)
 
         chats = PersonRowAdapter(this).also { it.more = actions::organise }
         Pictures.listen(this) { chats.notifyDataSetChanged() }
@@ -85,9 +85,9 @@ class ChatListActivity : Screen<ChatListState>() {
         findViewById<Button>(R.id.new_chat).setOnClickListener {
             startActivity(Intent(this, NewChatActivity::class.java))
         }
-        for (id in listOf(R.id.settings_open, R.id.networks_line)) findViewById<View>(id).setOnClickListener {
-            startActivity(Intent(this, SettingsActivity::class.java))
-        }
+        findViewById<View>(R.id.settings_open).setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
+        // What the line says is about accounts, so it leads to them.
+        findViewById<View>(R.id.networks_line).setOnClickListener { startActivity(Intent(this, AccountsActivity::class.java)) }
         findViewById<View>(R.id.settings_open).tooltipText = getString(R.string.settings_open)
 
         // Once per start of the app, not again at every rotation or theme change; and the service may be refused from the background.
@@ -115,7 +115,7 @@ class ChatListActivity : Screen<ChatListState>() {
         val chosen = model.folderId.takeIf { id -> folders.any { it.id == id } } ?: 0L
         val inFolder = if (chosen == 0L) null else runCatching { inbox.folderRows(chosen) }.getOrNull()
         return ChatListState(
-            rows, labels, failures, networkItems(inbox),
+            rows, labels, failures, networkItems(applicationContext, inbox),
             folders = folders, selectedFolder = if (inFolder == null) 0L else chosen, folderRows = inFolder,
         )
     }

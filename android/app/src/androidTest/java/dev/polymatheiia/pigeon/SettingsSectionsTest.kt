@@ -44,6 +44,24 @@ class SettingsSectionsTest {
     private fun LinearLayout.radio(text: String) = all(this).filterIsInstance<RadioButton>().first { it.text == text }
 
     @Test
+    fun theTopSectionSaysHowManyAccountsWantTheOwner() {
+        alone { kit, column ->
+            val top = TopSection(kit).apply { build(column) }
+            val button = column.find<TextView>(R.id.accounts_open)
+            val battery = column.find<View>(R.id.allow_background)
+            fun state(vararg items: NetworkItem, allowed: Boolean = false) = NetworksState(items.toList(), emptyMap(), emptySet(), allowed)
+            val fine = NetworkItem("messenger", "Messenger", SourceState(), loggedIn = true)
+            val out = NetworkItem("whatsapp1", "WhatsApp 1", SourceState(), loggedIn = false)
+            top.show(state(fine))
+            assertEquals("Accounts", button.text.toString())
+            assertEquals(View.VISIBLE, battery.visibility)
+            top.show(state(fine, out, allowed = true))
+            assertEquals("Accounts (1 needs attention)", button.text.toString())
+            assertEquals(View.GONE, battery.visibility)
+        }
+    }
+
+    @Test
     fun everyPresetShowsItsColourBesideItsName() {
         alone { kit, column ->
             AccentSection(kit, settings) {}.apply { build(column); refresh() }

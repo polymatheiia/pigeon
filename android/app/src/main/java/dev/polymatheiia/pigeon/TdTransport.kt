@@ -28,6 +28,9 @@ interface TdTransport {
     /** [answered] gets the response, an "error" object included, on the same thread as the updates. */
     fun send(request: JSONObject, answered: ((JSONObject) -> Unit)? = null)
 
+    /** Called once [onUpdate] is set: TDLib tells a client nothing until that client has sent something. */
+    fun start() {}
+
     fun close()
 }
 
@@ -136,6 +139,8 @@ class JsonTransport(private val wire: TdWire) : TdTransport {
         }
     }
 
+    override fun start() = send(obj("getOption", "name" to "version"))
+
     override fun close() {
         if (closed.compareAndSet(false, true)) wire.close()
     }
@@ -171,6 +176,8 @@ object TdJson {
         return JsonTransport(Wire(api, hub))
     }
 
+    private const val CLOSE_WAIT_MS = 10_000L
+
     /** TDLib's receive may be called from one thread only, and brings the answers of every client: this is it. */
     private val hub by lazy { TdHub(receive = { api!!.receive.invoke(null, 1.0) as String? }) }
 
@@ -188,12 +195,16 @@ object TdJson {
             api.send.invoke(null, id, json)
         }
 
+        /** Returns once TDLib has let go of its directory, so that it can be opened again or removed. */
         override fun close() {
             closed = true
-            try {
-                api.send.invoke(null, id, """{"@type":"close"}""")
-            } catch (e: Exception) {
-                // Already gone.
+            if (!hub.hasClosed(id)) {
+                try {
+                    api.send.invoke(null, id, """{"@type":"close"}""")
+                    hub.awaitClosed(id, CLOSE_WAIT_MS)
+                } catch (e: Exception) {
+                    // Already gone.
+                }
             }
             hub.remove(id)
         }
@@ -213,6 +224,18 @@ internal class TdHub(
     private val lock = Any()
     private val wires = HashMap<Int, TdWire>()
     private var thread: Thread? = null
+    /** Counted down when TDLib says the client has closed. */
+    private val ends = HashMap<Int, CountDownLatch>()
+
+    private fun end(id: Int) = synchronized(lock) { ends.getOrPut(id) { CountDownLatch(1) } }
+
+    fun hasClosed(id: Int): Boolean = end(id).count == 0L
+
+    /** Waits for the client's last update. False when it did not come in time. Never on the receive thread. */
+    fun awaitClosed(id: Int, timeoutMS: Long): Boolean {
+        if (Thread.currentThread() === synchronized(lock) { thread }) return false
+        return end(id).await(timeoutMS, TimeUnit.MILLISECONDS)
+    }
 
     fun add(id: Int, wire: TdWire) = synchronized(lock) {
         wires[id] = wire
@@ -247,8 +270,16 @@ internal class TdHub(
                 null
             } ?: continue
             try {
-                val id = JSONObject(text).optInt("@client_id", -1)
+                val json = JSONObject(text)
+                val id = json.optInt("@client_id", -1)
                 val wire = synchronized(lock) { wires[id] }
+                // Marked before it is handed on: whoever hears of it closes the client, and must not wait for it again.
+                if (json.optJSONObject("authorization_state")?.optString("@type") == "authorizationStateClosed" &&
+                    json.optString("@type") == "updateAuthorizationState"
+                ) {
+                    end(id).countDown()
+                    remove(id)
+                }
                 wire?.receiver?.invoke(text)
             } catch (e: Exception) {
                 // Dropped: it may hold message text.

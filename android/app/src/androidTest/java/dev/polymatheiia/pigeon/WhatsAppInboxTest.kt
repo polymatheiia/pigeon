@@ -47,6 +47,7 @@ class WhatsAppInboxTest {
 
     @Before
     fun start() {
+        showTextInNotifications()
         NewChat.reset()
         manager.cancelAll()
         eventually { assertEquals(0, manager.activeNotifications.count { it.id == Notifier.CHAT_NOTIFICATION }) }
@@ -64,7 +65,7 @@ class WhatsAppInboxTest {
         ActivityScenario.launch<ThreadActivity>(ThreadActivity.intent(context, ChatKey(source.network, id), name))
 
     private fun posted() = manager.activeNotifications.filter { it.id == Notifier.CHAT_NOTIFICATION }
-    private fun tags() = posted().map { it.tag }.sorted()
+    private fun tags() = posted().map { addressOfTag(it.tag) }.sorted()
 
     @Test
     fun threadNamesTheSendingAccount() {
@@ -167,9 +168,9 @@ class WhatsAppInboxTest {
         wa2.deliver("c1", "m2", "from two", 2000)
         eventually { assertEquals(listOf("um://chat/whatsapp1/c1", "um://chat/whatsapp2/c1"), tags()) }
 
-        val one = posted().single { it.tag == "um://chat/whatsapp1/c1" }.notification
+        val one = posted().single { addressOfTag(it.tag) == "um://chat/whatsapp1/c1" }.notification
         assertEquals("WhatsApp 1", one.extras.getCharSequence(Notification.EXTRA_SUB_TEXT).toString())
-        val two = posted().single { it.tag == "um://chat/whatsapp2/c1" }.notification
+        val two = posted().single { addressOfTag(it.tag) == "um://chat/whatsapp2/c1" }.notification
         assertEquals("WhatsApp 2", two.extras.getCharSequence(Notification.EXTRA_SUB_TEXT).toString())
 
         reply(one, "ok")

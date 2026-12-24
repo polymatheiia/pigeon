@@ -15,19 +15,45 @@ private const val GONE = ".gone"
 fun Engine.logOut(context: Context, network: String): Boolean {
     val application = context.applicationContext
     val session = api(application)
-    val ended = if (network == "messenger") {
+    val ended = if (network == Accounts.HOME) {
         session.logOut(LOG_OUT)
     } else {
         val engine = engineOf(inbox(session), network)
-        engine.logOut(LOG_OUT).also {
-            synchronized(this) {
-                others = others.filter { it.network != network }
-                runCatching { engine.close() }
-                LoggedOut.remove(application, network)
-            }
-            session.forgetNetwork(network)
-        }
+        engine.logOut(LOG_OUT).also { drop(application, session, network) }
     }
+    forgetAccount(network)
+    return ended
+}
+
+/**
+ * Removes an added account that was never logged in, without asking its network. One whose engine did not open is
+ * removed all the same.
+ */
+fun Engine.removeAccount(context: Context, slot: String) {
+    require(Accounts.kindOf(slot) != null && slot != Accounts.HOME && slot != NetworkKind.TELEGRAM.id) {
+        "This account is always there."
+    }
+    if (slot in TelegramAccounts.extra) return removeTelegram(context, slot)
+    val application = context.applicationContext
+    drop(application, api(application), slot)
+    forgetAccount(slot)
+}
+
+/** Closes the account's engine and removes its files and key. */
+private fun Engine.drop(application: Context, session: EngineApi, network: String) {
+    synchronized(this) {
+        val source = others.firstOrNull { it.network == network }
+        others = others.filter { it.network != network }
+        runCatching { source?.engine?.close() }
+        runCatching { source?.close() }
+        LoggedOut.remove(application, network)
+    }
+    session.forgetNetwork(network)
+}
+
+/** What the app itself holds of an account that is gone or logged out; the screens are told. */
+private fun Engine.forgetAccount(network: String) {
+    Accounts.forget(network)
     LoginProgress.forget(network)
     onMain {
         Pictures.forget(network)
@@ -35,7 +61,6 @@ fun Engine.logOut(context: Context, network: String): Boolean {
         notifier?.forget(network)
     }
     emit(JSONObject().put("type", "state").put("network", network).put("chatID", "").toString())
-    return ended
 }
 
 /** The directories of accounts that were logged out of. */
@@ -47,11 +72,12 @@ internal object LoggedOut {
         gone.deleteRecursively()
         check(!dir.exists() || dir.renameTo(gone)) { "The files of the account could not be removed." }
         sweep(context)
+        Accounts.refresh(context)
     }
 
     /** Removes what a log out left when it was cut short. The key first: without it the rest cannot be read. */
     fun sweep(context: Context) {
-        for (network in WhatsAppAccounts.slots + InstagramAccount.NETWORK) {
+        for (network in NetworkKind.entries.flatMap(Accounts::slots) - Accounts.HOME) {
             val gone = File(context.filesDir, network + GONE)
             if (!gone.exists()) continue
             // An account added again since has a key of its own there.

@@ -1,5 +1,6 @@
 package dev.polymatheiia.pigeon
 
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -17,8 +18,8 @@ import java.io.IOException
 private const val NETWORK = "network"
 
 /** The login flow of each network that logs in with cookies. */
-private fun flowOf(network: String) = when (network) {
-    "instagram" -> "instagram"
+private fun flowOf(network: String) = when (Accounts.kindOf(network)) {
+    NetworkKind.INSTAGRAM -> "instagram"
     else -> "facebook"
 }
 
@@ -38,13 +39,19 @@ class LoginActivity : Screen<Unit>() {
         /** Who may send a login from a computer. Tests stand in for adb. */
         var allowSender: (Int) -> Boolean = ::isAdb
 
+        /** The screen with a web login open, if any. There is one web storage, so only one at a time. */
+        private var onWeb: LoginActivity? = null
+
+        /** Whether a web login is open now, whose storage must not be wiped. */
+        val webOpen get() = onWeb?.isDestroyed == false
+
         /** The login of a network: Messenger's when none is named. */
         fun intent(context: Context, network: String): Intent =
             Intent(context, LoginActivity::class.java).putExtra(NETWORK, network)
     }
 
     /** The network that is logged in to. Its engine takes the steps, and its stop is the one shown. */
-    override val network get() = intent.getStringExtra(NETWORK) ?: "messenger"
+    override val network get() = intent.getStringExtra(NETWORK) ?: Accounts.HOME
 
     private lateinit var container: FrameLayout
     /** The socket a computer may send to while its code is on screen, and the step it answers. */
@@ -67,7 +74,7 @@ class LoginActivity : Screen<Unit>() {
         if (pending != null) {
             showStep(pending)
         } else {
-            LoginWeb.wipe(null)
+            if (!webOpen) LoginWeb.wipe(null)
             begin()
         }
     }
@@ -190,7 +197,7 @@ class LoginActivity : Screen<Unit>() {
     }
 
     /** The command that sends this network's cookies. */
-    private val sender get() = if (network == "instagram") "scripts/send-login.py --site instagram" else "scripts/send-login.py"
+    private val sender get() = if (Accounts.kindOf(network) == NetworkKind.INSTAGRAM) "scripts/send-login.py --site instagram" else "scripts/send-login.py"
 
     private fun receive(step: Step, result: Result<Map<String, String>>) {
         result.fold(
@@ -224,17 +231,45 @@ class LoginActivity : Screen<Unit>() {
     }
 
     private fun showWeb(step: Step) {
+        val other = onWeb?.takeIf { it !== this && !it.isDestroyed }
+        if (other == null) return startWeb(step)
+        // Another account's login would be ended by this one: the owner says so first.
+        if (other.network != network) {
+            AlertDialog.Builder(this)
+                .setMessage(getString(R.string.login_ends_other, networkLabel(other.network)))
+                .setNegativeButton(getString(R.string.action_cancel), null)
+                .setPositiveButton(getString(R.string.login_end_other)) { _, _ -> other.endWeb(); startWeb(step) }
+                .showThemed()
+            return
+        }
+        other.endWeb()
+        startWeb(step)
+    }
+
+    /** The web login is taken over by another screen: back to the choice. */
+    private fun endWeb() {
+        closeWeb()
+        cookieStep?.let(::showChoice)
+    }
+
+    private fun startWeb(step: Step) {
         showError(null)
+        closeWeb()
         container.removeAllViews()
         val view = WebView(this)
         web = view
+        onWeb = this
         container.addView(view)
-        LoginWeb.start(view, step, Mobile.clientHints()) { cookies ->
-            view.visibility = View.GONE
-            // Posted: this runs inside a callback of the view being destroyed.
-            container.post {
-                closeWeb()
-                step { it.submitCookies(JSONObject(cookies).toString(), step.userAgent) }
+        LoginWeb.clean {
+            // Left or cancelled meanwhile.
+            if (web !== view) return@clean
+            LoginWeb.start(view, step, Mobile.clientHints()) { cookies ->
+                view.visibility = View.GONE
+                // Posted: this runs inside a callback of the view being destroyed.
+                container.post {
+                    closeWeb()
+                    step { it.submitCookies(JSONObject(cookies).toString(), step.userAgent) }
+                }
             }
         }
     }
@@ -243,6 +278,7 @@ class LoginActivity : Screen<Unit>() {
     private fun closeWeb() {
         val view = web ?: return
         web = null
+        if (onWeb === this) onWeb = null
         view.clearCache(true)
         container.removeView(view)
         view.destroy()

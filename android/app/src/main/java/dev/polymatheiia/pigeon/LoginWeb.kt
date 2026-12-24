@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.webkit.CookieManager
 import android.webkit.ServiceWorkerClient
 import android.webkit.ServiceWorkerController
@@ -58,8 +59,24 @@ object LoginWeb {
      * a moment later, and an answer that arrives before that sets cookies again.
      */
     fun wipeAfterDestroy() {
+        destroyedAt = SystemClock.uptimeMillis()
         wipe(null)
-        Handler(Looper.getMainLooper()).postDelayed({ wipe(null) }, 1000)
+        main.postDelayed({ wipe(null) }, LATE_MS)
+    }
+
+    private const val LATE_MS = 1000L
+    private val main by lazy { Handler(Looper.getMainLooper()) }
+    private var destroyedAt = -LATE_MS
+
+    /**
+     * Calls [then] once nothing of an earlier login is left, which may be another account's: the late answers of a
+     * destroyed web view are waited for, and then the storage is wiped. Main thread.
+     */
+    fun clean(then: () -> Unit) {
+        main.postDelayed({
+            WebStorage.getInstance().deleteAllData()
+            CookieManager.getInstance().removeAllCookies { then() }
+        }, (destroyedAt + LATE_MS - SystemClock.uptimeMillis()).coerceAtLeast(0))
     }
 
     /** Makes the web view announce itself as the engine's own requests will. */

@@ -31,7 +31,8 @@ class BackupSettings(private val prefs: SharedPreferences) {
         prefs.edit().putStringSet(OWED, scopes).apply()
     }
 
-    fun paid(scope: String) = owe(owed - scope)
+    /** One at a time: the engines of several accounts are restored side by side. */
+    fun paid(scope: String) = synchronized(OWING) { owe(owed - scope) }
 
     /** Whether the backup keeps the messages that disappear, until their time. Off unless the owner asks. */
     var keepDisappearing: Boolean
@@ -58,6 +59,7 @@ class BackupSettings(private val prefs: SharedPreferences) {
     fun stale(nowMS: Long): Boolean = configured && nowMS - maxOf(lastOkMS, configuredMS) > STALE_AFTER_MS
 
     private companion object {
+        val OWING = Any()
         const val FOLDER = "folder"
         const val LAST_OK = "lastOk"
         const val CONFIGURED = "configured"

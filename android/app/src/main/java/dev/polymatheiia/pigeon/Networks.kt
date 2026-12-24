@@ -11,25 +11,25 @@ import java.io.File
 fun builtInSources(context: Context): List<((String) -> Unit) -> Source> {
     if (!Telegram.configured || !TdJson.available()) return emptyList()
     val app = context.applicationContext
-    return listOf { emit -> telegramSource(app, emit) }
+    // The first account only: those added since come from telegramExtraSources.
+    return listOf { emit -> telegramSource(app, NetworkKind.TELEGRAM.id, emit) }
 }
 
-private fun telegramSource(app: Context, emit: (String) -> Unit): TelegramSource {
-    val dir = File(app.filesDir, "telegram")
+internal fun telegramSource(app: Context, slot: String, emit: (String) -> Unit): TelegramSource {
+    check(Telegram.configured) { "Telegram is not set up in this app" }
+    val dir = Accounts.dir(app, slot)
     dir.mkdirs()
-    val key = DatabaseKey.load(File(app.filesDir, "telegram.key"), File(dir, "db/td.binlog"))
+    val key = DatabaseKey.load(File(app.filesDir, "$slot.key"), File(dir, "db/td.binlog"))
     val session = { TelegramSession(dir, key, { TdJson.open() }, BuildConfig.TELEGRAM_API_ID, BuildConfig.TELEGRAM_API_HASH, emit) }
-    val source = TelegramSource(session(), app, newSession = session) { chatID, isGroup ->
-        Engine.call(app, { api -> api.linkChat("telegram", chatID, isGroup) }) {}
+    val source = TelegramSource(session(), app, newSession = session, onLoggedOut = { Engine.removeLoggedOut(app, it) }) { chatID, isGroup ->
+        Engine.call(app, { api -> api.linkChat(slot, chatID, isGroup) }) {}
     }
     source.emit = emit
     return source
 }
 
 /** What a network is called on screen, for the words that do not have the source at hand. */
-fun networkLabel(network: String): String = when (network) {
-    "messenger" -> "Messenger"
-    "telegram" -> "Telegram"
-    "instagram" -> "Instagram"
-    else -> network.replaceFirstChar { it.uppercase() }
+fun networkLabel(network: String): String = when {
+    Accounts.kindOf(network) != null -> Accounts.label(network)
+    else -> NetworkKind.entries.firstOrNull { it.id == network }?.label ?: network.replaceFirstChar { it.uppercase() }
 }

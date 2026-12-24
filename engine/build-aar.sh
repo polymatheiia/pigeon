@@ -26,11 +26,28 @@ if [ -n "${SIGNAL:-}" ]; then
 	tags=(-tags signal)
 fi
 
-gomobile bind "${tags[@]}" \
+# -trimpath: no path of this computer in the app.
+gomobile bind -trimpath "${tags[@]}" \
 	-target=android/arm64,android/amd64 \
 	-androidapi 29 \
 	-javapkg dev.polymatheiia.pigeon \
 	-o "$OUT" \
 	./mobile
+
+# Go still notes where the modules lie that go.mod replaces. The same length keeps the libraries as they are.
+python3 - "$OUT" "$(cd .. && pwd)" <<'PY'
+import os, sys, zipfile
+path, root = sys.argv[1], sys.argv[2].encode()
+new = path + ".new"
+with zipfile.ZipFile(path) as old, zipfile.ZipFile(new, "w", zipfile.ZIP_DEFLATED) as out:
+    for item in old.infolist():
+        data = old.read(item)
+        if item.filename.endswith(".so"):
+            data = data.replace(root, b"/" + b"x" * (len(root) - 1))
+            if os.path.expanduser("~").encode() + b"/" in data:
+                sys.exit("a path of this computer is left in " + item.filename)
+        out.writestr(item, data)
+os.replace(new, path)
+PY
 
 echo "built $OUT"

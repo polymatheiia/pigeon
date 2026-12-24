@@ -71,6 +71,8 @@ class AppLockTest {
 
     @Test
     fun withoutTheLockNothingIsAskedOrCovered() {
+        // The seal is its own switch, on unless turned off.
+        settings.hideScreens = false
         launch<ChatListActivity>().use {
             assertFalse(it.covered())
             it.onActivity { screen -> assertFalse(secure(screen)) }
@@ -83,6 +85,7 @@ class AppLockTest {
         lockOn()
         val screens = listOf(
             Intent(context, ChatListActivity::class.java), Intent(context, SettingsActivity::class.java),
+            Intent(context, AccountsActivity::class.java),
             Intent(context, FolderEditorActivity::class.java), ThreadActivity.intent(context, ChatKey("fake", "f1"), "Carol Example"),
             LoginActivity.intent(context, "messenger"), WhatsAppLoginActivity.intent(context, "whatsapp1"),
             Intent(context, TelegramLoginActivity::class.java), Intent(context, LogActivity::class.java),
@@ -183,12 +186,13 @@ class AppLockTest {
 
     @Test
     fun turningItOnOrOffTakesTheOwner() {
+        settings.hideScreens = false
         launch<SettingsActivity>().use { scenario ->
             lateinit var column: LinearLayout
             scenario.onActivity {
                 column = LinearLayout(it).apply { orientation = LinearLayout.VERTICAL }
                 PrivacySection(SettingsKit(it), settings).build(column)
-                assertFalse(column.toggle(R.id.settings_lock_notify).isEnabled)
+                assertTrue("the text in notifications does not hang on the lock", column.toggle(R.id.settings_lock_notify).isEnabled)
                 column.toggle(R.id.settings_app_lock).isChecked = true
                 assertFalse("not before the owner is known", settings.appLock)
             }
@@ -244,8 +248,9 @@ class AppLockTest {
         settings.lockedNotificationText = true
         assertEquals(emptyMap<String, String>(), settings.export())
         settings.clear()
-        settings.import(mapOf(AppSettings.BACKUP_KEY to """{"appLock":true,"hideScreens":true,"lockedNotificationText":true}"""))
-        assertFalse(settings.appLock || settings.hideScreens || settings.lockedNotificationText)
+        settings.import(mapOf(AppSettings.BACKUP_KEY to """{"appLock":true,"hideScreens":false,"lockedNotificationText":true}"""))
+        assertFalse(settings.appLock || settings.lockedNotificationText)
+        assertTrue(settings.hideScreens)
     }
 
     // Notifications
@@ -282,11 +287,13 @@ class AppLockTest {
     }
 
     @Test
-    fun whatIsShownAlreadyGoesQuietWhenTheLockIsTurnedOn() {
+    fun whatIsShownAlreadyGoesQuietWhenTheLockIsTurnedOnAndTheTextOff() {
+        settings.lockedNotificationText = true
         openEngine()
         arrive("m1", "secret words")
         assertTrue(everythingIn(posted()).contains("Carol"))
         lockOn()
+        settings.lockedNotificationText = false
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().runOnMainSync { Engine.notifier!!.quieten() }
         eventually { assertFalse(everythingIn(posted()).contains("Carol")) }
         assertEquals(0, posted().actions?.size ?: 0)

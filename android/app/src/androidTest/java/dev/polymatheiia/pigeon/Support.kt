@@ -58,10 +58,16 @@ fun shell(command: String): String {
     return android.os.ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes().toString(Charsets.UTF_8) }
 }
 
+/** Puts a system setting until it stays: of two font sizes put shortly after each other, Android 17 writes the first one back. */
+fun keepSetting(namespace: String, key: String, value: String) = eventually {
+    shell("settings put $namespace $key $value")
+    val now = shell("settings get $namespace $key").trim()
+    check(now.toFloatOrNull() == value.toFloatOrNull()) { "$key is $now, not $value yet" }
+}
+
 /** Puts a system setting and waits until it reads back, and, for the font size, until this app's resources show it. */
 fun putSetting(namespace: String, key: String, value: String) {
-    shell("settings put $namespace $key $value")
-    eventually { check(shell("settings get $namespace $key").trim().toFloatOrNull() == value.toFloatOrNull()) { "$key is not $value yet" } }
+    keepSetting(namespace, key, value)
     if (key == "font_scale") eventually { check(Math.abs(context.resources.configuration.fontScale - value.toFloat()) < 0.01f) { "the font scale is not $value yet" } }
 }
 
@@ -167,3 +173,11 @@ fun settle(td: FakeTd, source: TelegramSource) {
 
 /** What a file the app keeps says, sealed or not. */
 fun contentOf(path: String): ByteArray = Vault.open(context, java.io.File(path)).stream().use { it.readBytes() }
+
+/** The owner's choice of sender, text and reply in notifications; without it they name only the network. */
+fun showTextInNotifications() {
+    AppSettings(context).lockedNotificationText = true
+}
+
+/** The address behind a notification's tag, which to anyone else says nothing. */
+fun addressOfTag(tag: String?): String = notificationAddress(context, tag)?.toString() ?: tag.orEmpty()

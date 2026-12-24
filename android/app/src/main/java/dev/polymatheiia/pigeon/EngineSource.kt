@@ -79,6 +79,7 @@ class EngineSource(
         /** Messenger's groups are not end-to-end encrypted. */
         val MESSENGER = EngineConfig("not end-to-end encrypted", 100_000_000L, VoiceFormat.M4A)
 
-        fun messenger(api: EngineNetwork) = EngineSource(api, "messenger", { "Messenger" }, MESSENGER)
+        fun messenger(api: EngineNetwork, slot: String = Accounts.HOME) =
+            EngineSource(api, slot, { Accounts.label(slot) { api.accountName() } }, MESSENGER)
     }
 }

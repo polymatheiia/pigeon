@@ -259,7 +259,7 @@ class NewChatActivity : Screen<NewChatState>() {
     private var accounts = emptyList<Pair<String, String>>()
     private var settingAccount = false
 
-    override val network get() = chat?.network ?: intent.getStringExtra(NETWORK) ?: LastNetwork(this).network ?: "messenger"
+    override val network get() = chat?.network ?: intent.getStringExtra(NETWORK) ?: LastNetwork(this).network ?: Accounts.HOME
 
     /** Until the choice is settled: the network asked for or used last if it can start a chat now, or else the first that can. */
     override fun networkIn(inbox: Inbox): String {
