@@ -382,6 +382,19 @@ func (s *Session) Resume(confirm string) error {
 	return s.engine.Resume(confirm)
 }
 
+// HistoryState says how the history that the phone hands over after a login is
+// going: "pending", "done", "failed", "none" (none will come), or "" when there
+// is nothing to hand over. A change comes as the event
+// {"type":"history","status":<state>}, tagged with the account's network.
+func (s *Session) HistoryState() string {
+	return s.engine.HistoryState()
+}
+
+// RetryHistory waits for that history again after "failed". It connects anew.
+func (s *Session) RetryHistory() error {
+	return s.engine.RetryHistory()
+}
+
 // LogOut ends the session on the network and removes the login, the chats and
 // their files from this phone. It returns false when the network did not end
 // it, so that the owner has to remove this device in its own app. See

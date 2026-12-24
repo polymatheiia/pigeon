@@ -20,6 +20,8 @@ import (
 	"go.mau.fi/mautrix-signal/pkg/signalmeow/store"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/database"
+
+	"pigeon/engine/core"
 )
 
 // nothing takes a log that nobody reads.
@@ -44,24 +46,32 @@ func client(key *libsignalgo.BackupKey) *connector.SignalClient {
 	return c
 }
 
-func TestHistoryIsPendingFromTheLinkToTheArchive(t *testing.T) {
+func TestHistoryFollowsFromTheLinkToTheArchive(t *testing.T) {
 	n := &Network{}
-	ul := login(&signalid.UserLoginMetadata{})
-	n.watchHistory(ul, client(&libsignalgo.BackupKey{1}))
-	assert.True(t, n.HistoryPending())
-	ul.Log.Info().Msg("Fetching transfer archive before syncing chats")
-	assert.True(t, n.HistoryPending())
-	ul.Log.Info().Msg("Transfer archive fetched and processed, syncing chats")
-	assert.False(t, n.HistoryPending())
+	var told []string
+	n.SetOnHistory(func(state string) { told = append(told, state) })
+	first := login(&signalid.UserLoginMetadata{})
+	n.watchHistory(first, client(&libsignalgo.BackupKey{1}))
+	assert.Equal(t, core.HistoryPending, n.HistoryState())
+	first.Log.Info().Msg("Fetching transfer archive before syncing chats")
+	first.Log.Error().Msg("Failed to fetch and process transfer archive")
+	assert.Equal(t, core.HistoryFailed, n.HistoryState())
+	first.Log.Info().Msg("Something else")
+
+	again := login(&signalid.UserLoginMetadata{})
+	n.watchHistory(again, client(&libsignalgo.BackupKey{1}))
+	// The wait that was ended says so late.
+	first.Log.Error().Msg("Failed to request transfer archive")
+	assert.Equal(t, core.HistoryPending, n.HistoryState())
+	again.Log.Info().Msg("Transfer archive fetched and processed, syncing chats")
+	assert.Equal(t, core.HistoryDone, n.HistoryState())
+	assert.Equal(t, []string{core.HistoryPending, core.HistoryFailed, core.HistoryDone}, told)
 
 	// Nothing to wait for: it came before, or the phone does not send it.
-	for _, c := range []struct {
-		synced bool
-		key    *libsignalgo.BackupKey
-	}{{synced: true, key: &libsignalgo.BackupKey{1}}, {}} {
-		n.watchHistory(login(&signalid.UserLoginMetadata{ChatsSynced: c.synced}), client(c.key))
-		assert.False(t, n.HistoryPending())
-	}
+	n.watchHistory(login(&signalid.UserLoginMetadata{ChatsSynced: true}), client(&libsignalgo.BackupKey{1}))
+	assert.Equal(t, core.HistoryDone, n.HistoryState())
+	n.watchHistory(login(&signalid.UserLoginMetadata{}), client(nil))
+	assert.Empty(t, n.HistoryState())
 }
 
 // The lines are all that says how the hand over went.

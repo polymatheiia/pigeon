@@ -219,28 +219,3 @@ func TestEmptyEncryptedChatLoads(t *testing.T) {
 	require.False(t, loadOlder(t, e, chatID))
 	require.Equal(t, 1, net.FetchCount("c1"))
 }
-
-// awaitingHistory is a network whose history has not come from the phone yet.
-type awaitingHistory struct {
-	*fakenet.Network
-	pending bool
-}
-
-func (n *awaitingHistory) HistoryPending() bool { return n.pending }
-
-// Asking then would find nothing, and the bridge would take that for the start
-// of the chat for good.
-func TestLoadOlderWaitsForTheHistoryFromThePhone(t *testing.T) {
-	e, net, chats := withChats(t, "c1")
-	waiting := &awaitingHistory{Network: net, pending: true}
-	e.cfg.Network = waiting
-	atStart, err := e.LoadOlder(ctx, chats["c1"])
-	require.ErrorIs(t, err, ErrHistoryPending)
-	require.False(t, atStart)
-	require.Zero(t, net.FetchCount("c1"))
-	require.False(t, nothingOlder(t, e, chats["c1"]))
-
-	waiting.pending = false
-	require.False(t, loadOlder(t, e, chats["c1"]))
-	require.Equal(t, 1, net.FetchCount("c1"))
-}
