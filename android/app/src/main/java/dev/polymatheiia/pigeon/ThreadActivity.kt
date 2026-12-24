@@ -54,7 +54,7 @@ class ThreadActivity : Screen<ThreadState>() {
     private var rowMembers = emptyList<Chat>()
     private lateinit var messages: MessageAdapter
     private val personMenu: ThreadPersonMenu by lazy {
-        ThreadPersonMenu(this, key, { intent.getStringExtra(NAME).orEmpty() }, person, { rowMembers }, { labels }, ::showError, ::refresh, ::finish, { callMenu.menuItems() })
+        ThreadPersonMenu(this, key, { intent.getStringExtra(NAME).orEmpty() }, person, { rowMembers }, { labels }, ::showError, ::refresh, ::finish, { callMenu.menuItems() + simplexMenu(this, rowMembers.ifEmpty { listOfNotNull(chat) }.map { it.key }, ::showError) })
     }
     private val callMenu: ThreadCallMenu by lazy {
         ThreadCallMenu(this, person, { rowMembers.ifEmpty { listOfNotNull(chat) } }, { labels }, ::showError)
@@ -128,7 +128,7 @@ class ThreadActivity : Screen<ThreadState>() {
         paging.bind()
         attachments.bind(state)
         composer.bind(state)
-        findViewById<View>(R.id.more).setOnClickListener { personMenu.show() }
+        findViewById<View>(R.id.more).setOnClickListener { if (chat?.isGroup == true) showSimplexMenu(this, key, ::showError) else personMenu.show() }
         findViewById<View>(R.id.call).setOnClickListener { callMenu.press() }
         findViewById<View>(R.id.back).setOnClickListener { finish() }
         findViewById<View>(R.id.more).tooltipText = getString(R.string.more)
@@ -316,7 +316,7 @@ class ThreadActivity : Screen<ThreadState>() {
         messages.group = chat?.isGroup == true
         data.row?.let { showPerson(it, data) }
         // Groups are not linked; a request is first accepted or deleted.
-        findViewById<View>(R.id.more).visibility = if (chat?.isGroup == false && chat?.request == false) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.more).visibility = if ((chat?.isGroup == false || Simplex.isSlot(key.network)) && chat?.request == false) View.VISIBLE else View.GONE
         // A call is to a person: not to a group, and not to a stranger whose request is not accepted.
         if (chat?.isGroup == false && chat?.request == false) callMenu.bind(findViewById(R.id.call)) else findViewById<View>(R.id.call).visibility = View.GONE
         findViewById<TextView>(R.id.via).apply {
