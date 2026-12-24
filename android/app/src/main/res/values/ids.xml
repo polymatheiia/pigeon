@@ -91,4 +91,22 @@
     <item name="arriving" type="id" />
     <item name="call_options" type="id" />
     <item name="call_remember" type="id" />
+    <item name="sx_status" type="id" />
+    <item name="sx_error" type="id" />
+    <item name="sx_remove" type="id" />
+    <item name="sx_source" type="id" />
+    <item name="sx_conditions_read" type="id" />
+    <item name="sx_accept" type="id" />
+    <item name="sx_name" type="id" />
+    <item name="sx_create" type="id" />
+    <item name="sx_link" type="id" />
+    <item name="sx_connect" type="id" />
+    <item name="sx_connect_note" type="id" />
+    <item name="sx_address" type="id" />
+    <item name="sx_invite" type="id" />
+    <item name="sx_own_link" type="id" />
+    <item name="sx_qr" type="id" />
+    <item name="sx_tor" type="id" />
+    <item name="sx_again" type="id" />
+    <item name="sx_add" type="id" />
 </resources>

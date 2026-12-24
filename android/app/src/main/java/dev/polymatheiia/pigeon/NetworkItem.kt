@@ -27,12 +27,12 @@ data class NetworkItem(
     }
 
     /** There is a login, or what a stopped one left. */
-    val canLogOut get() = loggedIn || (state.stopped != "" && network != "telegram")
+    val canLogOut get() = !Simplex.isSlot(network) && loggedIn || (state.stopped != "" && network != "telegram" && !Simplex.isSlot(network))
 
     private val isWhatsApp get() = network in WhatsAppAccounts.slots
 
     /** Messenger and Telegram are offered by every build; WhatsApp and Instagram are here because the owner added them. */
-    private val addedByOwner get() = isWhatsApp || network == InstagramAccount.NETWORK
+    private val addedByOwner get() = isWhatsApp || Simplex.isSlot(network) || network == InstagramAccount.NETWORK
 
     val needsOwner get() = state.stopped != "" || step == NetworkStep.CONTINUE || (step == NetworkStep.LOG_IN && addedByOwner)
 
@@ -74,6 +74,7 @@ internal fun networkItems(inbox: Inbox, askHistory: Boolean = false): List<Netwo
     val api = (source as? EngineSource)?.api
     val loggedIn = when (source) {
         is TelegramSource -> source.session.auth.auth == TgAuth.READY
+        is SimplexSource -> source.session.state.phase != SxPhase.NEEDS_PROFILE
         else -> runCatching { api?.loggedIn() }.getOrNull() ?: true
     }
     NetworkItem(

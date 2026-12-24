@@ -78,6 +78,8 @@ dependencies {
     implementation("androidx.webkit:webkit:1.18.0")
     // FileProvider, to hand a file to another app under its label.
     implementation("androidx.core:core:1.16.0")
+    // The QR code of a SimpleX link.
+    implementation("com.google.zxing:core:3.5.4")
 
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test:rules:1.7.0")
