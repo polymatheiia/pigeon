@@ -28,7 +28,7 @@ type Suggestion struct {
 // givesNumbers says whether a network tells the number of a contact. Messenger
 // and Instagram do not, so a number on one of them is never compared.
 func givesNumbers(network string) bool {
-	return network == "telegram" || strings.HasPrefix(network, "whatsapp")
+	return strings.HasPrefix(network, "telegram") || strings.HasPrefix(network, "whatsapp")
 }
 
 // digits keeps the digits of a phone number.
