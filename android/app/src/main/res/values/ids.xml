@@ -112,4 +112,10 @@
     <item name="sx_tor" type="id" />
     <item name="sx_again" type="id" />
     <item name="sx_add" type="id" />
+    <item name="sx_move" type="id" />
+    <item name="sx_passphrase" type="id" />
+    <item name="sx_unlock" type="id" />
+    <item name="sx_move_cancel" type="id" />
+    <item name="sx_move_stopped" type="id" />
+    <item name="sx_move_start" type="id" />
 </resources>

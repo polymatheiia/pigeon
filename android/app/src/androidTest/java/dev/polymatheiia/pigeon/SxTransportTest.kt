@@ -88,4 +88,14 @@ class SxTransportTest {
         val line = sxMessage("@3", item, "a", words)!!
         assertEquals("key-changed" to "code changed", line.notice to line.body)
     }
+
+    /** A full disk is only said in the words of the core's exception, as seen on the desktop core. */
+    @Test
+    fun whatAnExceptionSaysIsKeptAndNeverShown() {
+        val said = "sx.copy: copyData:hPutBuf: permission denied (Disk quota exceeded)"
+        val answer = JSONObject().put("error", JSONObject().put("type", "error").put("errorType", JSONObject().put("type", "exception").put("message", said)))
+        val error = assertThrows(SxError::class.java) { sxAnswer(answer.toString()) }
+        assertEquals("exception" to said, error.type to error.detail)
+        assertEquals("SimpleX refused the request.", error.message)
+    }
 }
