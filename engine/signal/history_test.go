@@ -72,6 +72,14 @@ func TestHistoryFollowsFromTheLinkToTheArchive(t *testing.T) {
 	assert.Equal(t, core.HistoryDone, n.HistoryState())
 	n.watchHistory(login(&signalid.UserLoginMetadata{}), client(nil))
 	assert.Empty(t, n.HistoryState())
+
+	// A new bridge, after a log out say, has loaded no login yet.
+	old := login(&signalid.UserLoginMetadata{})
+	n.watchHistory(old, client(&libsignalgo.BackupKey{1}))
+	n.SetOnHistory(func(string) {})
+	assert.Empty(t, n.HistoryState())
+	old.Log.Error().Msg("Failed to request transfer archive")
+	assert.Empty(t, n.HistoryState())
 }
 
 // The lines are all that says how the hand over went.

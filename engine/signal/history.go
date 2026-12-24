@@ -42,11 +42,14 @@ func (n *Network) HistoryState() string {
 	return n.history.state
 }
 
-// SetOnHistory sets what is told of a new state.
+// SetOnHistory sets what is told of a new state. The engine calls it for each
+// new bridge, which has no login loaded yet: what was known of the last goes.
 func (n *Network) SetOnHistory(tell func(state string)) {
 	n.history.mu.Lock()
 	defer n.history.mu.Unlock()
 	n.history.tell = tell
+	n.history.state = ""
+	n.history.load++
 }
 
 // watchHistory takes the state of a login that is loaded, before it connects,
