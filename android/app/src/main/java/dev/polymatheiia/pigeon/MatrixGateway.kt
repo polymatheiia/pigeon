@@ -37,6 +37,9 @@ interface MatrixGateway : Closeable {
     /** The loaded part of a room's timeline, oldest first. Opening a room is the first call for it. */
     fun items(roomID: String): List<MatrixItem>
 
+    /** One message of a room, or null. A room that was not open is closed again: each open one holds listeners. */
+    fun peek(roomID: String, eventID: String): MatrixItem?
+
     /** Loads older ones. True when the start of the room is reached. */
     fun older(roomID: String): Boolean
 
