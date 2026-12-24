@@ -52,6 +52,19 @@ class MatrixNotificationTest {
         action.actionIntent.send(context, 0, filled)
     }
 
+    /** Each open timeline holds listeners and memory: what nobody is told about opens none. */
+    @Test fun aQuietNotificationOpensNoTimeline() {
+        matrix.roomsNow.add(matrixRoom("!m", "Muted", muted = true))
+        matrix.timelines["!m"] = mutableListOf(matrixItem("\$3", "quiet"))
+        matrix.listener.roomsChanged()
+        engineIdle()
+        matrix.opened.clear()
+        matrix.listener.notification("!m", "\$3")
+        Thread.sleep(1000)
+        engineIdle()
+        assertEquals(emptySet<String>(), matrix.opened)
+    }
+
     /** The SDK tells of a notification before its room list has caught up with the same sync. */
     @Test fun aNotificationThatComesBeforeTheRoomListIsStillShown() {
         matrix.timelines["!b"] = mutableListOf(matrixItem("\$2", "from a room not listed yet"))
