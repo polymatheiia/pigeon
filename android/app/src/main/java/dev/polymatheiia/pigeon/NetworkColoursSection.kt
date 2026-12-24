@@ -21,7 +21,7 @@ internal class NetworkColoursSection(
             refresh()
         }
         for (network in AppSettings.NETWORKS) {
-            val label = networkLabel(network)
+            val label = NetworkKind.entries.first { it.id == network }.label
             val mark = kit.text(column, "${LookChoices.MARKS[network]}  $label", R.style.TextAppearance_App_Heading)
             val hex = kit.field(
                 column, networkId(network, "hex"), kit.string(R.string.settings_colour_as_hex_like_1d668b, label),

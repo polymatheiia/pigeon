@@ -156,7 +156,7 @@ class WhatsAppLoginTest {
         wa1.whileWaiting = { Thread.sleep(60_000) }
         useWhatsApp(messenger, "whatsapp1" to wa1)
         launch<SettingsActivity>().use {
-            eventually { onView(withText("Link WhatsApp 1 +48123456789 again")).perform(click()) }
+            eventually { onView(withText("Link WhatsApp again")).perform(click()) }
             // The number is known, and the warning about new accounts is not about this one.
             eventually { onView(withId(R.id.wa_number)).check(matches(withText("+48123456789"))) }
             onView(withText(WARNING)).check(androidx.test.espresso.assertion.ViewAssertions.doesNotExist())
@@ -214,7 +214,7 @@ class WhatsAppLoginTest {
     }
 
     @Test
-    fun addButtonShownUntilBothSlotsAdded() {
+    fun addButtonAddsTheNextFreeSlot() {
         val fakes = mapOf("whatsapp1" to wa1, "whatsapp2" to wa2)
         useWhatsApp(messenger)
         Engine.whatsAppFactory = { _, slot ->
@@ -228,17 +228,17 @@ class WhatsAppLoginTest {
             onView(withId(R.id.add_whatsapp)).perform(click())
             shows(WARNING)
             pressBack()
-            // One slot is free yet; the first account waits to be linked.
-            shows("Link WhatsApp 1")
+            // Slots are free yet; the first account waits to be linked, and is the only one of its kind.
+            shows("Link WhatsApp")
             eventually { onView(withId(R.id.add_whatsapp)).check(matches(withEffectiveVisibility(Visibility.VISIBLE))) }
-            assertEquals(listOf("whatsapp1"), WhatsAppAccounts.added(context))
+            assertEquals(listOf("whatsapp1"), Accounts.added(context, NetworkKind.WHATSAPP))
 
             onView(withId(R.id.add_whatsapp)).perform(click())
             shows(WARNING)
             pressBack()
             shows("Link WhatsApp 2")
-            eventually { onView(withId(R.id.add_whatsapp)).check(androidx.test.espresso.assertion.ViewAssertions.doesNotExist()) }
-            assertEquals(listOf("whatsapp1", "whatsapp2"), WhatsAppAccounts.added(context))
+            eventually { onView(withId(R.id.add_whatsapp)).check(matches(withEffectiveVisibility(Visibility.VISIBLE))) }
+            assertEquals(listOf("whatsapp1", "whatsapp2"), Accounts.added(context, NetworkKind.WHATSAPP))
         }
     }
 

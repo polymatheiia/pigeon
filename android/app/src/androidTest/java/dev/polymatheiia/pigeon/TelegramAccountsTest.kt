@@ -154,13 +154,11 @@ class TelegramAccountsTest {
         val first = ready(open("telegram"))
         assertEquals("Telegram", first.label)
         Accounts.mark(context, "telegram2")
-        assertEquals("the answer is kept", "Telegram", first.label)
-        TelegramAccounts.changed()
         val second = open("telegram2")
         assertEquals("Telegram 2", second.label)
         ready(second)
-        eventually { assertEquals("Telegram 2 (Me)", second.label) }
-        eventually { assertEquals("Telegram (Me)", first.label) }
+        eventually { assertEquals("Telegram 2 Me", second.label) }
+        eventually { assertEquals("Telegram 1 Me", first.label) }
     }
 
     @Test

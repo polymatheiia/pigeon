@@ -46,7 +46,7 @@ class ChatListActivity : Screen<ChatListState>() {
         actions = ChatListActions(this, ::showError, ::refresh)
         search = ChatListSearch(this, ::showError)
         // A login that was killed midway must not leave its cookies behind.
-        if (LoginProgress.pendingStep == null && LoginProgress.pendingStepFor("instagram") == null) LoginWeb.wipe(null)
+        if (!LoginProgress.anyPendingStep && !LoginActivity.webOpen) LoginWeb.wipe(null)
 
         chats = PersonRowAdapter(this).also { it.more = actions::organise }
         Pictures.listen(this) { chats.notifyDataSetChanged() }
