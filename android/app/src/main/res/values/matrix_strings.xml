@@ -69,4 +69,5 @@
     <string name="settings_matrix_only_verified">Do not send keys to unverified devices</string>
     <string name="settings_matrix_only_verified_about">On: a device that its owner has not verified cannot read what you send.</string>
     <string name="matrix_not_https">This server can only be reached without encryption (no HTTPS). Pigeon does not sign in to it.</string>
+    <string name="matrix_backup_unknown">Whether key backup is on is not known yet. Open this screen again in a moment.</string>
 </resources>

@@ -77,7 +77,8 @@ class MatrixVerifyActivity : MatrixScreen() {
                 when (trust.recovery) {
                     MatrixTrust.Recovery.ON -> R.string.matrix_backup_on
                     MatrixTrust.Recovery.INCOMPLETE -> R.string.matrix_backup_incomplete
-                    else -> R.string.matrix_backup_off
+                    MatrixTrust.Recovery.OFF -> R.string.matrix_backup_off
+                    MatrixTrust.Recovery.UNKNOWN -> R.string.matrix_backup_unknown
                 },
             ),
         )
