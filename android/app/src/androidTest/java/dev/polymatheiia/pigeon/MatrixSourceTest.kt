@@ -180,4 +180,57 @@ class MatrixSourceTest {
         assertFalse(File(dir, "session" + Vault.SUFFIX).exists())
         assertFalse(session.loggedIn)
     }
+
+    /** The process started again: a session over the same directory, which has to restore. */
+    private fun restarted(pauseMS: Long): MatrixSource {
+        source.close()
+        fake.calls.clear()
+        session = MatrixSession(context, dir) { fake }
+        source = MatrixSource(session, "matrix", "Matrix", firstPauseMS = pauseMS)
+        source.emit = { synchronized(events) { events.add(parseEvent(it)) } }
+        return source
+    }
+
+    private fun tries() = synchronized(fake.calls) { fake.calls.count { it.startsWith("restore") } }
+
+    private fun until(what: () -> Boolean) {
+        val end = System.currentTimeMillis() + 5000
+        while (!what()) {
+            check(System.currentTimeMillis() < end) { "not in time: ${fake.calls}" }
+            Thread.sleep(20)
+        }
+    }
+
+    @Test fun aServerOutOfReachIsTriedAgainMoreAndMoreRarelyUntilItAnswers() {
+        fake.unreachable = 1000
+        restarted(pauseMS = 100).connect()
+        until { source.state().reconnectable }
+        assertEquals(Halts.MATRIX_UNREACHED, source.state().stopped)
+        // At 0, 100, 300, 700 and 1500 ms: a tight loop would have made hundreds.
+        Thread.sleep(1000)
+        assertTrue("${tries()}", tries() in 3..5)
+        fake.unreachable = 0
+        until { session.loggedIn }
+        assertEquals(SourceState(), source.state())
+        assertEquals(2, told().count { it.type == "state" })
+    }
+
+    @Test fun comingToTheFrontTriesAtOnce() {
+        // Two: the first try, and the one that hearing of the network adds.
+        fake.unreachable = 2
+        restarted(pauseMS = 600_000).connect()
+        until { tries() == 2 && source.state().reconnectable }
+        source.foreground(true)
+        until { session.loggedIn }
+    }
+
+    @Test fun aLoginTheServerEndedIsNeverTriedAgain() {
+        fake.listener.signedOut(soft = false)
+        restarted(pauseMS = 20).connect()
+        Thread.sleep(300)
+        source.foreground(true)
+        source.reconnect()
+        assertEquals(0, tries())
+        assertEquals(SourceState(stopped = MatrixSession.HARD), source.state())
+    }
 }

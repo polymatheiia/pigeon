@@ -18,6 +18,7 @@ class MatrixSource(
     override val label: String,
     /** Whether others are told what the owner has read. */
     private val publicReceipts: () -> Boolean = { true },
+    firstPauseMS: Long = 5_000,
 ) : Source {
     private val context = session.context
 
@@ -43,6 +44,15 @@ class MatrixSource(
         override fun notification(roomID: String, eventID: String) = later { notify(roomID, eventID) }
         override fun signedOut(soft: Boolean) = later { announce("state", "", "") }
         override fun identityChanged(roomID: String, userID: String) = later { keyChanged(roomID, userID) }
+    }
+
+    private val connector = MatrixConnector(session, { announce("state", "", "") }, firstPauseMS)
+
+    /** Goes on with the kept login, and keeps at it while the server cannot be reached. */
+    fun connect() = connector.now()
+
+    override fun foreground(on: Boolean) {
+        if (on && connector.unreached) connector.now()
     }
 
     init {
@@ -277,15 +287,18 @@ class MatrixSource(
         refresh()
     }
 
-    override fun state() = SourceState(stopped = session.stoppedReason())
+    override fun state(): SourceState = when {
+        connector.unreached -> SourceState(stopped = Halts.MATRIX_UNREACHED, reconnectable = true)
+        else -> SourceState(stopped = session.stoppedReason())
+    }
     override fun canStartChat() = session.loggedIn
 
-    override fun reconnect() {
-        if (session.stoppedReason().isEmpty()) session.resume()
-    }
+    /** The owner's tap: the answer, good or bad, is theirs to see. */
+    override fun reconnect() = connector.attempt()
 
     override fun close() {
         session.unlisten(heard)
+        connector.close()
         worker.shutdown()
         session.close()
     }
