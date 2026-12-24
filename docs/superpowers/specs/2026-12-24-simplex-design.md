@@ -90,8 +90,9 @@ One profile cannot run on two devices ([FAQ](https://github.com/simplex-chat/sim
   all: these answer without it (asked of the desktop core). The copy of the file and the core's `.bak` copies are deleted
   after each step. Files the old app kept unencrypted stay so; the screen says it.
 - Then the user confirms: "In the old app I chose delete (or uninstalled it) and will not start it again." Only now `main=on`.
-- **Half way**: before `main=on` anything failing deletes `.incoming/`; the old app is untouched and may be started again. After it,
-  the old app must never run. A database newer than our core: refuse, "update Pigeon".
+- **Half way**: once re-keyed it goes into the slot at once, marked `moved` and not opened, so that leaving for the old app, a
+  turn of the screen or a kill loses nothing; the confirmation removes the mark. Before that anything failing deletes
+  `.incoming/`; the old app is untouched and may be started again. After `main=on`, the old app must never run. A database newer than our core: refuse, "update Pigeon".
 - Several profiles in the database: all come over, version 1 shows the active one and names the others as not shown.
 - If both do run (tried): the one started last takes the queues, the other gets `contactAnotherClient`; of 3 messages sent then,
   none could be read, and the old copy could no longer send. Pigeon stops and warns on that event.

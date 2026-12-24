@@ -6,6 +6,7 @@ import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.action.ViewActions.replaceText
 import androidx.test.espresso.action.ViewActions.scrollTo
 import androidx.test.espresso.assertion.ViewAssertions.matches
+import androidx.test.espresso.matcher.RootMatchers.isDialog
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.espresso.matcher.ViewMatchers.isEnabled
 import androidx.test.espresso.matcher.ViewMatchers.withId
@@ -140,7 +141,99 @@ class SimplexMoveTest {
         assertEquals("theirs", File(dir, "sx_chat.db").readText())
         assertTrue(File(context.filesDir, "$slot.key").isFile)
         assertTrue(Accounts.isAdded(context, slot))
-        eventually { assertTrue(cores.any { core -> core.commands.any { it == "/_start main=on" } }) }
+        // In its place, and still not started: the owner has not said that the old app is done with.
+        val session = session()
+        session.idle()
+        assertEquals(SxPhase.MOVED, session.state.phase)
+        assertFalse(started())
+        session.confirmMove()
+        eventually { assertTrue(started()) }
+    }
+
+    private fun session(): SimplexSession {
+        var found: SimplexSession? = null
+        Engine.read(context, { api -> Engine.inbox(api).sources.filterIsInstance<SimplexSource>().first { it.network == slot } }) {
+            found = it.getOrThrow().session
+        }
+        eventually { checkNotNull(found) }
+        return found!!
+    }
+
+    private fun started() = cores.any { core -> core.commands.any { it == "/_start main=on" } }
+
+    /** The owner is in the old app, and Android ends Pigeon meanwhile: what arrived is still there to be confirmed. */
+    @Test
+    fun aMovedProfileThatWaitsToBeConfirmedSurvivesARestart() {
+        openEngine()
+        val move = move()
+        move.read()
+        move.unlock(THEIRS)
+        Engine.moveInSimplex(context, move)
+        // The screen that brought it is long gone.
+        move.discard()
+        Engine.reset()
+        openEngine()
+        val session = session()
+        session.idle()
+        assertEquals(SxPhase.MOVED, session.state.phase)
+        assertEquals("moved", session.moved?.name)
+        assertEquals("theirs", File(dir, "sx_chat.db").readText())
+        assertFalse(started())
+    }
+
+    /** Stopped between putting the key and the database in place: the next start finishes it. */
+    @Test
+    fun aStopWhileTheProfileIsPutInPlaceLosesNothing() {
+        val move = move()
+        move.read()
+        move.unlock(THEIRS)
+        dir.deleteRecursively()
+        // As [SimplexMove.install] leaves the folder before it renames anything.
+        File(incoming, "added").createNewFile()
+        File(incoming, "conditions").writeText("accepted")
+        File(incoming, "moved").writeText("""{"name":"moved","chats":0,"others":[],"missing":0}""")
+        assertTrue(incomingKey.renameTo(File(context.filesDir, "$slot.key")))
+        openEngine()
+        session()
+        nothingLeft()
+        assertEquals("theirs", File(dir, "sx_chat.db").readText())
+        assertTrue(File(context.filesDir, "$slot.key").isFile)
+    }
+
+    /** A turn of the phone or a change of its theme makes the screen anew: the move goes on. */
+    @Test
+    fun aScreenMadeAnewKeepsTheMove() {
+        screen().use {
+            eventually { onView(withId(R.id.sx_accept)).perform(scrollTo(), click()) }
+            it.onActivity { screen -> screen.picked(android.net.Uri.fromFile(archive)) }
+            eventually { onView(withId(R.id.sx_passphrase)).perform(scrollTo()).check(matches(isDisplayed())) }
+            it.recreate()
+            eventually { onView(withId(R.id.sx_passphrase)).perform(scrollTo(), replaceText(THEIRS)) }
+            onView(withId(R.id.sx_unlock)).perform(scrollTo(), click())
+            eventually { onView(withText(R.string.sx_move_stop_old)).perform(scrollTo()).check(matches(isDisplayed())) }
+            it.recreate()
+            eventually { onView(withId(R.id.sx_move_stopped)).perform(scrollTo(), click()) }
+            assertFalse(started())
+            onView(withId(R.id.sx_move_start)).perform(scrollTo(), click())
+            eventually { assertTrue(started()) }
+        }
+        nothingLeft()
+    }
+
+    @Test
+    fun aMovedProfileIsRemovedOnlyWhenAskedAgain() {
+        screen().use {
+            eventually { onView(withId(R.id.sx_accept)).perform(scrollTo(), click()) }
+            it.onActivity { screen -> screen.picked(android.net.Uri.fromFile(archive)) }
+            eventually { onView(withId(R.id.sx_passphrase)).perform(scrollTo(), replaceText(THEIRS)) }
+            onView(withId(R.id.sx_unlock)).perform(scrollTo(), click())
+            eventually { onView(withId(R.id.sx_move_cancel)).perform(scrollTo(), click()) }
+            eventually { onView(withText(R.string.sx_move_undo_ask)).inRoot(isDialog()).check(matches(isDisplayed())) }
+            assertTrue(File(dir, "sx_chat.db").exists())
+            onView(withId(android.R.id.button1)).inRoot(isDialog()).perform(click())
+            eventually { assertFalse(dir.exists()) }
+        }
+        assertFalse(started())
     }
 
     @Test

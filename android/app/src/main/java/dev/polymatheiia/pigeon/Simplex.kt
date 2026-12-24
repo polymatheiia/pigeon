@@ -87,7 +87,10 @@ fun Engine.removeSimplex(context: Context, slot: String) {
     removeAccount(context, slot)
 }
 
-/** Puts what [move] brought into its account, which has no profile, and starts it: from here the old app must not run. */
+/**
+ * Puts what [move] brought into its account, which has no profile. It is not started: it waits for
+ * [SimplexSession.confirmMove].
+ */
 fun Engine.moveInSimplex(context: Context, move: SimplexMove) {
     val application = context.applicationContext
     api(application)
