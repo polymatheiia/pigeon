@@ -15,6 +15,7 @@ import java.net.Socket
 import java.net.URL
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 /**
  * The real SDK against the throwaway server of scripts/matrix-test-server.sh. Skipped, and said so in the run's
@@ -43,10 +44,58 @@ class MatrixServerTest {
         }
     }
 
-    private fun device(name: String, user: String): Device {
+    /** The way to the server, which a test can cut: what a phone without a network sees. */
+    private class Link(to: String) : java.io.Closeable {
+        private val address = URL(to).let { InetSocketAddress(it.host, it.port) }
+        private val accepting = java.net.ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1"))
+        private val open = java.util.concurrent.ConcurrentLinkedQueue<Socket>()
+        @Volatile var cut = false
+            set(value) {
+                field = value
+                if (value) while (true) (open.poll() ?: break).close()
+            }
+        val url = "http://127.0.0.1:${accepting.localPort}"
+
+        init {
+            thread(isDaemon = true) {
+                while (true) {
+                    val near = runCatching { accepting.accept() }.getOrNull() ?: break
+                    if (cut) {
+                        near.close()
+                        continue
+                    }
+                    val far = Socket().apply { connect(address, 3000) }
+                    open.add(near)
+                    open.add(far)
+                    pipe(near, far)
+                    pipe(far, near)
+                }
+            }
+        }
+
+        private fun pipe(from: Socket, to: Socket) = thread(isDaemon = true) {
+            runCatching { from.getInputStream().copyTo(to.getOutputStream(), 4096) }
+            runCatching { from.close() }
+            runCatching { to.close() }
+        }
+
+        override fun close() {
+            accepting.close()
+            cut = true
+        }
+    }
+
+    private fun skipWithoutServer() {
+        if (server.isEmpty()) {
+            InstrumentationRegistry.getInstrumentation().sendStatus(0, android.os.Bundle().apply { putString("stream", "\n$SKIPPED\n") })
+        }
+        assumeTrue(SKIPPED, server.isNotEmpty())
+    }
+
+    private fun device(name: String, user: String, at: String = server): Device {
         val dir = File(base, name)
         val key = ByteArray(32) { (name.hashCode() + it).toByte() }
-        val gateway = RustMatrixGateway(context, server, dir, key.clone())
+        val gateway = RustMatrixGateway(context, at, dir, key.clone())
         val device = Device(gateway, dir, key)
         gateway.listener = device
         assertTrue(gateway.probe().slidingSync)
@@ -65,10 +114,7 @@ class MatrixServerTest {
     }
 
     @Test fun twoUsersTalkEncryptedAndTheStoresHoldNothingPlain() {
-        if (server.isEmpty()) {
-            InstrumentationRegistry.getInstrumentation().sendStatus(0, android.os.Bundle().apply { putString("stream", "\n$SKIPPED\n") })
-        }
-        assumeTrue(SKIPPED, server.isNotEmpty())
+        skipWithoutServer()
         base.deleteRecursively()
         val run = System.currentTimeMillis()
         val roomName = "roomname$run"
@@ -180,6 +226,40 @@ class MatrixServerTest {
         } finally {
             listOf(alice, bob, second).forEach { runCatching { it?.gateway?.close() } }
             base.deleteRecursively()
+        }
+    }
+
+    @Test fun aFileSentWithoutANetworkIsPendingAndGoesOnceWhenItReturns() {
+        skipWithoutServer()
+        base.deleteRecursively()
+        Link(server).use { link ->
+            val carol = device("carol", "carol", link.url)
+            val bob = device("bob", "bob")
+            try {
+                wait("the first device as verified by itself") { carol.gateway.trust().takeIf { it.verified } }
+                val room = carol.gateway.group("offline", listOf("@bob:localhost"))
+                wait("the invite") { bob.gateway.rooms().firstOrNull { it.id == room && it.invite } }
+                bob.gateway.accept(room)
+                wait("the room as joined and encrypted") { carol.gateway.rooms().firstOrNull { it.id == room && it.encrypted } }
+                // One message first, so that the keys are shared while there is a network.
+                val first = carol.gateway.send(room, "m.room.message", JSONObject().put("msgtype", "m.text").put("body", "one").toString())
+                wait("bob reading it") { bob.gateway.items(room).firstOrNull { it.eventID == first && it.kind == MatrixKind.TEXT } }
+                carol.gateway.items(room)
+
+                link.cut = true
+                val file = File(base, "late.txt").apply { writeText("late") }
+                val id = carol.gateway.sendFile(room, MatrixUpload(file.path, MediaKind.FILE, "text/plain", 0, 0, 0))
+                assertEquals("pending", carol.gateway.items(room).first { it.eventID == id }.status)
+                Thread.sleep(5000)
+                link.cut = false
+                wait("the file, with nothing done by hand") { bob.gateway.items(room).firstOrNull { it.file?.name == "late.txt" } }
+                Thread.sleep(3000)
+                assertEquals(1, bob.gateway.items(room).count { it.file?.name == "late.txt" })
+            } finally {
+                carol.gateway.close()
+                bob.gateway.close()
+                base.deleteRecursively()
+            }
         }
     }
 

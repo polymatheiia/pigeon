@@ -1,7 +1,13 @@
 package dev.polymatheiia.pigeon
 
 import android.content.Context
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
@@ -68,6 +74,9 @@ class RustMatrixGateway(
     private class Opened(val timeline: Timeline) {
         val items = ArrayList<TimelineItem>()
     }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var resending: Job? = null
 
     private fun client(): Client = made ?: runBlocking {
         MatrixPlatform.init(context)
@@ -172,7 +181,21 @@ class RustMatrixGateway(
         result.controller().setFilter(RoomListEntriesDynamicFilterKind.NonLeft)
         handles.add(list)
         handles.add(result)
+        // The SDK stops a room's queue at a failure and leaves it to the app to start it again. Subscribing also
+        // wakes what an earlier run left unsent.
+        handles.add(client.subscribeToSendQueueStatus(object : SendQueueRoomErrorListener {
+            override fun onError(roomId: String, error: ClientException) = resendLater(client)
+        }))
         service.start()
+    }
+
+    @Synchronized
+    private fun resendLater(client: Client) {
+        if (resending?.isActive == true) return
+        resending = scope.launch {
+            delay(RESEND_MS)
+            runCatching { client.enableAllSendQueues(true) }
+        }
     }
 
     private fun apply(update: RoomListEntriesUpdate) {
@@ -197,6 +220,7 @@ class RustMatrixGateway(
     }
 
     override fun close() {
+        scope.coroutineContext.cancelChildren()
         runCatching { runBlocking { sync?.stop() } }
         sync = null
         timelines.clear()
@@ -340,10 +364,11 @@ class RustMatrixGateway(
             event.timestamp.toLong(),
             MatrixKind.OTHER,
             "",
-            status = when (event.localSendState) {
+            status = when (val state = event.localSendState) {
                 null, is EventSendState.Sent -> "sent"
                 is EventSendState.NotSentYet -> "pending"
-                is EventSendState.SendingFailed -> "failed"
+                // One that could pass, as without a network, is still on its way: the queue tries again.
+                is EventSendState.SendingFailed -> if (state.isRecoverable) "pending" else "failed"
             },
         )
         return when (val content = event.content) {
@@ -444,13 +469,20 @@ class RustMatrixGateway(
             MediaKind.AUDIO -> timeline.sendAudio(params, AudioInfo(duration, size, file.mime))
             MediaKind.FILE -> timeline.sendFile(params, FileInfo(file.mime, size, null, null))
         }.join()
-        repeat(SEND_POLLS) {
-            val mine = items(roomID).lastOrNull { it.own && it.file?.name == path.name && it.eventID !in before }
-            check(mine?.status != "failed") { "The file was not sent" }
-            if (mine?.status == "sent") return@runBlocking mine.eventID
+        // From here the upload is the queue's: it goes on, over a restart too. Only what it gave up on for good is a
+        // failure; to call anything else one would have the owner send the file a second time.
+        var mine: MatrixItem? = null
+        var polls = 0
+        while (polls++ < SEND_POLLS) {
+            mine = items(roomID).lastOrNull { it.own && it.file?.name == path.name && it.eventID !in before }
+            if (mine?.status == "failed") {
+                timeline.abortSend(EventOrTransactionId.TransactionId(mine.eventID), SendTarget.Event)
+                error("The file was not sent")
+            }
+            if (mine?.status == "sent" || (mine != null && !room(roomID).isSendQueueEnabled())) break
             delay(SEND_POLL_MS)
         }
-        error("The file is not sent yet")
+        checkNotNull(mine) { "The file was not sent" }.eventID
     }
 
     override fun download(source: String, mime: String, into: File) = runBlocking {
@@ -553,6 +585,8 @@ class RustMatrixGateway(
         val PAGE_OF_ROOMS = 10_000u
         const val OLDER = 30
         const val SEND_POLLS = 1200
+        /** How long after a send that could not go out the queues are started again. */
+        const val RESEND_MS = 10_000L
         const val SEND_POLL_MS = 100L
         const val PEEK_POLLS = 20
     }
