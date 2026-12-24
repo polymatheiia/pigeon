@@ -44,6 +44,8 @@ internal class SimplexFiles(context: Context, private val host: SimplexFilesHost
     private class Receiving(val messageID: String) {
         val done = CompletableFuture<JSONObject>()
         @Volatile var lastUpdate = System.nanoTime()
+        /** The core was at it already, on its own or for a fetch before this process. */
+        @Volatile var joined = false
     }
 
     private val receiving = ConcurrentHashMap<Long, Receiving>()
@@ -75,7 +77,14 @@ internal class SimplexFiles(context: Context, private val host: SimplexFilesHost
     private fun receive(messageID: String, file: SxFile): JSONObject {
         val waiter = receiving.getOrPut(file.id) { Receiving(messageID) }
         try {
-            accept(file.id, session.tor || messageID in approved)?.let { waiter.done.complete(it) }
+            try {
+                accept(file.id, session.tor || messageID in approved)?.let { waiter.done.complete(it) }
+            } catch (e: SxError) {
+                if (e.type != "fileAlreadyReceiving") throw e
+                waiter.joined = true
+                // It may have finished before anyone waited: its event then only changed the item.
+                host.itemOf(messageID).takeIf { sxFile(it)?.status == "rcvComplete" }?.let { waiter.done.complete(it) }
+            }
             while (true) {
                 try {
                     return waiter.done.get(1, TimeUnit.SECONDS)
@@ -108,13 +117,15 @@ internal class SimplexFiles(context: Context, private val host: SimplexFilesHost
     fun autoReceive(item: JSONObject) {
         val file = sxFile(item) ?: return
         if (file.status != "rcvInvitation") return
-        val limit = when (sxMsgType(item)) {
-            "image", "voice" -> AUTO_BYTES
-            "video" -> AUTO_VIDEO_BYTES
-            else -> return
-        }
         // A refusal (a server not approved) leaves it for a tap.
-        if (file.size <= limit) runCatching { accept(file.id, session.tor) }
+        if (file.size <= autoLimit(item)) runCatching { accept(file.id, session.tor) }
+    }
+
+    /** Up to what size a file of this message comes by itself, below 0 when it never does. */
+    private fun autoLimit(item: JSONObject): Long = when (sxMsgType(item)) {
+        "image", "voice" -> AUTO_BYTES
+        "video" -> AUTO_VIDEO_BYTES
+        else -> -1
     }
 
     /** An event about a file, on the session's thread. */
@@ -156,10 +167,18 @@ internal class SimplexFiles(context: Context, private val host: SimplexFilesHost
         if (file.status == "rcvInvitation" || file.status == "rcvAborted") receiving[file.id]?.done?.completeExceptionally(question())
     }
 
+    /**
+     * Stops a fetch. The core is told only where it downloads because somebody asked: telling it to cancel deletes what
+     * it has, which would undo its own download of a picture, and for a file going out would delete the upload.
+     */
     fun cancel(messageID: String) {
-        val file = sxFile(host.itemOf(messageID)) ?: return
-        receiving[file.id]?.done?.completeExceptionally(IllegalStateException("Cancelled"))
-        session.send("/fcancel ${file.id}")
+        val item = host.itemOf(messageID)
+        val file = sxFile(item) ?: return
+        val waiter = receiving[file.id] ?: return
+        waiter.done.completeExceptionally(IllegalStateException("Cancelled"))
+        if (!file.status.startsWith("rcv") || waiter.joined && file.size <= autoLimit(item)) return
+        // The item is an invitation again, and must be seen as one.
+        session.send("/fcancel ${file.id}").optJSONObject("chatItem_")?.let(host::noted)
     }
 
     fun touch(messageIDs: List<String>) = kept.touch(messageIDs)
