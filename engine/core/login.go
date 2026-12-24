@@ -224,10 +224,16 @@ func (e *Engine) dropLogin() {
 	e.login.br, e.login.process, e.login.step = nil, nil, Step{}
 }
 
-// runLoginStep calls the network once. Any error it returns halts.
+// runLoginStep calls the network once. Any error it returns halts, except on a
+// QR login.
 func (e *Engine) runLoginStep(ctx context.Context, call func(context.Context) (*bridgev2.LoginStep, error)) (Step, error) {
 	next, err := call(e.log.WithContext(ctx))
 	if err != nil {
+		// A QR code that cannot be had, offline say, says nothing about the
+		// account: only an account error halts, as while waiting for the scan.
+		if e.qrLogin() {
+			return Step{}, e.loginFailed("Login failed", err)
+		}
 		e.dropLogin()
 		e.haltLogin(err)
 		// Which kind of halt it was.
@@ -235,6 +241,20 @@ func (e *Engine) runLoginStep(ctx context.Context, call func(context.Context) (*
 		return Step{}, fmt.Errorf("%w: %w", halted, err)
 	}
 	return e.nextStep(next)
+}
+
+// loginFailed drops the login after an error that halts only if it is about the
+// account.
+func (e *Engine) loginFailed(message string, err error) error {
+	e.dropLogin()
+	e.log.Err(err).Msg(message)
+	e.haltIfAccountError(err)
+	// Which kind of halt it was, if it was one. The one that a login was to end
+	// is not news.
+	if _, halted := e.loginBridge(); halted != nil {
+		return fmt.Errorf("%w: %w", halted, err)
+	}
+	return err
 }
 
 // nextStep takes the network's answer to a login step.
