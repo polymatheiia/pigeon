@@ -9,6 +9,8 @@ import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import org.matrix.rustcomponents.sdk.*
@@ -19,6 +21,8 @@ import uniffi.matrix_sdk_crypto.CollectStrategy
 import uniffi.matrix_sdk_crypto.IdentityState
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /** The addresses the app registers itself with at a server that signs in through the browser. */
 object MatrixOAuth {
@@ -75,6 +79,7 @@ class RustMatrixGateway(
         val items = ArrayList<TimelineItem>()
     }
 
+    private val sending = Mutex()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var resending: Job? = null
 
@@ -487,36 +492,59 @@ class RustMatrixGateway(
     override fun markRead(roomID: String, private: Boolean) =
         runBlocking { room(roomID).markAsRead(if (private) ReceiptType.READ_PRIVATE else ReceiptType.READ) }
 
-    override fun sendFile(roomID: String, file: MatrixUpload): String = runBlocking {
+    override fun sendFile(roomID: String, file: MatrixUpload): String = runBlocking { sending.withLock { queued(roomID, file) } }
+
+    /** Sends [file], and knows it by the ID the queue gives it: a name says nothing about which upload is which. */
+    private suspend fun queued(roomID: String, file: MatrixUpload): String {
         val timeline = opened(roomID).timeline
         val path = File(file.path)
-        val before = items(roomID).mapTo(HashSet()) { it.eventID }
         val params = UploadParameters(UploadSource.File(file.path), null, null, null, null)
         val size = path.length().toULong()
         val width = file.width.takeIf { it > 0 }?.toULong()
         val height = file.height.takeIf { it > 0 }?.toULong()
         val duration = file.durationMS.takeIf { it > 0 }?.let(java.time.Duration::ofMillis)
-        when (file.kind) {
-            MediaKind.PHOTO -> timeline.sendImage(params, null, ImageInfo(height, width, file.mime, size, null, null, null, null))
-            MediaKind.VIDEO -> timeline.sendVideo(params, null, VideoInfo(duration, height, width, file.mime, size, null, null, null))
-            MediaKind.VOICE -> timeline.sendVoiceMessage(params, AudioInfo(duration, size, file.mime), emptyList())
-            MediaKind.AUDIO -> timeline.sendAudio(params, AudioInfo(duration, size, file.mime))
-            MediaKind.FILE -> timeline.sendFile(params, FileInfo(file.mime, size, null, null))
-        }.join()
-        // From here the upload is the queue's: it goes on, over a restart too. Only what it gave up on for good is a
-        // failure; to call anything else one would have the owner send the file a second time.
-        var mine: MatrixItem? = null
-        var polls = 0
-        while (polls++ < SEND_POLLS) {
-            mine = items(roomID).lastOrNull { it.own && it.file?.name == path.name && it.eventID !in before }
-            if (mine?.status == "failed") {
-                timeline.abortSend(EventOrTransactionId.TransactionId(mine.eventID), SendTarget.Event)
-                error("The file was not sent")
+        // One upload at a time (see [sending]), so the first new item of the room's queue is this one.
+        val queuedAs = AtomicReference<String?>()
+        val sentAs = AtomicReference<String?>()
+        val live = AtomicBoolean()
+        // Subscribing tells of what waits already, before it returns: that is some earlier upload.
+        val watched = client().subscribeToSendQueueUpdates(object : SendQueueRoomUpdateListener {
+            override fun onUpdate(roomId: String, update: RoomSendQueueUpdate) {
+                if (roomId != roomID || !live.get()) return
+                when (update) {
+                    is RoomSendQueueUpdate.NewLocalEvent -> queuedAs.compareAndSet(null, update.transactionId)
+                    is RoomSendQueueUpdate.SentEvent -> if (update.transactionId == queuedAs.get()) sentAs.set(update.eventId)
+                    else -> {}
+                }
             }
-            if (mine?.status == "sent" || (mine != null && !room(roomID).isSendQueueEnabled())) break
-            delay(SEND_POLL_MS)
+        })
+        live.set(true)
+        try {
+            when (file.kind) {
+                MediaKind.PHOTO -> timeline.sendImage(params, null, ImageInfo(height, width, file.mime, size, null, null, null, null))
+                MediaKind.VIDEO -> timeline.sendVideo(params, null, VideoInfo(duration, height, width, file.mime, size, null, null, null))
+                MediaKind.VOICE -> timeline.sendVoiceMessage(params, AudioInfo(duration, size, file.mime), emptyList())
+                MediaKind.AUDIO -> timeline.sendAudio(params, AudioInfo(duration, size, file.mime))
+                MediaKind.FILE -> timeline.sendFile(params, FileInfo(file.mime, size, null, null))
+            }.join()
+            // From here the upload is the queue's: it goes on, over a restart too. Only what it gave up on for good is a
+            // failure; to call anything else one would have the owner send the file a second time.
+            var polls = 0
+            while (sentAs.get() == null && polls++ < SEND_POLLS) {
+                val id = queuedAs.get()
+                val status = id?.let { items(roomID).firstOrNull { item -> item.eventID == id }?.status }
+                if (status == "failed") {
+                    timeline.abortSend(EventOrTransactionId.TransactionId(id), SendTarget.Event)
+                    error("The file was not sent")
+                }
+                if (id != null && !room(roomID).isSendQueueEnabled()) break
+                delay(SEND_POLL_MS)
+            }
+            return checkNotNull(sentAs.get() ?: queuedAs.get()) { "The file was not sent" }
+        } finally {
+            watched.cancel()
+            watched.close()
         }
-        checkNotNull(mine) { "The file was not sent" }.eventID
     }
 
     override fun download(source: String, mime: String, into: File) = runBlocking {
