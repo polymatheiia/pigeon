@@ -21,6 +21,7 @@ import (
 type Network struct {
 	*connector.SignalConnector
 	onKeyChange func(ctx context.Context, chat networkid.PortalKey, own bool, at time.Time)
+	history     history
 }
 
 // SetOnKeyChange sets what is told of a changed key. Set it before the bridge
@@ -39,6 +40,7 @@ func (n *Network) LoadUserLogin(ctx context.Context, login *bridgev2.UserLogin) 
 	if !ok || client.Client == nil {
 		return nil
 	}
+	n.watchHistory(login, client)
 	background := login.Log.WithContext(n.Bridge.BackgroundCtx)
 	upstream := client.Client.EventHandler
 	client.Client.EventHandler = func(evt events.SignalEvent) bool {
