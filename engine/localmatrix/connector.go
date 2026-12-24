@@ -109,6 +109,9 @@ type Connector struct {
 	// SharePreviews stores a shared post or link as text only: its caption and
 	// its link, with no preview image. Set it before the bridge starts.
 	SharePreviews bool
+	// HideViewOnce stores a message that may be seen once as a line that says so,
+	// with nothing to fetch. Set it before the bridge starts.
+	HideViewOnce bool
 	// UnsendLine keeps a line where a message was unsent, as Messenger and
 	// WhatsApp do. Otherwise it is removed with no line. Set it before the
 	// bridge starts.
@@ -319,6 +322,9 @@ func (c *Connector) storeMessage(ctx context.Context, roomID id.RoomID, eventID 
 		timestampMS = time.Now().UnixMilli()
 	}
 	body, media := content.Body, c.mediaOf(ctx, eventType, part, content)
+	if c.HideViewOnce && content.BeeperViewLimited != nil {
+		body, media = viewOnceLine, nil
+	}
 	if c.SharePreviews {
 		if text, share := shareText(raw, content.Body); share {
 			body, media = text, nil
@@ -365,6 +371,9 @@ func (c *Connector) storeMessage(ctx context.Context, roomID id.RoomID, eventID 
 	c.sink(Event{Type: "message", ChatID: string(roomID), MessageID: string(eventID), Notify: notify})
 	return nil
 }
+
+// viewOnceLine stands for a view-once message.
+const viewOnceLine = "View-once message: open it in the app on your phone."
 
 // unknownSendWindowMS is how far apart in time an "unknown" send and the
 // message that turns out to be it can be: the phone's clock against the network's.
