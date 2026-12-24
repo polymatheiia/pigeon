@@ -31,5 +31,6 @@ fun networkLabel(network: String): String = when (network) {
     "messenger" -> "Messenger"
     "telegram" -> "Telegram"
     "instagram" -> "Instagram"
+    in Accounts.slots(NetworkKind.SIMPLEX) -> Accounts.name(network)
     else -> network.replaceFirstChar { it.uppercase() }
 }

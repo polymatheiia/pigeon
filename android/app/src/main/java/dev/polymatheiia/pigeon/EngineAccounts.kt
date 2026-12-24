@@ -59,5 +59,6 @@ fun Engine.waitWhatsApp(context: Context, slot: String, done: (Result<Step>) -> 
 fun Engine.addAccount(context: Context, slot: String) = when (Accounts.kindOf(slot)) {
     NetworkKind.WHATSAPP -> addWhatsApp(context, slot)
     NetworkKind.INSTAGRAM -> addInstagram(context)
+    NetworkKind.SIMPLEX -> addSimplex(context, slot)
     else -> throw IllegalArgumentException("unknown account")
 }

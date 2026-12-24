@@ -53,6 +53,7 @@ internal class NetworksSection(
         if (!state.instagramAdded) {
             adder(R.string.add_instagram, R.id.add_instagram, { Engine.addInstagram(it) }) { LoginActivity.intent(screen, InstagramAccount.NETWORK) }
         }
+        Accounts.free(screen, NetworkKind.SIMPLEX)?.takeIf { Simplex.available }?.let { slot -> adder(R.string.sx_add, R.id.sx_add, { Engine.addSimplex(it, slot) }) { SimplexLoginActivity.intent(screen, slot) } }
         if (!state.backgroundAllowed) {
             kit.button(networks, kit.string(R.string.allow_background), R.id.allow_background) {
                 open(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${screen.packageName}")))
@@ -74,6 +75,7 @@ internal class NetworksSection(
         }
         if (item.noHistory) kit.text(networks, kit.string(R.string.notice), R.style.TextAppearance_App_Secondary)
         item.step?.let { addStep(item, it) }
+        if (Simplex.isSlot(item.network)) kit.button(networks, kit.string(R.string.sx_manage, item.label)) { open(SimplexLoginActivity.intent(screen, item.network)) }
         if (item.canLogOut) {
             lateinit var button: Button
             button = kit.button(networks, kit.string(R.string.log_out_of, item.label)) { confirmLogOut(item, button) }
@@ -95,6 +97,7 @@ internal class NetworksSection(
                 when (item.network) {
                     "telegram" -> Intent(screen, TelegramLoginActivity::class.java)
                     in WhatsAppAccounts.slots -> WhatsAppLoginActivity.intent(screen, item.network)
+                    in Accounts.slots(NetworkKind.SIMPLEX) -> SimplexLoginActivity.intent(screen, item.network)
                     else -> LoginActivity.intent(screen, item.network)
                 },
             )

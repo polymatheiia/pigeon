@@ -9,6 +9,7 @@ enum class NetworkKind(val id: String, val label: String) {
     WHATSAPP("whatsapp", "WhatsApp"),
     INSTAGRAM("instagram", "Instagram"),
     TELEGRAM("telegram", "Telegram"),
+    SIMPLEX("simplex", "SimpleX"),
 }
 
 /**

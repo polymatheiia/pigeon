@@ -86,6 +86,7 @@ class AppLockTest {
             Intent(context, FolderEditorActivity::class.java), ThreadActivity.intent(context, ChatKey("fake", "f1"), "Carol Example"),
             LoginActivity.intent(context, "messenger"), WhatsAppLoginActivity.intent(context, "whatsapp1"),
             Intent(context, TelegramLoginActivity::class.java), Intent(context, LogActivity::class.java),
+            SimplexLoginActivity.intent(context, "simplex"),
             Intent(context, SuggestionsActivity::class.java), LinkActivity.intent(context, ChatKey("fake", "f1"), "Carol Example"),
             Intent(context, BackupActivity::class.java), Intent(context, ScheduledActivity::class.java),
             Intent(context, NewChatActivity::class.java),

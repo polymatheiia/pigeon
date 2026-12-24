@@ -1,0 +1,292 @@
+package dev.polymatheiia.pigeon
+
+import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.view.View
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Switch
+import android.widget.TextView
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
+
+private const val SLOT = "slot"
+private const val SOURCE_URL = "https://github.com/simplex-chat/simplex-chat/tree/v7.1.10"
+private const val CONDITIONS_URL = "https://github.com/simplex-chat/simplex-chat/blob/v7.1.10/PRIVACY.md"
+
+/**
+ * One SimpleX account: making its profile, connecting by link, the owner's own link, the Tor switch and removing it.
+ * What it shows follows the [SimplexSession].
+ */
+class SimplexLoginActivity : ThemedActivity() {
+    override val secure get() = true
+
+    private val slot by lazy { intent.getStringExtra(SLOT) ?: NetworkKind.SIMPLEX.id }
+    private var source: SimplexSource? = null
+    private var listener: ((SxState) -> Unit)? = null
+    private lateinit var column: LinearLayout
+    private val kit by lazy { SettingsKit(this) }
+    private var shownPhase: SxPhase? = null
+    private var dialog: AlertDialog? = null
+    private var busy = false
+
+    override fun onCreate(saved: Bundle?) {
+        super.onCreate(saved)
+        column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val side = resources.getDimensionPixelSize(R.dimen.space_m)
+            setPadding(side, side, side, side)
+        }
+        setContentView(ScrollView(this).apply { addView(column) })
+        fitSystemBars(findViewById(android.R.id.content))
+        render(null)
+        Engine.read(this, { api -> Engine.inbox(api).sources.filterIsInstance<SimplexSource>().firstOrNull { it.network == slot } }) { result ->
+            if (isDestroyed) return@read
+            val found = result.getOrNull()
+            source = found
+            if (found == null) return@read render(null)
+            val l: (SxState) -> Unit = { state -> runOnUiThread { if (!isDestroyed) render(state) } }
+            listener = l
+            found.session.listen(l)
+            render(found.session.state)
+        }
+    }
+
+    override fun onDestroy() {
+        dialog?.dismiss()
+        listener?.let { source?.session?.unlisten(it) }
+        super.onDestroy()
+    }
+
+    private fun render(state: SxState?) {
+        // The same phase keeps what is on the screen: only the refusal under it changes.
+        if (state != null && state.phase == shownPhase) return showError(state.error)
+        shownPhase = state?.phase
+        column.removeAllViews()
+        kit.text(column, Accounts.name(slot), R.style.TextAppearance_App_Title).isAccessibilityHeading = true
+        kit.text(column, getString(R.string.sx_notice), R.style.TextAppearance_App_Secondary)
+        val session = source?.session
+        when {
+            state == null || session == null ->
+                kit.text(column, getString(if (Simplex.available) R.string.sx_starting else R.string.sx_not_built)).id = R.id.sx_status
+            state.phase == SxPhase.STARTING -> kit.text(column, getString(R.string.sx_starting)).id = R.id.sx_status
+            state.phase == SxPhase.NEEDS_PROFILE -> newProfile(session, state)
+            state.phase == SxPhase.READY -> ready(session, state)
+            else -> stopped(session, state)
+        }
+        val bottom = column.childCount
+        if (session != null) {
+            kit.button(column, getString(R.string.sx_remove), R.id.sx_remove) { confirmRemove() }
+        }
+        kit.text(column, getString(R.string.sx_licences), R.style.TextAppearance_App_Caption)
+        kit.button(column, getString(R.string.sx_source), R.id.sx_source) { browse(SOURCE_URL) }
+        errorView(bottom)
+        showError(state?.error.orEmpty())
+    }
+
+    private fun errorView(at: Int) {
+        column.addView(
+            TextView(this, null, 0, R.style.App_Banner_Danger).apply {
+                id = R.id.sx_error
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+                visibility = View.GONE
+            },
+            // Above what is at the bottom of every state.
+            at,
+        )
+    }
+
+    private fun showError(text: CharSequence) {
+        val view = column.findViewById<TextView>(R.id.sx_error) ?: return
+        view.text = text
+        view.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    private fun newProfile(session: SimplexSession, state: SxState) {
+        kit.button(column, getString(R.string.sx_conditions_read), R.id.sx_conditions_read) { browse(CONDITIONS_URL) }
+        val accept = look.paint(CheckBox(this), Look.Kind.CONTROL).apply {
+            id = R.id.sx_accept
+            text = getString(R.string.sx_conditions_accept)
+            minHeight = kit.px(R.dimen.touch_min)
+        }
+        column.addView(accept)
+        val name = kit.field(column, R.id.sx_name, getString(R.string.sx_name_label), state.name)
+        column.addView(Ui.fieldLabel(this, getString(R.string.sx_name_label), name), column.indexOfChild(name))
+        name.isEnabled = state.name.isEmpty()
+        torSwitch(session)
+        lateinit var create: Button
+        create = kit.button(column, getString(R.string.sx_create), R.id.sx_create, kind = Look.Kind.FILLED) {
+            create.isEnabled = false
+            session.createProfile(name.text.toString())
+            // A refusal leaves the screen as it is, so the button comes back once it was answered.
+            Engine.call(this, { session.idle() }) { create.isEnabled = accept.isChecked }
+        }
+        fun mayCreate() {
+            create.isEnabled = accept.isChecked && name.text.isNotBlank()
+        }
+        accept.setOnCheckedChangeListener { _, _ -> mayCreate() }
+        name.addTextChangedListener(changed(::mayCreate))
+        mayCreate()
+    }
+
+    private fun ready(session: SimplexSession, state: SxState) {
+        kit.text(column, getString(R.string.sx_connected_as, state.name)).id = R.id.sx_status
+        kit.heading(column, getString(R.string.sx_connect_heading))
+        val link = kit.field(column, R.id.sx_link, getString(R.string.sx_link_hint), "")
+        link.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        lateinit var connect: Button
+        connect = kit.button(column, getString(R.string.sx_connect), R.id.sx_connect, kind = Look.Kind.FILLED) {
+            connect.isEnabled = false
+            showError("")
+            Engine.call(this, { session.plan(link.text.toString()) }) { result ->
+                if (isDestroyed) return@call
+                connect.isEnabled = true
+                result.fold({ answered(session, it, link) }, { showError(it.message.orEmpty()) })
+            }
+        }
+        val linkNote = kit.note(column, R.id.sx_connect_note)
+        linkNote.visibility = View.GONE
+
+        kit.heading(column, getString(R.string.sx_address_heading))
+        val shown = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun ask(make: () -> String) {
+            showError("")
+            Engine.call(this, { make() }) { result ->
+                if (isDestroyed) return@call
+                result.fold({ showLink(shown, it) }, { showError(it.message.orEmpty()) })
+            }
+        }
+        kit.button(column, getString(R.string.sx_address_show), R.id.sx_address) { ask { session.address(true) } }
+        kit.button(column, getString(R.string.sx_address_once), R.id.sx_invite) { ask { session.invitation() } }
+        column.addView(shown)
+        torSwitch(session)
+    }
+
+    private fun answered(session: SimplexSession, plan: SxPlan, field: EditText) {
+        val refusal = when {
+            plan.kind == "error" -> R.string.sx_link_bad
+            plan.status == "ownLink" -> R.string.sx_link_own
+            plan.status == "known" -> R.string.sx_link_known
+            plan.status.startsWith("connecting") -> R.string.sx_link_connecting
+            else -> 0
+        }
+        if (refusal != 0) return note(getString(refusal))
+        dialog = AlertDialog.Builder(this)
+            .setMessage(
+                if (plan.kind == "groupLink") getString(R.string.sx_join_ask, plan.name.ifEmpty { getString(R.string.sx_a_group) })
+                else getString(R.string.sx_connect_ask, plan.name.ifEmpty { getString(R.string.sx_this_person) }),
+            )
+            .setNegativeButton(getString(R.string.action_cancel), null)
+            .setPositiveButton(getString(R.string.sx_connect)) { _, _ ->
+                Engine.call(this, { session.connect(plan) }) { result ->
+                    if (isDestroyed) return@call
+                    result.fold({
+                        field.text.clear()
+                        note(getString(R.string.sx_request_sent))
+                    }, { showError(it.message.orEmpty()) })
+                }
+            }
+            .showThemed()
+    }
+
+    private fun note(text: String) = column.findViewById<TextView>(R.id.sx_connect_note).run {
+        this.text = text
+        visibility = View.VISIBLE
+    }
+
+    private fun showLink(into: LinearLayout, link: String) {
+        into.removeAllViews()
+        kit.text(into, link).apply {
+            id = R.id.sx_own_link
+            setTextIsSelectable(true)
+        }
+        qr(link)?.let { picture ->
+            into.addView(
+                ImageView(this).apply {
+                    id = R.id.sx_qr
+                    setImageBitmap(picture)
+                    adjustViewBounds = true
+                    contentDescription = getString(R.string.sx_qr)
+                },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT),
+            )
+        }
+        kit.button(into, getString(R.string.sx_copy)) {
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("SimpleX", link))
+        }
+        kit.button(into, getString(R.string.sx_share)) {
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link), null))
+        }
+    }
+
+    /** Black on white whatever the look: a camera has to read it. */
+    private fun qr(text: String): Bitmap? = runCatching {
+        val size = 600
+        val bits = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, mapOf(EncodeHintType.MARGIN to 4))
+        val pixels = IntArray(size * size) { if (bits.get(it % size, it / size)) Color.BLACK else Color.WHITE }
+        Bitmap.createBitmap(pixels, size, size, Bitmap.Config.RGB_565)
+    }.getOrNull()
+
+    private fun torSwitch(session: SimplexSession) {
+        column.addView(
+            look.paint(Switch(this), Look.Kind.CONTROL).apply {
+                id = R.id.sx_tor
+                text = getString(R.string.sx_tor)
+                minHeight = kit.px(R.dimen.touch_min)
+                isChecked = session.tor
+                setOnCheckedChangeListener { _, on ->
+                    Engine.call(this@SimplexLoginActivity, { session.setTor(on) }) { result ->
+                        if (!isDestroyed) result.onFailure { showError(it.message.orEmpty()) }
+                    }
+                }
+            },
+        )
+    }
+
+    private fun stopped(session: SimplexSession, state: SxState) {
+        kit.text(column, Halts.banner(state.stopped, Accounts.name(slot)).toString()).id = R.id.sx_status
+        kit.button(column, getString(R.string.start_again), R.id.sx_again, kind = Look.Kind.FILLED) { session.startAgain() }
+    }
+
+    private fun confirmRemove() {
+        dialog = AlertDialog.Builder(this)
+            .setMessage(getString(R.string.sx_remove_ask))
+            .setNegativeButton(getString(R.string.action_cancel), null)
+            .setPositiveButton(getString(R.string.sx_remove)) { _, _ ->
+                Engine.call(this, { Engine.removeSimplex(applicationContext, slot) }) { result ->
+                    if (isDestroyed) return@call
+                    result.fold({ finish() }, { showError(it.message.orEmpty()) })
+                }
+            }
+            .showThemed()
+    }
+
+    private fun browse(url: String) {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+    }
+
+    private fun changed(then: () -> Unit) = object : TextWatcher {
+        override fun afterTextChanged(text: Editable) = then()
+        override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {}
+        override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {}
+    }
+
+    companion object {
+        fun intent(context: Context, slot: String): Intent = Intent(context, SimplexLoginActivity::class.java).putExtra(SLOT, slot)
+    }
+}

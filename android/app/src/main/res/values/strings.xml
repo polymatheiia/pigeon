@@ -366,4 +366,39 @@
     <string name="lock_needs_screen_lock">This phone has no screen lock. Set a PIN, pattern or password in the phone\'s settings first.</string>
     <string name="lock_open_settings">Open phone settings</string>
     <string name="notify_new_message">New message</string>
+
+    <!-- SimpleX -->
+    <string name="sx_notice">An app for the SimpleX network. Not made or endorsed by SimpleX Chat.</string>
+    <string name="sx_starting">Starting SimpleX.</string>
+    <string name="sx_not_built">SimpleX is not built into this app.</string>
+    <string name="sx_conditions_read">Read the Conditions of use</string>
+    <string name="sx_conditions_accept">I accept the SimpleX Conditions of use</string>
+    <string name="sx_name_label">Name your contacts will see</string>
+    <string name="sx_create">Create profile</string>
+    <string name="sx_connected_as">Running as %1$s.</string>
+    <string name="sx_connect_heading">Connect with a link</string>
+    <string name="sx_link_hint">Paste a SimpleX link</string>
+    <string name="sx_connect">Connect</string>
+    <string name="sx_connect_ask">Send a connection request to %1$s?</string>
+    <string name="sx_join_ask">Join %1$s?</string>
+    <string name="sx_this_person">the owner of this link</string>
+    <string name="sx_a_group">this group</string>
+    <string name="sx_request_sent">Request sent. The chat appears once it is accepted.</string>
+    <string name="sx_link_bad">That link cannot be used.</string>
+    <string name="sx_link_own">That is your own link.</string>
+    <string name="sx_link_known">You are already connected.</string>
+    <string name="sx_link_connecting">That connection is already being made.</string>
+    <string name="sx_address_heading">My address</string>
+    <string name="sx_address_show">Show my address</string>
+    <string name="sx_address_once">New one-time link</string>
+    <string name="sx_qr">QR code of the link above</string>
+    <string name="sx_copy">Copy link</string>
+    <string name="sx_share">Share link</string>
+    <string name="sx_tor">Use Tor (Orbot must be running)</string>
+    <string name="sx_remove">Remove this profile</string>
+    <string name="sx_remove_ask">Remove this SimpleX profile and everything in it from this phone? Its contacts, groups and messages cannot be had back: SimpleX keeps no copy of them anywhere. Your contacts are not told.</string>
+    <string name="sx_licences">The SimpleX core is free software by SimpleX Chat under AGPL-3.0, with OpenSSL (Apache-2.0), SQLCipher (BSD), GMP (LGPL) and the GHC runtime.</string>
+    <string name="sx_add">Add SimpleX</string>
+    <string name="sx_manage">%1$s: connect and address</string>
+    <string name="sx_source">Source code of the SimpleX core</string>
 </resources>
