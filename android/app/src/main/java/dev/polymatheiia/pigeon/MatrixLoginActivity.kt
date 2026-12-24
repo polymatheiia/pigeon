@@ -30,7 +30,7 @@ class MatrixLoginActivity : MatrixScreen() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         slot = intent.getStringExtra(MATRIX_SLOT) ?: state?.getString(MATRIX_SLOT) ?: waiting?.first ?: ""
-        if (slot.isEmpty()) return finish()
+        if (!MatrixAccounts.isSlot(slot)) return finish()
         showServer("")
         intent.data?.let(::comeBack)
     }

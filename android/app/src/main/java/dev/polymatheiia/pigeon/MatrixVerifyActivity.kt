@@ -29,7 +29,7 @@ class MatrixVerifyActivity : MatrixScreen() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        if (intent.getStringExtra(VERIFY_SLOT).isNullOrEmpty()) return finish()
+        if (!MatrixAccounts.isSlot(intent.getStringExtra(VERIFY_SLOT).orEmpty())) return finish()
         listening = session.also { it.listen(listener) }
         refresh()
     }

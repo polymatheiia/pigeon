@@ -12,10 +12,14 @@ object MatrixAccounts {
     var gateway: (Context, String, String) -> MatrixGateway = ::rust
         private set
 
+    /** Only a Matrix slot has one: a sign-in wipes the slot's directory, which for another network holds its login. */
     fun session(context: Context, slot: String): MatrixSession = sessions.getOrPut(slot) {
+        require(isSlot(slot)) { "Not a Matrix account" }
         val app = context.applicationContext
         MatrixSession(app, dir(app, slot)) { server -> gateway(app, slot, server) }
     }
+
+    fun isSlot(slot: String) = Accounts.kindOf(slot) == NetworkKind.MATRIX
 
     /** The source of a slot's account. It goes on with the kept login, off the caller's thread: that asks the server. */
     fun source(context: Context, slot: String, label: String, emit: (String) -> Unit): MatrixSource {

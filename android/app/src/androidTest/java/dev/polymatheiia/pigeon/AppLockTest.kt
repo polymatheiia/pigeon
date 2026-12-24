@@ -92,10 +92,11 @@ class AppLockTest {
             Intent(context, NewChatActivity::class.java),
             Intent(context, ShareActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "hello"),
         )
-        // A new screen has to be put in this list.
+        // A new screen has to be put in this list. The redirect shows nothing: it hands the address on and is gone.
         val declared = context.packageManager.getPackageInfo(context.packageName, android.content.pm.PackageManager.GET_ACTIVITIES)
             .activities!!.map { it.name }.filter { it.startsWith("dev.polymatheiia.pigeon.") }.toSet()
-        assertEquals(declared, screens.map { it.component!!.className }.toSet() + RingActivity::class.java.name)
+        assertEquals(declared, screens.map { it.component!!.className }.toSet() + RingActivity::class.java.name +
+            MatrixRedirectActivity::class.java.name)
         for (intent in screens) {
             AppLock.lock()
             ActivityScenario.launch<Activity>(intent).use {
