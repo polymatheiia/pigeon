@@ -556,8 +556,15 @@ class SimplexSource(
         val content = item.optJSONObject("content")?.optJSONObject("msgContent")
         check(content != null && sxMessage(chat, item, "", words)?.status == "failed") { "Not a failed message" }
         val message = composed(content)
-        item.optJSONObject("file")?.optJSONObject("fileSource")?.let { message.put("fileSource", it) }
-        val id = sendMessage(chat, message)
+        item.optJSONObject("quotedItem")?.optLong("itemId")?.takeIf { it != 0L }?.let { message.put("quotedItemId", it) }
+        val source = item.optJSONObject("file")?.optJSONObject("fileSource")?.let(files::copy)
+        source?.let { message.put("fileSource", it) }
+        val id = try {
+            sendMessage(chat, message)
+        } catch (e: Exception) {
+            source?.let(files::dropCopy)
+            throw e
+        }
         deleted(session.send("/_delete item $chat $number internal"))
         return id
     }
