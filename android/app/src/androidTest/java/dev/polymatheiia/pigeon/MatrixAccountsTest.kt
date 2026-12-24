@@ -88,6 +88,61 @@ class MatrixAccountsTest {
         }
     }
 
+    private fun softlyLoggedOut(): MatrixSession {
+        val session = MatrixAccounts.session(context, "matrix")
+        session.finish(session.begin("http://server"))
+        File(Accounts.dir(context, "matrix"), "data").apply { mkdirs() }.resolve("kept").writeText("keys")
+        fake.listener.signedOut(true)
+        fake.calls.clear()
+        return session
+    }
+
+    private val kept get() = File(Accounts.dir(context, "matrix"), "data/kept")
+
+    /** The server only asks for the password again: the same device goes on, on the stores it has. */
+    @Test fun signingInAgainAfterASoftLogoutKeepsTheStore() {
+        val session = softlyLoggedOut()
+        val again = session.begin("elsewhere.example")
+        assertTrue("signInAs @me:test DEVICE" in fake.calls)
+        assertTrue(kept.isFile)
+        session.signIn(again) { again.loginPassword("me", "secret") }
+        assertEquals("", session.stoppedReason())
+        assertTrue(session.loggedIn && kept.isFile)
+    }
+
+    @Test fun anotherUserCannotSignInOverAKeptStore() {
+        val session = softlyLoggedOut()
+        val login = File(Accounts.dir(context, "matrix"), "session" + Vault.SUFFIX).readBytes()
+        val again = session.begin("http://server")
+        // The browser can come back with anyone.
+        fake.login = fake.login.copy(userID = "@other:test")
+        // The SDK saves what it gets as it goes: nothing of this may be kept.
+        val failed = assertThrows(IllegalStateException::class.java) {
+            session.signIn(again) { again.listener.savedChanged(fake.login) }
+        }
+        assertEquals(context.getString(R.string.matrix_other_user, "@me:test"), failed.message)
+        assertEquals(MatrixSession.SOFT, session.stoppedReason())
+        assertTrue(kept.isFile)
+        assertTrue(login.contentEquals(File(Accounts.dir(context, "matrix"), "session" + Vault.SUFFIX).readBytes()))
+        // A typed name is refused before the server is asked: by name or by whole address.
+        for (name in listOf("other", "@me:elsewhere")) assertThrows(IllegalStateException::class.java) { session.checkUser(name) }
+        for (name in listOf("me", "Me", "@me:test")) session.checkUser(name)
+        // As is what the SDK itself refuses.
+        val refused = assertThrows(IllegalStateException::class.java) {
+            session.signIn(again) { error("the account in the store doesn't match the account in the constructor") }
+        }
+        assertEquals(failed.message, refused.message)
+    }
+
+    /** A login the server ended for good has nothing worth keeping. */
+    @Test fun aHardLogoutStillStartsAfresh() {
+        val session = softlyLoggedOut()
+        fake.listener.signedOut(false)
+        session.begin("http://server")
+        assertFalse(kept.exists())
+        assertFalse(fake.calls.any { it.startsWith("signInAs") })
+    }
+
     /** Until the kept login is gone on with the account looks signed out: signing in then must not wipe it. */
     @Test fun aKeptLoginIsNotWipedByAnotherSignIn() {
         val first = MatrixAccounts.session(context, "matrix")

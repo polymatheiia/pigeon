@@ -134,6 +134,22 @@ class MatrixServerTest {
             } finally {
                 again.close()
             }
+            // A soft logout: the same device signs in again on its stores, and nobody else can.
+            val other = RustMatrixGateway(context, server, bob.dir, bob.key.clone())
+            other.signInAs(saved)
+            val mixed = runCatching { other.loginPassword("alice", "throwaway-password") }.exceptionOrNull()
+            assertTrue("${mixed?.message}", "match the account" in mixed?.message.orEmpty())
+            other.close()
+            val back = RustMatrixGateway(context, server, bob.dir, bob.key.clone())
+            try {
+                back.signInAs(saved)
+                back.loginPassword("bob", "throwaway-password")
+                assertEquals(saved.deviceID, back.saved().deviceID)
+                back.start()
+                wait("the history after signing in again") { back.items(room).firstOrNull { it.body == body } }
+            } finally {
+                back.close()
+            }
             alice.gateway.close()
             more.gateway.close()
 

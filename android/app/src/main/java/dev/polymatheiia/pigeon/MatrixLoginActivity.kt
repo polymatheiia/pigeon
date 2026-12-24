@@ -20,8 +20,18 @@ class MatrixLoginActivity : MatrixScreen() {
         fun intent(context: Context, slot: String): Intent =
             Intent(context, MatrixLoginActivity::class.java).putExtra(MATRIX_SLOT, slot)
 
-        /** The sign-in that waits for the browser to come back. It lives as long as the process: so does its client. */
-        private var waiting: Pair<String, MatrixGateway>? = null
+        /**
+         * The sign-in that waits for the browser to come back. It lives as long as the process: so does its client.
+         * [state] is what its answer has to name; other apps can send an address of the same kind.
+         */
+        private class Waiting(val slot: String, val gateway: MatrixGateway, val state: String?)
+
+        private var waiting: Waiting? = null
+
+        /** The "state" of an authorisation address, which is in its query or in its fragment. */
+        private fun stateOf(address: Uri): String? = runCatching {
+            address.getQueryParameter("state") ?: Uri.parse("x:/?" + address.encodedFragment.orEmpty()).getQueryParameter("state")
+        }.getOrNull()
     }
 
     private var slot = ""
@@ -29,11 +39,11 @@ class MatrixLoginActivity : MatrixScreen() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        slot = intent.getStringExtra(MATRIX_SLOT) ?: state?.getString(MATRIX_SLOT) ?: waiting?.first ?: ""
+        slot = intent.getStringExtra(MATRIX_SLOT) ?: state?.getString(MATRIX_SLOT) ?: waiting?.slot ?: ""
         // An answer can come to a process that did not ask: not even the account is known then.
         if (slot.isEmpty() && intent.data != null && waiting == null) return showLost()
         if (!MatrixAccounts.isSlot(slot)) return finish()
-        showServer("")
+        if (session.softLogin() == null) showServer("") else showAgain()
         // A screen that is made again has had this answer already.
         if (state == null) intent.data?.let(::comeBack)
     }
@@ -75,6 +85,19 @@ class MatrixLoginActivity : MatrixScreen() {
         }
     }
 
+    /** After a soft logout there is nothing to choose: the same server, the same user, the same device. */
+    private fun showAgain(): Unit = step { column ->
+        val before = session.softLogin() ?: return@step showServer("")
+        kit.text(column, getString(R.string.matrix_login_title), R.style.TextAppearance_App_Title)
+        kit.text(column, getString(R.string.matrix_sign_in_again, before.userID))
+        kit.button(column, getString(R.string.matrix_continue), R.id.matrix_continue, kind = Look.Kind.FILLED) {
+            work({
+                val gateway = session.begin(before.homeserver)
+                gateway to gateway.probe()
+            }) { (gateway, offers) -> showSignIn(gateway, offers, name = offers.url, user = before.userID) }
+        }
+    }
+
     private fun showLost(): Unit = step { column ->
         kit.text(column, getString(R.string.matrix_login_title), R.style.TextAppearance_App_Title)
         kit.text(column, getString(R.string.matrix_sign_in_lost))
@@ -89,7 +112,7 @@ class MatrixLoginActivity : MatrixScreen() {
         }
     }
 
-    private fun showSignIn(gateway: MatrixGateway, offers: MatrixServer, name: String) = step { column: LinearLayout ->
+    private fun showSignIn(gateway: MatrixGateway, offers: MatrixServer, name: String, user: String = "") = step { column: LinearLayout ->
         kit.text(column, offers.url, R.style.TextAppearance_App_Heading)
         if (!offers.password && !offers.oauth) kit.text(column, getString(R.string.matrix_no_way_in))
         if (offers.oauth) {
@@ -98,23 +121,23 @@ class MatrixLoginActivity : MatrixScreen() {
             }
         }
         if (offers.password) {
-            val user = kit.field(column, R.id.matrix_user, getString(R.string.matrix_user_hint), "")
+            val who = kit.field(column, R.id.matrix_user, getString(R.string.matrix_user_hint), user)
             val password = kit.field(column, R.id.matrix_password, getString(R.string.matrix_password_hint), "")
             password.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             kit.button(column, getString(R.string.matrix_sign_in), R.id.matrix_sign_in, kind = Look.Kind.FILLED) {
-                val who = user.text.toString().trim()
+                val typed = who.text.toString().trim()
                 val secret = password.text.toString()
-                if (who.isEmpty() || secret.isEmpty()) return@button say(getString(R.string.matrix_enter_both))
+                if (typed.isEmpty() || secret.isEmpty()) return@button say(getString(R.string.matrix_enter_both))
                 work({
-                    gateway.loginPassword(who, secret)
-                    session.finish(gateway)
+                    session.checkUser(typed)
+                    session.signIn(gateway) { gateway.loginPassword(typed, secret) }
                 }) { signedIn() }
             }
         }
     }
 
     private fun browse(gateway: MatrixGateway, create: Boolean): Unit = work({ gateway.oauthStart(create) }) { url ->
-        waiting = slot to gateway
+        waiting = Waiting(slot, gateway, stateOf(Uri.parse(url)))
         open(url)
     }
 
@@ -126,15 +149,20 @@ class MatrixLoginActivity : MatrixScreen() {
         }
     }
 
-    /** The browser came back. Only a sign-in that is waiting takes it; the SDK checks that the answer is for it. */
+    /**
+     * The browser came back. Only a sign-in that is waiting takes it, and only an answer that names its state: any
+     * other leaves it waiting. The SDK checks the rest.
+     */
     private fun comeBack(address: Uri) {
         if (!address.toString().startsWith(MatrixOAuth.REDIRECT_URI)) return
-        val (of, gateway) = waiting ?: return say(getString(R.string.matrix_sign_in_lost))
-        waiting = null
-        slot = of
+        val now = waiting ?: return say(getString(R.string.matrix_sign_in_lost))
+        if (now.state != null && stateOf(address) != now.state) return
+        // The answer that was waited for, taken or refused: it comes once. Without a state only the SDK can tell.
+        if (now.state != null) waiting = null
+        slot = now.slot
         work({
-            gateway.oauthFinish(address.toString())
-            session.finish(gateway)
+            session.signIn(now.gateway) { now.gateway.oauthFinish(address.toString()) }
+            if (waiting === now) waiting = null
         }) { signedIn() }
     }
 

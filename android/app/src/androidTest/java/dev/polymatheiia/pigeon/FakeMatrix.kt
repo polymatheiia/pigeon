@@ -24,8 +24,9 @@ class FakeMatrix(var login: MatrixSaved = MatrixSaved("access-1", "refresh-1", "
     }
 
     override fun probe() = server.also { call("probe") }
+    override fun signInAs(saved: MatrixSaved) = call("signInAs ${saved.userID} ${saved.deviceID}")
     override fun loginPassword(user: String, password: String) = call("login $user")
-    override fun oauthStart(create: Boolean) = "http://server/authorize".also { call("oauthStart create=$create") }
+    override fun oauthStart(create: Boolean) = "http://server/authorize?state=2".also { call("oauthStart create=$create") }
     override fun oauthFinish(callback: String) = call("oauthFinish $callback")
     override fun restore(saved: MatrixSaved) {
         login = saved

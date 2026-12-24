@@ -50,4 +50,6 @@
     <string name="matrix_verify_first">This login is not verified yet, so it cannot send in encrypted chats. Tap here to verify it.</string>
     <string name="matrix_verification_of">Verification and key backup of %1$s</string>
     <string name="matrix_log_out_ask">Log out of %1$s? Its chats and files are removed from this phone. Encrypted messages whose keys are not in the key backup or on another of your devices cannot be read again.</string>
+    <string name="matrix_other_user">This account belongs to %1$s. Sign in as that user, or log out of this account first and add the other one.</string>
+    <string name="matrix_sign_in_again">Sign in again as %1$s. Your messages and keys stay on this phone.</string>
 </resources>
