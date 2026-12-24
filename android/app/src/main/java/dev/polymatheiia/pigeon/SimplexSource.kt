@@ -145,7 +145,7 @@ class SimplexSource(
             "receivedContactRequest" -> requested(event)
             "rcvFileComplete", "rcvFileError", "rcvFileWarning", "rcvFileProgressXFTP", "rcvFileSndCancelled",
             "sndFileCompleteXFTP", "sndFileError", "rcvFileStart", "rcvFileAccepted",
-            -> fileEvent(type, event)
+            -> files.event(type, event)
             else -> changedChat(type, event)
         }
     }
@@ -182,7 +182,7 @@ class SimplexSource(
         }
         linkAll()
         announce("message", id, messageID(id, item), notify = (incoming && fresh || sxCodeChanged(item)) && !request)
-        autoReceive(item)
+        files.autoReceive(item)
     }
 
     private fun updated(entry: JSONObject) {
@@ -209,7 +209,7 @@ class SimplexSource(
         }
         for ((id, messages) in gone) {
             runCatching { refreshLast(id) }
-            forgetFiles(messages)
+            files.forget(messages)
             messages.forEach { announce("message", id, it) }
         }
     }
@@ -467,16 +467,50 @@ class SimplexSource(
 
     // Files.
 
-    private fun keptPath(messageID: String, file: SxFile): String = ""
-    private fun autoReceive(item: JSONObject) {}
-    private fun fileEvent(type: String, event: JSONObject) {}
-    private fun forgetFiles(messageIDs: List<String>) {}
+    private val host = object : SimplexFilesHost {
+        override val session get() = this@SimplexSource.session
+        override fun itemOf(messageID: String) = this@SimplexSource.itemOf(messageID)
+        override fun noted(entry: JSONObject) = this@SimplexSource.noted(entry)
+        override fun announce(type: String, chatID: String, messageID: String, status: String) =
+            this@SimplexSource.announce(type, chatID, messageID, status = status)
+    }
+    private val files = SimplexFiles(context, host)
+
+    private fun keptPath(messageID: String, file: SxFile) = files.keptPath(messageID, file)
 
     override fun sendFile(
         chatID: String, path: String, kind: MediaKind, mime: String, name: String, width: Int, height: Int, durationMS: Long,
-    ): String = throw UnsupportedOperationException()
-    override fun retry(messageID: String): String = throw UnsupportedOperationException()
-    override fun fetch(messageID: String): String = throw UnsupportedOperationException()
-    override fun cancel(messageID: String) {}
-    override fun touch(messageIDs: List<String>) {}
+    ): String {
+        writable(chatID)
+        val outgoing = files.prepare(path, kind, name, durationMS, maxFileBytes)
+        val id = try {
+            sendMessage(chatID, outgoing.message)
+        } catch (e: Exception) {
+            files.drop(outgoing, sent = false)
+            throw e
+        }
+        files.sent(id, outgoing)
+        return id
+    }
+
+    /** Sends the failed message's content again and takes the failed one off this phone. */
+    override fun retry(messageID: String): String {
+        val (chat, number) = parts(messageID)
+        writable(chat)
+        val item = itemOf(messageID)
+        val content = item.optJSONObject("content")?.optJSONObject("msgContent")
+        check(content != null && sxMessage(chat, item, "", words)?.status == "failed") { "Not a failed message" }
+        val message = composed(content)
+        item.optJSONObject("file")?.optJSONObject("fileSource")?.let { message.put("fileSource", it) }
+        val id = sendMessage(chat, message)
+        deleted(session.send("/_delete item $chat $number internal"))
+        return id
+    }
+
+    override fun fetch(messageID: String): String = files.fetch(messageID)
+    override fun cancel(messageID: String) = files.cancel(messageID)
+    override fun touch(messageIDs: List<String>) = files.touch(messageIDs)
+
+    override fun profilePicture(chatID: String): String =
+        synchronized(lock) { known[chatID]?.image }?.let { files.picture(chatID, it) }.orEmpty()
 }
