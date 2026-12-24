@@ -27,9 +27,7 @@ private fun telegramSource(app: Context, emit: (String) -> Unit): TelegramSource
 }
 
 /** What a network is called on screen, for the words that do not have the source at hand. */
-fun networkLabel(network: String): String = when (network) {
-    "messenger" -> "Messenger"
-    "telegram" -> "Telegram"
-    "instagram" -> "Instagram"
-    else -> network.replaceFirstChar { it.uppercase() }
+fun networkLabel(network: String): String = when {
+    Accounts.kindOf(network) != null -> Accounts.label(network)
+    else -> NetworkKind.entries.firstOrNull { it.id == network }?.label ?: network.replaceFirstChar { it.uppercase() }
 }

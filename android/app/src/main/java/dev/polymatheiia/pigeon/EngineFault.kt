@@ -56,7 +56,7 @@ enum class WayOut {
             state.stopped == "" -> NONE
             state.reconnectable -> RECONNECT
             // Its session is TDLib's: only a login brings it back.
-            network == "telegram" || LoginAgain.after(state.stopped, false) != LoginAgain.NO -> LOG_IN
+            Accounts.kindOf(network) == NetworkKind.TELEGRAM || LoginAgain.after(state.stopped, false) != LoginAgain.NO -> LOG_IN
             else -> START_AGAIN
         }
     }
