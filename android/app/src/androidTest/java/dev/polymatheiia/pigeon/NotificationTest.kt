@@ -497,7 +497,7 @@ class NotificationTest {
     fun anAccountWarningOffersNoReconnect() {
         fake.halt("checkpoint_required")
 
-        expectStop("Messenger stopped. Nothing more is sent. See Networks in Settings, or open Log for details.")
+        expectStop("Messenger stopped. Nothing more is sent. See Accounts, or open Log for details.")
         assertTrue(stops().single().notification.contentIntent.isActivity)
         assertEquals(0, fake.reconnects)
     }
@@ -509,7 +509,7 @@ class NotificationTest {
         useFake(fake)
         openEngine()
 
-        expectStop("Messenger stopped. Nothing more is sent. See Networks in Settings, or open Log for details.")
+        expectStop("Messenger stopped. Nothing more is sent. See Accounts, or open Log for details.")
     }
 
     @Test

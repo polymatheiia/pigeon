@@ -57,7 +57,7 @@ internal class ChatListController(state: Bundle? = null) {
             filter == ChatFilter.SNOOZED -> "Nothing is snoozed."
             filter == ChatFilter.REQUESTS -> "No message requests."
             folder != null -> "Nobody is in ${folder.name}. Long-press a chat and choose Add to folder."
-            else -> "No chats yet. Log in to a network in Settings."
+            else -> "No chats yet. Log in to a network in Accounts."
         }
     }
 
