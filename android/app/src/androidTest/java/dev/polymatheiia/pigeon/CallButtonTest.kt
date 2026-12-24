@@ -69,18 +69,19 @@ class CallButtonTest {
         return ThreadActivity.personIntent(context, rows.first { it.members.any { m -> m.key == ChatKey("messenger", "c1") } })
     }
 
-    private fun ActivityScenario<ThreadActivity>.callButton(): TextView {
-        var button: TextView? = null
+    private fun ActivityScenario<ThreadActivity>.callButton(): android.view.View {
+        var button: android.view.View? = null
         eventually {
-            onActivity { button = it.findViewById<TextView>(R.id.call).takeIf { b -> b.visibility == android.view.View.VISIBLE } }
+            onActivity { button = it.findViewById<android.view.View>(R.id.call).takeIf { b -> b.visibility == android.view.View.VISIBLE } }
             check(button != null) { "no call button" }
         }
         return button!!
     }
 
+    /** The call button is an icon: what it says is its description. */
     private fun textOfCall(screen: ActivityScenario<ThreadActivity>): String {
         var text = ""
-        screen.onActivity { text = it.findViewById<TextView>(R.id.call).text.toString() }
+        screen.onActivity { text = it.findViewById<android.view.View>(R.id.call).contentDescription?.toString().orEmpty() }
         return text
     }
 

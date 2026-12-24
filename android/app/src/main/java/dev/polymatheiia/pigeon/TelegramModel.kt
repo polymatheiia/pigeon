@@ -139,6 +139,11 @@ fun previewOf(content: JSONObject?, outgoing: Boolean = false): String = when (c
     "messagePhoto" -> "Photo"
     "messageVideo" -> "Video"
     "messageVoiceNote" -> "Voice message"
+    "messageVideoNote" -> "Video message"
+    "messageExpiredPhoto" -> "Expired photo"
+    "messageExpiredVideo" -> "Expired video"
+    "messageExpiredVoiceNote" -> "Expired voice message"
+    "messageExpiredVideoNote" -> "Expired video message"
     "messageAudio" -> "Audio"
     "messageDocument" -> "File"
     "messageSticker" -> "Sticker"
@@ -194,12 +199,16 @@ fun tgMuted(chat: TgChat, scope: TgScope): Boolean {
     return !(chat.mentions > 0 && !noMentions)
 }
 
+/** Telegram's own account, which sends login codes and security notices. */
+private const val TG_SERVICE_USER = 777000L
+
 /**
- * A stranger's chat: a person who is no contact, not a bot, not the owner, whom the owner never wrote to and
- * whose chat the owner did not accept. [wrote] is whether an outgoing message is known.
+ * A stranger's chat: a person who is no contact, not a bot, not Telegram itself, not the owner, whom the owner never
+ * wrote to and whose chat the owner did not accept. [wrote] is whether an outgoing message is known.
  */
 fun tgIsRequest(chat: TgChat, user: TgUser?, myID: Long, wrote: Boolean, accepted: Boolean): Boolean =
-    chat.kind == TgKind.PRIVATE && user != null && !user.bot && user.id != myID && !user.contact && !wrote && !accepted
+    chat.kind == TgKind.PRIVATE && user != null && !user.bot && user.id != TG_SERVICE_USER && user.id != myID &&
+        !user.contact && !wrote && !accepted
 
 /** The user whose message it is, or 0 when it is a chat's (an anonymous admin, a channel). */
 fun tgSenderUser(message: JSONObject): Long =
@@ -239,6 +248,31 @@ private fun largest(photo: JSONObject?): JSONObject? {
         .maxByOrNull { it.optInt("width").toLong() * it.optInt("height") }
 }
 
+/**
+ * Whether the message is media that deletes itself after it was seen: once, by a timer, or in a secret chat. A text
+ * with a timer is not: there is no file to keep, and Telegram takes the text away itself.
+ */
+fun tgDeletesItself(message: JSONObject): Boolean {
+    val content = message.optJSONObject("content") ?: return false
+    if (content.optBoolean("is_secret")) return true
+    return message.optJSONObject("self_destruct_type") != null &&
+        (tgContentFile(content) != null || content.optString("@type") == "messageVideoNote")
+}
+
+/**
+ * The file this app may show and keep for the message, or null. Media that deletes itself is left to Telegram's own
+ * app: a copy here would outlast its timer, and the sender would never learn that it was seen.
+ */
+fun tgFile(message: JSONObject): JSONObject? =
+    if (tgDeletesItself(message)) null else tgContentFile(message.optJSONObject("content"))
+
+/** What a message says in the thread and in a quote. */
+fun tgWords(message: JSONObject): String {
+    val content = message.optJSONObject("content")
+    val outgoing = message.optBoolean("is_outgoing")
+    return if (tgDeletesItself(message)) "${previewOf(content, outgoing)} that deletes itself. Open it in Telegram." else tgBody(content, outgoing)
+}
+
 /** The caption of a message that carries a file, or its text, or what kind of message it is. */
 fun tgBody(content: JSONObject?, outgoing: Boolean = false): String = when (content?.optString("@type")) {
     "messagePhoto", "messageVideo", "messageVoiceNote", "messageAudio", "messageDocument", "messageAnimation" ->
@@ -253,12 +287,15 @@ fun tgPath(file: JSONObject?): String {
     return if (local.optBoolean("is_downloading_completed")) local.optString("path") else ""
 }
 
+/** The lasting name of a file, the same in every message and after a restart; "" for one that is not on the server yet. */
+fun tgUnique(file: JSONObject?): String = file?.optJSONObject("remote")?.optString("unique_id").orEmpty()
+
 fun tgSize(file: JSONObject?): Long = file?.let { maxOf(it.optLong("size"), it.optLong("expected_size")) } ?: 0L
 
-/** The file a message carries, in the app's terms, or null for a message without one. */
+/** The file a message carries, in the app's terms and without a path, or null for a message without one. */
 fun tgMedia(content: JSONObject?): Media? {
     val file = tgContentFile(content) ?: return null
-    val path = tgPath(file)
+    val path = ""
     val size = tgSize(file)
     return when (content?.optString("@type")) {
         "messagePhoto" -> {
@@ -365,11 +402,11 @@ fun tgMessage(
 ): Message = Message(
     id = tgMessageID(message.optLong("chat_id"), message.optLong("id")),
     senderName = senderName,
-    body = tgBody(message.optJSONObject("content"), message.optBoolean("is_outgoing")),
+    body = tgWords(message),
     status = tgStatus(message),
     timestampMS = message.optLong("date") * 1000,
     fromMe = message.optBoolean("is_outgoing"),
-    media = tgMedia(message.optJSONObject("content")),
+    media = if (tgDeletesItself(message)) null else tgMedia(message.optJSONObject("content")),
     reactions = tgReactions(message, names),
     replyTo = quote,
     edited = message.optInt("edit_date") > 0,

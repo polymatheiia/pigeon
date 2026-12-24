@@ -258,6 +258,7 @@ class ShareActivity : Screen<ShareState>() {
             return
         }
         share!!.listener = ::render
+        Pictures.listen(this) { chats.notifyDataSetChanged() }
         render()
     }
 
@@ -297,6 +298,7 @@ class ShareActivity : Screen<ShareState>() {
 
     override fun onDestroy() {
         onBackInvokedDispatcher.unregisterOnBackInvokedCallback(back)
+        Pictures.unlisten(this)
         confirming?.dismiss()
         share?.let {
             it.listener = null

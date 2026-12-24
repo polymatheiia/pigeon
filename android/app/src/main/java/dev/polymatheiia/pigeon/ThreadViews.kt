@@ -23,6 +23,73 @@ class BubbleLayout @JvmOverloads constructor(context: Context, attrs: AttributeS
         val limit = (MeasureSpec.getSize(widthSpec) * MAX_SHARE).toInt()
         val capped = if (MeasureSpec.getMode(widthSpec) == MeasureSpec.UNSPECIFIED) widthSpec else MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST)
         super.onMeasure(capped, heightSpec)
+        inline = false
+        val body = findViewById<TextView>(R.id.body) ?: return
+        hugWrappedText(body)
+        val meta = findViewById<View>(R.id.meta) ?: return
+        if (!timeFitsOnTheLastLine(body, meta, capped)) return
+        // The time takes the end of the text's last line (as in most messengers) instead of a line of its own.
+        val content = measuredWidth - paddingLeft - paddingRight
+        val wanted = lastLineWidth(body) + gap + meta.measuredWidth
+        setMeasuredDimension(maxOf(content, wanted) + paddingLeft + paddingRight, measuredHeight - meta.measuredHeight)
+        inline = true
+    }
+
+    private var inline = false
+    private val gap get() = resources.getDimensionPixelSize(R.dimen.space_s)
+
+    /**
+     * A TextView whose text wraps takes the whole width it was offered, leaving an empty strip beside shorter lines.
+     * Narrow it to its widest line and the bubble with it.
+     */
+    private fun hugWrappedText(body: TextView) {
+        val layout = body.layout ?: return
+        if (body.visibility == View.GONE || layout.lineCount < 2) return
+        val widest = (0 until layout.lineCount).maxOf { layout.getLineMax(it) }
+        val tight = kotlin.math.ceil(widest).toInt() + body.paddingLeft + body.paddingRight
+        if (tight >= body.measuredWidth) return
+        val (wide, height, lines) = Triple(body.measuredWidth, body.measuredHeight, layout.lineCount)
+        val anyHeight = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        body.measure(MeasureSpec.makeMeasureSpec(tight, MeasureSpec.EXACTLY), anyHeight)
+        // A link or a word longer than a line can break elsewhere in the narrower box and need a line more: then it stays wide.
+        if (body.measuredHeight != height || body.layout.lineCount != lines) {
+            body.measure(MeasureSpec.makeMeasureSpec(wide, MeasureSpec.EXACTLY), anyHeight)
+            return
+        }
+        val content = (0 until childCount).map { getChildAt(it) }.filter { it.visibility != View.GONE }.maxOf {
+            val margins = it.layoutParams as MarginLayoutParams
+            it.measuredWidth + margins.leftMargin + margins.rightMargin
+        }
+        setMeasuredDimension(content + paddingLeft + paddingRight, measuredHeight)
+    }
+
+    private fun lastLineWidth(body: TextView): Int =
+        kotlin.math.ceil(body.layout.getLineMax(body.layout.lineCount - 1)).toInt() + body.paddingLeft + body.paddingRight
+
+    /** Only text followed straight by the time, in the bubble's own direction, with room for both on the last line. */
+    private fun timeFitsOnTheLastLine(body: TextView, meta: View, widthSpec: Int): Boolean {
+        val shown = (0 until childCount).map { getChildAt(it) }.filter { it.visibility != View.GONE }
+        val at = shown.indexOf(meta)
+        if (at != shown.size - 1 || at < 1 || shown[at - 1] !== body) return false
+        val layout = body.layout ?: return false
+        if (layout.lineCount == 0 || body.text.isEmpty()) return false
+        val direction = if (layoutDirection == View.LAYOUT_DIRECTION_RTL) android.text.Layout.DIR_RIGHT_TO_LEFT else android.text.Layout.DIR_LEFT_TO_RIGHT
+        if (layout.getParagraphDirection(layout.lineCount - 1) != direction) return false
+        val room = if (MeasureSpec.getMode(widthSpec) == MeasureSpec.UNSPECIFIED) Int.MAX_VALUE else MeasureSpec.getSize(widthSpec) - paddingLeft - paddingRight
+        return lastLineWidth(body) + gap + meta.measuredWidth <= room
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        super.onLayout(changed, l, t, r, b)
+        if (!inline) return
+        val body = findViewById<TextView>(R.id.body)
+        val meta = findViewById<View>(R.id.meta)
+        val layout = body.layout
+        // On the last line's baseline, kept inside the text's own height.
+        val baseline = body.top + body.paddingTop + layout.getLineBaseline(layout.lineCount - 1)
+        val top = minOf(baseline - meta.baseline.coerceAtLeast(0), body.bottom - meta.measuredHeight)
+        val left = if (layoutDirection == View.LAYOUT_DIRECTION_RTL) paddingLeft else width - paddingRight - meta.measuredWidth
+        meta.layout(left, top, left + meta.measuredWidth, top + meta.measuredHeight)
     }
 
     companion object {
@@ -95,10 +162,12 @@ internal object Bubbles {
         val density = context.resources.displayMetrics.density
         val rtl = context.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
         val unsent = message.unsent
-        val bubbleFill = if (message.fromMe) p.bubbleOut else p.bubbleIn
+        // A line of the app's own looks like the day's heading, not like something a person said.
+        val notice = message.notice != ""
+        val bubbleFill = if (notice) p.surfaceContainerHigh else if (message.fromMe) p.bubbleOut else p.bubbleIn
         // An unsent message is an outline with no fill: the bubble is gone, only the line that says so stays.
         val ground = if (unsent) look.ground else bubbleFill
-        val on = if (unsent) p.onSurface else if (message.fromMe) p.onBubbleOut else p.onBubbleIn
+        val on = if (unsent || notice) p.onSurface else if (message.fromMe) p.onBubbleOut else p.onBubbleIn
         val meta = if (unsent) p.muted else ThreadRows.metaColour(p, bubbleFill, on)
 
         val root = row as LinearLayout
@@ -114,9 +183,10 @@ internal object Bubbles {
         }
 
         val bubble = row.findViewById<View>(R.id.bubble)
-        (bubble.layoutParams as LinearLayout.LayoutParams).gravity = if (message.fromMe) Gravity.END else Gravity.START
+        (bubble.layoutParams as LinearLayout.LayoutParams).gravity =
+            if (notice) Gravity.CENTER_HORIZONTAL else if (message.fromMe) Gravity.END else Gravity.START
         val corners = ThreadRows.corners(message.fromMe, item.joinedAbove, item.joinedBelow, look.radiusDp)
-        bubble.background = shape(
+        bubble.background = if (notice) pill(context, bubbleFill) else shape(
             if (unsent) null else bubbleFill, radii(corners, density, rtl),
             if (unsent) p.outline else null, context.resources.getDimensionPixelSize(R.dimen.outline_width),
         )
@@ -125,6 +195,7 @@ internal object Bubbles {
         texts.forEach { row.findViewById<TextView>(it).setTextColor(on) }
         // A call has its mark beside the words, which say the same: the mark never carries the meaning alone.
         row.findViewById<TextView>(R.id.body).apply {
+            gravity = if (notice) Gravity.CENTER_HORIZONTAL else Gravity.START
             val call = message.call.takeIf { !unsent }
             val icon = call?.let { context.getDrawable(if (it.video) R.drawable.ic_call_video else R.drawable.ic_call)?.mutate() }
             val size = textSize.toInt()
@@ -262,6 +333,9 @@ internal class MessageAdapter(
     /** Whether the chat is on a network whose shared posts are links to its own site. */
     var shares = false
 
+    /** Whether the thread is a group's: only there does a message carry its sender's name. */
+    var group = false
+
     /** What each network is called; the thread of a person says which network each message came on. */
     var labels = emptyMap<String, String>()
 
@@ -274,13 +348,13 @@ internal class MessageAdapter(
     override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
         val view = (convertView ?: View.inflate(context, R.layout.message, null)) as LinearLayout
         val message = getItem(position)!!
-        val item = rows.getOrNull(position)?.takeIf { it.message === message } ?: MessageRow(message, false, false, null, !message.fromMe)
+        val item = rows.getOrNull(position)?.takeIf { it.message === message } ?: MessageRow(message, false, false, null, !message.fromMe && message.notice == "")
         view.findViewById<TextView>(R.id.network_label).apply {
             text = message.chat?.let { labels[it.network] ?: networkLabel(it.network) }.orEmpty()
             visibility = if (message.chat != null) View.VISIBLE else View.GONE
         }
         view.setOnLongClickListener { menu(message); true }
-        Ui.longPressAction(view, "React, reply, copy and more") { menu(message) }
+        Ui.longPressAction(view, if (message.notice == "") "React, reply, copy and more" else context.getString(R.string.thread_copy)) { menu(message) }
         view.findViewById<TextView>(R.id.quote).apply {
             val quote = message.replyTo.takeIf { !message.unsent }
             visibility = if (quote != null) View.VISIBLE else View.GONE
@@ -295,7 +369,7 @@ internal class MessageAdapter(
         }
         view.findViewById<TextView>(R.id.sender).apply {
             text = message.senderName
-            visibility = if (item.showSender) View.VISIBLE else View.GONE
+            visibility = if (item.showSender && group) View.VISIBLE else View.GONE
         }
         view.findViewById<TextView>(R.id.body).apply {
             text = if (message.unsent) "Message unsent" else message.call?.let { CallLines.label(it, message.fromMe) } ?: message.body
@@ -316,6 +390,7 @@ internal class MessageAdapter(
             text = ThreadRows.statusLine(message)
             visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
         }
+        view.findViewById<View>(R.id.meta).visibility = if (message.notice == "") View.VISIBLE else View.GONE
         media.bind(view, message)
         Bubbles.style(view, item, look, labels)
         if (message.id in fresh) {

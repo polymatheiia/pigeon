@@ -68,7 +68,7 @@ class ThreadLayoutTest {
 
     private fun writePicture() {
         val bitmap = Bitmap.createBitmap(40, 40, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
-        BackgroundPicture.file(context).outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        Vault.write(context, BackgroundPicture.file(context)) { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
     }
 
     @Test
@@ -128,6 +128,16 @@ class ThreadLayoutTest {
     }
 
     @Test
+    fun theButtonForOlderMessagesIsNotThereWhenThereAreNone() {
+        fake.pageSize = 10
+        fake.historyEnded += "c1"
+        open().use { screen ->
+            shows("one")
+            assertEquals(View.GONE, screen.read { it.findViewById<View>(R.id.load_older).visibility })
+        }
+    }
+
+    @Test
     fun olderMessagesCanBeLoadedWithAButton() {
         open().use { screen ->
             shows("four")
@@ -148,30 +158,24 @@ class ThreadLayoutTest {
     }
 
     @Test
-    fun theComposerStacksItsButtonsUnderTheBoxAtLargeTextAndNamesThemByTheirWords() {
+    fun theComposerIsOneRowOfIconsAroundThePillAtAnyTextSize() {
         val before = android.provider.Settings.System.getFloat(context.contentResolver, android.provider.Settings.System.FONT_SCALE, 1f)
         try {
-            open().use { screen ->
-                shows("four")
-                eventually {
-                    val (box, send, row) = screen.read { Triple(it.findViewById<View>(R.id.text), it.findViewById<View>(R.id.send), it.findViewById<View>(R.id.composer_row)) }
-                    assertTrue("one row at the normal size", send.top < box.bottom && box.width >= 120 * row.resources.displayMetrics.density)
-                }
-                assertEquals("Attach", screen.read { it.findViewById<TextView>(R.id.attach).text.toString() })
-                assertEquals(null, screen.read { it.findViewById<View>(R.id.attach).contentDescription })
-                assertEquals(null, screen.read { it.findViewById<View>(R.id.mic).contentDescription })
-                assertEquals("Voice", screen.read { it.findViewById<TextView>(R.id.mic).text.toString() })
-                assertEquals(2, screen.read { it.findViewById<TextView>(R.id.title).maxLines })
-            }
-            putSetting("system", "font_scale", "2.0")
-            open().use { screen ->
-                shows("four")
-                eventually {
-                    val (box, send, mic, row) = screen.read { listOf(it.findViewById<View>(R.id.text), it.findViewById<View>(R.id.send), it.findViewById<View>(R.id.mic), it.findViewById<View>(R.id.composer_row)) }
-                    assertTrue("the box is the whole width: ${box.width} of ${row.width}", box.width >= row.width * 0.9)
-                    fun top(v: View) = IntArray(2).also { v.getLocationInWindow(it) }[1]
-                    assertTrue("the buttons are under the box", top(send) >= top(box) + box.height - 1 && top(mic) >= top(box) + box.height - 1)
-                    assertTrue(send.right <= row.width + 1)
+            for (scale in listOf("1.0", "2.0")) {
+                putSetting("system", "font_scale", scale)
+                open().use { screen ->
+                    shows("four")
+                    eventually {
+                        val (box, attach, send, row) = screen.read { listOf(it.findViewById<View>(R.id.text), it.findViewById<View>(R.id.attach), it.findViewById<View>(R.id.send), it.findViewById<View>(R.id.composer_row)) }
+                        assertTrue("font scale", screen.read { it.resources.configuration.fontScale } >= scale.toFloat() - 0.1f)
+                        // The icons do not grow with the text, so they stay beside the box and the box keeps most of the row.
+                        assertTrue("$scale: one row", send.top < box.bottom && attach.top < box.bottom)
+                        assertTrue("$scale: box ${box.width} of ${row.width}", box.width >= row.width / 2)
+                        assertTrue(send.right <= row.width + 1)
+                    }
+                    val floor = screen.read { android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 12f, it.resources.displayMetrics) }
+                    assertTrue(screen.read { it.findViewById<TextView>(R.id.text).textSize } >= floor - 0.5f)
+                    assertEquals(1, screen.read { it.findViewById<TextView>(R.id.title).maxLines })
                 }
             }
         } finally {
@@ -180,27 +184,16 @@ class ThreadLayoutTest {
     }
 
     @Test
-    fun theComposerKeepsItsBoxAtTwoHundredPercentText() {
-        val before = android.provider.Settings.System.getFloat(context.contentResolver, android.provider.Settings.System.FONT_SCALE, 1f)
-        try {
-            putSetting("system", "font_scale", "2.0")
-            open().use { screen ->
-                shows("four")
-                eventually {
-                    val box = screen.read { it.findViewById<View>(R.id.text) }
-                    val send = screen.read { it.findViewById<View>(R.id.send) }
-                    val width = screen.read { it.findViewById<View>(R.id.composer_row).width }
-                    assertTrue("box ${box.width} of $width", box.width >= width / 4)
-                    assertTrue(send.width > 0 && send.right <= width)
-                    val scale = screen.read { it.resources.configuration.fontScale }
-                    assertTrue("font scale $scale", scale >= 1.9f)
-                }
-                // Text grows with the scale: the send button's text is above the 12 sp floor at that scale.
-                val floor = screen.read { android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 12f, it.resources.displayMetrics) }
-                assertTrue(screen.read { it.findViewById<TextView>(R.id.send).textSize } >= floor - 0.5f)
-            }
-        } finally {
-            putSetting("system", "font_scale", before.toString())
+    fun theTextBoxIsAPillAndSendIsFilledWithTheAccent() {
+        open().use { screen ->
+            shows("four")
+            val p = screen.read { LookChoices.resolved(AppSettings(it), (it.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES) }
+            val box = screen.read { it.findViewById<View>(R.id.text).background } as android.graphics.drawable.GradientDrawable
+            assertEquals(p.surfaceContainerHigh, box.color?.defaultColor)
+            assertTrue(box.cornerRadius > 0f)
+            val send = screen.read { it.findViewById<android.widget.ImageButton>(R.id.send) }
+            assertEquals(p.onAccent, send.imageTintList?.defaultColor)
+            assertTrue(PaletteGenerator.contrast(p.onAccent, p.accent) >= 3.0)
         }
     }
 
@@ -241,13 +234,15 @@ class ThreadLayoutTest {
     private fun chipDescription() = chipView().contentDescription.toString()
 
     @Test
-    fun theComposerButtonsHaveTheirVisibleWordInTheirSpokenName() {
+    fun theComposerIconsAreNamedAndAFingerWide() {
         open().use { screen ->
             shows("four")
-            for (id in listOf(R.id.attach, R.id.mic)) {
-                val view = screen.read { it.findViewById<TextView>(id) }
-                assertTrue("${view.text} in ${view.contentDescription}", (view.contentDescription ?: view.text).toString().contains(view.text.toString(), ignoreCase = true))
-                assertTrue(view.height >= context.resources.getDimension(R.dimen.touch_min) - 1)
+            val names = mapOf(R.id.attach to "Attach", R.id.mic to "Record a voice message", R.id.send to "Send")
+            for ((id, name) in names) {
+                val view = screen.read { it.findViewById<View>(id) }
+                assertEquals(name, view.contentDescription?.toString())
+                val min = context.resources.getDimension(R.dimen.touch_min) - 1
+                assertTrue("$name ${view.width}x${view.height}", view.height >= min && view.width >= min)
             }
         }
     }

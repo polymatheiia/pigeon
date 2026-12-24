@@ -38,18 +38,20 @@ class FolderTabModelTest {
     @Test
     fun theCountIsInTheVisibleTextAndTheSpokenName() {
         val tabs = FolderTabs.model(listOf(folder(7, "Work", unread = 3, muted = 2), folder(8, "Family")), allUnread = 5, allMuted = 0)
-        assertEquals("All (5)", tabs[0].text)
+        assertEquals("All 5", tabs[0].text)
         assertEquals("All, 5 unread", tabs[0].spoken)
-        assertEquals("Work (3)", tabs[1].text)
+        assertEquals("Work 3", tabs[1].text)
         assertEquals("Work, 3 unread, 2 more unread in muted chats", tabs[1].spoken)
         assertEquals("Family", tabs[2].text)
         assertEquals("Family", tabs[2].spoken)
     }
 
     @Test
-    fun theMutedCountIsDrawnToo() {
-        val tabs = FolderTabs.model(listOf(folder(7, "Work", unread = 3, muted = 2), folder(8, "Quiet", muted = 4), folder(9, "Plain")), allUnread = 5, allMuted = 0)
-        assertEquals(listOf("", "+2", "+4", ""), tabs.map { it.mutedBadge })
+    fun theCountIsOneNumberAndTheMutedOnesAreOnlySpoken() {
+        val tabs = FolderTabs.model(listOf(folder(7, "Work", unread = 3, muted = 2), folder(8, "Quiet", muted = 4), folder(9, "Plain")), allUnread = 5, allMuted = 1)
+        assertEquals(listOf(5, 3, 0, 0), tabs.map { it.count })
+        assertEquals(listOf("All 5", "Work 3", "Quiet", "Plain"), tabs.map { it.text })
+        assertEquals("All, 5 unread, 1 more unread in muted chats", tabs[0].spoken)
     }
 
     @Test
@@ -119,8 +121,8 @@ class FolderTabsTest {
         work()
         fake.createFolder("Family", "", FolderRules())
         launch<ChatListActivity>().use { screen ->
-            val all = screen.tab("All (2)")
-            val work = screen.tab("Work (1)")
+            val all = screen.tab("All 2")
+            val work = screen.tab("Work 1")
             assertEquals("Work, 1 unread", info(work).contentDescription.toString())
             assertEquals("Tab", info(work).roleDescription.toString())
             assertEquals("Tab", info(all).roleDescription.toString())
@@ -134,7 +136,7 @@ class FolderTabsTest {
                 assertEquals("Folders", bar.contentDescription.toString())
             }
             work.post { work.performClick() }
-            eventually { assertTrue(info(screen.tab("Work (1)")).isSelected) }
+            eventually { assertTrue(info(screen.tab("Work 1")).isSelected) }
         }
     }
 
@@ -144,11 +146,11 @@ class FolderTabsTest {
         launch<ChatListActivity>().use { screen ->
             shows("Dan Example")
             onView(withId(R.id.folder_tabs)).check(androidx.test.espresso.assertion.ViewAssertions.matches(androidx.test.espresso.matcher.ViewMatchers.isDisplayed()))
-            screen.tab("Work (1)").let { t -> screen.onActivity { t.performClick() } }
+            screen.tab("Work 1").let { t -> screen.onActivity { t.performClick() } }
             gone("Dan Example")
             gone("Una Unread")
             shows("Bob Example")
-            screen.tab("All (2)").let { t -> screen.onActivity { t.performClick() } }
+            screen.tab("All 2").let { t -> screen.onActivity { t.performClick() } }
             shows("Dan Example")
             shows("Una Unread")
         }
@@ -159,7 +161,7 @@ class FolderTabsTest {
         work()
         launch<ChatListActivity>().use { screen ->
             shows("Dan Example")
-            screen.tab("Work (1)").let { t -> screen.onActivity { t.performClick() } }
+            screen.tab("Work 1").let { t -> screen.onActivity { t.performClick() } }
             gone("Dan Example")
             screen.recreate()
             shows("Bob Example")
@@ -172,7 +174,7 @@ class FolderTabsTest {
         val id = work()
         launch<ChatListActivity>().use { screen ->
             shows("Dan Example")
-            screen.tab("Work (1)").let { t -> screen.onActivity { t.performClick() } }
+            screen.tab("Work 1").let { t -> screen.onActivity { t.performClick() } }
             gone("Dan Example")
             fake.deleteFolder(id)
             shows("Dan Example")
@@ -186,7 +188,7 @@ class FolderTabsTest {
         work()
         for (i in 1..6) fake.createFolder("Folder number $i", "", FolderRules())
         launch<ChatListActivity>().use { screen ->
-            screen.tab("Work (1)")
+            screen.tab("Work 1")
             screen.onActivity { a ->
                 assertTrue(a.findViewById<View>(R.id.folder_tabs) is HorizontalScrollView)
                 assertTrue(a.findViewById<View>(R.id.filters).parent is HorizontalScrollView)
@@ -201,22 +203,33 @@ class FolderTabsTest {
     }
 
     @Test
-    fun aTabDrawsItsMutedCountInTheMutedColour() {
-        fake.createFolder("Work", "", FolderRules())
-        val id = parseFolders(fake.folders()).single().id
-        fake.addChat("c3", "Quiet Chat", muted = true)
-        fake.addChatToFolder(id, "messenger", "c3")
-        fake.deliver("c3", "m9", "quiet news", 5000)
+    fun aTabDrawsItsUnreadCountInAPillAndOnlySpeaksTheMutedOnes() {
+        fake.addChat("c4", "Quiet Chat", muted = true)
+        fake.addChatToFolder(work(), "messenger", "c4")
+        fake.deliver("c4", "m9", "quiet news", 5000)
         launch<ChatListActivity>().use { screen ->
+            val tab = screen.tab("Work 1")
             screen.onActivity { activity ->
-                val bar = activity.findViewById<FolderTabBar>(R.id.folder_tabs)
-                eventually {
-                    val tab = tabs(bar).first { it.text.startsWith("Work") }
-                    assertEquals("Work +1", tab.text.toString())
-                    val spans = (tab.text as android.text.Spanned).getSpans(0, tab.text.length, android.text.style.ForegroundColorSpan::class.java)
-                    assertEquals(LookChoices.resolved(AppSettings(context), context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES).muted, spans.single().foregroundColor)
-                }
+                assertEquals("Work, 1 unread, 1 more unread in muted chats", tab.contentDescription.toString())
+                val text = tab.text as android.text.Spanned
+                val pill = text.getSpans(0, text.length, CountPill::class.java).single()
+                assertEquals("1", text.substring(text.getSpanStart(pill), text.getSpanEnd(pill)))
+                val palette = LookChoices.resolved(AppSettings(context), activity.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES)
+                val picture = android.graphics.Bitmap.createBitmap(tab.width, tab.height, android.graphics.Bitmap.Config.ARGB_8888)
+                tab.draw(android.graphics.Canvas(picture))
+                val filled = (0 until picture.width).filter { x -> (0 until picture.height).any { y -> picture.getPixel(x, y) == palette.accent } }
+                assertTrue("no pill is drawn", filled.isNotEmpty())
+                assertTrue("the pill is cut", filled.first() > 0 && filled.last() <= tab.width - tab.paddingEnd)
             }
+        }
+    }
+
+    @Test
+    fun aTabWithoutUnreadChatsHasNoPill() {
+        fake.createFolder("Empty", "", FolderRules())
+        launch<ChatListActivity>().use { screen ->
+            val tab = screen.tab("Empty")
+            assertFalse(tab.text is android.text.Spanned && (tab.text as android.text.Spanned).getSpans(0, tab.text.length, CountPill::class.java).isNotEmpty())
         }
     }
 
@@ -224,7 +237,7 @@ class FolderTabsTest {
     fun theFilterButtonsKeepTheirIdsAndWorkInsideAFolder() {
         work()
         launch<ChatListActivity>().use { screen ->
-            screen.tab("Work (1)").let { t -> screen.onActivity { t.performClick() } }
+            screen.tab("Work 1").let { t -> screen.onActivity { t.performClick() } }
             shows("Bob Example")
             onView(withId(R.id.filter_unread)).perform(click())
             shows("Bob Example")

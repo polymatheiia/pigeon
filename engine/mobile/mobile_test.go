@@ -46,7 +46,7 @@ func (l *listener) all() []string {
 func openFake(t *testing.T) (*Session, *fakenet.Network, *listener) {
 	t.Helper()
 	net, events := fakenet.New(), &listener{}
-	s, err := open(t.TempDir(), make([]byte, 32), events, net)
+	s, err := open(t.TempDir(), make([]byte, 32), make([]byte, 32), events, net)
 	require.NoError(t, err)
 	t.Cleanup(s.Close)
 	<-s.engine.Started()
@@ -227,6 +227,9 @@ func TestSendReadAndLoadOlder(t *testing.T) {
 	atStart, err = s.LoadOlder(chatID)
 	require.NoError(t, err)
 	require.True(t, atStart)
+	none, err := s.NothingOlder(chatID)
+	require.NoError(t, err)
+	require.True(t, none)
 }
 
 func TestHaltAndResume(t *testing.T) {
@@ -239,6 +242,22 @@ func TestHaltAndResume(t *testing.T) {
 	require.Error(t, s.Resume("yes"))
 	require.Equal(t, "fake-checkpoint", s.Halted())
 	require.NoError(t, s.Resume("I checked the account"))
+	require.Empty(t, s.Halted())
+}
+
+func TestLogInAgainEndsTheHalt(t *testing.T) {
+	s, net, _, _ := loggedInWithChat(t)
+	net.SetState(status.BridgeState{StateEvent: status.StateBadCredentials, Error: "meta-not-logged-in"})
+	require.Eventually(t, func() bool { return s.Halted() == "meta-not-logged-in" }, 5*time.Second, 10*time.Millisecond)
+	require.Equal(t, "login", LogInAgainNeeds(s.Halted()))
+
+	_, err := s.LogInAgain("yes", "messenger")
+	require.Error(t, err)
+	payload, err := s.LogInAgain("I checked the account", "messenger")
+	require.Equal(t, "cookies", decode[object](t, payload, err)["type"])
+	require.Equal(t, "meta-not-logged-in", s.Halted())
+	payload, err = s.SubmitCookies(`{"c_user":"self","xs":"x"}`, fakenet.UserAgent)
+	require.Equal(t, "user_input", decode[object](t, payload, err)["type"])
 	require.Empty(t, s.Halted())
 }
 
@@ -318,16 +337,16 @@ func TestReconnectAndWaitingPassThrough(t *testing.T) {
 // The real network with no login: nothing is contacted.
 func TestOpenWithMessenger(t *testing.T) {
 	dir, key := t.TempDir(), make([]byte, 32)
-	s, err := Open(dir, key, nil)
+	s, err := Open(dir, key, key, nil)
 	require.NoError(t, err)
 	chats, err := s.Chats()
 	require.NoError(t, err)
 	require.Equal(t, "[]", chats)
 	s.Close()
 
-	_, err = Open(dir, []byte("short"), nil)
+	_, err = Open(dir, []byte("short"), key, nil)
 	require.Error(t, err)
-	s, err = Open(dir, key, nil)
+	s, err = Open(dir, key, key, nil)
 	require.NoError(t, err)
 	s.Close()
 }
@@ -446,7 +465,7 @@ func TestFetchOfACachedFileReturnsItsPath(t *testing.T) {
 	path, err := s.Fetch(messageID)
 
 	require.NoError(t, err)
-	content, err := os.ReadFile(path)
+	content, err := s.engine.Files().ReadFile(path)
 	require.NoError(t, err)
 	require.Equal(t, "picture", string(content))
 	s.Cancel(messageID)

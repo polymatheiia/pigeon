@@ -117,6 +117,7 @@ class CallRinger(private val context: Context, private val manager: Notification
             .setTimeoutAfter(RING_MS)
             .setContentIntent(screen)
             .addAction(Notification.Action.Builder(null, context.getString(R.string.call_decline), decline).build())
+        LockScreen.quiet(context, builder, context.getString(R.string.call_incoming_public))
         if (!quiet) builder.setFullScreenIntent(screen, true)
         val notification = builder.build()
         if (!quiet) notification.flags = notification.flags or Notification.FLAG_INSISTENT

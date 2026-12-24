@@ -63,6 +63,12 @@
         <item name="lookKind">tonal</item>
     </style>
 
+    <!-- The one primary action of the chat list, floating over it: the chat list paints it (pill, accent). -->
+    <style name="App.Fab" parent="App.Button">
+        <item name="lookKind">keep</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
     <!-- Text only, for the actions that sit inside content. -->
     <style name="App.Button.Text">
         <item name="android:background">@drawable/button_text</item>
@@ -74,6 +80,8 @@
         <item name="android:textAppearance">@style/TextAppearance.App.Body</item>
         <item name="android:minHeight">@dimen/touch_min</item>
         <item name="android:paddingHorizontal">@dimen/space_m</item>
+        <!-- What is typed here stays out of the keyboard's dictionary. A field with its own imeOptions repeats the flag. -->
+        <item name="android:imeOptions">flagNoPersonalizedLearning</item>
     </style>
 
     <!-- The banners above every screen: a halted network or an error is said in words and in a coloured box. -->

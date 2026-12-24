@@ -4,6 +4,17 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
+    <TextView
+        android:id="@+id/screen_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:accessibilityHeading="true"
+        android:paddingHorizontal="@dimen/space_l"
+        android:paddingVertical="@dimen/space_m"
+        android:text="@string/new_chat"
+        android:textAppearance="@style/TextAppearance.App.Title"
+        android:textStyle="bold" />
+
     <include layout="@layout/banner" />
 
     <!-- The form above the results scrolls and is capped, so that the results keep their room at a large font. -->
@@ -15,11 +26,21 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical">
+        android:orientation="vertical"
+        android:paddingHorizontal="@dimen/space_l">
 
-    <!-- Only when more than one account can start chats. -->
+    <!-- Which network the chat is made on: only when there is more than one in the app. -->
+    <TextView
+        android:id="@+id/account_label"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:labelFor="@+id/account"
+        android:text="@string/new_chat_network"
+        android:textAppearance="@style/TextAppearance.App.Caption"
+        android:visibility="gone" />
+
     <Spinner
-        android:id="@+id/account"
+        android:id="@id/account"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:minHeight="@dimen/touch_min"
@@ -41,6 +62,7 @@
             android:id="@+id/mode_group"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/space_s"
             android:layout_weight="1"
             android:text="@string/mode_group" />
     </LinearLayout>
@@ -56,7 +78,7 @@
             android:id="@+id/group_notice"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:padding="@dimen/space_m"
+            android:paddingVertical="@dimen/space_m"
             android:textStyle="bold" />
 
         <TextView
@@ -79,7 +101,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:textAppearance="@style/TextAppearance.App.Secondary"
-            android:padding="@dimen/space_m" />
+            android:paddingVertical="@dimen/space_m" />
 
         <Button
             android:id="@+id/create_group"
@@ -101,6 +123,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:labelFor="@id/query"
+        android:paddingTop="@dimen/space_m"
         android:text="@string/search_for_a_person"
         android:textAppearance="@style/TextAppearance.App.Caption" />
 
@@ -115,8 +138,9 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:ellipsize="end"
             android:hint="@string/hint_query"
-            android:imeOptions="actionSearch"
+            android:imeOptions="actionSearch|flagNoPersonalizedLearning"
             android:inputType="text"
             android:maxLines="1" />
 
@@ -132,7 +156,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:textAppearance="@style/TextAppearance.App.Secondary"
-        android:padding="@dimen/space_m" />
+        android:paddingVertical="@dimen/space_m" />
 
     </LinearLayout>
     </dev.polymatheiia.pigeon.HeaderScrollView>

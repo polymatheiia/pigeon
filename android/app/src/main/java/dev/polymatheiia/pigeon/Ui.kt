@@ -112,7 +112,7 @@ internal object Ui {
             is android.widget.RadioButton -> button.buttonTintList = marks
             is android.widget.Switch -> {
                 button.thumbTintList = marks
-                button.trackTintList = ColorStateList(arrayOf(checked, intArrayOf()), intArrayOf(withAlpha(on, 0x66), withAlpha(p.muted, 0x40)))
+                button.trackTintList = ColorStateList(arrayOf(checked, intArrayOf()), intArrayOf(withAlpha(on, 0x66), withAlpha(p.muted, 0x80)))
             }
         }
         floor(button)

@@ -51,6 +51,25 @@ class FieldLabelsTest {
         }
     }
 
+    private fun asksForNoLearning(field: android.widget.EditText) =
+        field.imeOptions and android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
+
+    /** What is typed here must not end up in the keyboard's dictionary, which may be synced. */
+    @Test
+    fun everyFieldAsksTheKeyboardNotToLearn() {
+        ActivityScenario.launch(NewChatActivity::class.java).use { screen ->
+            screen.onActivity { activity ->
+                for (layout in listOf(R.layout.telegram_login, R.layout.chat_list, R.layout.new_chat, R.layout.thread)) {
+                    val fields = views(activity.layoutInflater.inflate(layout, null)).filterIsInstance<android.widget.EditText>()
+                    assertTrue("no field in ${context.resources.getResourceEntryName(layout)}", fields.isNotEmpty())
+                    for (field in fields) assertTrue(context.resources.getResourceEntryName(field.id), asksForNoLearning(field))
+                }
+                // Made in code, as the dialogs and the forms make theirs.
+                assertTrue(asksForNoLearning(android.widget.EditText(activity).apply { setSingleLine() }))
+            }
+        }
+    }
+
     @Test
     fun theLabelOfATelegramFieldShowsWithTheField() {
         val root = View.inflate(android.view.ContextThemeWrapper(context, R.style.App), R.layout.telegram_login, null)

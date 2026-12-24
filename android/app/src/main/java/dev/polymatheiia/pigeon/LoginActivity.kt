@@ -22,6 +22,11 @@ private fun flowOf(network: String) = when (network) {
     else -> "facebook"
 }
 
+/** Steps of this screen, beside the engine's: the owner checks the account first, or a login changes nothing. */
+private const val CHECK = "check"
+private const val STOPPED = "stopped"
+private fun ownStep(type: String) = Step(type, "", "", "", "", emptyList(), emptyList())
+
 /**
  * Opened only when the owner asks. No call here has a timeout of its own:
  * giving up on a login step halts the engine.
@@ -45,19 +50,37 @@ class LoginActivity : Screen<Unit>() {
     /** The socket a computer may send to while its code is on screen, and the step it answers. */
     private var computer: ComputerLogin? = null
     private var computerStep: Step? = null
+    /** The step that asked for cookies, for another try when they were refused. */
+    private var cookieStep: Step? = null
     private var web: WebView? = null
+
+    /** The stop that the login on screen is to end, or "": that one does not take the login away. */
+    @Volatile private var endsStop = ""
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         content(R.layout.login)
         container = findViewById(R.id.login_container)
+        findViewById<TextView>(R.id.screen_title).text = getString(R.string.log_in_to, networkLabel(network))
 
         val pending = LoginProgress.pendingStepFor(network)
         if (pending != null) {
             showStep(pending)
         } else {
             LoginWeb.wipe(null)
-            step { it.startLogin(flowOf(network)) }
+            begin()
+        }
+    }
+
+    /** Starts the login, or the one that ends the network's stop; [checked]: the owner said the account was checked. */
+    private fun begin(checked: Boolean = false) = take { api ->
+        val stop = api.halted()
+        val needs = LoginAgain.after(stop, api.reconnectable())
+        when {
+            stop == "" -> parseStep(api.startLogin(flowOf(network)))
+            needs == LoginAgain.NO -> ownStep(STOPPED)
+            needs == LoginAgain.CHECK && !checked -> { endsStop = stop; ownStep(CHECK) }
+            else -> { endsStop = stop; parseStep(api.logInAgain(CHECKED_ACCOUNT, flowOf(network))) }
         }
     }
 
@@ -76,7 +99,7 @@ class LoginActivity : Screen<Unit>() {
     override fun load(inbox: Inbox, halted: String) {}
 
     override fun show(data: Unit) {
-        if (halted == "") return
+        if (halted == "" || halted == endsStop) return
         LoginProgress.pendingStepFor(network, null)
         stopComputer()
         closeWeb()
@@ -85,16 +108,20 @@ class LoginActivity : Screen<Unit>() {
     }
 
     /** Makes one login call and shows the step it returns. */
-    private fun step(call: (EngineLogin) -> String) {
+    private fun step(call: (EngineLogin) -> String) = take { parseStep(call(it)) }
+
+    private fun take(call: (EngineLogin) -> Step) {
         showError(null)
         showProgress(getString(R.string.thread_working))
-        Engine.callFor(this, network, { parseStep(call(it)) }) { result ->
+        Engine.callFor(this, network, call) { result ->
             // Kept even if the screen is gone by now.
             result.onSuccess { LoginProgress.pendingStepFor(network, it.takeIf { step -> step.type == "user_input" }) }
             if (isDestroyed) return@callFor
             showProgress(null)
             result.fold(::showStep) {
                 showError(it)
+                val cookies = cookieStep
+                if (EngineFault.otherAccount(it) && cookies != null) showChoice(cookies)
                 // A refused answer leaves the login where it was.
                 LoginProgress.pendingStepFor(network)?.let(::showStep)
             }
@@ -104,9 +131,20 @@ class LoginActivity : Screen<Unit>() {
 
     private fun showStep(step: Step) {
         container.removeAllViews()
+        // The network took the cookies: the stop is over, and the same one coming again is a new one.
+        if (step.type == "user_input") endsStop = ""
         when (step.type) {
             // Nothing contacts Meta before the owner chooses how to log in.
-            "cookies" -> showChoice(step)
+            "cookies" -> {
+                cookieStep = step
+                showChoice(step)
+            }
+            CHECK -> show(
+                Ui.label(this, getString(R.string.login_check_first)),
+                button(getString(R.string.login_checked)) { begin(checked = true) },
+            )
+            // The banner says why.
+            STOPPED -> {}
             "user_input" -> container.addView(
                 stepForm(this, step) { input -> step { it.submitInput(JSONObject(input).toString()) } },
             )

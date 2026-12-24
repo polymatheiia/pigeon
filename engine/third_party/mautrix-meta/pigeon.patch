@@ -1,0 +1,238 @@
+diff
+--- a/pkg/connector/connector.go
++++ b/pkg/connector/connector.go
+@@ -24,6 +24,9 @@
+ 
+ 	mediaEditCache     MediaEditCache
+ 	mediaEditCacheLock sync.RWMutex
++
++	onThreadReadState func(context.Context, *bridgev2.Portal, ThreadReadState) // Pigeon
++	onKeyChange       keyChangeFunc                                            // Pigeon
+ }
+ 
+ var (
+diff
+--- a/pkg/connector/handlemeta.go
++++ b/pkg/connector/handlemeta.go
+@@ -554,12 +554,19 @@
+ 
+ func (m *MetaClient) handleMarkThreadRead(tk handlerParams, msg *table.LSMarkThreadReadV2) bridgev2.RemoteEvent {
+ 	m.mapPersistedHybridThread(&tk, msg.ThreadKey)
++	return m.markThreadReadEvent(tk, msg)
++}
++
++func (m *MetaClient) markThreadReadEvent(tk handlerParams, msg *table.LSMarkThreadReadV2) bridgev2.RemoteEvent {
+ 	return &simplevent.Receipt{
+ 		EventMeta: simplevent.EventMeta{
+ 			Type: bridgev2.RemoteEventReadReceipt,
+ 			LogContext: func(c zerolog.Context) zerolog.Context {
+ 				return c.Int64("read_up_to", msg.LastReadWatermarkTimestampMs)
+ 			},
++			PostHandleFunc: func(ctx context.Context, portal *bridgev2.Portal) { // Pigeon
++				m.Main.tellThreadReadState(ctx, portal, ThreadReadState{ReadUpToMS: msg.LastReadWatermarkTimestampMs})
++			},
+ 			PortalKey:         tk.Portal,
+ 			UncertainReceiver: tk.IsUncertainReceiver(),
+ 			Sender:            m.selfEventSender(),
+diff
+--- a/pkg/connector/handlewhatsapp.go
++++ b/pkg/connector/handlewhatsapp.go
+@@ -95,6 +95,8 @@
+ 			},
+ 			Targets: targets,
+ 		}).Success
++	case *events.IdentityChange: // Pigeon
++		m.handleWAIdentityChange(evt)
+ 	case *events.FBCallEvent:
+ 		return m.handleWAFBCall(evt)
+ 	case *events.OfflineSyncPreview:
+diff
+--- a/pkg/connector/keychange.go
++++ b/pkg/connector/keychange.go
+@@ -0,0 +1,29 @@
++package connector
++
++import (
++	"context"
++	"time"
++
++	"go.mau.fi/whatsmeow/types/events"
++	"maunium.net/go/mautrix/bridgev2/networkid"
++
++	"go.mau.fi/mautrix-meta/pkg/metaid"
++)
++
++// This file is Pigeon's, not upstream's: see PIGEON.md at the root of this copy.
++
++type keyChangeFunc = func(ctx context.Context, chat networkid.PortalKey, own bool, at time.Time)
++
++// SetOnKeyChange sets what is told when the encryption key of the person in an encrypted one-to-one chat
++// changed, or of one of the user's own devices. The chat may not exist. Set it before the bridge starts.
++func (m *MetaConnector) SetOnKeyChange(tell keyChangeFunc) {
++	m.onKeyChange = tell
++}
++
++func (m *MetaClient) handleWAIdentityChange(evt *events.IdentityChange) {
++	if m.Main.onKeyChange == nil {
++		return
++	}
++	own := metaid.MakeUserLoginID(int64(evt.JID.UserInt())) == m.UserLogin.ID
++	m.Main.onKeyChange(m.UserLogin.Log.WithContext(m.Main.Bridge.BackgroundCtx), m.makeWAPortalKey(evt.JID), own, evt.Timestamp)
++}
+diff
+--- a/pkg/connector/keychange_test.go
++++ b/pkg/connector/keychange_test.go
+@@ -0,0 +1,41 @@
++package connector
++
++import (
++	"context"
++	"testing"
++	"time"
++
++	"go.mau.fi/whatsmeow"
++	waTypes "go.mau.fi/whatsmeow/types"
++	"go.mau.fi/whatsmeow/types/events"
++	"maunium.net/go/mautrix/bridgev2"
++	"maunium.net/go/mautrix/bridgev2/bridgeconfig"
++	"maunium.net/go/mautrix/bridgev2/database"
++	"maunium.net/go/mautrix/bridgev2/networkid"
++)
++
++func TestAChangedKeyIsTold(t *testing.T) {
++	type change struct {
++		chat networkid.PortalKey
++		own  bool
++		at   time.Time
++	}
++	var told []change
++	main := &MetaConnector{Bridge: &bridgev2.Bridge{Config: &bridgeconfig.BridgeConfig{}, BackgroundCtx: context.Background()}}
++	m := &MetaClient{Main: main, UserLogin: &bridgev2.UserLogin{UserLogin: &database.UserLogin{ID: "42"}}, E2EEClient: &whatsmeow.Client{}}
++	at := time.UnixMilli(1_700_000_000_000)
++	m.e2eeEventHandler(&events.IdentityChange{JID: waTypes.NewJID("7", waTypes.MessengerServer), Timestamp: at}) // nobody listens yet
++	main.SetOnKeyChange(func(_ context.Context, chat networkid.PortalKey, own bool, at time.Time) {
++		told = append(told, change{chat, own, at})
++	})
++	for _, user := range []string{"7", "42"} {
++		m.e2eeEventHandler(&events.IdentityChange{JID: waTypes.JID{User: user, Device: 3, Server: waTypes.MessengerServer}, Timestamp: at})
++	}
++	want := []change{
++		{networkid.PortalKey{ID: "7", Receiver: "42"}, false, at},
++		{networkid.PortalKey{ID: "42", Receiver: "42"}, true, at},
++	}
++	if len(told) != 2 || told[0] != want[0] || told[1] != want[1] {
++		t.Fatalf("told %+v, want %+v", told, want)
++	}
++}
+diff
+--- a/pkg/connector/readstate.go
++++ b/pkg/connector/readstate.go
+@@ -0,0 +1,52 @@
++package connector
++
++import (
++	"context"
++
++	"maunium.net/go/mautrix/bridgev2"
++
++	"go.mau.fi/mautrix-meta/pkg/metaid"
++)
++
++// This file is Pigeon's, not upstream's: see PIGEON.md at the root of this copy.
++
++// ThreadReadState is what the network says about how far the user has read a thread.
++type ThreadReadState struct {
++	// LastActivityMS is 0 when the user read the thread on another device: then only ReadUpToMS is known.
++	LastActivityMS int64
++	ReadUpToMS     int64
++	// Quiet means the last activity is no message for the user to read: their own, or a line about the thread.
++	Quiet bool
++}
++
++// SetOnThreadReadState sets what is told each thread's read state, once the bridge has handled the event
++// that carried it, so the thread's room exists. Nothing is requested for it. Set it before the bridge starts.
++func (m *MetaConnector) SetOnThreadReadState(tell func(context.Context, *bridgev2.Portal, ThreadReadState)) {
++	m.onThreadReadState = tell
++}
++
++func (m *MetaConnector) tellThreadReadState(ctx context.Context, portal *bridgev2.Portal, state ThreadReadState) {
++	if m.onThreadReadState != nil {
++		m.onThreadReadState(ctx, portal, state)
++	}
++}
++
++var _ bridgev2.RemotePostHandler = (*FBChatResync)(nil)
++
++func (r *FBChatResync) PostHandle(ctx context.Context, portal *bridgev2.Portal) {
++	var state ThreadReadState
++	var admin bool
++	var sender int64
++	switch {
++	case r.Raw != nil:
++		state = ThreadReadState{LastActivityMS: r.Raw.LastActivityTimestampMs, ReadUpToMS: r.Raw.LastReadWatermarkTimestampMs}
++		admin, sender = r.Raw.IsAdminSnippet, r.Raw.SnippetSenderContactId
++	case r.Update != nil:
++		state = ThreadReadState{LastActivityMS: r.Update.LastActivityTimestampMs, ReadUpToMS: r.Update.LastReadWatermarkTimestampMs}
++		admin, sender = r.Update.IsAdminSnippet, r.Update.SnippetSenderContactId
++	default:
++		return
++	}
++	state.Quiet = admin || (sender != 0 && metaid.MakeUserLoginID(sender) == r.m.UserLogin.ID)
++	r.m.Main.tellThreadReadState(ctx, portal, state)
++}
+diff
+--- a/pkg/connector/readstate_test.go
++++ b/pkg/connector/readstate_test.go
+@@ -0,0 +1,52 @@
++package connector
++
++import (
++	"context"
++	"testing"
++
++	"maunium.net/go/mautrix/bridgev2"
++	"maunium.net/go/mautrix/bridgev2/database"
++
++	"go.mau.fi/mautrix-meta/pkg/messagix/table"
++)
++
++// tell runs what the bridge runs after it handled evt, and returns what was told.
++func tell(t *testing.T, make func(m *MetaClient) bridgev2.RemoteEvent) (told []ThreadReadState) {
++	t.Helper()
++	main := &MetaConnector{}
++	main.SetOnThreadReadState(func(_ context.Context, _ *bridgev2.Portal, state ThreadReadState) { told = append(told, state) })
++	m := &MetaClient{Main: main, UserLogin: &bridgev2.UserLogin{UserLogin: &database.UserLogin{ID: "42"}}}
++	make(m).(bridgev2.RemotePostHandler).PostHandle(context.Background(), &bridgev2.Portal{Portal: &database.Portal{}})
++	return told
++}
++
++func expect(t *testing.T, told []ThreadReadState, want ThreadReadState) {
++	t.Helper()
++	if len(told) != 1 || told[0] != want {
++		t.Fatalf("told %+v, want %+v", told, want)
++	}
++}
++
++func TestAListedThreadTellsItsReadState(t *testing.T) {
++	expect(t, tell(t, func(m *MetaClient) bridgev2.RemoteEvent {
++		return &FBChatResync{m: m, Raw: &table.LSDeleteThenInsertThread{LastActivityTimestampMs: 20, LastReadWatermarkTimestampMs: 10, SnippetSenderContactId: 7}}
++	}), ThreadReadState{LastActivityMS: 20, ReadUpToMS: 10})
++	expect(t, tell(t, func(m *MetaClient) bridgev2.RemoteEvent {
++		return &FBChatResync{m: m, Update: &table.LSUpdateOrInsertThread{LastActivityTimestampMs: 20, LastReadWatermarkTimestampMs: 10, SnippetSenderContactId: 42}}
++	}), ThreadReadState{LastActivityMS: 20, ReadUpToMS: 10, Quiet: true})
++	expect(t, tell(t, func(m *MetaClient) bridgev2.RemoteEvent {
++		return &FBChatResync{m: m, Raw: &table.LSDeleteThenInsertThread{LastActivityTimestampMs: 20, IsAdminSnippet: true, SnippetSenderContactId: 7}}
++	}), ThreadReadState{LastActivityMS: 20, Quiet: true})
++}
++
++func TestAResyncWithoutAThreadTellsNothing(t *testing.T) {
++	if told := tell(t, func(m *MetaClient) bridgev2.RemoteEvent { return &FBChatResync{m: m} }); len(told) != 0 {
++		t.Fatalf("told %+v", told)
++	}
++}
++
++func TestReadingElsewhereTellsHowFar(t *testing.T) {
++	expect(t, tell(t, func(m *MetaClient) bridgev2.RemoteEvent {
++		return m.markThreadReadEvent(handlerParams{}, &table.LSMarkThreadReadV2{LastReadWatermarkTimestampMs: 30})
++	}), ThreadReadState{ReadUpToMS: 30})
++}

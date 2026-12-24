@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 
+	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 	"go.mau.fi/util/dbutil"
+	"maunium.net/go/mautrix/bridgev2/networkid"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
@@ -166,4 +168,31 @@ func (e *Engine) muted(ctx context.Context) (map[string]bool, error) {
 		muted[chatID] = true
 	}
 	return muted, nil
+}
+
+// encrypted returns the chats that are end-to-end encrypted now. A chat whose
+// kind is not known is not among them.
+func (e *Engine) encrypted(ctx context.Context) (map[string]bool, error) {
+	type chat struct {
+		id, portal string
+		kind       table.ThreadType
+	}
+	rows, err := e.db.Query(ctx, `
+		SELECT mxid, id, COALESCE(json_extract(metadata, '$.thread_type'), 0) FROM portal WHERE mxid IS NOT NULL
+	`)
+	chats, err := dbutil.NewRowIterWithError(rows, func(row dbutil.Scannable) (c chat, err error) {
+		return c, row.Scan(&c.id, &c.portal, &c.kind)
+	}, err).AsList()
+	if err != nil {
+		return nil, fmt.Errorf("read encrypted chats: %w", err)
+	}
+	encrypted := make(map[string]bool, len(chats))
+	for _, c := range chats {
+		if e.cfg.Profile != nil && e.cfg.Profile.Encrypted != nil {
+			encrypted[c.id] = e.cfg.Profile.Encrypted(networkid.PortalID(c.portal))
+		} else {
+			encrypted[c.id] = c.kind.IsWhatsApp()
+		}
+	}
+	return encrypted, nil
 }

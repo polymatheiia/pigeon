@@ -35,9 +35,7 @@ func TestPictureIsFetchedOnlyWhenAskedForAndOnlyOnce(t *testing.T) {
 	path, err := e.ProfilePicture(ctx, chat.ID)
 	require.NoError(t, err)
 	require.NotEmpty(t, path)
-	got, err := os.ReadFile(path)
-	require.NoError(t, err)
-	require.Equal(t, "png-bytes", string(got))
+	require.Equal(t, "png-bytes", contentOf(t, e, path))
 	require.Equal(t, before+1, net.AvatarFetches())
 
 	again, err := e.ProfilePicture(ctx, chat.ID)
@@ -217,9 +215,7 @@ func TestAPictureGivenWhenThePersonWasMetShowsWhenTheNetworkNowSaysNothing(t *te
 	path, err := e.ProfilePicture(ctx, chat.ID)
 	require.NoError(t, err)
 	require.NotEmpty(t, path)
-	data, err := os.ReadFile(path)
-	require.NoError(t, err)
-	require.Equal(t, []byte("png-bytes"), data)
+	require.Equal(t, "png-bytes", contentOf(t, e, path))
 	require.Equal(t, fetches, net.AvatarFetches(), "read from what was kept: the network was not asked for the file again")
 	_, err = e.db.Exec(ctx, "UPDATE um_picture SET fetched_ms = 1") // a week later the stored one still serves
 	require.NoError(t, err)

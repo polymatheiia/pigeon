@@ -7,20 +7,37 @@
     </plurals>
 
     <!-- The words of the layouts. -->
-    <string name="reconnect">Reconnect</string>
     <string name="notice">Encrypted history is not set up.</string>
-    <string name="log_in">Log in</string>
     <string name="new_chat">New chat</string>
-    <string name="new_chat_telegram">New Telegram chat</string>
+    <string name="new_chat_network">Network</string>
     <string name="suggestions">Same person?</string>
-    <string name="more_open">More</string>
+    <string name="back">Back</string>
     <string name="backup_open">Backup</string>
     <string name="show_log">Log</string>
     <string name="folders_open">Folders</string>
     <string name="settings_open">Settings</string>
-    <string name="log_in_telegram">Log in to Telegram</string>
     <string name="add_instagram">Add Instagram</string>
-    <string name="log_in_instagram">Log in to Instagram</string>
+    <string name="link_whatsapp_title">Link WhatsApp</string>
+    <string name="log_in">Log in</string>
+    <string name="networks">Networks</string>
+    <string name="settings_chats_and_data">Chats and data</string>
+    <string name="networks_one_stopped">%1$s stopped. See Settings.</string>
+    <string name="networks_one_logged_out">%1$s is not logged in. See Settings.</string>
+    <string name="networks_need_attention">%1$d networks need attention. See Settings.</string>
+    <string name="network_connects_at">%1$s connects again at %2$s.</string>
+    <string name="network_logged_in">%1$s is logged in.</string>
+    <string name="network_not_logged_in">%1$s is not logged in.</string>
+    <string name="log_out_of">Log out of %1$s</string>
+    <string name="log_out_ask">Log out of %1$s? Its chats, files and scheduled messages are removed from this phone. Messages that only this phone has are lost. Backups stay as they are.</string>
+    <string name="log_out_not_confirmed">%1$s is removed from this phone, but the network did not confirm the log out. Open its own app and remove this device from the list of devices.</string>
+    <string name="action_ok">OK</string>
+    <string name="reconnect_network">Reconnect %1$s</string>
+    <string name="start_again">I checked the account, start again</string>
+    <string name="log_in_to_again">Log in to %1$s again</string>
+    <string name="continue_login_to">Continue login to %1$s</string>
+    <string name="log_in_to">Log in to %1$s</string>
+    <string name="link_whatsapp">Link %1$s</string>
+    <string name="link_whatsapp_again">Link %1$s again</string>
     <string name="add_whatsapp">Add WhatsApp account</string>
     <string name="allow_background">Allow running in the background</string>
     <string name="hint_search">Search people, groups and messages</string>
@@ -67,7 +84,7 @@
     <string name="action_cancel">Cancel</string>
     <string name="attach">Attach</string>
     <string name="hint_text">Message</string>
-    <string name="mic">Voice</string>
+    <string name="mic">Record a voice message</string>
     <string name="send">Send</string>
     <string name="record_cancel">Discard</string>
     <string name="record_stop">Send recording</string>
@@ -121,8 +138,6 @@
     <string name="settings_notifications">Notifications</string>
     <string name="settings_off_while_the_phone_is">Off: while the phone is locked, a notification says only that a message came. On: it shows the sender and the text.</string>
     <string name="settings_show_message_text_on_the">Show message text on the lock screen</string>
-    <string name="settings_app_icon">App icon</string>
-    <string name="settings_changes_the_launcher_icon_some">Changes the launcher icon. Some launchers take a moment to show it.</string>
     <string name="settings_preview_dark">Preview in the dark theme: this is how an outgoing message looks.</string>
     <string name="settings_preview_light">Preview in the light theme: this is how an outgoing message looks.</string>
 
@@ -134,6 +149,8 @@
     <string name="backup_start_backing_up">Start backing up</string>
     <string name="backup_restore_from_this_folder">Restore from this folder</string>
     <string name="backup_back_up_now">Back up now</string>
+    <string name="backup_keep_disappearing">Include disappearing messages</string>
+    <string name="backup_keep_disappearing_note">When this is off, the next backup leaves them out and removes the ones it already holds. When it is on, they stay until their time runs out. Copies of the folder made elsewhere are not changed.</string>
     <string name="backup_stop_backing_up">Stop backing up</string>
     <string name="backup_folder">Folder: </string>
     <string name="backup_no_folder_chosen">No folder chosen</string>
@@ -145,7 +162,7 @@
     <string name="backup_that_folder_has_other_files">That folder has other files in it. Choose an empty folder or a backup folder.</string>
     <string name="backup_it_did_not_work">It did not work (%1$s).</string>
     <string name="backup_choose_a_folder_first">Choose a folder first.</string>
-    <string name="backup_use_a_passphrase_of_at">Use a passphrase of at least %1$s characters.</string>
+    <string name="backup_that_passphrase_is_easy_to_guess">That passphrase is easy to guess. Use at least 12 characters, for example four random words.</string>
     <string name="backup_the_two_passphrases_differ">The two passphrases differ.</string>
     <string name="backup_setting_up">Setting up...</string>
     <string name="backup_backing_up">Backing up...</string>
@@ -194,13 +211,16 @@
     <string name="folders_edit_folder">Edit folder</string>
     <string name="folders_selected">Selected</string>
     <string name="folders_tab">Tab</string>
-    <string name="folders_less">Less</string>
-    <string name="folders_backup_log_folders_and_settings">Backup, Log, Folders and Settings are shown</string>
-    <string name="folders_backup_log_folders_and_settings2">Backup, Log, Folders and Settings are hidden</string>
-    <string name="folders_continue_login_to_instagram">Continue login to Instagram</string>
 
     <!-- Thread, share, login, scheduled and new chat screens -->
     <string name="thread_via">via %1$s</string>
+    <string name="thread_encrypted">End-to-end encrypted</string>
+    <string name="thread_not_encrypted">Not end-to-end encrypted</string>
+    <plurals name="thread_only_encrypted">
+        <item quantity="one">Only %1$s is end-to-end encrypted</item>
+        <item quantity="other">Only %1$s are end-to-end encrypted</item>
+    </plurals>
+    <string name="thread_partly_encrypted">Only partly end-to-end encrypted</string>
     <string name="thread_it_is_deleted_on_too">It is deleted on %1$s too.</string>
     <string name="thread_delete_this_request">Delete this request? %1$s%2$s</string>
     <string name="thread_no_app_can_open_this">No app can open this link</string>
@@ -258,6 +278,8 @@
     <string name="thread_delete_this_scheduled_message_it">Delete this scheduled message? It will not be sent.</string>
     <string name="thread_keep">Keep</string>
     <string name="thread_working">Working…</string>
+    <string name="login_check_first">Open the network\'s own app or website and do what it asks. Log in here only after that.</string>
+    <string name="login_checked">I checked the account</string>
     <string name="thread_from_a_computer">From a computer</string>
     <string name="thread_in_this_app">In this app</string>
     <string name="thread_on_the_computer_run_and">On the computer, run %1$s and type this code:</string>
@@ -331,4 +353,17 @@
     <string name="call_not_installed">%1$s is not installed</string>
     <string name="call_row_not_installed">%1$s, not installed</string>
     <string name="call_cannot_decline">Calls on this network cannot be declined here</string>
+    <string name="settings_privacy">Privacy</string>
+    <string name="settings_app_lock">Lock Pigeon</string>
+    <string name="settings_app_lock_note">Opening Pigeon takes your fingerprint, face or the phone\'s PIN, each time you come back to it. Messages still arrive while it is locked, and an incoming call can still be declined.</string>
+    <string name="settings_lock_notify">Names and text in notifications while the lock is on</string>
+    <string name="settings_lock_notify_note">Off: a notification says only that a message came, and you cannot reply from it. On: anyone with your unlocked phone can read it and reply.</string>
+    <string name="settings_hide_screens">Block screenshots</string>
+    <string name="settings_hide_screens_note">Also hides Pigeon in the list of recent apps. The lock does this by itself.</string>
+    <string name="lock_prompt">Unlock Pigeon</string>
+    <string name="lock_note">Pigeon is locked.</string>
+    <string name="lock_open">Unlock</string>
+    <string name="lock_needs_screen_lock">This phone has no screen lock. Set a PIN, pattern or password in the phone\'s settings first.</string>
+    <string name="lock_open_settings">Open phone settings</string>
+    <string name="notify_new_message">New message</string>
 </resources>

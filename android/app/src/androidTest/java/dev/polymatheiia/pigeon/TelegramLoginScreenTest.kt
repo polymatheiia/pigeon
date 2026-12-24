@@ -26,6 +26,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -275,7 +276,7 @@ class TelegramLoginScreenTest {
 
     @Test
     fun unconfiguredShowsWhy() {
-        assertFalse("the test build has no api_id", Telegram.configured)
+        assumeFalse("this build has the api keys", Telegram.configured)
         useFake(FakeEngineApi())
         launch<TelegramLoginActivity>().use {
             shows("Log in to Telegram")
@@ -400,14 +401,12 @@ class TelegramLoginScreenTest {
     fun loginButtonOnlyWhenLoggedOut() {
         val td = begun()
         start(td)
-        launch<ChatListActivity>().use {
-            eventually { onView(withId(R.id.log_in_telegram)).check(matches(isDisplayed())) }
-            onView(withId(R.id.log_in_telegram)).check(matches(withText("Log in to Telegram")))
-            onView(withId(R.id.log_in_telegram)).perform(click())
+        launch<SettingsActivity>().use {
+            shows("Log in to Telegram").perform(click())
             logIn()
-            // The login screen is done; the chat list is shown again, without the button.
-            eventually { onView(withId(R.id.new_chat)).check(matches(isDisplayed())) }
-            eventually { onView(withId(R.id.log_in_telegram)).check(goneNow) }
+            // The login screen is done; Settings is shown again, without the button.
+            shows("Telegram is logged in.")
+            onView(withText("Log in to Telegram")).check(androidx.test.espresso.assertion.ViewAssertions.doesNotExist())
         }
     }
 
@@ -417,22 +416,18 @@ class TelegramLoginScreenTest {
         File(dir, "ended").writeText("Telegram ended the session")
         val td = begun()
         start(td)
-        launch<ChatListActivity>().use {
-            eventually {
-                onView(withId(R.id.log_in_telegram))
-                    .check(matches(withText("Telegram stopped. Log in again")))
-            }
-            onView(withId(R.id.log_in_telegram)).check(matches(isDisplayed()))
+        launch<SettingsActivity>().use {
+            shows(Halts.banner("Telegram ended the session", "Telegram").toString())
+            shows("Log in to Telegram again")
         }
     }
 
     @Test
     fun noTelegramNoButton() {
         useFake(FakeEngineApi())
-        launch<ChatListActivity>().use {
-            eventually { onView(withId(R.id.new_chat)).check(matches(isDisplayed())) }
-            SystemClock.sleep(300)
-            onView(withId(R.id.log_in_telegram)).check(goneNow)
+        launch<SettingsActivity>().use {
+            shows("Messenger is logged in.")
+            onView(withText("Log in to Telegram")).check(androidx.test.espresso.assertion.ViewAssertions.doesNotExist())
         }
     }
 }

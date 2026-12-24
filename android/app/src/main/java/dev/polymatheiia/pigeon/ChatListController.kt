@@ -11,8 +11,7 @@ internal enum class ChatFilter(val button: Int, val title: String, val shows: (P
 }
 
 /**
- * What the chat list shows, and the choices that make it show that: the chip, the folder tab, whether the less used
- * actions are open, and the rows, folders and names of the last load. No views: the screen draws what this says, and
+ * What the chat list shows, and the choices that make it show that: the chip, the folder tab, and the rows, folders and names of the last load. No views: the screen draws what this says, and
  * a test can say what a load and a choice make of it. [folderId] is read by the load, which runs on another thread.
  */
 internal class ChatListController(state: Bundle? = null) {
@@ -20,9 +19,6 @@ internal class ChatListController(state: Bundle? = null) {
 
     /** The folder tab that is chosen; 0 is All. */
     @Volatile var folderId = state?.getLong(FOLDER) ?: 0L
-
-    /** Whether the less used actions (Backup, Log, Folders, Settings) are shown. */
-    var more = state?.getBoolean(MORE) ?: false
 
     /** The rows of the chosen folder, or of everyone when it is All. */
     private var all = emptyList<PersonRow>()
@@ -35,7 +31,6 @@ internal class ChatListController(state: Bundle? = null) {
     fun save(state: Bundle) {
         state.putString(FILTER, filter.name)
         state.putLong(FOLDER, folderId)
-        state.putBoolean(MORE, more)
     }
 
     fun load(data: ChatListState) {
@@ -62,7 +57,7 @@ internal class ChatListController(state: Bundle? = null) {
             filter == ChatFilter.SNOOZED -> "Nothing is snoozed."
             filter == ChatFilter.REQUESTS -> "No message requests."
             folder != null -> "Nobody is in ${folder.name}. Long-press a chat and choose Add to folder."
-            else -> "No chats yet. Log in to a network above."
+            else -> "No chats yet. Log in to a network in Settings."
         }
     }
 
@@ -75,45 +70,5 @@ internal class ChatListController(state: Bundle? = null) {
     private companion object {
         const val FILTER = "filter"
         const val FOLDER = "folder"
-        const val MORE = "more"
-    }
-}
-
-/**
- * Which of the screen's prompts and buttons show, and what they say, as a load, the halt and the phone say. Before the
- * first load every one of them is hidden ([HIDDEN]), and the layout starts them hidden, so that nothing flashes.
- */
-internal class ChatListChrome(
-    /** When Messenger connects again, or 0. */
-    val messengerWaitingUntilMS: Long = 0,
-    val reconnect: Boolean = false,
-    val logIn: Boolean = false,
-    /** What the login button says; it says "Continue login" while a step is unfinished. */
-    val logInText: String = "Log in",
-    val addWhatsApp: Boolean = false,
-    val addInstagram: Boolean = false,
-    val logInInstagram: String? = null,
-    val logInTelegram: String? = null,
-    val newChatTelegram: Boolean = false,
-    val allowBackground: Boolean = false,
-    val notice: Boolean = false,
-) {
-    companion object {
-        val HIDDEN = ChatListChrome()
-
-        /** [unfinishedLogin]: a login step is waiting; [backgroundExempt]: the app may already run in the background. */
-        fun of(data: ChatListState, halted: String, unfinishedLogin: Boolean, backgroundExempt: Boolean) = ChatListChrome(
-            messengerWaitingUntilMS = data.messenger.waitingUntilMS,
-            reconnect = data.messenger.reconnectable,
-            logIn = halted == "" && (!data.loggedIn || unfinishedLogin),
-            logInText = if (unfinishedLogin) "Continue login" else "Log in",
-            addWhatsApp = data.freeSlot != null,
-            addInstagram = !data.instagramAdded,
-            logInInstagram = data.instagramLogin,
-            logInTelegram = data.telegramLogin,
-            newChatTelegram = data.telegramReady,
-            allowBackground = !backgroundExempt,
-            notice = data.noHistory,
-        )
     }
 }

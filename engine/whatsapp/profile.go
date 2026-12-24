@@ -6,9 +6,12 @@ import (
 	"strings"
 
 	"go.mau.fi/mautrix-whatsapp/pkg/connector"
+	"go.mau.fi/mautrix-whatsapp/pkg/waid"
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/types"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/bridgeconfig"
+	"maunium.net/go/mautrix/bridgev2/networkid"
 	"maunium.net/go/mautrix/bridgev2/status"
 
 	"pigeon/engine/core"
@@ -37,6 +40,7 @@ func Profile(source string) *core.Profile {
 		RejectedSend: func(err error) bool { return errors.Is(err, whatsmeow.ErrServerReturnedError) },
 		StateHalt:    stateHalt,
 		CheckInput:   checkInput,
+		IsAccountOf:  isAccountOf,
 		Backfill:     backfill(),
 		Lookup:       lookup,
 		// The search answers from the contacts the phone shared: no request.
@@ -48,9 +52,20 @@ func Profile(source string) *core.Profile {
 		Requests: func(br *bridgev2.Bridge) localmatrix.RequestPolicy { return NewRequests(br, contactsOf) },
 		// Declining a ringing call is the one call node sent from here (whatsmeow's RejectCall).
 		RejectCall: rejectCall,
+		Encrypted:  encrypted,
 		// The number is the answer that makes WhatsApp send a code.
 		CodeRequestStep: connector.LoginStepIDPhoneNumber,
 	}
+}
+
+// encrypted is true for people and groups. Meta's assistants and channels are
+// read by the company.
+func encrypted(chat networkid.PortalID) bool {
+	jid, err := waid.ParsePortalID(chat)
+	if err != nil || jid.IsBot() {
+		return false
+	}
+	return jid.Server == types.DefaultUserServer || jid.Server == types.HiddenUserServer || jid.Server == types.GroupServer
 }
 
 // stateHalt reads the code of a connection state. The account warnings stop

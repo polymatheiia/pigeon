@@ -321,7 +321,7 @@ func TestNamesAndQueriesAreNotLogged(t *testing.T) {
 	_, err = e.CreateGroup(ctx, "Trip", []string{alice.ID, bogdan.ID})
 	require.NoError(t, err)
 
-	log, err := os.ReadFile(filepath.Join(dir, "engine.log"))
+	log, err := os.ReadFile(filepath.Join(dir, logName))
 
 	require.NoError(t, err)
 	require.Contains(t, string(log), "Failed to name the new group")

@@ -19,7 +19,6 @@ import kotlin.concurrent.thread
 
 private const val PICK = 71
 private const val CHOSEN = "chosen"
-private const val MIN_PASSPHRASE = 8
 
 /**
  * What a backup action is doing, kept apart from the screen: a screen that is turned, or left, does not lose the
@@ -145,6 +144,7 @@ class BackupActivity : ThemedActivity() {
                 setOnClickListener { startRestore() }
             }
             add(restore)
+            (restore.layoutParams as LinearLayout.LayoutParams).topMargin = gap
         }
 
         doneGroup = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also { group ->
@@ -155,6 +155,9 @@ class BackupActivity : ThemedActivity() {
                 setOnClickListener { backUpNow() }
             }
             group.addView(now)
+            val kit = SettingsKit(this)
+            kit.switch(group, R.id.backup_disappearing, getString(R.string.backup_keep_disappearing), settings.keepDisappearing) { settings.keepDisappearing = it }
+            kit.text(group, getString(R.string.backup_keep_disappearing_note), R.style.TextAppearance_App_Secondary)
             group.addView(look.button(Look.Kind.TEXT).apply {
                 id = R.id.backup_stop
                 text = getString(R.string.backup_stop_backing_up)
@@ -242,6 +245,7 @@ class BackupActivity : ThemedActivity() {
 
     private fun explain(e: Throwable): String = when {
         e.message?.startsWith(BackupWrongPassphrase) == true -> "That passphrase does not open this folder."
+        e.message?.startsWith(BackupWeakPassphrase) == true -> getString(R.string.backup_that_passphrase_is_easy_to_guess)
         e.message?.startsWith("folder is not a backup folder") == true ->
             getString(R.string.backup_that_folder_has_other_files)
         e.message?.startsWith("folder has no backup") == true -> "There is no backup in that folder."
@@ -255,7 +259,7 @@ class BackupActivity : ThemedActivity() {
         val uri = chosen ?: return fail(getString(R.string.backup_choose_a_folder_first))
         val first = pass.text.toString()
         when {
-            first.length < MIN_PASSPHRASE -> return fail(getString(R.string.backup_use_a_passphrase_of_at, MIN_PASSPHRASE))
+            first.isEmpty() -> return fail(getString(R.string.backup_enter_the_passphrase_of_the))
             first != pass2.text.toString() -> return fail(getString(R.string.backup_the_two_passphrases_differ))
         }
         // From here the engine's answer needs no screen: it keeps the key and the settings by itself.

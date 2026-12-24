@@ -6,49 +6,77 @@
 
     <include layout="@layout/banner" />
 
+    <!-- The title bar: back, the name with the networks under it, then Call and the thread's menu as icons. -->
     <LinearLayout
+        android:id="@+id/top_bar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:minHeight="64dp"
+        android:orientation="horizontal"
+        android:paddingHorizontal="@dimen/space_xs">
 
-        <TextView
-            android:id="@+id/title"
+        <ImageButton
+            android:id="@+id/back"
+            android:layout_width="@dimen/touch_min"
+            android:layout_height="@dimen/touch_min"
+            android:contentDescription="@string/back"
+            android:scaleType="center"
+            android:src="@drawable/ic_arrow_back" />
+
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/space_xs"
             android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="2"
-            android:padding="@dimen/space_m"
-            android:textAppearance="@style/TextAppearance.App.Heading"
-            android:textStyle="bold" />
+            android:orientation="vertical"
+            android:paddingVertical="@dimen/space_xs">
 
-        <Button
+            <dev.polymatheiia.pigeon.SlowLine
+                android:id="@+id/title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:textAppearance="@style/TextAppearance.App.Heading"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/via"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textAppearance="@style/TextAppearance.App.Secondary"
+                android:visibility="gone" />
+
+            <!-- Whether the network can read the chat. Never cut off: "Not" and "Only" matter. -->
+            <TextView
+                android:id="@+id/secrecy"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textAppearance="@style/TextAppearance.App.Secondary"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <ImageButton
             android:id="@+id/call"
-            style="@style/App.Button.CompactTonal"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="@dimen/space_s"
-            android:text="@string/call"
+            android:layout_width="@dimen/touch_min"
+            android:layout_height="@dimen/touch_min"
+            android:contentDescription="@string/call"
+            android:scaleType="center"
+            android:src="@drawable/ic_call"
             android:visibility="gone" />
 
-        <Button
+        <ImageButton
             android:id="@+id/more"
-            style="@style/App.Button.CompactTonal"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="@dimen/space_m"
-            android:text="@string/more"
+            android:layout_width="@dimen/touch_min"
+            android:layout_height="@dimen/touch_min"
+            android:contentDescription="@string/more"
+            android:scaleType="center"
+            android:src="@drawable/ic_more_vert"
             android:visibility="gone" />
     </LinearLayout>
-
-    <TextView
-        android:id="@+id/via"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:paddingStart="@dimen/space_m"
-        android:paddingEnd="@dimen/space_m"
-        android:visibility="gone" />
 
     <!-- Older messages without a touch pull: a button a screen reader and a keyboard can reach. -->
     <Button
@@ -106,6 +134,8 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
+        android:paddingHorizontal="@dimen/space_l"
+        android:paddingVertical="@dimen/space_s"
         android:visibility="gone">
 
         <Button
@@ -120,6 +150,7 @@
             style="@style/App.Button.Tonal"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/space_s"
             android:layout_weight="1"
             android:text="@string/delete_request" />
     </LinearLayout>
@@ -179,39 +210,50 @@
             android:id="@+id/composer_row"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:gravity="bottom"
+            android:orientation="horizontal"
+            android:paddingStart="@dimen/space_xs"
+            android:paddingEnd="@dimen/space_s"
+            android:paddingVertical="@dimen/space_xs">
 
-            <Button
+            <!-- Icons keep their size at any font scale, so the row never has to stack. Each icon's name is spoken. -->
+            <ImageButton
                 android:id="@+id/attach"
-                style="@style/App.Button.CompactTonal"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/attach" />
+                android:layout_width="@dimen/touch_min"
+                android:layout_height="@dimen/touch_min"
+                android:contentDescription="@string/attach"
+                android:scaleType="center"
+                android:src="@drawable/ic_attach" />
 
             <EditText
                 android:id="@+id/text"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:layout_marginHorizontal="@dimen/space_xs"
                 android:hint="@string/hint_text"
-                android:minWidth="120dp"
                 android:inputType="textMultiLine|textCapSentences"
-                android:maxLines="4" />
+                android:maxLines="5"
+                android:minHeight="@dimen/touch_min"
+                android:paddingHorizontal="@dimen/space_l"
+                android:paddingVertical="@dimen/space_s"
+                android:textAppearance="@style/TextAppearance.App.Body" />
 
-            <Button
+            <ImageButton
                 android:id="@+id/mic"
-                style="@style/App.Button.CompactTonal"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/mic" />
+                android:layout_width="@dimen/touch_min"
+                android:layout_height="@dimen/touch_min"
+                android:contentDescription="@string/mic"
+                android:scaleType="center"
+                android:src="@drawable/ic_mic" />
 
-            <Button
+            <ImageButton
                 android:id="@+id/send"
-                style="@style/App.Button.Compact"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/send" />
+                android:layout_width="@dimen/touch_min"
+                android:layout_height="@dimen/touch_min"
+                android:contentDescription="@string/send"
+                android:scaleType="center"
+                android:src="@drawable/ic_send" />
         </LinearLayout>
     </LinearLayout>
 

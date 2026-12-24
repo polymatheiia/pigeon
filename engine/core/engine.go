@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/rs/zerolog"
+	"go.mau.fi/mautrix-meta/pkg/metaid"
 	"go.mau.fi/util/dbutil"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/bridgeconfig"
@@ -42,6 +43,9 @@ var ErrUnknownChat = errors.New("unknown chat")
 type Config struct {
 	DataDir string
 	Key     []byte // database key, 32 bytes
+	// FileKey seals the files the engine keeps, 32 bytes. Nil means one derived
+	// from Key.
+	FileKey []byte
 	Network bridgev2.NetworkConnector
 	Sink    func(localmatrix.Event)
 	// HistoryDelaySeconds is the least time between two history requests.
@@ -68,15 +72,22 @@ type Engine struct {
 	reg  *Registry
 	sink func(localmatrix.Event)
 
-	mu       sync.Mutex // guards br, haltCode, haltInMemory, stopBridge and started
+	mu       sync.Mutex // guards br, haltCode, haltInMemory, relogin, stopBridge and started
 	br       *bridgev2.Bridge
 	mx       *localmatrix.Connector // br's
 	haltCode string
 	// haltInMemory means the halt is not on disk and ends with a restart.
 	haltInMemory bool
-	stopBridge   func()
-	started      <-chan struct{} // closed once the bridge has connected or given up
-	waitingUntil time.Time       // zero unless waiting for room to connect
+	// relogin means that the halt stays, on disk too, but its bridge runs with no
+	// login connected, for the owner to log in again.
+	relogin bool
+	// leaving means that the owner logs out: nothing uses the bridge, and what the
+	// network says about the login ending is no warning.
+	leaving       bool
+	leavingFailed bool // an error was logged meanwhile
+	stopBridge    func()
+	started       <-chan struct{} // closed once the bridge has connected or given up
+	waitingUntil  time.Time       // zero unless waiting for room to connect
 
 	haltUnwritten  bool       // guarded by mu: the halt is recorded in memory only, its write failed
 	haltWriteTried time.Time  // guarded by mu: when that write was last tried again
@@ -90,17 +101,18 @@ type Engine struct {
 	historySlot  chan struct{} // held during a history request
 	historyDone  time.Time     // end of the last one, guarded by historySlot
 
-	creating   sync.Mutex // held while a chat or group is created
-	sendsMu    sync.Mutex
-	sends      []time.Time // guarded by sendsMu: when the sends of the last minute were made
-	actions    []time.Time // guarded by sendsMu: the same for reactions, edits and unsends
-	receiptsMu sync.Mutex
-	receipted  map[string]string // guarded by receiptsMu: the message a read receipt was last sent for, by chat
-	overLogged atomic.Bool       // the media cache over its limit was already logged
-	owed       map[string]bool   // guarded by receiptsMu: chats read here that the network was not yet told about; the store keeps them across a restart
-	backupMu   sync.Mutex        // held for the whole of a backup setup, run or restore: two overlapping runs would lose a delete
-	numbersMu  sync.Mutex
-	numbers    numbers
+	creating    sync.Mutex // held while a chat or group is created
+	sendsMu     sync.Mutex
+	sends       []time.Time // guarded by sendsMu: when the sends of the last minute were made
+	actions     []time.Time // guarded by sendsMu: the same for reactions, edits and unsends
+	keyChangeMu sync.Mutex  // one at a time notes a changed key
+	receiptsMu  sync.Mutex
+	receipted   map[string]string // guarded by receiptsMu: the message a read receipt was last sent for, by chat
+	overLogged  atomic.Bool       // the media cache over its limit was already logged
+	owed        map[string]bool   // guarded by receiptsMu: chats read here that the network was not yet told about; the store keeps them across a restart
+	backupMu    sync.Mutex        // held for the whole of a backup setup, run or restore: two overlapping runs would lose a delete
+	numbersMu   sync.Mutex
+	numbers     numbers
 
 	// download asks the network for a file.
 	download   func(context.Context, networkid.MediaID, map[string]string) (mediaproxy.GetMediaResponse, error)
@@ -125,7 +137,8 @@ func bridgeConfig(historyDelaySeconds int, profile *Profile) *bridgeconfig.Bridg
 		},
 		// Without this, direct chats get no name.
 		PrivateChatPortalMeta: true,
-		// Old history loads only through LoadOlder: no initial fetch, and with
+		// Old history loads only through LoadOlder: no initial fetch (newBridge
+		// allows Messenger one message once its chats are listed), and with
 		// no batches allowed the queue itself fetches nothing. The queue stays
 		// on because it paces the fetches the network asks for.
 		Backfill: bridgeconfig.BackfillConfig{
@@ -227,11 +240,21 @@ func Open(ctx context.Context, cfg Config) (_ *Engine, err error) {
 	if e.st, err = store.Open(ctx, e.db); err != nil {
 		return nil, err
 	}
+	box, err := fileBox(cfg)
+	if err != nil {
+		return nil, err
+	}
+	e.st.SetFiles(box)
 	e.reg = NewRegistry(e.st, e.localMembers)
 	// Before anything can write there. Failing leaves files, which harms less than
 	// not opening.
 	if err := sweepMedia(ctx, e.st, cfg.DataDir); err != nil {
 		log.Err(err).Msg("Failed to remove unused files")
+	}
+	// Here nothing reads a file yet. What fails stays as it was, readable, and is
+	// tried again at the next open.
+	if err := sealMedia(ctx, e.st, cfg.DataDir); err != nil {
+		log.Err(err).Msg("Failed to seal some files kept by an earlier version")
 	}
 	if e.br, e.mx, err = e.newBridge(ctx); err != nil {
 		return nil, err
@@ -252,7 +275,14 @@ func Open(ctx context.Context, cfg Config) (_ *Engine, err error) {
 			return nil, err
 		}
 	}
-	e.close = sync.OnceFunc(stopAndClose)
+	expiring, stopExpiring := context.WithCancel(context.Background())
+	var expiry sync.WaitGroup
+	expiry.Go(func() { e.expireMessages(expiring) })
+	e.close = sync.OnceFunc(func() {
+		stopExpiring()
+		expiry.Wait()
+		stopAndClose()
+	})
 	return e, nil
 }
 
@@ -266,9 +296,13 @@ func (e *Engine) matrix() *localmatrix.Connector {
 // newBridge builds a bridge on the open database without starting it, and the
 // connector it answers through. The caller installs both together.
 func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, *localmatrix.Connector, error) {
+	if err := e.finishLogOut(ctx); err != nil {
+		return nil, nil, fmt.Errorf("finish the log out: %w", err)
+	}
 	matrix := localmatrix.New(e.st, owner, e.onEvent)
 	matrix.OnSendError = e.haltIfSendWarning
 	matrix.MediaDir = filepath.Join(e.cfg.DataDir, mediaDir)
+	matrix.Files = e.st.Files()
 	matrix.SharePreviews = e.cfg.Profile != nil && e.cfg.Profile.SharePreviews
 	matrix.UnsendLine = e.cfg.Profile == nil || !e.cfg.Profile.RemoveUnsent
 	br := bridgev2.NewBridge("um", e.db, e.log, bridgeConfig(e.cfg.HistoryDelaySeconds, e.cfg.Profile), matrix, e.cfg.Network, commands.NewProcessor)
@@ -283,6 +317,12 @@ func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, *localmatrix.
 	if network, ok := e.cfg.Network.(bridgev2.MaxFileSizeingNetwork); ok {
 		network.SetMaxFileSize(maxFileBytes) // MsgConv.MaxFileSize
 	}
+	if network, ok := e.cfg.Network.(readStateNetwork); ok {
+		network.SetOnThreadReadState(e.threadReadState)
+	}
+	if network, ok := e.cfg.Network.(keyChangeNetwork); ok {
+		network.SetOnKeyChange(e.keyChanged)
+	}
 	// Otherwise stopping the bridge would close the database under the app.
 	br.ExternallyManagedDB = true
 	if err := br.DB.Upgrade(ctx); err != nil {
@@ -291,7 +331,69 @@ func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, *localmatrix.
 	if err := e.adoptRequests(ctx); err != nil {
 		return nil, nil, err
 	}
+	if e.cfg.Profile == nil {
+		if listed, err := chatsListed(ctx, br); err != nil {
+			return nil, nil, err
+		} else if listed {
+			takeMissed(br)
+		}
+	}
 	return br, matrix, nil
+}
+
+// listedEvery is how often a running first login is checked for having listed
+// all its chats.
+var listedEvery = time.Minute
+
+// takeMissed lets a chat with nothing stored here take what it missed. Messenger
+// hands that over together with the chat, and with 0 the bridge drops it. An
+// encrypted chat costs one request when it first appears, so this waits until a
+// first login has listed all of them.
+//
+// The bridge may be running and reads the number without a lock. It is one word,
+// so a reader gets the old or the new one, and either is right at that moment.
+//
+//go:norace
+func takeMissed(br *bridgev2.Bridge) {
+	br.Config.Backfill.MaxInitialMessages = 1
+}
+
+// takeMissedOnceListed does it for a first login that lists its chats while the
+// bridge runs. It returns when that is done or ctx ends.
+func (e *Engine) takeMissedOnceListed(ctx context.Context, br *bridgev2.Bridge) {
+	ticker := time.NewTicker(listedEvery)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		if listed, err := chatsListed(ctx, br); err != nil {
+			if ctx.Err() == nil {
+				e.log.Err(err).Msg("Failed to check whether the chats are listed")
+			}
+		} else if listed {
+			takeMissed(br)
+			return
+		}
+	}
+}
+
+// chatsListed says that a login is stored and that every stored login has
+// listed all its chats, so that the ones still to appear come one by one.
+func chatsListed(ctx context.Context, br *bridgev2.Bridge) (bool, error) {
+	logins, err := br.DB.UserLogin.GetAllForUser(ctx, owner)
+	if err != nil {
+		return false, fmt.Errorf("read logins: %w", err)
+	}
+	for _, login := range logins {
+		meta, ok := login.Metadata.(*metaid.UserLoginMetadata)
+		if !ok || !meta.BackfillCompleted || !meta.E2EEBackfillCompleted {
+			return false, nil
+		}
+	}
+	return len(logins) > 0, nil
 }
 
 func (e *Engine) Close() {
@@ -330,8 +432,13 @@ func (e *Engine) Chats(ctx context.Context) ([]store.Chat, error) {
 	if err != nil {
 		return nil, err
 	}
+	encrypted, err := e.encrypted(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for i := range chats {
 		chats[i].Muted = muted[chats[i].ID]
+		chats[i].Encrypted = encrypted[chats[i].ID]
 	}
 	return chats, nil
 }
@@ -647,7 +754,9 @@ func (e *Engine) MarkRead(ctx context.Context, chatID string) error {
 		return err
 	} else if newest == "" {
 		e.setOwed(chatID, false)
-		return nil
+		// Nothing to name in a receipt. Noted, so that the network listing the chat
+		// again does not make it unread again.
+		return e.st.SetSeenMS(ctx, chatID, time.Now().UnixMilli())
 	}
 	// The bridge that took the portal may have been stopped since.
 	if br, err := e.bridge(); err != nil || br != portal.Bridge {

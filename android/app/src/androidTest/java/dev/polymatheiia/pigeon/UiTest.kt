@@ -40,7 +40,9 @@ class UiTest {
     /** The colour a filled button is drawn with when enabled. */
     private fun fillOf(button: Button): Int {
         val ripple = button.background as RippleDrawable
-        val states = ripple.getDrawable(0) as android.graphics.drawable.StateListDrawable
+        val layer = ripple.getDrawable(0)
+        if (layer is GradientDrawable) return layer.color!!.defaultColor
+        val states = layer as android.graphics.drawable.StateListDrawable
         states.state = intArrayOf(android.R.attr.state_enabled)
         return ((states.current) as GradientDrawable).color!!.defaultColor
     }
@@ -57,38 +59,37 @@ class UiTest {
                 val primary = activity.findViewById<Button>(R.id.new_chat)
                 assertEquals("button new chat", p.accent, fillOf(primary))
                 assertEquals(p.onAccent, primary.textColors.getColorForState(intArrayOf(android.R.attr.state_enabled), 0))
-                // The rest of the header is tonal: the accent's container, with the text that reads on it.
-                for (id in listOf(R.id.backup_open, R.id.suggestions, R.id.more_open)) {
-                    val button = activity.findViewById<Button>(id)
-                    assertEquals("button $id", p.accentContainer, fillOf(button))
-                    assertEquals(p.onAccentContainer, button.textColors.getColorForState(intArrayOf(android.R.attr.state_enabled), 0))
-                }
+                // The settings button reads on the surface, not on the accent.
+                assertEquals(p.onSurface, activity.findViewById<android.widget.ImageButton>(R.id.settings_open).imageTintList!!.defaultColor)
             }
         }
     }
 
     @Test
-    fun theChatListHasOneFilledActionAndEveryOtherButtonOfItsHeaderIsTonal() {
+    fun theChatListHasOneFilledActionAndNoneInItsHeader() {
         launch<ChatListActivity>().use { screen ->
             screen.onActivity { activity ->
+                // New chat floats over the list; nothing in the header is filled.
                 val header = activity.findViewById<View>(R.id.header_scroll)
-                val kinds = views(header).filterIsInstance<Button>().filter { it.id != R.id.filter_all && it.parent !== activity.findViewById<View>(R.id.filters) }
+                val kinds = views(header).filterIsInstance<Button>().filter { it.parent !== activity.findViewById<View>(R.id.filters) }
                     .map { (it.id) to activity.look.kindOf(it) }
-                assertEquals("one filled button: $kinds", listOf(R.id.new_chat), kinds.filter { it.second == Look.Kind.FILLED }.map { it.first })
-                assertTrue(kinds.any { it.second == Look.Kind.TONAL })
+                assertEquals("no filled button in the header: $kinds", emptyList<Int>(), kinds.filter { it.second == Look.Kind.FILLED }.map { it.first })
+                assertEquals(LookChoices.resolved(AppSettings(context), night).accent, fillOf(activity.findViewById(R.id.new_chat)))
             }
         }
     }
 
     @Test
-    fun aRowWithoutAPictureKeepsTheRoomForOneSoTheNameDoesNotMoveWhenItArrives() {
+    fun aRowWithoutAPictureShowsTheInitialInTheRoomForOneSoTheNameDoesNotMoveWhenItArrives() {
         launch<ChatListActivity>().use { screen ->
             eventually {
                 screen.onActivity { activity ->
                     val pictures = views(activity.findViewById<View>(R.id.chats)).filter { it.id == R.id.picture }
                     assertTrue("a row is shown", pictures.isNotEmpty())
                     for (picture in pictures) {
-                        assertEquals(View.INVISIBLE, picture.visibility)
+                        assertEquals(View.VISIBLE, picture.visibility)
+                        val name = (picture.parent as View).findViewById<TextView>(R.id.name).text.toString()
+                        assertEquals(initialOf(name), ((picture as android.widget.ImageView).drawable as? InitialDrawable)?.letter)
                         assertEquals(activity.resources.getDimensionPixelSize(R.dimen.avatar_size), picture.width)
                     }
                 }

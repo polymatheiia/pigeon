@@ -69,6 +69,21 @@ class SuggestionsLookTest {
     }
 
     @Test
+    fun aSideWithoutAPictureShowsItsInitial() {
+        launch<SuggestionsActivity>().use { screen ->
+            shows("Same name")
+            screen.onActivity { activity ->
+                for (id in listOf(R.id.picture_a, R.id.picture_b)) {
+                    val picture = activity.findViewById<android.widget.ImageView>(id)
+                    assertEquals(android.view.View.VISIBLE, picture.visibility)
+                    assertEquals("A", (picture.drawable as? InitialDrawable)?.letter)
+                    assertTrue("round, as in the chat list", picture.clipToOutline)
+                }
+            }
+        }
+    }
+
+    @Test
     fun theConfirmDialogIsOnThePaletteAndItsWordsAreStillThere() {
         launch<SuggestionsActivity>().use { screen ->
             shows("Same name")

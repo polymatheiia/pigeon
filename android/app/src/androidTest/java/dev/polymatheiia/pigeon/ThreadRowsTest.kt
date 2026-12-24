@@ -67,6 +67,14 @@ class ThreadRowsTest {
     }
 
     @Test
+    fun dayLabelsAreAllInThePhonesLanguageAndStartWithACapital() {
+        val polish = Locale.forLanguageTag("pl-PL")
+        assertEquals("Dzisiaj", ThreadRows.dayLabel(at(19, 1), now, zone, polish))
+        assertEquals("Wczoraj", ThreadRows.dayLabel(at(18, 23), now, zone, polish))
+        assertEquals("Niedziela", ThreadRows.dayLabel(at(13, 8), now, zone, polish))
+    }
+
+    @Test
     fun theClockHasTwoDigitsSoTabularFiguresLineUp() {
         assertEquals("09:05", ThreadRows.clock(at(19, 9, 5), zone, locale, hour24 = true))
     }

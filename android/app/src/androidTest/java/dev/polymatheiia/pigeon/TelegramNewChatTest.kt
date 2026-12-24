@@ -5,6 +5,7 @@ import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.action.ViewActions.closeSoftKeyboard
 import androidx.test.espresso.action.ViewActions.replaceText
+import androidx.test.espresso.assertion.ViewAssertions.doesNotExist
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.RootMatchers.isDialog
 import androidx.test.espresso.matcher.ViewMatchers.Visibility
@@ -237,27 +238,30 @@ class TelegramNewChatTest {
     }
 
     @Test
-    fun newChatButtonsForEachNetwork() {
-        // Without a Telegram account there is only Messenger's.
-        useFake(fake)
-        ActivityScenario.launch(ChatListActivity::class.java).use {
-            shows("Bob Example")
-            onView(withId(R.id.new_chat)).check(matches(withEffectiveVisibility(Visibility.VISIBLE)))
-            onView(withId(R.id.new_chat_telegram)).check(matches(withEffectiveVisibility(Visibility.GONE)))
-        }
+    fun theOneNewChatButtonReachesTelegramWhenMessengerIsStopped() {
+        fake.halt("logged-out")
         start()
         ActivityScenario.launch(ChatListActivity::class.java).use {
             shows("Alice A")
-            eventually { onView(withId(R.id.new_chat_telegram)).check(matches(withEffectiveVisibility(Visibility.VISIBLE))) }
-            onView(withId(R.id.new_chat)).check(matches(withEffectiveVisibility(Visibility.VISIBLE)))
-            // Telegram's button searches Telegram.
-            onView(withId(R.id.new_chat_telegram)).perform(click())
+            openMenu()
+            onView(withText("New Telegram chat")).check(doesNotExist())
+            androidx.test.espresso.Espresso.pressBack()
+            onView(withId(R.id.new_chat)).perform(click())
+            eventually { onView(withText("Telegram")).check(matches(withEffectiveVisibility(Visibility.VISIBLE))) }
             onView(withId(R.id.query)).perform(replaceText("ann"), closeSoftKeyboard())
             onView(withId(R.id.search)).perform(click())
             shows("Ann Example")
             assertEquals(listOf("ann"), td.requests("searchContacts").map { it.getString("query") })
             assertEquals(emptyList<String>(), fake.searched)
         }
+    }
+
+    @Test
+    fun telegramTakesNewChatsOnlyWhileLoggedIn() {
+        start()
+        assertTrue(source.canStartChat())
+        td.update(authState("authorizationStateWaitPhoneNumber"))
+        eventually { assertFalse(source.canStartChat()) }
     }
 
     @Test

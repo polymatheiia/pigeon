@@ -111,8 +111,21 @@ class ThreadBubbleScreenTest {
     }
 
     @Test
-    fun theSenderIsNamedOnceAtTheStartOfARunAndNotOnOwnMessages() {
+    fun aChatWithOnePersonNamesNoSenderTheTitleBarDoes() {
         open().use { screen ->
+            for (body in listOf("first from bob", "second from bob", "mine")) {
+                assertEquals(body, View.GONE, screen.rowOf(body).findViewById<View>(R.id.sender).visibility)
+            }
+        }
+    }
+
+    @Test
+    fun aGroupNamesTheSenderOnceAtTheStartOfARunAndNotOnOwnMessages() {
+        fake.addChat("g1", "Friends", isGroup = true)
+        fake.add("g1", "g1m1", "first from bob", now - 600_000)
+        fake.add("g1", "g1m2", "second from bob", now - 590_000)
+        fake.add("g1", "g1m3", "mine", now - 500_000, fromMe = true, status = "sent")
+        ActivityScenario.launch<ThreadActivity>(ThreadActivity.intent(context, ChatKey("messenger", "g1"), "Friends")).use { screen ->
             val first = screen.rowOf("first from bob")
             assertEquals(View.VISIBLE, first.findViewById<View>(R.id.sender).visibility)
             assertEquals("Bob", first.findViewById<TextView>(R.id.sender).text.toString())
@@ -186,6 +199,63 @@ class ThreadBubbleScreenTest {
             val row = screen.rowOf("long ".repeat(200))
             val bubble = row.findViewById<View>(R.id.bubble)
             eventually { assertTrue(bubble.width <= row.width * BubbleLayout.MAX_SHARE + 1) }
+        }
+    }
+
+    @Test
+    fun theTimeSitsAtTheEndOfTheLastLineWhenItFits() {
+        open().use { screen ->
+            for (body in listOf("first from bob", "mine")) {
+                val row = screen.rowOf(body)
+                eventually {
+                    screen.onActivity {
+                        val text = row.findViewById<TextView>(R.id.body)
+                        val meta = row.findViewById<View>(R.id.meta)
+                        // On the text's last line: no line of its own, and clear of the words.
+                        assertTrue("$body: meta ${meta.top} body ${text.bottom}", meta.top < text.bottom)
+                        assertTrue("$body: meta ${meta.left} words end ${text.left + text.layout.getLineMax(0)}", meta.left >= text.left + text.layout.getLineMax(0))
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun theTimeTakesALineOfItsOwnWhenTheLastLineIsFull() {
+        // Alone at the bottom: a long message would push the short ones off the screen.
+        val full = "word ".repeat(200).trim()
+        fake.add("c1", "m7", full, now - 250_000)
+        open().use { screen ->
+            val long = screen.rowOf(full)
+            screen.onActivity {
+                val text = long.findViewById<TextView>(R.id.body)
+                val meta = long.findViewById<View>(R.id.meta)
+                val last = text.layout.lineCount - 1
+                // A last line with no room left beside it keeps the time on a line of its own.
+                if (text.left + text.layout.getLineMax(last) + meta.width > long.findViewById<View>(R.id.bubble).width - long.findViewById<View>(R.id.bubble).paddingRight) {
+                    assertTrue(meta.top >= text.bottom)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aWrappedMessageIsOnlyAsWideAsItsWidestLine() {
+        val wrapped = "short words then " + "incomprehensibilities ".repeat(6).trim()
+        fake.add("c1", "m8", wrapped, now - 240_000)
+        open().use { screen ->
+            val row = screen.rowOf(wrapped)
+            eventually {
+                screen.onActivity {
+                    val text = row.findViewById<TextView>(R.id.body)
+                    val layout = text.layout
+                    assertTrue("not wrapped: ${layout.lineCount}", layout.lineCount > 1)
+                    val widest = (0 until layout.lineCount).maxOf { layout.getLineMax(it) }
+                    val tight = kotlin.math.ceil(widest).toInt() + text.paddingLeft + text.paddingRight
+                    // No empty strip beside the text: the bubble hugs its widest line, as for one-line messages.
+                    assertTrue("body ${text.width} widest line $tight", text.width <= tight + 1)
+                }
+            }
         }
     }
 

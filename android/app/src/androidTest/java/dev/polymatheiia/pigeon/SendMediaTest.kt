@@ -12,7 +12,6 @@ import android.os.SystemClock
 import android.provider.MediaStore
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.TextView
-import androidx.core.content.FileProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
@@ -65,7 +64,7 @@ class SendMediaTest {
     private fun picked(name: String, bytes: ByteArray): Uri {
         val dir = File(context.filesDir, "engine/media").apply { mkdirs() }
         val file = File(dir, "in-${made.size}-${System.nanoTime()}").also { it.writeBytes(bytes); made += it }
-        return FileProvider.getUriForFile(context, "${context.packageName}.media", file, name)
+        return VaultProvider.uri(context, file, name, "")
     }
 
     private fun jpeg(width: Int, height: Int, orientation: Int): ByteArray {
@@ -135,7 +134,8 @@ class SendMediaTest {
         assertEquals("image/jpeg", prepared.mime)
         assertEquals("big.jpg", prepared.name)
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        val bytes = File(prepared.path).readBytes()
+        assertTrue(prepared.path, prepared.path.endsWith(Vault.SUFFIX))
+        val bytes = contentOf(prepared.path)
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         assertEquals("JPEG", "image/jpeg", bounds.outMimeType)
         // The picture is 4000 wide and 3000 high, turned upright by its orientation: 3000 wide, 4000 high.
@@ -145,7 +145,7 @@ class SendMediaTest {
         assertEquals(1536, prepared.width)
         assertEquals(2048, prepared.height)
         // Turned for good: the file itself no longer says that it is turned.
-        val orientation = ExifInterface(prepared.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+        val orientation = ExifInterface(bytes.inputStream()).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
         assertNotEquals(ExifInterface.ORIENTATION_ROTATE_90, orientation)
         // The red top left corner is at the top right after a turn to the right.
         val picture = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
@@ -171,7 +171,7 @@ class SendMediaTest {
     fun galleryPhotoIsSentAsPhoto() {
         picker(*gallery, result = chosen(picked("IMG 1.jpg", jpeg(300, 200, ExifInterface.ORIENTATION_NORMAL))))
         var sentSize = 0L
-        source.whileSending = { sentSize = File(source.sentFiles.single().path).length() }
+        source.whileSending = { sentSize = contentOf(source.sentFiles.single().path).size.toLong() }
         open().use {
             attach("Photo or video")
             eventually { assertEquals(1, source.sentFiles.size) }
@@ -193,7 +193,7 @@ class SendMediaTest {
         val bytes = ByteArray(5000) { (it * 31).toByte() }
         picker(*files, result = chosen(picked("scan ../final.jpg", bytes)))
         var seen = ByteArray(0)
-        source.whileSending = { seen = File(source.sentFiles.single().path).readBytes() }
+        source.whileSending = { seen = contentOf(source.sentFiles.single().path) }
         open().use {
             attach("File")
             eventually { assertEquals(1, source.sentFiles.size) }
@@ -207,6 +207,7 @@ class SendMediaTest {
         assertEquals(0, sent.width)
         assertTrue(bytes.contentEquals(seen))
         eventually { assertEquals(emptyList<File>(), captures()) }
+        assertTrue(sent.path, sent.path.endsWith(Vault.SUFFIX))
         // The copy is not where the name says.
         assertFalse(sent.path.contains("final"))
     }
@@ -328,10 +329,15 @@ class SendMediaTest {
             context.contentResolver.openOutputStream(output!!, "w")!!.use { it.write(jpeg(640, 480, ExifInterface.ORIENTATION_NORMAL)) }
             Instrumentation.ActivityResult(Activity.RESULT_OK, null)
         }
+        // The camera writes a plain file. It is gone before anything is sent, however long that takes.
+        var waiting = emptyList<String>()
+        source.whileSending = { waiting = captures().map { it.name } }
         open().use {
             attach("Camera")
             eventually { assertEquals(1, source.sentFiles.size) }
+            eventually { assertEquals(1, waiting.size) }
         }
+        assertTrue("$waiting", waiting.single().endsWith(Vault.SUFFIX))
         val sent = source.sentFiles.single()
         assertEquals(MediaKind.PHOTO, sent.kind)
         assertEquals(640, sent.width)
@@ -349,14 +355,35 @@ class SendMediaTest {
     }
 
     @Test
+    fun aCopyThatIsBeingWrittenSurvivesAScreenThatOpens() {
+        val target = Captures.create(context)
+        try {
+            Vault.write(context, target) {
+                it.write(ByteArray(200_000))
+                Captures.sweep(context)
+                it.write(1)
+            }
+            assertEquals(200_001, contentOf(target.path).size)
+        } finally {
+            Captures.drop(target)
+        }
+        // What a killed run left half written goes.
+        val left = File(Captures.dir(context), "123.tmp").apply { writeText("half") }
+        Captures.sweep(context)
+        assertFalse(left.exists())
+    }
+
+    @Test
     fun voiceRecordingIsAudioMp4() {
         allowMicrophone()
         var head = ByteArray(0)
-        source.whileSending = { head = File(source.sentFiles.single().path).inputStream().use { it.readNBytes(12) } }
+        source.whileSending = { head = contentOf(source.sentFiles.single().path).copyOf(12) }
         open().use { scenario ->
             onView(withId(R.id.mic)).perform(click())
             eventually { onView(withId(R.id.recording_box)).check(matches(isDisplayed())) }
             SystemClock.sleep(1800)
+            // What is being recorded has no name in the directory: it cannot be left behind.
+            assertEquals(emptyList<File>(), captures())
             // Two taps in one frame.
             scenario.onActivity {
                 val stop = it.findViewById<android.view.View>(R.id.record_stop)
@@ -371,6 +398,7 @@ class SendMediaTest {
         val sent = source.sentFiles.single()
         assertEquals(MediaKind.VOICE, sent.kind)
         assertEquals("audio/mp4", sent.mime)
+        assertTrue(sent.path, sent.path.endsWith(Vault.SUFFIX))
         assertTrue("${sent.durationMS} ms", sent.durationMS in 1000..6000)
         // An MP4 file: "ftyp" follows its first length.
         assertEquals("ftyp", String(head, 4, 4, Charsets.ISO_8859_1))

@@ -51,7 +51,6 @@ class SettingsScreenTest {
     fun tearDown() {
         settings.clear()
         BackgroundPicture.remove(context)
-        AppIcons.apply(context, AppIcon.BLUE)
         putSetting("secure", "high_text_contrast_enabled", "0")
         Engine.reset()
     }
@@ -98,8 +97,7 @@ class SettingsScreenTest {
     @Test
     fun theChatListOpensTheSettings() {
         ActivityScenario.launch(ChatListActivity::class.java).use {
-            onView(withId(R.id.more_open)).perform(androidx.test.espresso.action.ViewActions.scrollTo(), click())
-            onView(withId(R.id.settings_open)).perform(androidx.test.espresso.action.ViewActions.scrollTo(), click())
+            openMenu()
             shows("Settings")
             onView(withId(R.id.settings_theme)).check(matches(androidx.test.espresso.matcher.ViewMatchers.isDisplayed()))
         }
@@ -228,18 +226,14 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun bubbleRadiusDensityAndIconAreSaved() {
+    fun bubbleRadiusAndDensityAreSaved() {
         open().use { scenario ->
             onView(withId(R.id.settings_radius)).perform(reveal(), progress(20))
             assertEquals(20, settings.bubbleRadiusDp)
             click("Compact")
             assertEquals(Density.COMPACT, settings.density)
-            click("Violet")
-            assertEquals(AppIcon.VIOLET, settings.icon)
-            assertEquals(listOf(AppIcon.VIOLET), AppIcons.enabled(context))
             scenario.recreate()
             radio("Compact").perform(reveal()).check(matches(isChecked()))
-            radio("Violet").perform(reveal()).check(matches(isChecked()))
             onView(withId(R.id.settings_radius)).check { view, _ -> assertEquals(20, (view as SeekBar).progress) }
         }
     }

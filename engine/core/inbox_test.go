@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
+	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/status"
 	"maunium.net/go/mautrix/event"
@@ -209,7 +210,8 @@ func TestARequestStoredBeforeTheUpgradeStaysARequest(t *testing.T) {
 		"DROP TRIGGER um_media_fts_update",
 		"DROP TRIGGER um_media_fts_delete",
 		"ALTER TABLE um_message DROP COLUMN folded",
-		"DROP TABLE um_receipt_owed", "DROP TABLE um_call", "DROP TRIGGER um_call_gone",
+		"ALTER TABLE um_message DROP COLUMN notice",
+		"DROP TABLE um_receipt_owed", "DROP TABLE um_call", "DROP TABLE um_seen", "DROP TABLE um_timed", "DROP TRIGGER um_call_gone",
 		"DROP TABLE um_unlinked",
 		"DROP TABLE um_folder_chat",
 		"DROP TABLE um_folder_person",
@@ -256,4 +258,21 @@ func TestARequestDeletedElsewhereCanBeDeletedHere(t *testing.T) {
 	chats, err := e.Chats(ctx)
 	require.NoError(t, err)
 	require.Empty(t, chats)
+}
+
+// Messenger has both kinds, and turns a plain chat into an encrypted one. A
+// chat whose kind is not known is not called encrypted.
+func TestAChatSaysWhetherItIsEndToEndEncrypted(t *testing.T) {
+	for kind, want := range map[table.ThreadType]bool{
+		table.ONE_TO_ONE:                   false,
+		table.GROUP_THREAD:                 false,
+		table.UNKNOWN_THREAD_TYPE:          false,
+		table.ENCRYPTED_OVER_WA_ONE_TO_ONE: true,
+		table.ENCRYPTED_OVER_WA_GROUP:      true,
+	} {
+		e, net, _ := withChats(t)
+		net.DeliverEmptyChat("c1", kind)
+		require.Equal(t, want, onlyChat(t, e).Encrypted, "thread type %d", kind)
+		require.Equal(t, want, people(t, e)[0].Members[0].Encrypted, "thread type %d", kind)
+	}
 }

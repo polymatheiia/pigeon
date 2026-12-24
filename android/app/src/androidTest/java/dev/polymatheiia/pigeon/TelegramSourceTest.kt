@@ -326,6 +326,18 @@ class TelegramSourceTest {
     }
 
     @Test
+    fun telegramsOwnServiceChatIsNoRequest() {
+        val service = 777000L
+        val w = start(
+            listOf(chat(service, privateType(service), "Telegram", last = said(service, "Login code: 12345"))),
+            people + user(service, "Telegram"),
+        )
+        assertFalse(w.chat(service).request)
+        settle(w.td, w.source)
+        assertEquals(0, w.td.requests("getChatHistory").size)
+    }
+
+    @Test
     fun chatTheOwnerWroteInIsNotARequestWhenTheLastMessageIsTheirs() {
         val w = start(listOf(bobChat(last = said(2, "me again", outgoing = true))))
         w.listed(1)
@@ -350,6 +362,40 @@ class TelegramSourceTest {
         eventually { assertEquals("again", w.chats().getValue("2").preview) }
         settle(w.td, w.source)
         assertEquals(1, w.td.requests("getChatHistory").size)
+    }
+
+    /** After a login the phone holds only each chat's newest message, so what the owner wrote is known to Telegram alone. */
+    @Test
+    fun chatTheOwnerWroteInIsNotARequestWhenOnlyTelegramHasTheOutgoingMessage() {
+        val w = start(listOf(bobChat())) {
+            history[2] = listOf(said(2, "hello"))
+            remote[2] = listOf(message(2, 3, "my old reply", from = me, outgoing = true))
+        }
+        w.listed(1)
+        eventually { assertFalse(w.chats().getValue("2").request) }
+        val asked = w.td.requests("searchChatMessages")
+        assertEquals(1, asked.size)
+        assertEquals(2L, asked[0].getLong("chat_id"))
+        assertEquals(me, asked[0].getJSONObject("sender_id").getLong("user_id"))
+        // The stranger is not told: nothing is opened or read.
+        assertEquals(0, w.td.requests("openChat").size)
+        assertEquals(0, w.td.requests("viewMessages").size)
+    }
+
+    @Test
+    fun whomTheOwnerWroteToIsRememberedAcrossARestart() {
+        val first = start(listOf(bobChat())) { remote[2] = listOf(message(2, 3, "my old reply", from = me, outgoing = true)) }
+        first.listed(1)
+        eventually { assertFalse(first.chats().getValue("2").request) }
+        settle(first.td, first.source)
+        first.source.close()
+        first.session.close()
+
+        val second = start(listOf(bobChat()))
+        second.listed(1)
+        assertFalse(second.chat(2).request)
+        settle(second.td, second.source)
+        assertEquals(0, second.td.requests("searchChatMessages").size)
     }
 
     @Test
@@ -439,6 +485,8 @@ class TelegramSourceTest {
         assertEquals("File", preview("messageDocument"))
         assertEquals("Sticker", preview("messageSticker"))
         assertEquals("GIF", preview("messageAnimation"))
+        assertEquals("Video message", preview("messageVideoNote"))
+        assertEquals("Expired voice message", preview("messageExpiredVoiceNote"))
         assertEquals("Message", preview("messagePoll"))
         assertEquals("Message", preview("messageContact"))
         assertEquals("Message", previewOf(null))

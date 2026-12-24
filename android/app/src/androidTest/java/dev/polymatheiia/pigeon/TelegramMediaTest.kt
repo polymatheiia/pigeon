@@ -71,6 +71,7 @@ class TelegramMediaTest {
         script: FakeTd.() -> Unit = { scriptDownloads() },
     ): World {
         val td = FakeTd {
+            landing = ::land
             scriptReady(me)
             scriptChats(chats, entities)
             scriptSending(me)
@@ -82,6 +83,19 @@ class TelegramMediaTest {
         td.update(authState("authorizationStateReady"))
         eventually { assertEquals(chats.size, source.chats().size) }
         return World(td, session, source)
+    }
+
+    /** TDLib's own plain file, as a download leaves it. */
+    private fun plain(id: Int) = File(dir, "files/photos/f$id")
+
+    private fun land(id: Int): String = plain(id).apply { parentFile!!.mkdirs(); writeText("content of $id") }.path
+
+    private val kept get() = File(dir, "media").listFiles().orEmpty().toList()
+
+    private fun assertKept(id: Int, path: String) {
+        assertTrue(path, path.startsWith(File(dir, "media").path + "/") && path.endsWith(Vault.SUFFIX))
+        assertEquals("content of $id", contentOf(path).decodeToString())
+        eventually { assertFalse("Telegram's plain file is gone", plain(id).exists()) }
     }
 
     private fun World.history(vararg messages: JSONObject) {
@@ -131,21 +145,67 @@ class TelegramMediaTest {
         assertEquals("funny.mp4", page[6].media!!.name)
     }
 
+    /** Showing it here would outlast its timer, and Telegram would never be told that it was seen. */
+    @Test
+    fun aMessageThatDeletesItselfIsNamedAndItsFileNeverTouched() {
+        val w = start { scriptDownloads(); scriptActions(me) }
+        val timer = obj("messageSelfDestructTypeTimer", "self_destruct_time" to 10)
+        val once = obj("messageSelfDestructTypeImmediately")
+        // Whole on the phone already: not even then.
+        fun whole(id: Int) = file(id, path = land(id), complete = true)
+        w.history(
+            said(1, photoContent(whole(11), caption = "secret words")).put("self_destruct_type", timer),
+            said(2, videoContent(whole(12))).put("self_destruct_type", once),
+            said(3, voiceContent(whole(13))).put("self_destruct_type", once),
+            said(4, obj("messageVideoNote")).put("self_destruct_type", once),
+            // A secret chat's, marked in the content.
+            said(5, photoContent(whole(15)).put("is_secret", true)),
+            said(6, message(1, 6, "psst").getJSONObject("content")).put("self_destruct_type", timer),
+            said(7, obj("messageExpiredPhoto")),
+            said(8, photoContent(file(18))).put("self_destruct_type", JSONObject.NULL),
+            said(9, message(1, 9, "what?").getJSONObject("content"))
+                .put("reply_to", obj("messageReplyToMessage", "chat_id" to 1L, "message_id" to 1L)),
+        )
+        val page = w.source.messages("1", 0)
+        assertEquals(
+            listOf(
+                "Photo that deletes itself. Open it in Telegram.",
+                "Video that deletes itself. Open it in Telegram.",
+                "Voice message that deletes itself. Open it in Telegram.",
+                "Video message that deletes itself. Open it in Telegram.",
+                "Photo that deletes itself. Open it in Telegram.",
+                "psst",
+                "Expired photo",
+                "",
+                "what?",
+            ),
+            page.map { it.body },
+        )
+        assertEquals(listOf("1:8"), page.filter { it.media != null }.map { it.id })
+        assertEquals("Photo that deletes itself. Open it in Telegram.", page.last().replyTo!!.body)
+        for (id in listOf("1:1", "1:2", "1:3", "1:5")) assertThrows(IllegalStateException::class.java) { w.source.fetch(id) }
+        assertEquals(0, w.td.requests("downloadFile").size)
+        assertEquals(emptyList<File>(), kept)
+    }
+
     @Test
     fun notDownloadedHasEmptyPathAndNoRequest() {
         val w = start()
         w.history(
             said(1, photoContent(file(11))),
             said(2, voiceContent(file(13))),
-            said(3, documentContent(file(15, path = "/data/tdlib/files/done", complete = true))),
+            said(3, documentContent(file(15, path = land(15), complete = true))),
             // TDLib names the path of a file before it has any of it.
             said(4, documentContent(file(16, path = "/data/tdlib/files/partial", active = true, downloaded = 10))),
         )
         w.source.foreground(true)
         val page = w.source.messages("1", 0)
         eventually { assertEquals(1, w.td.requests("getChatHistory").count { !it.getBoolean("only_local") }) }
-        assertEquals(listOf("", "", "/data/tdlib/files/done", ""), page.map { it.media!!.path })
+        // Not even the one TDLib has: it is plain, and is sealed when it is asked for.
+        assertEquals(listOf("", "", "", ""), page.map { it.media!!.path })
         settle(w.td, w.source)
+        w.td.files[15] = file(15, path = plain(15).path, complete = true)
+        assertKept(15, w.source.fetch("1:3"))
         assertEquals(0, w.td.requests("downloadFile").size)
     }
 
@@ -153,21 +213,105 @@ class TelegramMediaTest {
     fun fetchDownloadsOnceAndReturnsPath() {
         val w = start()
         w.history(said(1, photoContent(file(11))))
-        assertEquals("/data/tdlib/files/f11", w.source.fetch("1:1"))
+        val path = w.source.fetch("1:1")
+        assertKept(11, path)
         val asked = w.td.requests("downloadFile").single()
         assertEquals(11, asked.getInt("file_id"))
         assertEquals(1, asked.getInt("priority"))
         assertFalse(asked.getBoolean("synchronous"))
         // The message shows the file once it is there.
-        assertEquals("/data/tdlib/files/f11", w.source.messages("1", 0).single().media!!.path)
+        assertEquals(path, w.source.messages("1", 0).single().media!!.path)
+        // And after a restart of the app, without a request.
+        val later = start()
+        later.history(said(1, photoContent(file(11))))
+        assertEquals(path, later.source.messages("1", 0).single().media!!.path)
+        assertEquals(path, later.source.fetch("1:1"))
+        assertEquals(0, later.td.requests("downloadFile").size)
+    }
+
+    @Test
+    fun aFileIsForgottenWithItsMessage() {
+        val w = start()
+        w.history(said(1, photoContent(file(11))), said(2, photoContent(file(11))), said(3, photoContent(file(12))))
+        w.source.fetch("1:1")
+        // The same file in another message: there already.
+        val second = w.source.fetch("1:2")
+        assertKept(11, second)
+        assertEquals(1, w.td.requests("downloadFile").size)
+        val third = w.source.fetch("1:3")
+        w.td.update(obj("updateDeleteMessages", "chat_id" to 1L, "message_ids" to listOf(1L, 3L), "is_permanent" to true, "from_cache" to false))
+        eventually { assertEquals(listOf(second), kept.map { it.path }) }
+        assertFalse(File(third).exists())
+        // Another picture in the same message takes the place of the first.
+        w.history(said(2, photoContent(file(13))))
+        assertEquals("", w.source.messages("1", 0).single().media!!.path)
+        val edited = w.source.fetch("1:2")
+        assertKept(13, edited)
+        assertEquals(listOf(edited), kept.map { it.path })
+    }
+
+    @Test
+    fun theFilesGoWhenTheSessionEnds() {
+        val w = start()
+        w.history(said(1, photoContent(file(11))))
+        w.source.fetch("1:1")
+        File(outbox, "x").apply { mkdirs() }.resolve("a.pdf").writeText("waiting")
+        assertEquals(1, kept.size)
+        w.td.update(authState("authorizationStateLoggingOut"))
+        eventually { assertEquals(emptyList<File>(), kept) }
+        eventually { assertEquals(emptyList<File>(), copies()) }
+    }
+
+    @Test
+    fun closingTheAppKeepsTheFiles() {
+        val w = start()
+        w.history(said(1, photoContent(file(11))))
+        w.source.fetch("1:1")
+        w.session.close()
+        w.source.idle()
+        assertEquals(1, kept.size)
+    }
+
+    @Test
+    fun theOldestFilesGoWhenThereIsNoRoom() {
+        val w = start()
+        w.history(said(1, photoContent(file(11))), said(2, photoContent(file(12))))
+        // Messenger has filled the cache, so that Telegram has its floor of 256 MB. Not written, only measured.
+        media.mkdirs()
+        RandomAccessFile(File(media, "cached"), "rw").use { it.setLength(1000L shl 20) }
+        val used = w.source.fetch("1:1")
+        // The tidying after this one must not meet the files made below.
+        w.source.idle()
+        val old = File(dir, "media/old.sealed").also { f -> RandomAccessFile(f, "rw").use { it.setLength(200L shl 20) } }
+        val newer = File(dir, "media/newer.sealed").also { f -> RandomAccessFile(f, "rw").use { it.setLength(200L shl 20) } }
+        val now = System.currentTimeMillis()
+        File(used).setLastModified(now - 9_000_000)
+        old.setLastModified(now - 5_000_000)
+        newer.setLastModified(now - 4_000_000)
+        // What was looked at is not old.
+        w.source.touch(listOf("1:1"))
+        val fresh = w.source.fetch("1:2")
+        eventually { assertFalse(old.exists()) }
+        w.source.idle()
+        assertEquals(setOf(used, newer.path, fresh), kept.map { it.path }.toSet())
+    }
+
+    @Test
+    fun aFileThatIsStillGoingOutStaysWhereTelegramReadsIt() {
+        val w = start(sendWaitMS = 50, script = { scriptDownloads(); scriptSending(me, delayMS = 1500) })
+        val id = w.source.sendFile("1", sample("a.jpg", 300).path, MediaKind.PHOTO, "image/jpeg", "a.jpg")
+        val copy = File(w.td.requests("sendMessage").single().getJSONObject("input_message_content").getJSONObject("photo").getString("path"))
+        w.td.history[1] = listOf(message(1, id.substringAfter(':').toLong(), "", from = me, outgoing = true, content = photoContent(file(70, path = copy.path, complete = true))))
+        assertEquals(300, contentOf(w.source.fetch(id)).size)
+        assertTrue(copy.exists())
+        assertEquals(0, w.td.requests("deleteFile").size)
     }
 
     @Test
     fun secondFetchMakesNoRequest() {
         val w = start()
         w.history(said(1, photoContent(file(11))))
-        w.source.fetch("1:1")
-        assertEquals("/data/tdlib/files/f11", w.source.fetch("1:1"))
+        assertEquals(w.source.fetch("1:1"), w.source.fetch("1:1"))
         assertEquals(1, w.td.requests("downloadFile").size)
     }
 
@@ -226,12 +370,43 @@ class TelegramMediaTest {
         eventually { assertEquals(1, w.td.requests("downloadFile").size) }
         Thread.sleep(200)
         gate.countDown()
-        assertEquals(listOf("/data/tdlib/files/f15").repeat(3), results.map { it.get(5, TimeUnit.SECONDS) })
+        results.forEach { assertKept(15, it.get(5, TimeUnit.SECONDS)) }
         assertEquals(1, w.td.requests("downloadFile").size)
         pool.shutdown()
     }
 
-    private fun <T> List<T>.repeat(times: Int) = flatMap { item -> List(times) { item } }
+    /** Chat 1 as getChat answers it, with [small] as its picture; none when null. */
+    private fun FakeTd.pictured(small: JSONObject?) = on("getChat") {
+        chat(1, privateType(1), "Alice A").apply {
+            if (small != null) put("photo", obj("chatPhotoInfo", "small" to (files[small.getInt("id")] ?: small), "big" to file(99)))
+        }
+    }
+
+    @Test
+    fun theProfilePictureIsTheSmallOneDownloadedOnceAndWithoutProgress() {
+        val w = start { scriptDownloads(steps = listOf(250)); pictured(file(21)) }
+        val path = w.source.profilePicture("1")
+        assertKept(21, path)
+        assertEquals(path, w.source.profilePicture("1"))
+        assertEquals(listOf(21), w.td.requests("downloadFile").map { it.getInt("file_id") })
+        settle(w.td, w.source)
+        assertEquals("a picture is no message's file", emptyList<Any>(), progress())
+    }
+
+    @Test
+    fun aChatWithoutAPictureHasNoneAndAsksForNoFile() {
+        val w = start { scriptDownloads(); pictured(null) }
+        assertEquals("", w.source.profilePicture("1"))
+        assertEquals(1, w.td.requests("getChat").size)
+        assertEquals(0, w.td.requests("downloadFile").size)
+    }
+
+    @Test
+    fun aProfilePictureThatDoesNotArriveIsAnError() {
+        val w = start { scriptDownloads(failsLater = true); pictured(file(21)) }
+        val error = assertThrows(IllegalStateException::class.java) { w.source.profilePicture("1") }
+        assertTrue(error.message, error.message!!.startsWith("Unavailable"))
+    }
 
     @Test
     fun cacheLimitCallsOptimizeStorage() {
@@ -244,7 +419,8 @@ class TelegramMediaTest {
         eventually {
             val optimize = w.td.requests("optimizeStorage").single()
             assertEquals((1024L - 700L) shl 20, optimize.getLong("size"))
-            assertEquals(-1, optimize.getInt("ttl"))
+            // What is left there is plain: it goes a week after it was last used.
+            assertEquals(7 * 24 * 3600, optimize.getInt("ttl"))
         }
         // With nothing of Messenger's, Telegram may have the whole of it; with more than it, a floor.
         media.deleteRecursively()
@@ -363,6 +539,25 @@ class TelegramMediaTest {
         assertEquals(500L, path.length())
         // It goes, and then the copy is not needed.
         eventually { assertEquals(emptyList<File>(), copies()) }
+    }
+
+    @Test
+    fun aSealedCopyIsSentAsItsContent() {
+        val w = start(sendWaitMS = 50, script = { scriptSending(me, delayMS = 600) })
+        val data = ByteArray(200_000) { (it * 7).toByte() }
+        fun sealed(name: String, bytes: ByteArray) =
+            File(outgoing, name + Vault.SUFFIX).also { file -> Vault.write(context, file) { it.write(bytes) } }.path
+        w.source.sendFile("1", sealed("x", data), MediaKind.FILE, "application/pdf", "note.pdf")
+        val path = File(w.td.requests("sendMessage").single().getJSONObject("input_message_content").getJSONObject("document").getString("path"))
+        // TDLib reads the file itself, so it gets it plain, until it has gone.
+        assertEquals("note.pdf", path.name)
+        org.junit.Assert.assertArrayEquals(data, path.readBytes())
+        eventually { assertEquals(emptyList<File>(), copies()) }
+        assertEquals("The file is empty", assertThrows(IllegalArgumentException::class.java) { w.source.sendFile("1", sealed("empty", ByteArray(0)), MediaKind.FILE, "x/y", "a") }.message)
+        val broken = File(sealed("broken", data)).apply { writeBytes(readBytes().also { it[100_000] = (it[100_000] + 1).toByte() }) }
+        assertEquals("The file cannot be read", assertThrows(IllegalArgumentException::class.java) { w.source.sendFile("1", broken.path, MediaKind.FILE, "x/y", "a") }.message)
+        assertEquals(1, w.td.requests("sendMessage").size)
+        assertEquals(emptyList<File>(), copies())
     }
 
     @Test

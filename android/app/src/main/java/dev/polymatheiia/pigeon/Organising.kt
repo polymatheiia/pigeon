@@ -188,6 +188,10 @@ const val SCHEDULED_ACTION = "scheduled_action"
 
 /** Says that a snooze ended, and that a scheduled message waits. */
 class OrganiseNotifier(private val context: Context) {
+    companion object {
+        internal val IDS = setOf(REMINDER_NOTIFICATION, SCHEDULED_NOTIFICATION)
+    }
+
     private val manager = context.getSystemService(NotificationManager::class.java)
 
     private val reminders = LockScreen.Spec(REMINDERS, "Reminders", NotificationManager.IMPORTANCE_HIGH)
@@ -204,8 +208,8 @@ class OrganiseNotifier(private val context: Context) {
         val channel = LockScreen.channel(context, manager, reminders)
         manager.notify(
             chatUri(key).toString(), REMINDER_NOTIFICATION,
-            LockScreen.protect(context, Notification.Builder(context, channel), channel, context.getString(R.string.notify_reminder))
-                .setSmallIcon(android.R.drawable.stat_notify_chat)
+            LockScreen.quiet(context, LockScreen.protect(context, Notification.Builder(context, channel), channel, context.getString(R.string.notify_reminder))
+                .setSmallIcon(R.drawable.ic_stat_pigeon)
                 .setContentTitle(title)
                 .setContentText(context.getString(R.string.notify_you_asked_to_be_reminded))
                 .setCategory(Notification.CATEGORY_REMINDER)
@@ -215,7 +219,7 @@ class OrganiseNotifier(private val context: Context) {
                         context, 0, ThreadActivity.intent(context, key, name).setData(chatUri(key)),
                         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                     ),
-                )
+                ), context.getString(R.string.notify_reminder))
                 .build(),
         )
     }
@@ -241,11 +245,14 @@ class OrganiseNotifier(private val context: Context) {
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 ),
             )
-        if (resendable) {
+        // Nothing is sent or deleted from outside a locked app: a tap opens the list.
+        val quiet = AppSettings(context).quietNotifications
+        if (resendable && !quiet) {
             builder.addAction(action(message, "send", context.getString(R.string.notify_send_now)))
             builder.addAction(action(message, "move", context.getString(R.string.notify_move)))
         }
-        builder.addAction(action(message, "delete", context.getString(R.string.delete_request)))
+        if (!quiet) builder.addAction(action(message, "delete", context.getString(R.string.delete_request)))
+        LockScreen.quiet(context, builder, context.getString(R.string.notify_a_scheduled_message_was_not))
         manager.notify(message.id, SCHEDULED_NOTIFICATION, builder.build())
     }
 

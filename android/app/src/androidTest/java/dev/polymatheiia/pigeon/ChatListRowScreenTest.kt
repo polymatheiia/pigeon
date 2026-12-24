@@ -84,10 +84,11 @@ class ChatListRowScreenTest {
     }
 
     @Test
-    fun theNetworkTextKeepsItsWordsAndTheMarkIsADrawableBesideIt() {
+    fun theNetworkIsAMarkWhoseNameIsSaidNotPrinted() {
         launch<ChatListActivity>().use { screen ->
             val network = screen.rowOf("Bob Example").text(R.id.network)
-            assertEquals("Messenger", network.text.toString())
+            assertEquals("", network.text.toString())
+            assertEquals("Messenger", network.contentDescription.toString())
             assertTrue(network.compoundDrawablesRelative[0] != null)
         }
     }
@@ -142,7 +143,7 @@ class ChatListRowScreenTest {
         fake.pin("messenger", "c2", true)
         useFake(fake)
         launch<ChatListActivity>().use { screen ->
-            shows("Messenger, pinned")
+            described("Messenger, pinned")
             eventually { assertEquals(listOf("Pinned", "Chats"), screen.headings()) }
         }
     }
@@ -152,7 +153,7 @@ class ChatListRowScreenTest {
         fake.pin("messenger", "c2", true)
         useFake(fake)
         launch<ChatListActivity>().use { screen ->
-            shows("Messenger, pinned")
+            described("Messenger, pinned")
             screen.onActivity { activity ->
                 val list = activity.findViewById<ListView>(R.id.chats)
                 assertTrue(!list.adapter.isEnabled(0))

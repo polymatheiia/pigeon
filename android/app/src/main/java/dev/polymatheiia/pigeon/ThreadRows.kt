@@ -1,5 +1,8 @@
 package dev.polymatheiia.pigeon
 
+import android.icu.text.DisplayContext
+import android.icu.text.RelativeDateTimeFormatter
+import android.icu.util.ULocale
 import java.util.Locale
 import java.util.TimeZone
 
@@ -34,9 +37,9 @@ object ThreadRows {
 
     fun sameDay(a: Long, b: Long, zone: TimeZone = TimeZone.getDefault()) = Times.sameDay(a, b, zone)
 
-    /** Messages that belong to one run: the same side, the same sender, the same chat, the same day and not far apart. */
+    /** Messages that belong to one run (a notice belongs to none): the same side, the same sender, the same chat, the same day and not far apart. */
     private fun joins(a: Message, b: Message, zone: TimeZone) =
-        a.fromMe == b.fromMe && (a.fromMe || a.senderName == b.senderName) && a.chat == b.chat &&
+        a.notice == "" && b.notice == "" && a.fromMe == b.fromMe && (a.fromMe || a.senderName == b.senderName) && a.chat == b.chat &&
             b.timestampMS - a.timestampMS in 0..RUN_GAP_MS && sameDay(a.timestampMS, b.timestampMS, zone)
 
     fun build(messages: List<Message>, now: Long, zone: TimeZone = TimeZone.getDefault(), locale: Locale = Locale.getDefault()): List<MessageRow> =
@@ -49,18 +52,26 @@ object ThreadRows {
                 joinedAbove = above,
                 joinedBelow = after != null && joins(m, after, zone),
                 day = if (before == null || !sameDay(before.timestampMS, m.timestampMS, zone)) dayLabel(m.timestampMS, now, zone, locale) else null,
-                showSender = !m.fromMe && !above,
+                showSender = !m.fromMe && !above && m.notice == "",
             )
         }
 
-    /** "Today", "Yesterday", the weekday for the last six days, then the date (with the year if it is another one). */
-    fun dayLabel(ms: Long, now: Long, zone: TimeZone = TimeZone.getDefault(), locale: Locale = Locale.getDefault()): String =
-        when (Times.daysAgo(ms, now, zone)) {
-            0L -> "Today"
-            1L -> "Yesterday"
+    /**
+     * "Today", "Yesterday", the weekday for the last six days, then the date (with the year if it is another one), all in
+     * [locale]'s language so one thread never mixes two, and with a capital as a heading on its own.
+     */
+    fun dayLabel(ms: Long, now: Long, zone: TimeZone = TimeZone.getDefault(), locale: Locale = Locale.getDefault()): String {
+        fun relative(direction: RelativeDateTimeFormatter.Direction) = RelativeDateTimeFormatter
+            .getInstance(ULocale.forLocale(locale), null, RelativeDateTimeFormatter.Style.LONG, DisplayContext.CAPITALIZATION_FOR_STANDALONE)
+            .format(direction, RelativeDateTimeFormatter.AbsoluteUnit.DAY)
+        val text = when (Times.daysAgo(ms, now, zone)) {
+            0L -> relative(RelativeDateTimeFormatter.Direction.THIS)
+            1L -> relative(RelativeDateTimeFormatter.Direction.LAST)
             in 2..6 -> Times.weekday(ms, zone, locale, full = true)
             else -> Times.date(ms, now, zone, locale, full = true)
         }
+        return text.replaceFirstChar { it.titlecase(locale) }
+    }
 
     /** The time of a message, as the phone writes the clock. */
     fun clock(ms: Long, zone: TimeZone = TimeZone.getDefault(), locale: Locale = Locale.getDefault(), hour24: Boolean): String =

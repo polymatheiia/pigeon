@@ -12,7 +12,9 @@ import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.assertion.ViewAssertions.doesNotExist
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.ViewMatchers.Visibility
-import androidx.test.espresso.matcher.ViewMatchers.hasSibling
+import androidx.test.espresso.matcher.ViewMatchers.hasDescendant
+import androidx.test.espresso.matcher.ViewMatchers.withContentDescription
+import androidx.test.espresso.matcher.ViewMatchers.withParent
 import androidx.test.espresso.matcher.ViewMatchers.withEffectiveVisibility
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.espresso.matcher.ViewMatchers.withText
@@ -51,7 +53,7 @@ class ChatListTest {
         launch<ChatListActivity>().use {
             shows("Bob Example")
             shows("hello there")
-            onView(withId(R.id.log_in)).check(gone)
+            onView(withId(R.id.networks_line)).check(gone)
 
             fake.deliver("c1", "m2", "and again", 2000)
             shows("and again")
@@ -83,9 +85,9 @@ class ChatListTest {
         fake.isLoggedIn = false
         fake.hasHistory = false
         useFake(fake)
-        launch<ChatListActivity>().use {
-            eventually { onView(withId(R.id.log_in)).check(visible) }
-            onView(withId(R.id.notice)).check(gone)
+        launch<SettingsActivity>().use {
+            shows("Log in to Messenger")
+            absent("Encrypted history is not set up.")
         }
     }
 
@@ -93,20 +95,25 @@ class ChatListTest {
     fun saysWhenHistoryIsNotSetUp() {
         fake.hasHistory = false
         useFake(fake)
-        launch<ChatListActivity>().use {
+        launch<SettingsActivity>().use {
             shows("Encrypted history is not set up.")
         }
     }
 
     @Test
-    fun haltShowsTheReasonAndNoActions() {
+    fun aStopThatNoLoginEndsIsStartedAgainInSettings() {
         fake.isLoggedIn = false
         useFake(fake)
         launch<ChatListActivity>().use {
             shows("hello there")
-            fake.halt("checkpoint")
-            shows(Halts.banner("checkpoint", "Messenger").toString())
-            onView(withId(R.id.log_in)).check(gone)
+            fake.halt("suspended")
+            shows("Messenger stopped. See Settings.").perform(click())
+            shows(Halts.banner("suspended", "Messenger").toString())
+            absent("Log in to Messenger")
+            absent("Log in to Messenger again")
+            shows("I checked the account, start again").perform(click())
+            eventually { assertEquals(listOf(CHECKED_ACCOUNT), fake.resumeConfirmations.toList()) }
+            absent("I checked the account, start again")
         }
     }
 
@@ -153,7 +160,8 @@ class ChatListTest {
         useFake(fake, other)
         launch<ChatListActivity>().use {
             fun label(name: String, network: String) = eventually {
-                onView(allOf(withId(R.id.network), hasSibling(withText(name)))).check(matches(withText(network)))
+                onView(allOf(withId(R.id.network), withParent(withParent(hasDescendant(allOf(withId(R.id.name), withText(name)))))))
+                    .check(matches(withContentDescription(network)))
             }
             label("Bob Example", "Messenger")
             label("Carol Example", "Fake")
@@ -174,16 +182,14 @@ class ChatListTest {
     @Test
     fun offersReconnectOnlyWhenReconnectable() {
         useFake(fake)
-        launch<ChatListActivity>().use {
+        launch<SettingsActivity>().use {
             fake.halt("checkpoint")
             shows(Halts.banner("checkpoint", "Messenger").toString())
-            onView(withId(R.id.reconnect)).check(gone)
-            onView(withId(R.id.connection)).check(gone)
+            absent("Reconnect Messenger")
 
             fake.reconnectable = true
             fake.halt("offline")
-            eventually { onView(withId(R.id.reconnect)).check(visible) }
-            onView(withId(R.id.reconnect)).perform(click())
+            shows("Reconnect Messenger").perform(click())
             eventually { assertEquals(1, fake.reconnects) }
         }
     }
@@ -197,14 +203,14 @@ class ChatListTest {
 
         exempt("-")
         useFake(FakeEngineApi())
-        launch<ChatListActivity>().use { shows("Allow running in the background") }
+        launch<SettingsActivity>().use { shows("Allow running in the background") }
 
         exempt("+")
         try {
             useFake(FakeEngineApi().apply { addChat("c1", "Bob Example") })
-            launch<ChatListActivity>().use {
-                shows("Bob Example")
-                onView(withText("Allow running in the background")).check(matches(not(isDisplayed())))
+            launch<SettingsActivity>().use {
+                shows("Messenger is logged in.")
+                absent("Allow running in the background")
             }
         } finally {
             exempt("-")

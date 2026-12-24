@@ -57,6 +57,13 @@ func loadOlder(t *testing.T, e *Engine, chatID string) bool {
 	return atStart
 }
 
+func nothingOlder(t *testing.T, e *Engine, chatID string) bool {
+	t.Helper()
+	none, err := e.NothingOlder(ctx, chatID)
+	require.NoError(t, err)
+	return none
+}
+
 func TestNothingFetchedWhenIdle(t *testing.T) {
 	e, net, _ := withChats(t, "c1", "c2", "c3")
 	for _, name := range []string{"c1", "c2", "c3"} {
@@ -103,6 +110,35 @@ func TestLoadOlderStopsAtStart(t *testing.T) {
 	require.False(t, loadOlder(t, e, chats["c1"]))
 	require.True(t, loadOlder(t, e, chats["c1"]))
 	require.Equal(t, 1, net.FetchCount("c1"))
+}
+
+// NothingOlder is what the button for older messages hangs on: it is read from
+// the store, and asks the network nothing.
+func TestNothingOlderIsKnownWithoutAsking(t *testing.T) {
+	e, net, chats := withChats(t, "c1", "c2")
+	net.EndHistory("c1")
+	require.False(t, nothingOlder(t, e, chats["c1"]), "never asked: there may be some")
+	require.Zero(t, net.FetchCount("c1"))
+
+	require.False(t, loadOlder(t, e, chats["c1"]))
+	require.True(t, nothingOlder(t, e, chats["c1"]))
+	require.False(t, nothingOlder(t, e, chats["c2"]))
+	require.Equal(t, 1, net.FetchCount("c1"))
+
+	_, err := e.NothingOlder(ctx, "!nope:local")
+	require.ErrorIs(t, err, ErrUnknownChat)
+}
+
+// A plain chat loads older messages from a stored one: without any there is
+// nothing to load, until a message comes. An encrypted chat needs none.
+func TestNothingOlderInAnEmptyChat(t *testing.T) {
+	e, net, chatID := emptyChat(t, table.ONE_TO_ONE)
+	require.True(t, nothingOlder(t, e, chatID))
+	net.Deliver("c1", "m1", "bob", "hi")
+	require.False(t, nothingOlder(t, e, chatID))
+
+	e, _, chatID = emptyChat(t, table.ENCRYPTED_OVER_WA_ONE_TO_ONE)
+	require.False(t, nothingOlder(t, e, chatID))
 }
 
 func TestLoadOlderIsPaced(t *testing.T) {

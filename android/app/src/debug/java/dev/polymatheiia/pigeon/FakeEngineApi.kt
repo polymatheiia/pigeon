@@ -95,6 +95,7 @@ class FakeEngineApi : EngineApi {
         val muted: Boolean,
         var request: Boolean,
         val isGroup: Boolean,
+        val encrypted: Boolean,
     )
 
     private val chats = linkedMapOf<String, Entry>()
@@ -108,8 +109,9 @@ class FakeEngineApi : EngineApi {
         muted: Boolean = false,
         request: Boolean = false,
         isGroup: Boolean = false,
+        encrypted: Boolean = false,
     ) {
-        chats[chatID] = Entry(name, unread, muted, request, isGroup)
+        chats[chatID] = Entry(name, unread, muted, request, isGroup, encrypted)
         stored.getOrPut(chatID) { mutableListOf() }
     }
 
@@ -123,11 +125,13 @@ class FakeEngineApi : EngineApi {
         status: String = "",
         media: Media? = null,
         call: CallEntry? = null,
+        notice: String = "",
     ) {
         val message = JSONObject()
             .put("id", id).put("chatID", chatID).put("senderID", if (fromMe) "me" else "bob")
             .put("senderName", if (fromMe) "" else "Bob").put("body", body).put("status", status)
             .put("timestampMS", timestampMS).put("fromMe", fromMe)
+        if (notice != "") message.put("notice", notice).put("senderID", "").put("senderName", "")
         media?.let {
             message.put(
                 "media",
@@ -371,10 +375,25 @@ class FakeEngineApi : EngineApi {
         return nextStep()
     }
 
+    /** The confirmations that logins after a stop came with. */
+    val loginConfirmations = java.util.concurrent.CopyOnWriteArrayList<String>()
+    private var loggingInAgain = false
+
+    override fun logInAgain(confirm: String, flowID: String): String {
+        check(haltedCode != "" && !reconnectable()) { "not stopped by the account" }
+        loginConfirmations.add(confirm)
+        loggingInAgain = true
+        return startLogin(flowID)
+    }
+
+    /** As the engine does, cookies that are taken end the stop that the login was for. */
     override fun submitCookies(payload: String, userAgent: String): String {
         loginAnswers.add(payload)
         loginAgent = userAgent
-        return nextStep()
+        return nextStep().also {
+            if (loggingInAgain) haltedCode = ""
+            loggingInAgain = false
+        }
     }
 
     /** While set, a submitInput waits for it to open. */
@@ -416,7 +435,7 @@ class FakeEngineApi : EngineApi {
             JSONObject()
                 .put("id", id).put("name", chat.name).put("preview", last?.getString("body") ?: "")
                 .put("lastActivityMS", last?.getLong("timestampMS") ?: 0).put("isGroup", chat.isGroup)
-                .put("unread", chat.unread).put("muted", chat.muted).put("request", chat.request)
+                .put("unread", chat.unread).put("muted", chat.muted).put("request", chat.request).put("encrypted", chat.encrypted)
         },
     ).toString()
 
@@ -594,14 +613,44 @@ class FakeEngineApi : EngineApi {
         reconnects++
     }
 
+    /** The confirmations that starts after a recorded stop came with. */
+    val resumeConfirmations = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+    override fun resume(confirm: String) {
+        resumeConfirmations.add(confirm)
+        halt("")
+    }
+
+    val logOuts = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+    /** What the network says to a log out, and what the engine fails with instead of doing it. */
+    @Volatile var logOutEnds = true
+    @Volatile var logOutError: String? = null
+
+    @Synchronized
+    override fun logOut(confirm: String): Boolean {
+        logOutError?.let { error(it) }
+        logOuts.add(confirm)
+        chats.clear()
+        stored.clear()
+        isLoggedIn = false
+        haltedCode = ""
+        return logOutEnds
+    }
+
     override fun waitingUntil() = waitingUntil
 
     @Synchronized
     override fun loadOlder(chatID: String): Boolean {
         checkNotHalted()
         olderRequests++
+        historyEnded += chatID
         return true
     }
+
+    /** The chats whose whole history is known to be stored. */
+    val historyEnded: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    override fun nothingOlder(chatID: String) = chatID in historyEnded
 
     override fun halted() = haltedCode
 
@@ -620,6 +669,13 @@ class FakeEngineApi : EngineApi {
         backupCalls += "setup:${passphrase.length}"
         backupFailure?.let { throw IllegalStateException(it) }
         return backupKeyBytes.clone()
+    }
+
+    /** What the last run was told about messages that disappear. */
+    @Volatile var backupDisappearing: Boolean? = null
+
+    override fun setBackupDisappearing(keep: Boolean) {
+        backupDisappearing = keep
     }
 
     override fun backupRun(folder: dev.polymatheiia.pigeon.mobile.BackupFolder, key: ByteArray, extra: String, scope: String): String {
@@ -863,7 +919,8 @@ class FakeEngineApi : EngineApi {
         row(id).put("notified", true)
     }
 
-    override fun close() {}
+    @Volatile var closed = false
+    override fun close() { closed = true }
 
     // People. The engine's rules, as simply as the screens need them.
 
@@ -905,7 +962,7 @@ class FakeEngineApi : EngineApi {
         personOf("messenger", id)
         Chat(
             messenger(id), chat.name, last?.getString("body") ?: "", last?.getLong("timestampMS") ?: 0,
-            chat.isGroup, chat.unread, chat.muted, chat.request, lastIncomingMS = incoming,
+            chat.isGroup, chat.unread, chat.muted, chat.request, lastIncomingMS = incoming, encrypted = chat.encrypted,
         )
     }
 
@@ -921,6 +978,15 @@ class FakeEngineApi : EngineApi {
         outside[network] = parsed
         // The engine links each one-to-one chat it learns of, once.
         for (chat in parsed) if (!chat.isGroup) persons.getOrPut(chat.key) { ++lastPerson }
+    }
+
+    val forgotten = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+    @Synchronized
+    override fun forgetNetwork(network: String) {
+        forgotten += network
+        outside.remove(network)
+        persons.keys.removeAll { it.network == network }
     }
 
     private fun told(): List<Chat> = outside.values.flatten()

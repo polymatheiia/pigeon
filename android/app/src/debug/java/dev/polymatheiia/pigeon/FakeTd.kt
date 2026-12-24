@@ -101,7 +101,8 @@ class FakeTd(script: FakeTd.() -> Unit = {}) : TdTransport {
      * What TDLib does with the chat list once the app asks: [entities] (users, groups, supergroups) come
      * as their updates with the first loadChats; every loadChats then delivers the next [pageSize] of
      * [chats] as updateNewChat and answers ok, and answers error 404 when there is nothing left.
-     * Also answers getScopeNotificationSettings from [scopeMute], getChatHistory from [history]
+     * Also answers getScopeNotificationSettings from [scopeMute], getChatHistory from [history],
+     * searchChatMessages from [history] and [remote],
      * and deleteChatHistory, which takes the chat off the main list.
      */
     fun scriptChats(chats: List<JSONObject>, entities: List<JSONObject> = emptyList(), pageSize: Int = 100) {
@@ -137,6 +138,16 @@ class FakeTd(script: FakeTd.() -> Unit = {}) : TdTransport {
             if (!local) history[chat] = (have + page).distinctBy { it.getLong("id") }.sortedByDescending { it.getLong("id") }
             refreshed(obj("messages", "total_count" to page.size, "messages" to page))
         }
+        // The server's search in one chat: it finds what is not on the phone, and brings nothing of the thread onto it.
+        on("searchChatMessages") { request ->
+            val chat = request.getLong("chat_id")
+            val sender = request.optJSONObject("sender_id")?.optLong("user_id") ?: 0L
+            val found = (history[chat].orEmpty() + remote[chat].orEmpty()).distinctBy { it.getLong("id") }
+                .filter { sender == 0L || it.getJSONObject("sender_id").optLong("user_id") == sender }
+                .sortedByDescending { it.getLong("id") }
+                .take(request.getInt("limit"))
+            obj("foundChatMessages", "total_count" to found.size, "messages" to found, "next_from_message_id" to 0)
+        }
         on("deleteChatHistory") { request ->
             update(obj("updateChatPosition", "chat_id" to request.getLong("chat_id"), "position" to position(order = 0)))
             ok()
@@ -147,6 +158,9 @@ class FakeTd(script: FakeTd.() -> Unit = {}) : TdTransport {
 
     /** The state of every file a download has finished, by id: messages show it from then on. */
     val files = ConcurrentHashMap<Int, JSONObject>()
+
+    /** Where a download lands: a test that reads the file writes it here. */
+    var landing: (Int) -> String = { "/data/tdlib/files/f$it" }
 
     /** [json] with the files in it as they are now. */
     private fun refreshed(json: JSONObject): JSONObject {
@@ -171,7 +185,7 @@ class FakeTd(script: FakeTd.() -> Unit = {}) : TdTransport {
      */
     fun scriptDownloads(
         size: Long = 1000,
-        path: (Int) -> String = { "/data/tdlib/files/f$it" },
+        path: (Int) -> String = { landing(it) },
         steps: List<Long> = emptyList(),
         failWith: Int? = null,
         failsLater: Boolean = false,
@@ -196,6 +210,14 @@ class FakeTd(script: FakeTd.() -> Unit = {}) : TdTransport {
             }.apply { isDaemon = true }.start()
         }
         on("cancelDownloadFile") { ok() }
+        // The file goes, and may be downloaded again.
+        onAsync("deleteFile") { request, reply ->
+            val id = request.getInt("file_id")
+            files[id]?.optJSONObject("local")?.optString("path")?.let { java.io.File(it).delete() }
+            files[id] = file(id, size)
+            reply(ok())
+            update(obj("updateFile", "file" to files[id]))
+        }
         on("optimizeStorage") { obj("storageStatistics", "size" to 0, "count" to 0, "by_chat" to emptyList<Any>()) }
     }
 
@@ -540,7 +562,7 @@ class FakeTd(script: FakeTd.() -> Unit = {}) : TdTransport {
                     "localFile", "path" to path, "can_be_downloaded" to true, "is_downloading_active" to active,
                     "is_downloading_completed" to complete, "downloaded_size" to downloaded,
                 ),
-                "remote" to obj("remoteFile", "id" to "remote$id"),
+                "remote" to obj("remoteFile", "id" to "remote$id", "unique_id" to "unique$id"),
             )
 
         fun caption(text: String) = obj("formattedText", "text" to text, "entities" to emptyList<Any>())

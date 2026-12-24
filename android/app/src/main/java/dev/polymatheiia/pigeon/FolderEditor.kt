@@ -182,7 +182,7 @@ class FolderEditorActivity : Screen<EditorData>() {
         button.isEnabled = enabled
         val p = listLook.palette
         button.background = GradientDrawable().apply {
-            cornerRadius = resources.getDimension(R.dimen.radius_l)
+            cornerRadius = resources.getDimension(R.dimen.radius_m)
             setColor(if (filled && enabled) p.accent else p.surface)
             setStroke(Math.max(1, resources.displayMetrics.density.toInt()), if (enabled) (if (filled) p.accent else p.outline) else p.surfaceContainerHigh)
         }

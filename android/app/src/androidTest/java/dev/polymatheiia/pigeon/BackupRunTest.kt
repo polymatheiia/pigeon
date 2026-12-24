@@ -66,6 +66,18 @@ class BackupRunTest {
     }
 
     @Test
+    fun messagesThatDisappearAreLeftOutUnlessTheOwnerAsks() {
+        configure()
+        assertNull(run())
+        assertEquals(false, fake.backupDisappearing)
+        settings.keepDisappearing = true
+        assertNull(run())
+        assertEquals(true, fake.backupDisappearing)
+        settings.clear()
+        assertEquals(false, settings.keepDisappearing)
+    }
+
+    @Test
     fun aFailureIsNotedWithoutItsText() {
         configure()
         fake.backupFailure = "disk full for secret-chat-name"

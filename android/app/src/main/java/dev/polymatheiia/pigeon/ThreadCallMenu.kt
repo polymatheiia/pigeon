@@ -6,7 +6,6 @@ import android.graphics.drawable.Drawable
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
-import android.widget.Button
 import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ListView
@@ -31,17 +30,19 @@ internal class ThreadCallMenu(
     private fun remembered(options: List<CallOption>) =
         person.takeIf { it != 0L }?.let { choices.get(it) }?.let { network -> options.firstOrNull { it.network == network && it.installed } }
 
-    /** What the button says, and whether it is shown at all. */
-    fun bind(button: Button) {
+    /** What the icon button says to a screen reader and as its tooltip, and whether it is shown at all. */
+    fun bind(button: View) {
         val options = options()
         button.visibility = if (options.isEmpty()) View.GONE else View.VISIBLE
         val chosen = remembered(options)
-        button.text = if (chosen != null) screen.getString(R.string.call_on, chosen.label) else screen.getString(R.string.call)
+        val words = if (chosen != null) screen.getString(R.string.call_on, chosen.label) else screen.getString(R.string.call)
+        button.contentDescription = words
+        button.tooltipText = words
     }
 
     /** What the thread's menu adds: asking again, once a network was chosen for good. */
     fun menuItems(): List<Pair<String, () -> Unit>> =
-        if (remembered(options()) != null) listOf(screen.getString(R.string.call_ask_again) to { choices.forget(person); (screen.findViewById<Button>(R.id.call))?.let(::bind) }) else emptyList()
+        if (remembered(options()) != null) listOf(screen.getString(R.string.call_ask_again) to { choices.forget(person); (screen.findViewById<View>(R.id.call))?.let(::bind) }) else emptyList()
 
     fun press() {
         showError(null)
@@ -77,7 +78,7 @@ internal class ThreadCallMenu(
         val box = LinearLayout(screen).apply {
             orientation = LinearLayout.VERTICAL
             addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            addView(remember, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(remember, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL })
         }
         screen.look.paintDialogContent(box)
         val dialog = AlertDialog.Builder(screen)
@@ -90,7 +91,7 @@ internal class ThreadCallMenu(
             if (!option.installed) return@setOnItemClickListener
             if (remember.isChecked && person != 0L) choices.set(person, option.network)
             dialog.dismiss()
-            screen.findViewById<Button>(R.id.call)?.let(::bind)
+            screen.findViewById<View>(R.id.call)?.let(::bind)
             open(option)
         }
     }
@@ -114,6 +115,7 @@ internal class ThreadCallMenu(
             row.gravity = android.view.Gravity.CENTER_VERTICAL
             row.minimumHeight = Ui.dp(screen, 56)
             row.setPaddingRelative(Ui.dp(screen, 16), 0, Ui.dp(screen, 16), 0)
+            centreWords(row)
             row.setTextColor(screen.look.palette.let { if (option.installed) it.onSurface else it.muted })
             row.alpha = if (option.installed) 1f else 0.6f
             row.isEnabled = option.installed

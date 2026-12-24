@@ -47,6 +47,10 @@ internal class SettingsKit(val screen: ThemedActivity) {
             description?.let { d -> it.contentDescription = d }
             it.setOnClickListener { onClick() }
             parent.addView(it)
+            // Side by side, two buttons of the same colour would read as one.
+            if ((parent as? android.widget.LinearLayout)?.orientation == android.widget.LinearLayout.HORIZONTAL) {
+                (it.layoutParams as ViewGroup.MarginLayoutParams).marginEnd = px(R.dimen.space_s)
+            }
         }
 
     fun field(parent: ViewGroup, id: Int, hint: String, value: String) =

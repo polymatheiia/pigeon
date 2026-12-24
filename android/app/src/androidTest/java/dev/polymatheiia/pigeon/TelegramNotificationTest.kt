@@ -22,6 +22,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -368,7 +369,7 @@ class TelegramNotificationTest {
 
     @Test
     fun builtInSourcesEmptyWhenUnconfigured() {
-        assertFalse(Telegram.configured)
+        assumeFalse("this build has the api keys", Telegram.configured)
         assertTrue(builtInSources(context).isEmpty())
     }
 

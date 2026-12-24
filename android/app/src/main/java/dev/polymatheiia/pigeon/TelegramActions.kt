@@ -28,7 +28,7 @@ internal class TelegramActions(private val host: TelegramHost, private val gone:
         } catch (e: TdError) {
             return Quote(id, missing = true)
         }
-        val body = tgBody(original.optJSONObject("content"))
+        val body = tgWords(original)
         return Quote(id, host.nameOf(original), if (body.length > QUOTE_LENGTH) body.take(QUOTE_LENGTH) + "\u2026" else body)
     }
 

@@ -25,6 +25,7 @@ type env struct {
 	master []byte
 	media  string
 	clock  time.Time
+	timed  bool // the owner wants the messages that disappear in the backup
 }
 
 func newEnv(t *testing.T) *env {
@@ -47,7 +48,7 @@ func (e *env) run(extra map[string]string) Result {
 
 func (e *env) runErr(f Folder, extra map[string]string) (Result, error) {
 	e.clock = e.clock.Add(time.Hour)
-	return run(ctx, e.st, f, e.master, extra, e.tmp, "", func() time.Time { return e.clock })
+	return run(ctx, e.st, f, e.master, extra, e.tmp, "", func() time.Time { return e.clock }, e.timed)
 }
 
 func (e *env) chat(id, name string) {
@@ -276,7 +277,7 @@ func TestContentTheStoreLacksStays(t *testing.T) {
 	// And a store that has none of them leaves everything alone.
 	other := newStore(t)
 	before := e.files()
-	_, err := run(ctx, other, e.folder, e.master, nil, e.tmp, "", time.Now)
+	_, err := run(ctx, other, e.folder, e.master, nil, e.tmp, "", time.Now, false)
 	must(t, err)
 	if fmt.Sprint(before) != fmt.Sprint(e.files()) {
 		t.Fatal("an empty install changed the folder")
@@ -389,6 +390,31 @@ func TestWrongPassphraseWritesNothing(t *testing.T) {
 	}
 }
 
+func TestWeakPassphraseMakesNoFolder(t *testing.T) {
+	for _, weak := range []string{"", "short one", "aaaaaaaaaaaaaaaaaaaa", "121212121212", "zażółć gęśl"} {
+		dir := t.TempDir()
+		if _, err := setup(DirFolder{Dir: dir}, weak, t.TempDir(), fast); !errors.Is(err, ErrWeakPassphrase) {
+			t.Fatalf("%q: %v", weak, err)
+		}
+		if left, err := os.ReadDir(dir); err != nil || len(left) > 0 {
+			t.Fatalf("%q left %v, %v", weak, left, err)
+		}
+	}
+}
+
+// The rule is newer than some folders, and they must stay reachable.
+func TestAFolderWithAWeakPassphraseStillOpens(t *testing.T) {
+	folder, tmp := DirFolder{Dir: t.TempDir()}, t.TempDir()
+	h, keys, err := newHeader("8 chars.", fast)
+	must(t, err)
+	must(t, putBytes(folder, HeaderName, h.Marshal(), tmp))
+	master, err := setup(folder, "8 chars.", tmp, fast)
+	must(t, err)
+	if !bytes.Equal(master, keys.Master()) {
+		t.Fatal("another key")
+	}
+}
+
 func TestFolderWithOtherFilesIsRefused(t *testing.T) {
 	dir := t.TempDir()
 	must(t, os.WriteFile(filepath.Join(dir, "photos.zip"), []byte("mine"), 0o600))
@@ -396,7 +422,7 @@ func TestFolderWithOtherFilesIsRefused(t *testing.T) {
 		t.Fatalf("setup: %v", err)
 	}
 	st := newStore(t)
-	_, err := run(ctx, st, DirFolder{Dir: dir}, bytes.Repeat([]byte{1}, 32), nil, t.TempDir(), "", time.Now)
+	_, err := run(ctx, st, DirFolder{Dir: dir}, bytes.Repeat([]byte{1}, 32), nil, t.TempDir(), "", time.Now, false)
 	if !errors.Is(err, ErrNotBackupFolder) {
 		t.Fatalf("run: %v", err)
 	}
@@ -570,7 +596,7 @@ func TestCancelledRunStopsBeforeTheNextPiece(t *testing.T) {
 	cancelled, cancel := context.WithCancel(ctx)
 	f := &cancelling{Folder: e.folder, cancel: cancel}
 	e.clock = e.clock.Add(time.Hour)
-	_, err := run(cancelled, e.st, f, e.master, nil, e.tmp, "", func() time.Time { return e.clock })
+	_, err := run(cancelled, e.st, f, e.master, nil, e.tmp, "", func() time.Time { return e.clock }, false)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v", err)
 	}
@@ -580,5 +606,32 @@ func TestCancelledRunStopsBeforeTheNextPiece(t *testing.T) {
 	e.run(nil)
 	if _, ok := e.readMonth("c1", jan2026+3_000_000_000); !ok {
 		t.Fatal("the run after the stop did not make the backup")
+	}
+}
+
+// Logging out is not deleting: the backup keeps the chats, and still learns of
+// what is deleted later.
+func TestLogOutLeavesTheBackup(t *testing.T) {
+	e := newEnv(t)
+	e.chat("c1", "A")
+	e.msg("m1", "c1", "one", dec2026)
+	e.file("m2", "c1", "photo", dec2026+1)
+	e.run(nil)
+	paths, err := e.st.ForgetNetwork(ctx, store.NetworkMessenger)
+	must(t, err)
+	if len(paths) != 1 {
+		t.Fatalf("%d files to remove", len(paths))
+	}
+	e.chat("c2", "B")
+	e.msg("m3", "c2", "two", dec2026)
+	e.run(nil)
+	if p, _ := e.readMonth("c1", dec2026); len(p.Messages) != 2 {
+		t.Fatalf("%d messages of the old login are in the backup", len(p.Messages))
+	}
+	_, err = e.st.DeleteChat(ctx, "c2")
+	must(t, err)
+	e.run(nil)
+	if _, found := e.readMonth("c2", dec2026); found {
+		t.Fatal("a chat deleted after the log out is still in the backup")
 	}
 }

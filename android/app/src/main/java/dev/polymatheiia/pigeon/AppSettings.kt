@@ -14,14 +14,6 @@ enum class Density(val label: String, val percent: Int) {
 
 enum class BackgroundKind { NONE, COLOUR, PICTURE }
 
-/** The launcher icons the owner can pick from: one activity alias each in the manifest, exactly one enabled. */
-enum class AppIcon(val alias: String, val label: String) {
-    BLUE(".IconBlue", "Blue"),
-    GREEN(".IconGreen", "Green"),
-    VIOLET(".IconViolet", "Violet"),
-    GRAPHITE(".IconGraphite", "Graphite"),
-}
-
 /**
  * One setting of the schema: its key, the type it is stored in (the type of [default]: Int, Boolean or String), what
  * a getter gives when nothing usable is stored, [clean] (what a getter makes of a stored value that is out of range) and
@@ -111,9 +103,22 @@ class AppSettings(private val prefs: SharedPreferences) {
         get() = get(LOCK_TEXT)
         set(value) = set(LOCK_TEXT, value)
 
-    var icon: AppIcon
-        get() = enumOf(ICON, AppIcon.BLUE)
-        set(value) = set(ICON, value.name)
+    /** The screens are covered until the owner is known: see [AppLock]. */
+    var appLock: Boolean
+        get() = get(APP_LOCK)
+        set(value) = set(APP_LOCK, value)
+
+    /** With the lock on, notifications name nobody unless the owner asks for it. */
+    var lockedNotificationText: Boolean
+        get() = get(LOCKED_TEXT)
+        set(value) = set(LOCKED_TEXT, value)
+
+    val quietNotifications: Boolean get() = appLock && !lockedNotificationText
+
+    /** Every screen is kept out of screenshots and the recent-apps card. With the lock on they are anyway. */
+    var hideScreens: Boolean
+        get() = get(HIDE_SCREENS)
+        set(value) = set(HIDE_SCREENS, value)
 
     /**
      * What goes in a backup, as one string: every setting of the schema that was chosen. The picture is not in it (it
@@ -124,7 +129,7 @@ class AppSettings(private val prefs: SharedPreferences) {
         for ((key, value) in prefs.all) {
             if (key == BG_KIND.key && value == BackgroundKind.PICTURE.name) continue
             // A privacy default is not restored: a new phone starts with no message text on the lock screen.
-            if (key == LOCK_TEXT.key) continue
+            if (key in PRIVACY) continue
             if (!known(key, value)) continue
             json.put(key, value)
         }
@@ -136,7 +141,7 @@ class AppSettings(private val prefs: SharedPreferences) {
         val json = runCatching { JSONObject(extras[BACKUP_KEY] ?: return) }.getOrNull() ?: return
         val edit = prefs.edit()
         for (key in json.keys()) {
-            if (prefs.contains(key) || key == LOCK_TEXT.key) continue
+            if (prefs.contains(key) || key in PRIVACY) continue
             // Only a key of the schema, in its type and valid: anything else would be stored and then break every screen
             // at start.
             val value = json.opt(key)
@@ -205,11 +210,17 @@ class AppSettings(private val prefs: SharedPreferences) {
         private val BG_KIND = choice("bgKind", BackgroundKind.NONE)
         private val BG_COLOUR = Setting("bgColour", 0, valid = { it in Backgrounds.HUES.indices }, clean = { it.coerceIn(0, Backgrounds.HUES.size - 1) })
         private val BG_DIM = Setting("bgDim", DEFAULT_DIM, valid = { it in 0..95 }, clean = { it.coerceIn(0, 95) })
-        private val ICON = choice("icon", AppIcon.BLUE)
         private val LOCK_TEXT = Setting("lockScreenText", false)
+
+        private val APP_LOCK = Setting("appLock", false)
+        private val LOCKED_TEXT = Setting("lockedNotificationText", false)
+        private val HIDE_SCREENS = Setting("hideScreens", false)
+
+        /** Chosen on each phone, and in no backup. */
+        private val PRIVACY = listOf(LOCK_TEXT, APP_LOCK, LOCKED_TEXT, HIDE_SCREENS).map { it.key }
 
         /** Every setting there is, bar the colours of networks (a key per network, see [NETWORKS]). */
         val SCHEMA: List<Setting<*>> =
-            listOf(THEME, ACCENT, NETWORK_COLOURS, TEXT, RADIUS, DENSITY, BG_KIND, BG_COLOUR, BG_DIM, ICON, LOCK_TEXT)
+            listOf(THEME, ACCENT, NETWORK_COLOURS, TEXT, RADIUS, DENSITY, BG_KIND, BG_COLOUR, BG_DIM, LOCK_TEXT, APP_LOCK, LOCKED_TEXT, HIDE_SCREENS)
     }
 }

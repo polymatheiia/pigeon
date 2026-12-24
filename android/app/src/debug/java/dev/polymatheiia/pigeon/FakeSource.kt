@@ -98,8 +98,9 @@ class FakeSource(override val network: String = "fake", override val label: Stri
         isGroup: Boolean = false,
         archived: Boolean = false,
         phone: String = "",
+        encrypted: Boolean = false,
     ) {
-        entries[id] = Chat(ChatKey(network, id), name, "", 0, isGroup, unread, muted, request, archived, phone)
+        entries[id] = Chat(ChatKey(network, id), name, "", 0, isGroup, unread, muted, request, archived, phone, encrypted = encrypted)
         stored.getOrPut(id) { mutableListOf() }
     }
 
@@ -256,6 +257,10 @@ class FakeSource(override val network: String = "fake", override val label: Stri
         synchronized(this) { olderAsked.add(chatID) }
         return true
     }
+
+    /** The chats this network already knows to have nothing older to load. */
+    val historyEnded = mutableSetOf<String>()
+    override fun nothingOlder(chatID: String) = chatID in historyEnded
 
     /** The pictures this network has, by chat: a path. Asked for only when one is on screen. */
     val pictures = mutableMapOf<String, String>()

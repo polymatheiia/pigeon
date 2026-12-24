@@ -9,7 +9,7 @@ import kotlin.concurrent.thread
 
 private const val TAIL_BYTES = 100_000L
 
-/** engine.log, so that a release build can be checked without adb. */
+/** masked.log, so that a release build can be checked without adb. */
 class LogActivity : Screen<Unit>() {
     override val secure get() = true
 
@@ -21,7 +21,7 @@ class LogActivity : Screen<Unit>() {
     // The file is read without the engine: it matters most when that fails to open.
     override fun onResume() {
         super.onResume()
-        val file = File(Engine.dataDir(this), "engine.log")
+        val file = File(Engine.dataDir(this), "masked.log")
         val view = findViewById<TextView>(R.id.log_text)
         val scroll = findViewById<ScrollView>(R.id.log_scroll)
         thread {

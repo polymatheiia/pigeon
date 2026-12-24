@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"pigeon/engine/sealed"
 	"pigeon/engine/store"
 )
 
@@ -29,6 +30,11 @@ func newStore(t *testing.T) *store.Store {
 	if err != nil {
 		t.Fatal(err)
 	}
+	box, err := sealed.New(testKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.SetFiles(box)
 	if err = st.EnableTombstones(ctx); err != nil {
 		t.Fatal(err)
 	}

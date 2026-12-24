@@ -55,8 +55,11 @@ type MessageRow struct {
 	ReplyGone   bool
 	Edited      bool
 	Unsent      bool
-	Media       *MediaRow
-	Reactions   []ReactionRow
+	// Timed is a message that disappears, at ExpiresMS or, with 0, at a time not known yet.
+	Timed     bool
+	ExpiresMS int64
+	Media     *MediaRow
+	Reactions []ReactionRow
 }
 
 // LinkRow puts a chat on a person. Person is the store's ID of the person,
@@ -201,7 +204,7 @@ func (s *Store) exportFolders(ctx context.Context) ([]FolderRow, error) {
 
 // ExportMessages calls fn with every message a backup keeps, by chat, then
 // time, then ID: those of chats that are not message requests, leaving out what
-// was never sent or may not have been (pending, failed or unknown). It stops at
+// was never sent or may not have been (pending, failed or unknown), and notices. It stops at
 // the first error fn returns. fn must not use the store.
 func (s *Store) ExportMessages(ctx context.Context, fn func(MessageRow) error) error {
 	reactions, err := s.exportReactions(ctx, "", "")
@@ -220,7 +223,7 @@ func (s *Store) ExportMonths(ctx context.Context) ([]ChatMonth, error) {
 		SELECT DISTINCT m.chat_id, strftime('%Y-%m', m.timestamp_ms / 1000, 'unixepoch') AS month
 		FROM um_message m
 		JOIN um_chat c ON c.id = m.chat_id AND NOT c.request
-		WHERE m.status NOT IN ('pending', 'failed', 'unknown')
+		WHERE m.status NOT IN ('pending', 'failed', 'unknown') AND m.notice = ''
 		ORDER BY m.chat_id, month`)
 	return dbutil.NewRowIterWithError(rows, func(r dbutil.Scannable) (cm ChatMonth, err error) {
 		err = r.Scan(&cm.ChatID, &cm.Month)
@@ -246,13 +249,14 @@ func (s *Store) ExportMonth(ctx context.Context, cm ChatMonth, fn func(MessageRo
 func (s *Store) exportRows(ctx context.Context, where string, args []any, reactions map[string][]ReactionRow, fn func(MessageRow) error) error {
 	rows, err := s.db.Query(ctx, `
 		SELECT m.chat_id, m.id, m.sender_id, m.sender_name, m.body, m.timestamp_ms, m.from_me,
-			m.reply_to, m.reply_gone, m.edited, m.unsent,
+			m.reply_to, m.reply_gone, m.edited, m.unsent, t.message_id IS NOT NULL, COALESCE(t.expires_ms, 0),
 			x.message_id IS NOT NULL, COALESCE(x.kind, ''), COALESCE(x.name, ''), COALESCE(x.mime, ''),
 			COALESCE(x.size, 0), COALESCE(x.width, 0), COALESCE(x.height, 0), COALESCE(x.duration_ms, 0), COALESCE(x.path, '')
 		FROM um_message m
 		JOIN um_chat c ON c.id = m.chat_id AND NOT c.request
 		LEFT JOIN um_media x ON x.message_id = m.id
-		WHERE m.status NOT IN ('pending', 'failed', 'unknown') `+where+`
+		LEFT JOIN um_timed t ON t.message_id = m.id
+		WHERE m.status NOT IN ('pending', 'failed', 'unknown') AND m.notice = '' `+where+`
 		ORDER BY m.chat_id, m.timestamp_ms, m.id`, args...)
 	if err != nil {
 		return err
@@ -263,7 +267,7 @@ func (s *Store) exportRows(ctx context.Context, where string, args []any, reacti
 		var media MediaRow
 		var has bool
 		if err = rows.Scan(&m.ChatID, &m.ID, &m.SenderID, &m.SenderName, &m.Body, &m.TimestampMS, &m.FromMe,
-			&m.ReplyTo, &m.ReplyGone, &m.Edited, &m.Unsent,
+			&m.ReplyTo, &m.ReplyGone, &m.Edited, &m.Unsent, &m.Timed, &m.ExpiresMS,
 			&has, &media.Kind, &media.Name, &media.MIME, &media.Size, &media.Width, &media.Height, &media.DurationMS, &media.Path); err != nil {
 			return err
 		}

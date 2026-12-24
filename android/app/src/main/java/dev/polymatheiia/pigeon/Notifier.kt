@@ -285,7 +285,7 @@ class Notifier(context: Context) {
     /** The reply went out, which reads the chat. */
     fun replySent(key: Slot, text: String) {
         // Android 15 and later hold a replied-to notification against cancel until it is updated.
-        shown(key)?.let { post(slotUri(key).toString(), CHAT_NOTIFICATION, withLine(it, text, null)) }
+        shown(key)?.let { post(slotUri(key).toString(), CHAT_NOTIFICATION, allowed(withLine(it, text, null))) }
         drop(key)
     }
 
@@ -335,8 +335,37 @@ class Notifier(context: Context) {
 
     private fun publish(key: Slot, notification: Notification) {
         val idle = waiting.isEmpty()
-        waiting[key] = notification
+        waiting[key] = allowed(notification)
         if (idle) main.postAtTime(postNext, maxOf(nextAt, SystemClock.uptimeMillis()))
+    }
+
+    /** What may be shown of a chat's notification: with the app lock on, only that something came. */
+    private fun allowed(notification: Notification): Notification {
+        if (!AppSettings(context).quietNotifications) return notification
+        val someone = person(context.getString(R.string.notify_pigeon))
+        // The style stays one of messages: what is added to a notification later counts on it.
+        val style = Notification.MessagingStyle(person(context.getString(R.string.notify_you)))
+            .addMessage(context.getString(R.string.notify_new_message), notification.`when`, someone)
+        // No action: a reply would leave from a locked app. The tap opens the chat behind the lock.
+        return builder(if (notification.channelId.startsWith(REACTIONS)) REACTIONS else CHANNEL)
+            .setStyle(style)
+            .setContentIntent(notification.contentIntent)
+            .setCategory(Notification.CATEGORY_MESSAGE)
+            .setOnlyAlertOnce(notification.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+            .build()
+    }
+
+    /** The lock was turned on: what is shown already says no more than what comes after it. */
+    fun quieten() = Engine.read(context, { readSystem() }) { result ->
+        if (closed) return@read
+        result.onSuccess(::adopt)
+        for (one in active.filter { it.id == CHAT_NOTIFICATION }) {
+            val slot = slotOf(Uri.parse(one.tag)) ?: continue
+            publish(slot, Notification.Builder.recoverBuilder(context, waiting[slot] ?: one.notification).setOnlyAlertOnce(true).build())
+        }
+        for (one in waiting.keys.toList()) waiting[one] = allowed(waiting.getValue(one))
+        // A reminder or a scheduled message is said once and not again: it is in the app.
+        for (one in active.filter { it.id in OrganiseNotifier.IDS }) take(one.tag, one.id)
     }
 
     private fun flush() {
@@ -372,6 +401,26 @@ class Notifier(context: Context) {
             }
         ) {
             take(null, SUMMARY)
+        }
+    }
+
+    /**
+     * The network was logged out of: nothing may show what its chats said. A person's notification goes too if it began
+     * with that network or an earlier process posted it: which networks its lines are from is not known.
+     */
+    fun forget(network: String) {
+        Engine.read(context, { readSystem() }) { result ->
+            if (closed) return@read
+            result.onSuccess(::adopt)
+            take(network, STATE_NOTIFICATION)
+            val shown = active.filter { it.id == CHAT_NOTIFICATION }.mapNotNull { slotOf(Uri.parse(it.tag)) }.toSet() + lines.keys + waiting.keys
+            for (slot in shown) {
+                val its = when (slot) {
+                    is Slot.Chat -> slot.key.network == network
+                    is Slot.Person -> replyTo[slot].let { it == null || it.network == network }
+                }
+                if (its) drop(slot)
+            }
         }
     }
 
@@ -631,7 +680,7 @@ class Notifier(context: Context) {
     private fun builder(channel: String = CHANNEL): Notification.Builder {
         val id = LockScreen.channel(context, manager, if (channel == REACTIONS) REACTIONS_SPEC else MESSAGES_SPEC)
         return LockScreen.protect(context, Notification.Builder(context, id), id)
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setSmallIcon(R.drawable.ic_stat_pigeon)
             .setGroup(GROUP)
     }
 

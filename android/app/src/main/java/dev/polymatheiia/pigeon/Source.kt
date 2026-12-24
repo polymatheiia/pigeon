@@ -78,6 +78,9 @@ interface Source {
     /** True means there is nothing older. */
     fun loadOlder(chatID: String): Boolean
 
+    /** Whether it is already known, without asking the network, that [loadOlder] has nothing to bring. False when it is not known. */
+    fun nothingOlder(chatID: String): Boolean = false
+
     /** Returns the sent message's ID. */
     fun send(chatID: String, text: String): String
 
@@ -144,7 +147,13 @@ interface Source {
     fun acceptRequest(chatID: String)
     fun deleteRequest(chatID: String)
     fun state(): SourceState
+
+    /** Whether a chat can be started here now: the network is logged in and not stopped. Local: no request. */
+    fun canStartChat(): Boolean = state().stopped == ""
     fun reconnect()
+
+    /** Starts the network again after a stop about the account: the owner said that the account was checked. */
+    fun startAgain(): Unit = throw UnsupportedOperationException("this network is not started again from here")
 
     /** Stops what the source runs in the background. */
     fun close() {}

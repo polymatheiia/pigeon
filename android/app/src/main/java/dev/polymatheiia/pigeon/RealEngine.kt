@@ -6,6 +6,7 @@ import dev.polymatheiia.pigeon.mobile.Session
 
 class RealEngine(private val session: Session) : EngineApi {
     override fun startLogin(flowID: String): String = session.startLogin(flowID)
+    override fun logInAgain(confirm: String, flowID: String): String = session.logInAgain(confirm, flowID)
     override fun submitCookies(payload: String, userAgent: String): String =
         session.submitCookies(payload, userAgent)
     override fun submitInput(payload: String): String = session.submitInput(payload)
@@ -41,14 +42,18 @@ class RealEngine(private val session: Session) : EngineApi {
     override fun startChat(personID: String): String = session.startChat(personID)
     override fun createGroup(name: String, personIDs: String): String = session.createGroup(name, personIDs)
     override fun loadOlder(chatID: String): Boolean = session.loadOlder(chatID)
+    override fun nothingOlder(chatID: String): Boolean = session.nothingOlder(chatID)
     override fun halted(): String = session.halted()
     override fun acceptRequest(chatID: String) = session.acceptRequest(chatID)
     override fun deleteRequest(chatID: String) = session.deleteRequest(chatID)
     override fun reconnectable(): Boolean = session.reconnectable()
     override fun reconnect() = session.reconnect()
+    override fun resume(confirm: String) = session.resume(confirm)
+    override fun logOut(confirm: String): Boolean = session.logOut(confirm)
     override fun waitingUntil(): Long = session.waitingUntil()
     override fun linkChat(network: String, chatID: String, isGroup: Boolean) = session.linkChat(network, chatID, isGroup)
     override fun networkChanged(network: String, chats: String) = session.networkChanged(network, chats)
+    override fun forgetNetwork(network: String) = session.forgetNetwork(network)
     override fun people(): String = session.people()
     override fun suggestions(): String = session.suggestions()
     override fun dismissSuggestion(networkA: String, chatA: String, networkB: String, chatB: String) =
@@ -67,6 +72,7 @@ class RealEngine(private val session: Session) : EngineApi {
     override fun backupSetup(folder: BackupFolder, passphrase: String): ByteArray = session.backupSetup(folder, passphrase)
     override fun backupRun(folder: BackupFolder, key: ByteArray, extra: String, scope: String): String =
         session.backupRun(folder, key, extra, scope)
+    override fun setBackupDisappearing(keep: Boolean) = session.setBackupDisappearing(keep)
     override fun backupCancel() = session.backupCancel()
     override fun backupRestore(folder: BackupFolder, passphrase: String, scope: String, confirm: Boolean): String =
         session.backupRestore(folder, passphrase, scope, confirm)

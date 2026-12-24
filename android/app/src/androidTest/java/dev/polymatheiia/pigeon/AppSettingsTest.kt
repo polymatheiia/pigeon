@@ -23,7 +23,6 @@ class AppSettingsTest {
         assertEquals(AppSettings.DEFAULT_RADIUS, settings.bubbleRadiusDp)
         assertEquals(Density.COMFORTABLE, settings.density)
         assertEquals(BackgroundKind.NONE, settings.backgroundKind)
-        assertEquals(AppIcon.BLUE, settings.icon)
         assertFalse(settings.lockScreenText)
     }
 
@@ -51,7 +50,6 @@ class AppSettingsTest {
             backgroundKind = BackgroundKind.COLOUR
             backgroundColour = 2
             dimPercent = 55
-            icon = AppIcon.GRAPHITE
         }
         val again = settings
         assertEquals(ThemeChoice.DARK, again.theme)
@@ -65,7 +63,6 @@ class AppSettingsTest {
         assertEquals(BackgroundKind.COLOUR, again.backgroundKind)
         assertEquals(2, again.backgroundColour)
         assertEquals(55, again.dimPercent)
-        assertEquals(AppIcon.GRAPHITE, again.icon)
         again.setNetworkColour("telegram", null)
         assertNull(settings.networkColour("telegram"))
     }
@@ -130,7 +127,7 @@ class AppSettingsTest {
         val keys = AppSettings.SCHEMA.map { it.key }
         assertEquals(keys.size, keys.toSet().size)
         assertEquals(
-            setOf("theme", "accent", "networkColours", "text", "radius", "density", "bgKind", "bgColour", "bgDim", "icon", "lockScreenText"),
+            setOf("theme", "accent", "networkColours", "text", "radius", "density", "bgKind", "bgColour", "bgDim", "lockScreenText", "appLock", "lockedNotificationText", "hideScreens"),
             keys.toSet(),
         )
     }

@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 
 	"go.mau.fi/util/dbutil"
+
+	"pigeon/engine/sealed"
 )
 
 // NetworkMessenger is the network of every chat in this store's person links.
@@ -36,6 +38,8 @@ type Chat struct {
 	Unread         bool   `json:"unread"`
 	Muted          bool   `json:"muted"` // never stored: the engine asks the network's record
 	Request        bool   `json:"request"`
+	// Encrypted is a chat only its members can read, not the network. Never stored, like Muted.
+	Encrypted bool `json:"encrypted"`
 }
 
 // Media is the file a message carries.
@@ -68,6 +72,9 @@ type Call struct {
 	DurationMS int64 `json:"durationMS,omitempty"`
 }
 
+// NoticeKeyChanged is a notice that the encryption key of the other person changed.
+const NoticeKeyChanged = "key-changed"
+
 type Message struct {
 	ID          string `json:"id"`
 	ChatID      string `json:"chatID"`
@@ -79,6 +86,9 @@ type Message struct {
 	FromMe      bool   `json:"fromMe"`
 	Media       *Media `json:"media,omitempty"` // nil for text
 	Call        *Call  `json:"call,omitempty"`  // nil unless the message is a call
+	// Notice is set on a line the app itself put in the thread, which nobody wrote.
+	// It is nothing to read or answer, and it is not in the backup.
+	Notice string `json:"notice,omitempty"`
 
 	// Edited and Unsent are read with the message. ReplyToID and ReplyGone are
 	// what is stored of a quote; Annotate turns them into ReplyTo.
@@ -101,7 +111,16 @@ var upgrades = dbutil.BuildUpgradeTable().WithFS(upgradeFiles).Finish()
 type Store struct {
 	db        *dbutil.Database
 	overLimit atomic.Int64 // bytes the media cache was over its limit after the last EvictMedia
+	files     *sealed.Box
 }
+
+// SetFiles gives the store the box that the files its paths name are sealed in.
+// Call it before anything else uses the store.
+func (s *Store) SetFiles(box *sealed.Box) { s.files = box }
+
+// Files opens and seals the files that the store's paths name. Nil, which only
+// reads plain files, until SetFiles.
+func (s *Store) Files() *sealed.Box { return s.files }
 
 // CacheOverLimit is how far over its limit the media cache stayed after the last
 // EvictMedia: what is left cannot be evicted (files of unsent or failed messages,
@@ -117,7 +136,7 @@ func Open(ctx context.Context, db *dbutil.Database) (*Store, error) {
 	}
 	s := &Store{db: child}
 	// A send that was in flight when the process died may or may not have arrived.
-	if _, err := s.db.Exec(ctx, "UPDATE um_message SET status='unknown' WHERE status='pending'"); err != nil {
+	if _, err := s.SettlePending(ctx); err != nil {
 		return nil, fmt.Errorf("settle pending messages: %w", err)
 	}
 	if err := s.settleScheduled(ctx); err != nil {
@@ -229,7 +248,7 @@ func (s *Store) SetUnread(ctx context.Context, chatID string, unread bool) (chan
 // NewestIncomingID is the ID of the newest message the owner did not write, or ""
 // when the chat has none.
 func (s *Store) NewestIncomingID(ctx context.Context, chatID string) (id string, err error) {
-	err = s.db.QueryRow(ctx, "SELECT id FROM um_message WHERE chat_id = $1 AND NOT from_me ORDER BY timestamp_ms DESC, id DESC LIMIT 1", chatID).Scan(&id)
+	err = s.db.QueryRow(ctx, "SELECT id FROM um_message WHERE chat_id = $1 AND NOT from_me AND notice = '' ORDER BY timestamp_ms DESC, id DESC LIMIT 1", chatID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -244,7 +263,7 @@ func (s *Store) UnseenFloorMS(ctx context.Context, chatID, skipID string) (ms in
 	var floor sql.NullInt64
 	err = s.db.QueryRow(ctx, `
 		SELECT MIN(timestamp_ms) FROM um_message
-		WHERE chat_id = $1 AND NOT from_me AND timestamp_ms > COALESCE(
+		WHERE chat_id = $1 AND NOT from_me AND notice = '' AND timestamp_ms > COALESCE(
 			(SELECT MAX(timestamp_ms) FROM um_message WHERE chat_id = $1 AND from_me AND id <> $2), 0)`,
 		chatID, skipID).Scan(&floor)
 	return floor.Int64, floor.Valid, err
@@ -257,7 +276,7 @@ func (s *Store) MarkReadUpTo(ctx context.Context, chatID, messageID string) (cha
 		UPDATE um_chat SET unread = false WHERE id = $1 AND unread AND EXISTS (
 			SELECT 1 FROM um_message seen WHERE seen.id = $2 AND seen.chat_id = $1 AND NOT EXISTS (
 				SELECT 1 FROM um_message newer
-				WHERE newer.chat_id = $1 AND NOT newer.from_me AND newer.timestamp_ms > seen.timestamp_ms))
+				WHERE newer.chat_id = $1 AND NOT newer.from_me AND newer.notice = '' AND newer.timestamp_ms > seen.timestamp_ms))
 	`, chatID, messageID)
 }
 
@@ -300,6 +319,7 @@ func (s *Store) DeleteChat(ctx context.Context, chatID string) (paths []string, 
 			"DELETE FROM um_reaction WHERE chat_id = $1",
 			"DELETE FROM um_message WHERE chat_id = $1",
 			"DELETE FROM um_chat WHERE id = $1",
+			"DELETE FROM um_seen WHERE chat_id = $1",
 		} {
 			if _, err := s.db.Exec(ctx, query, chatID); err != nil {
 				return err
@@ -347,9 +367,13 @@ func (s *Store) UpsertMessage(ctx context.Context, m Message) (inserted bool, er
 		} else if err != nil {
 			return err
 		}
+		folded := Fold(m.Body)
+		if m.Notice != "" {
+			folded = "" // search looks for what people wrote
+		}
 		_, err = s.db.Exec(ctx, `
-			INSERT INTO um_message (id, chat_id, sender_id, sender_name, body, status, timestamp_ms, from_me, folded)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			INSERT INTO um_message (id, chat_id, sender_id, sender_name, body, status, timestamp_ms, from_me, folded, notice)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 			ON CONFLICT (id) DO UPDATE SET
 				chat_id = excluded.chat_id,
 				sender_id = excluded.sender_id,
@@ -359,7 +383,7 @@ func (s *Store) UpsertMessage(ctx context.Context, m Message) (inserted bool, er
 				status = CASE WHEN excluded.status = '' THEN um_message.status ELSE excluded.status END,
 				timestamp_ms = excluded.timestamp_ms,
 				from_me = excluded.from_me
-		`, m.ID, m.ChatID, m.SenderID, m.SenderName, m.Body, m.Status, m.TimestampMS, m.FromMe, Fold(m.Body))
+		`, m.ID, m.ChatID, m.SenderID, m.SenderName, m.Body, m.Status, m.TimestampMS, m.FromMe, folded, m.Notice)
 		if err != nil {
 			return err
 		}
@@ -428,15 +452,15 @@ func (s *Store) AddMedia(ctx context.Context, messageID string, media Media) err
 	return err
 }
 
-// refreshPreview sets the preview to the newest stored message, so that edited
+// refreshPreview sets the preview to the newest stored message that is no notice, so that edited
 // and deleted text does not linger in the chat list.
 func (s *Store) refreshPreview(ctx context.Context, chatID string) error {
 	_, err := s.db.Exec(ctx, `
 		UPDATE um_chat SET
-			preview = COALESCE((SELECT body FROM um_message WHERE chat_id = $1 AND NOT unsent
+			preview = COALESCE((SELECT body FROM um_message WHERE chat_id = $1 AND NOT unsent AND notice = ''
 				ORDER BY timestamp_ms DESC, id DESC LIMIT 1), ''),
 			last_activity_ms = MAX(last_activity_ms, COALESCE(
-				(SELECT MAX(timestamp_ms) FROM um_message WHERE chat_id = $1), 0))
+				(SELECT MAX(timestamp_ms) FROM um_message WHERE chat_id = $1 AND notice = ''), 0))
 		WHERE id = $1
 	`, chatID)
 	return err
@@ -522,7 +546,7 @@ const messageQuery = `
 		message_id IS NOT NULL, COALESCE(kind, ''), COALESCE(name, ''), COALESCE(mime, ''),
 		COALESCE(size, 0), ref, COALESCE(path, ''),
 		COALESCE(width, 0), COALESCE(height, 0), COALESCE(duration_ms, 0),
-		edited, unsent, reply_to, reply_gone,
+		edited, unsent, reply_to, reply_gone, notice,
 		call_msg IS NOT NULL, COALESCE(call_video, false), COALESCE(call_missed, false), COALESCE(call_incoming, false),
 		COALESCE(call_declined, false), COALESCE(call_duration_ms, 0)
 	FROM um_message LEFT JOIN um_media ON message_id = id LEFT JOIN um_call ON call_msg = id
@@ -535,7 +559,7 @@ func scanMessage(row dbutil.Scannable) (m Message, err error) {
 	err = row.Scan(&m.ID, &m.ChatID, &m.SenderID, &m.SenderName, &m.Body, &m.Status, &m.TimestampMS, &m.FromMe,
 		&hasMedia, &media.Kind, &media.Name, &media.MIME, &media.Size, &media.Ref, &media.Path,
 		&media.Width, &media.Height, &media.DurationMS,
-		&m.Edited, &m.Unsent, &m.ReplyToID, &m.ReplyGone,
+		&m.Edited, &m.Unsent, &m.ReplyToID, &m.ReplyGone, &m.Notice,
 		&hasCall, &call.Video, &call.Missed, &call.Incoming, &call.Declined, &call.DurationMS)
 	if hasMedia {
 		m.Media = &media
@@ -599,6 +623,16 @@ func (s *Store) SetStatus(ctx context.Context, messageID, status string) error {
 	return err
 }
 
+// SettlePending marks every pending message "unknown", for when nothing will
+// answer for it any more. It returns them, with only ID and ChatID set.
+func (s *Store) SettlePending(ctx context.Context) ([]Message, error) {
+	rows, err := s.db.Query(ctx, "UPDATE um_message SET status = 'unknown' WHERE status = 'pending' RETURNING id, chat_id")
+	return dbutil.NewRowIterWithError(rows, func(row dbutil.Scannable) (m Message, err error) {
+		err = row.Scan(&m.ID, &m.ChatID)
+		return m, err
+	}, err).AsList()
+}
+
 // Media returns a message's file. found is false if the message has none.
 func (s *Store) Media(ctx context.Context, messageID string) (m Media, found bool, err error) {
 	err = s.db.QueryRow(ctx, `
@@ -614,6 +648,27 @@ func (s *Store) Media(ctx context.Context, messageID string) (m Media, found boo
 func (s *Store) MediaPaths(ctx context.Context) ([]string, error) {
 	rows, err := s.db.Query(ctx, "SELECT path FROM um_media WHERE path <> ''")
 	return dbutil.NewRowIterWithError(rows, dbutil.ScanSingleColumn[string], err).AsList()
+}
+
+// PlainPaths returns the files of messages and pictures that are not sealed yet,
+// each once.
+func (s *Store) PlainPaths(ctx context.Context) ([]string, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT path FROM um_media WHERE path <> '' AND path NOT LIKE $1
+		UNION SELECT path FROM um_picture WHERE path <> '' AND path NOT LIKE $1
+	`, "%"+sealed.Suffix)
+	return dbutil.NewRowIterWithError(rows, dbutil.ScanSingleColumn[string], err).AsList()
+}
+
+// MoveFile records that a file is now at another path, for all it belongs to.
+func (s *Store) MoveFile(ctx context.Context, from, to string) error {
+	return s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
+		if _, err := s.db.Exec(ctx, "UPDATE um_media SET path = $2 WHERE path = $1", from, to); err != nil {
+			return err
+		}
+		_, err := s.db.Exec(ctx, "UPDATE um_picture SET path = $2 WHERE path = $1", from, to)
+		return err
+	})
 }
 
 // RemoveFiles removes cached files that the store has forgotten. A file that is
@@ -633,7 +688,7 @@ func RemoveFiles(paths []string) (err error) {
 	return err
 }
 
-// SetMediaPath records where a message's file is cached, its size on disk and
+// SetMediaPath records where a message's file is cached, the size of its content and
 // when it was last used. An empty path forgets the file, and a size of 0 keeps
 // the stored one. found is false if the message has no file to record.
 func (s *Store) SetMediaPath(ctx context.Context, messageID, path string, size, usedMS int64) (found bool, err error) {

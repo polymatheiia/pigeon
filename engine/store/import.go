@@ -242,6 +242,11 @@ func (s *Store) importMessage(ctx context.Context, chatID string, m MessageRow) 
 	}
 	if n, _ := out.RowsAffected(); n > 0 {
 		added = true
+		if m.Timed {
+			if err = s.SetTimed(ctx, m.ID, m.ExpiresMS); err != nil {
+				return false, nil, 0, err
+			}
+		}
 	}
 	if m.Unsent {
 		if existed && !existedUnsent {

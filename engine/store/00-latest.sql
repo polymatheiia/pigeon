@@ -1,4 +1,4 @@
--- v0 -> v19: Latest schema
+-- v0 -> v22: Latest schema
 
 CREATE TABLE um_chat (
 	id               TEXT    PRIMARY KEY,
@@ -27,7 +27,7 @@ CREATE TABLE um_message (
 	edited       BOOLEAN NOT NULL DEFAULT false,
 	unsent       BOOLEAN NOT NULL DEFAULT false,
 	folded       TEXT
-);
+, notice TEXT NOT NULL DEFAULT ''); -- set out as ALTER TABLE leaves it
 
 CREATE INDEX um_message_chat_idx ON um_message (chat_id, timestamp_ms);
 CREATE INDEX um_message_reply_idx ON um_message (reply_to);
@@ -223,3 +223,13 @@ CREATE TABLE um_call (
 CREATE TRIGGER um_call_gone AFTER DELETE ON um_message BEGIN
 	DELETE FROM um_call WHERE call_msg = OLD.id;
 END;
+
+CREATE TABLE um_seen (
+	chat_id TEXT   PRIMARY KEY,
+	seen_ms BIGINT NOT NULL
+);
+
+CREATE TABLE um_timed (
+	message_id TEXT   PRIMARY KEY REFERENCES um_message (id) ON DELETE CASCADE,
+	expires_ms BIGINT NOT NULL
+);

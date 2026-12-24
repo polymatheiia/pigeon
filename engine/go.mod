@@ -6,6 +6,9 @@ go 1.26.0
 // Re-check its go.mod on every upstream bump.
 replace github.com/imroc/req/v3 => github.com/beeper/req/v3 v3.0.0-20261112020631-42bebc180e13
 
+// A copy with a small patch: see third_party/mautrix-meta/PIGEON.md.
+replace go.mau.fi/mautrix-meta => ./third_party/mautrix-meta
+
 require (
 	github.com/ncruces/go-sqlite3 v0.39.0
 	github.com/rs/zerolog v1.35.1
@@ -15,6 +18,7 @@ require (
 	go.mau.fi/util v0.11.2-0.20261208005826-acd4f4cf73e2
 	go.mau.fi/whatsmeow v0.0.0-20261208180039-2e604102efac
 	golang.org/x/crypto v0.60.0
+	golang.org/x/sys v0.51.0
 	google.golang.org/protobuf v1.36.12
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1
 	gopkg.in/yaml.v3 v3.0.1
@@ -23,7 +27,7 @@ require (
 
 require (
 	filippo.io/edwards25519 v1.2.0 // indirect
-	github.com/andybalholm/brotli v1.2.4 // indirect
+	github.com/andybalholm/brotli v1.2.7 // indirect
 	github.com/apache/thrift v0.25.0 // indirect
 	github.com/armfazh/h2c-go-ref v0.0.0-20210215173008-07e12a6f8e0d // indirect
 	github.com/armfazh/tozan-ecc v0.1.3 // indirect
@@ -42,7 +46,7 @@ require (
 	github.com/gtank/ristretto255 v0.2.0 // indirect
 	github.com/icholy/digest v1.2.0 // indirect
 	github.com/imroc/req/v3 v3.56.0 // indirect
-	github.com/klauspost/compress v1.20.0 // indirect
+	github.com/klauspost/compress v1.20.2 // indirect
 	github.com/kr/text v0.2.0 // indirect
 	github.com/lib/pq v1.12.3 // indirect
 	github.com/mattn/go-colorable v0.1.15 // indirect
@@ -71,9 +75,8 @@ require (
 	golang.org/x/image v0.48.0 // indirect
 	golang.org/x/mobile v0.0.0-20261202152028-1141fba19917 // indirect
 	golang.org/x/mod v0.43.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.44.0
 	golang.org/x/tools v0.53.1-0.20261126161324-9b1bd87ef490 // indirect
 	lukechampine.com/adiantum v1.1.1 // indirect

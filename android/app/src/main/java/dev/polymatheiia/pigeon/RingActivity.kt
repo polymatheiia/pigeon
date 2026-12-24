@@ -12,6 +12,9 @@ import org.json.JSONObject
  * itself when the call ends, wherever it was answered or hung up. Nothing here answers a call.
  */
 class RingActivity : ThemedActivity() {
+    /** Over the phone's lock screen it can only be declined, so it does not wait for the app's own lock. */
+    override val guarded get() = false
+
     private lateinit var network: String
     private lateinit var callID: String
     private var video = false
@@ -34,7 +37,8 @@ class RingActivity : ThemedActivity() {
         setContentView(R.layout.ring)
         fitSystemBars(findViewById(android.R.id.content))
         val label = networkLabel(network)
-        findViewById<TextView>(R.id.ring_name).text = intent.getStringExtra(NAME).orEmpty()
+        findViewById<TextView>(R.id.ring_name).text =
+            if (AppSettings(this).quietNotifications) getString(R.string.call_incoming_public) else intent.getStringExtra(NAME).orEmpty()
         findViewById<TextView>(R.id.ring_kind).text = getString(if (video) R.string.call_incoming_video else R.string.call_incoming_voice, label)
         findViewById<TextView>(R.id.ring_note).text = getString(R.string.call_ring_note, label)
         findViewById<Button>(R.id.ring_decline).setOnClickListener { decline() }

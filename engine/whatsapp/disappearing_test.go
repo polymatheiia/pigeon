@@ -6,7 +6,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mau.fi/mautrix-whatsapp/pkg/connector"
 	"go.mau.fi/mautrix-whatsapp/pkg/waid"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
@@ -132,7 +131,7 @@ func TestViewOnceShowsOpenInWhatsApp(t *testing.T) {
 	e, err := core.Open(ctx, core.Config{DataDir: t.TempDir(), Key: make([]byte, 32), Network: network})
 	require.NoError(t, err)
 	defer e.Close()
-	wa := network.(*connector.WhatsAppConnector)
+	wa := network.(*whatsapp.Network).WhatsAppConnector
 
 	chat := types.NewJID("48123", types.DefaultUserServer)
 	portal := &bridgev2.Portal{
@@ -154,4 +153,23 @@ func TestViewOnceShowsOpenInWhatsApp(t *testing.T) {
 	if meta, ok := converted.Parts[0].DBMetadata.(*waid.MessageMetadata); ok && meta != nil {
 		assert.Empty(t, meta.DirectMediaMeta, "no keys to fetch it kept")
 	}
+}
+
+// What the bridge knows of the timer reaches the store, which the backup asks.
+func TestTheStoreKnowsWhatDisappears(t *testing.T) {
+	a := friend(t)
+	a.net.Deliver("bob", "m0", "bob", "stays")
+	chatID := a.onlyChatID(t)
+	a.net.DeliverDisappearing("bob", "m1", "bob", "goes", time.Hour)
+	a.waitMessages(t, chatID, 2)
+	st := a.e.BackupStore()
+	require.Eventually(t, func() bool {
+		require.NoError(t, st.TakeTimers(ctx))
+		gone, err := st.Expired(ctx, time.Now().Add(2*time.Hour).UnixMilli())
+		require.NoError(t, err)
+		return len(gone) == 1 && a.hasBody(t, chatID, "goes")
+	}, 5*time.Second, 20*time.Millisecond)
+	now, err := st.Expired(ctx, time.Now().Add(30*time.Minute).UnixMilli())
+	require.NoError(t, err)
+	require.Empty(t, now)
 }

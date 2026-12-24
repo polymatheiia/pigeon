@@ -29,6 +29,8 @@ class ThreadState(
     val labels: Map<String, String> = emptyMap(),
     /** Why each network of a person's chats has stopped, "" where it runs. */
     val stops: Map<String, String> = emptyMap(),
+    /** Whether there may be messages older than what the screen then shows. */
+    val mayHaveOlder: Boolean = true,
 )
 
 class ThreadActivity : Screen<ThreadState>() {
@@ -100,7 +102,6 @@ class ThreadActivity : Screen<ThreadState>() {
         content(R.layout.thread)
         key = ChatKey(intent.getStringExtra(NETWORK) ?: return finish(), intent.getStringExtra(CHAT_ID) ?: return finish())
         person = intent.getLongExtra(PERSON, 0)
-        composer.fit()
         thread = if (person != 0L) ChatThread(emptyList()) else ChatThread(listOf(key), stamped = false)
         findViewById<TextView>(R.id.title).text = intent.getStringExtra(NAME).orEmpty().ifEmpty { UNNAMED }
         focusID = intent.getStringExtra(FOCUS_ID).orEmpty()
@@ -129,6 +130,8 @@ class ThreadActivity : Screen<ThreadState>() {
         composer.bind(state)
         findViewById<View>(R.id.more).setOnClickListener { personMenu.show() }
         findViewById<View>(R.id.call).setOnClickListener { callMenu.press() }
+        findViewById<View>(R.id.back).setOnClickListener { finish() }
+        findViewById<View>(R.id.more).tooltipText = getString(R.string.more)
     }
 
     override val network get() = key.network
@@ -150,14 +153,36 @@ class ThreadActivity : Screen<ThreadState>() {
         val p = threadLook.palette
         background.apply(threadLook)
         composer.paint(p)
+        paintBar(p)
+    }
+
+    /** The title bar's icons take the text colour and a round ripple; the networks line is muted. */
+    private fun paintBar(p: Palette) {
+        findViewById<TextView>(R.id.title).setTextColor(p.onSurface)
+        findViewById<TextView>(R.id.via).setTextColor(p.muted)
+        findViewById<TextView>(R.id.secrecy).setTextColor(p.muted)
+        for (id in listOf(R.id.back, R.id.call, R.id.more)) findViewById<android.widget.ImageButton>(id).apply {
+            imageTintList = android.content.res.ColorStateList.valueOf(p.onSurface)
+            background = Ui.ripple(null, p)
+        }
     }
 
     override fun onResume() {
         refreshLook()
+        // Behind the lock nobody sees it: it is not read, and its messages still notify.
+        if (!AppLock.locked(this)) seen()
+        super.onResume()
+    }
+
+    override fun onUnlocked() {
+        seen()
+        super.onUnlocked()
+    }
+
+    private fun seen() {
         resumed = true
         Engine.onScreen = key
         Engine.onScreenPerson = members.toSet()
-        super.onResume()
     }
 
     override fun onPause() {
@@ -251,7 +276,7 @@ class ThreadActivity : Screen<ThreadState>() {
             }
         }
         val stops = chats.map { it.network }.distinct().associateWith { runCatching { inbox.source(it).state().stopped }.getOrDefault("") }
-        return ThreadState(row.primary, labels[row.primary.key.network].orEmpty(), all, complete, voiceOf, "", row, targets, labels, stops)
+        return ThreadState(row.primary, labels[row.primary.key.network].orEmpty(), all, complete, voiceOf, "", row, targets, labels, stops, thread.mayHaveOlder(inbox, shown + all))
     }
 
     private var stops = emptyMap<String, String>()
@@ -270,14 +295,14 @@ class ThreadActivity : Screen<ThreadState>() {
         if (focusID.isNotEmpty() && focusMS > 0) {
             // Page back until the found message is covered, so that nothing is skipped between it and the newest.
             val all = thread.through(inbox, newest, focusMS)
-            return ThreadState(chat, source.label, all, complete = true, voice = source.voice, deleteNote = source.requestDeleteNote)
+            return ThreadState(chat, source.label, all, complete = true, voice = source.voice, deleteNote = source.requestDeleteNote, mayHaveOlder = thread.mayHaveOlder(inbox, shown + all))
         }
-        if (!rereadLoaded) return ThreadState(chat, source.label, newest, voice = source.voice, deleteNote = source.requestDeleteNote)
+        if (!rereadLoaded) return ThreadState(chat, source.label, newest, voice = source.voice, deleteNote = source.requestDeleteNote, mayHaveOlder = thread.mayHaveOlder(inbox, shown + newest))
         rereadLoaded = false
         // Page back until the oldest message the screen shows is covered.
-        val oldest = shown.firstOrNull()?.timestampMS ?: return ThreadState(chat, source.label, newest, voice = source.voice, deleteNote = source.requestDeleteNote)
+        val oldest = shown.firstOrNull()?.timestampMS ?: return ThreadState(chat, source.label, newest, voice = source.voice, deleteNote = source.requestDeleteNote, mayHaveOlder = thread.mayHaveOlder(inbox, shown + newest))
         val all = thread.through(inbox, newest, oldest)
-        return ThreadState(chat, source.label, all, complete = true, voice = source.voice, deleteNote = source.requestDeleteNote)
+        return ThreadState(chat, source.label, all, complete = true, voice = source.voice, deleteNote = source.requestDeleteNote, mayHaveOlder = thread.mayHaveOlder(inbox, shown + all))
     }
 
     @Volatile private var rereadLoaded = false
@@ -287,6 +312,8 @@ class ThreadActivity : Screen<ThreadState>() {
         label = data.label
         voice = data.voice
         messages.shares = key.network == InstagramAccount.NETWORK
+        // In a chat with one person every message is theirs or the owner's: the name is in the title bar.
+        messages.group = chat?.isGroup == true
         data.row?.let { showPerson(it, data) }
         // Groups are not linked; a request is first accepted or deleted.
         findViewById<View>(R.id.more).visibility = if (chat?.isGroup == false && chat?.request == false) View.VISIBLE else View.GONE
@@ -294,6 +321,10 @@ class ThreadActivity : Screen<ThreadState>() {
         if (chat?.isGroup == false && chat?.request == false) callMenu.bind(findViewById(R.id.call)) else findViewById<View>(R.id.call).visibility = View.GONE
         findViewById<TextView>(R.id.via).apply {
             text = if (data.row != null) getString(R.string.thread_via, networksOf(data.row, data.labels)) else getString(R.string.thread_via, label)
+            visibility = View.VISIBLE
+        }
+        findViewById<TextView>(R.id.secrecy).apply {
+            text = secrecyOf(data.row?.shown ?: listOfNotNull(chat), data.labels)
             visibility = View.VISIBLE
         }
         deleteNote = data.deleteNote.ifEmpty { getString(R.string.thread_it_is_deleted_on_too, data.label) }
@@ -313,7 +344,7 @@ class ThreadActivity : Screen<ThreadState>() {
             intent.removeExtra(FOCUS_ID)
             intent.removeExtra(FOCUS_MS)
         }
-        paging.updateOlder()
+        paging.updateOlder(data.mayHaveOlder)
         val request = chat?.request == true
         // A person's thread obeys the stop of the network the reply goes to, not of the chat it was opened from.
         val stopped = if (person != 0L) stops[composer.target?.network].orEmpty() else halted
@@ -324,6 +355,16 @@ class ThreadActivity : Screen<ThreadState>() {
         attachments.updateControls()
         markRead()
         if (media.automatic && !wasAutomatic) list.post { paging.syncVisibleMedia() }
+    }
+
+    /** Whether the networks can read these chats. Where only some can, the ones that cannot are named. */
+    private fun secrecyOf(chats: List<Chat>, labels: Map<String, String>): String {
+        if (chats.all { it.encrypted }) return getString(R.string.thread_encrypted)
+        if (chats.none { it.encrypted }) return getString(R.string.thread_not_encrypted)
+        val whole = chats.groupBy { it.key.network }.filterValues { all -> all.all { it.encrypted } }.keys
+        // One network may hold a plain and an encrypted chat with the same person.
+        if (whole.isEmpty() || chats.any { it.encrypted && it.key.network !in whole }) return getString(R.string.thread_partly_encrypted)
+        return resources.getQuantityString(R.plurals.thread_only_encrypted, whole.size, whole.joinToString(", ") { labels[it] ?: networkLabel(it) })
     }
 
     private fun networksOf(row: PersonRow, labels: Map<String, String>) =
@@ -396,8 +437,13 @@ class ThreadActivity : Screen<ThreadState>() {
         // A request stays unanswered until accepted: a receipt would tell its
         // sender that it was seen.
         if (!resumed || chat?.request != false) return
-        val incoming = shown.lastOrNull { !it.fromMe }?.id ?: return
-        if (incoming == markedRead) return
+        val incoming = shown.lastOrNull { !it.fromMe && it.notice == "" }?.id
+        if (incoming == null) {
+            // Messenger can say that a chat is unread without giving its messages: only the mark says so then.
+            if (chat?.unread != true && rowMembers.none { it.unread }) return
+        } else if (incoming == markedRead) {
+            return
+        }
         markedRead = incoming
         // When stopped this only clears the mark here, and then fails.
         val stopped = halted != ""

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.mau.fi/mautrix-meta/pkg/messagix/useragent"
@@ -17,6 +18,7 @@ import (
 
 	"pigeon/engine/core"
 	"pigeon/engine/localmatrix"
+	"pigeon/engine/sealed"
 	"pigeon/engine/store"
 )
 
@@ -46,30 +48,37 @@ type Session struct {
 	// backupCancel stops the backup call that runs, if one does.
 	backupMu     sync.Mutex
 	backupCancel context.CancelFunc
+	// backupTimed is the owner's choice to keep messages that disappear in the backup.
+	backupTimed atomic.Bool
 }
 
 // progressEvery is the least time between two progress events of a download.
 const progressEvery = 250 * time.Millisecond
 
 // Open starts the engine on the data in dataDir. key is the 32 byte database
-// key. l may be nil.
-func Open(dataDir string, key []byte, l Listener) (*Session, error) {
+// key, and fileKey the 32 byte key of the files, the one the app gives NewFiles.
+// l may be nil.
+func Open(dataDir string, key, fileKey []byte, l Listener) (*Session, error) {
 	network, _, err := core.NewMeta()
 	if err != nil {
 		return nil, err
 	}
-	return open(dataDir, key, l, network)
+	return open(dataDir, key, fileKey, l, network)
 }
 
-func open(dataDir string, key []byte, l Listener, network bridgev2.NetworkConnector) (*Session, error) {
-	return openWith(dataDir, key, l, network, nil)
+func open(dataDir string, key, fileKey []byte, l Listener, network bridgev2.NetworkConnector) (*Session, error) {
+	return openWith(dataDir, key, fileKey, l, network, nil)
 }
 
 // openWith opens an engine of a network with its profile, which tags the events
 // it sends. It is also the seam of the tests.
-func openWith(dataDir string, key []byte, l Listener, network bridgev2.NetworkConnector, profile *core.Profile) (*Session, error) {
+func openWith(dataDir string, key, fileKey []byte, l Listener, network bridgev2.NetworkConnector, profile *core.Profile) (*Session, error) {
+	// Without it the engine would seal with a key the app does not have.
+	if len(fileKey) != sealed.KeySize {
+		return nil, errors.New("the key for files has the wrong length")
+	}
 	// The bytes belong to the caller again once this call returns.
-	cfg := core.Config{DataDir: dataDir, Key: bytes.Clone(key), Network: network, Profile: profile}
+	cfg := core.Config{DataDir: dataDir, Key: bytes.Clone(key), FileKey: bytes.Clone(fileKey), Network: network, Profile: profile}
 	emit := func(localmatrix.Event) {}
 	if l != nil {
 		emit = func(event localmatrix.Event) {
@@ -132,6 +141,19 @@ func stringMap(payload string) (map[string]string, error) {
 // StartLogin begins the only login and returns its first step.
 func (s *Session) StartLogin(flowID string) (string, error) {
 	return stepJSON(s.engine.StartLogin(context.Background(), flowID))
+}
+
+// LogInAgain begins a login that ends a recorded halt and keeps the stored
+// chats. See core.Engine.LogInAgain.
+func (s *Session) LogInAgain(confirm, flowID string) (string, error) {
+	return stepJSON(s.engine.LogInAgain(context.Background(), confirm, flowID))
+}
+
+// LogInAgainNeeds says what LogInAgain needs after a halt with this code:
+// "login", "check" if the owner has to look at the account first, or "" if a
+// login does not end it.
+func LogInAgainNeeds(code string) string {
+	return core.LogInAgainNeeds(code)
 }
 
 // SubmitCookies takes the cookies as a JSON object and the user agent of the
@@ -316,6 +338,12 @@ func (s *Session) LoadOlder(chatID string) (bool, error) {
 	return s.engine.LoadOlder(context.Background(), chatID)
 }
 
+// NothingOlder says, without asking the network, that LoadOlder has nothing to
+// bring. False means there may be something.
+func (s *Session) NothingOlder(chatID string) (bool, error) {
+	return s.engine.NothingOlder(context.Background(), chatID)
+}
+
 // AcceptRequest accepts a message request.
 func (s *Session) AcceptRequest(chatID string) error {
 	return s.engine.AcceptRequest(context.Background(), chatID)
@@ -352,6 +380,20 @@ func (s *Session) Halted() string {
 // Resume starts a halted engine again. See core.Engine.Resume.
 func (s *Session) Resume(confirm string) error {
 	return s.engine.Resume(confirm)
+}
+
+// LogOut ends the session on the network and removes the login, the chats and
+// their files from this phone. It returns false when the network did not end
+// it, so that the owner has to remove this device in its own app. See
+// core.Engine.LogOut.
+func (s *Session) LogOut(confirm string) (bool, error) {
+	return s.engine.LogOut(context.Background(), confirm)
+}
+
+// ForgetNetwork removes who is who, and what was organised and scheduled, for a
+// network beside Messenger that the app has logged out of.
+func (s *Session) ForgetNetwork(network string) error {
+	return s.engine.ForgetNetwork(context.Background(), network)
 }
 
 // LoggedIn reports whether there is a login.

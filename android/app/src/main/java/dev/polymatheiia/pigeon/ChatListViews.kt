@@ -33,13 +33,31 @@ internal class ListLook(val palette: Palette, val networkColours: Boolean, val d
  * instead of pushing the list off the screen.
  */
 internal class HeaderScrollView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : android.widget.ScrollView(context, attrs) {
+    init {
+        // What is cut at the lower edge fades out, which says that there is more.
+        isVerticalFadingEdgeEnabled = true
+        setFadingEdgeLength(resources.getDimensionPixelSize(R.dimen.space_xl))
+    }
+
+    /** How much of the screen it may take. */
+    var maxShare = MAX_SHARE
+        set(value) {
+            if (field == value) return
+            field = value
+            requestLayout()
+        }
+
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
-        val cap = (resources.displayMetrics.heightPixels * MAX_SHARE).toInt()
+        // The title bar above counts toward the share: it is measured first, being earlier in the same column.
+        val bar = (parent as? ViewGroup)?.findViewById<View>(R.id.top_bar)?.measuredHeight ?: 0
+        val screen = resources.displayMetrics.heightPixels
+        val cap = maxOf((screen * maxShare).toInt() - bar, (screen * MIN_SHARE).toInt())
         super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST))
     }
 
     companion object {
         const val MAX_SHARE = 0.35f
+        const val MIN_SHARE = 0.2f
     }
 }
 
@@ -101,10 +119,11 @@ internal class FlowRow @JvmOverloads constructor(context: Context, attrs: Attrib
 internal class MarksDrawable(private val context: Context, private val marks: List<NetworkMark>, private val look: ListLook) : Drawable() {
     val colours: List<Int?> = marks.map { it.colour }
 
-    private val letterSize = context.resources.getDimension(R.dimen.text_caption)
-    private val diameter = Math.round(letterSize * 1.9f)
+    // Small beside the 12 sp network name: a 10 sp letter in a ring about 17 dp across.
+    private val letterSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 10f, context.resources.displayMetrics)
+    private val diameter = Math.round(letterSize * 1.7f)
     private val gap = context.resources.getDimensionPixelSize(R.dimen.space_xs)
-    private val stroke = context.resources.displayMetrics.density * 2f
+    private val stroke = context.resources.displayMetrics.density * 1.5f
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = look.palette.surfaceContainerHigh }
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = stroke }
     private val letter = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -128,6 +147,36 @@ internal class MarksDrawable(private val context: Context, private val marks: Li
             letter.color = mark.colour ?: look.palette.onSurface
             canvas.drawText(mark.letter, cx, baseline, letter)
         }
+    }
+
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(filter: ColorFilter?) {}
+
+    @Deprecated("Required by Drawable")
+    override fun getOpacity() = PixelFormat.TRANSLUCENT
+}
+
+/** The first letter or digit of a name as a capital, or "?" when it has none. */
+internal fun initialOf(name: String): String =
+    name.codePoints().filter(Character::isLetterOrDigit).findFirst().let {
+        if (it.isPresent) String(Character.toChars(Character.toUpperCase(it.asInt))) else "?"
+    }
+
+/** The first letter of a name in a filled square, where a row has no picture; the row clips it to a circle as it does a picture. */
+internal class InitialDrawable(val letter: String, private val palette: Palette) : Drawable() {
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = palette.onAccentContainer
+        typeface = Typeface.DEFAULT_BOLD
+        textAlign = Paint.Align.CENTER
+    }
+
+    override fun draw(canvas: Canvas) {
+        text.textSize = bounds.height() * 0.42f
+        canvas.save()
+        canvas.clipRect(bounds)
+        canvas.drawColor(palette.accentContainer)
+        canvas.drawText(letter, bounds.exactCenterX(), bounds.exactCenterY() - (text.ascent() + text.descent()) / 2f, text)
+        canvas.restore()
     }
 
     override fun setAlpha(alpha: Int) {}
@@ -184,9 +233,21 @@ internal class PersonRowAdapter(private val context: Context) : BaseAdapter() {
             ChatRows.time(row.lastActivityMS, System.currentTimeMillis(), hour24 = Times.hour24(context)),
             ChatRows.networkText(row, labels, hour24 = Times.hour24(context)), ChatRows.marks(row, labels, look.palette, look.networkColours), ChatRows.badges(row),
         )
-        Pictures.show(context, view.findViewById(R.id.picture), row.picture)
+        Pictures.show(context, view.findViewById(R.id.picture), row.picture, InitialDrawable(initialOf(row.name), look.palette))
         Ui.longPressAction(view, "Pin, snooze, folders and more") { more(row) }
         return view
+    }
+}
+
+/** Clips a picture to a circle. */
+internal fun View.clipToCircle() {
+    outlineProvider = ROUND
+    clipToOutline = true
+}
+
+private val ROUND = object : android.view.ViewOutlineProvider() {
+    override fun getOutline(view: View, outline: android.graphics.Outline) {
+        outline.setOval(0, 0, view.width, view.height)
     }
 }
 
@@ -200,9 +261,10 @@ internal class RowPainter(private val context: Context, private val look: ListLo
         val density = look.density
         val metrics = context.resources.displayMetrics
         view.minimumHeight = Math.round(ChatRows.scaled(64, density) * metrics.density)
-        val pad = px(R.dimen.space_m) * density.percent / 100
+        val pad = Math.round(10 * metrics.density) * density.percent / 100
         view.setPadding(px(R.dimen.space_l), pad, px(R.dimen.space_l), pad)
         view.background = RippleDrawable(ColorStateList.valueOf(palette.accentContainer), null, android.graphics.drawable.ColorDrawable(0xFF000000.toInt()))
+        view.findViewById<View>(R.id.picture).clipToCircle()
 
         view.findViewById<TextView>(R.id.name).apply {
             text = name
@@ -221,12 +283,14 @@ internal class RowPainter(private val context: Context, private val look: ListLo
             visibility = View.VISIBLE
         }
         view.findViewById<TextView>(R.id.network).apply {
-            text = networkText
+            // Only the mark is drawn; the network's name (and snooze/pin words) is said by screen readers.
+            text = ""
+            contentDescription = networkText
             setTextColor(palette.muted)
             val drawable = MarksDrawable(context, marks, look)
             drawable.setBounds(0, 0, drawable.intrinsicWidth, drawable.intrinsicHeight)
             setCompoundDrawablesRelative(drawable, null, null, null)
-            compoundDrawablePadding = px(R.dimen.space_xs)
+            compoundDrawablePadding = 0
         }
         view.findViewById<FlowRow>(R.id.badges).apply {
             removeAllViews()
@@ -239,16 +303,16 @@ internal class RowPainter(private val context: Context, private val look: ListLo
     private fun pill(badge: Badge) = TextView(context).apply {
         text = badge.text
         setTextAppearance(R.style.TextAppearance_App_Caption)
+        setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
         val unread = badge.kind == BadgeKind.UNREAD
-        setTextColor(if (unread) look.palette.onAccent else look.palette.onSurface)
+        setTextColor(if (unread) look.palette.onAccent else look.palette.muted)
         typeface = if (unread) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-        setPadding(px(R.dimen.space_s), px(R.dimen.space_xs) / 2, px(R.dimen.space_s), px(R.dimen.space_xs) / 2)
+        setPadding(px(R.dimen.space_s), 0, px(R.dimen.space_s), 0)
         background = GradientDrawable().apply {
             cornerRadius = px(R.dimen.radius_l).toFloat()
             setColor(if (unread) look.palette.accent else look.palette.surfaceContainerHigh)
-            setStroke(Math.max(1, context.resources.displayMetrics.density.toInt()), if (unread) look.palette.accent else look.palette.outline)
         }
-        // Pinned and snoozed are already said in the network line; the others are said only here.
+        // Pinned and snoozed are already said by the network mark's description; the others are said only here.
         importantForAccessibility = if (badge.kind == BadgeKind.PINNED || badge.kind == BadgeKind.SNOOZED) View.IMPORTANT_FOR_ACCESSIBILITY_NO else View.IMPORTANT_FOR_ACCESSIBILITY_YES
     }
 }

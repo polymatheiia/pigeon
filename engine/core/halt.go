@@ -26,6 +26,10 @@ const (
 // haltWriteRetry is how long to wait before writing an unwritten halt again.
 const haltWriteRetry = 5 * time.Second
 
+// answerTimeout is how long a halt found in the log waits for the answer of the
+// send that it is about.
+const answerTimeout = time.Second
+
 // ErrHalted means the engine stopped because of an account warning. Stored
 // chats stay readable; Resume starts it again.
 var ErrHalted = errors.New("stopped after an account warning")
@@ -61,6 +65,8 @@ func (e *Engine) bridge() (*bridgev2.Bridge, error) {
 		}
 	}
 	switch {
+	case e.leaving:
+		return nil, ErrLeaving
 	case e.haltCode == "":
 		return e.br, nil
 	case e.haltInMemory:
@@ -111,11 +117,15 @@ func (e *Engine) haltIfSendWarning(err error) {
 }
 
 // haltIfAccountLog is for the errors that are only logged, except those that
-// the network also logs for harmless things.
-func (e *Engine) haltIfAccountLog(text string) {
+// the network also logs for harmless things. eventID is the event that the line is
+// about: a send is logged before it is answered.
+func (e *Engine) haltIfAccountLog(text, eventID string) {
+	if e.isLeaving(true) {
+		return
+	}
 	for _, account := range e.accountErrors() {
 		if !account.NotInLogs && strings.Contains(text, account.Err.Error()) {
-			e.halt(account.Code)
+			e.stopFor(account.Code, true, eventID)
 			return
 		}
 	}
@@ -123,6 +133,9 @@ func (e *Engine) haltIfAccountLog(text string) {
 
 // onEvent passes events on to the app and stops on a broken login.
 func (e *Engine) onEvent(evt localmatrix.Event) {
+	if evt.Type == "state" && e.isLeaving(false) {
+		return
+	}
 	e.sink(evt)
 	if evt.Type != "state" {
 		return
@@ -138,16 +151,28 @@ func (e *Engine) onEvent(evt localmatrix.Event) {
 
 // halt records the reason on disk before anything else, so that a restart stays
 // stopped.
-func (e *Engine) halt(code string) { e.stopFor(code, true) }
+func (e *Engine) halt(code string) { e.stopFor(code, true, "") }
 
 // haltUntilRestart stops without a record.
-func (e *Engine) haltUntilRestart(code string) { e.stopFor(code, false) }
+func (e *Engine) haltUntilRestart(code string) { e.stopFor(code, false, "") }
 
 // stopFor stops the bridge in the background: it is called from inside its
-// callbacks. A recorded reason replaces one that is only in memory.
-func (e *Engine) stopFor(code string, record bool) {
+// callbacks. A recorded reason replaces one that is only in memory. sending is a
+// message whose answer the stop waits for a moment, or empty.
+func (e *Engine) stopFor(code string, record bool, sending string) {
 	e.mu.Lock()
-	if e.haltCode != "" && !(record && e.haltInMemory) {
+	if e.leaving {
+		e.mu.Unlock()
+		return
+	}
+	if e.relogin {
+		// Back to the halt that the login was to end, unless there is a new warning:
+		// after a temporary one, Reconnect would connect the old login.
+		if !record {
+			code, record = e.haltCode, true
+		}
+		e.relogin = false
+	} else if e.haltCode != "" && !(record && e.haltInMemory) {
 		e.mu.Unlock()
 		return
 	}
@@ -171,7 +196,36 @@ func (e *Engine) stopFor(code string, record bool) {
 	}
 	e.log.Warn().Str("code", code).Msg("Halting")
 	e.sink(localmatrix.Event{Type: "state", Status: "halted", Detail: code})
-	go stop()
+	go func() {
+		e.awaitAnswer(sending)
+		stop()
+	}()
+}
+
+// awaitAnswer waits until a message is no longer being sent, for answerTimeout at
+// most. The bridge drops the answer of a send once it is stopped.
+func (e *Engine) awaitAnswer(messageID string) {
+	if messageID == "" {
+		return
+	}
+	for deadline := time.Now().Add(answerTimeout); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		m, found, err := e.st.Message(context.Background(), messageID)
+		if err != nil || !found || m.Status != "pending" {
+			return
+		}
+	}
+}
+
+// settleSends marks what the stopped bridge left without an answer.
+func (e *Engine) settleSends() {
+	settled, err := e.st.SettlePending(context.Background())
+	if err != nil {
+		e.log.Err(err).Msg("Failed to settle pending messages")
+		return
+	}
+	for _, m := range settled {
+		e.sink(localmatrix.Event{Type: "send_status", ChatID: m.ChatID, MessageID: m.ID, Status: "unknown"})
+	}
 }
 
 // Resume starts a halted engine again, after the owner has looked at the
@@ -252,17 +306,19 @@ func (e *Engine) clearHalt(br *bridgev2.Bridge, matrix *localmatrix.Connector, t
 			return fmt.Errorf("remove halt record: %w", err)
 		}
 	}
-	e.br, e.mx, e.haltCode, e.haltInMemory, e.haltUnwritten = br, matrix, "", false, false
+	e.br, e.mx, e.haltCode, e.haltInMemory, e.haltUnwritten, e.relogin = br, matrix, "", false, false, false
 	return nil
 }
 
-// start runs the current bridge, unless it is halted. It does not wait for the
+// start runs the current bridge, unless it is halted. For logging in again it
+// connects no login. It does not wait for the
 // network, which may keep retrying for half an hour, nor for room to connect:
 // stopBridge cancels both, and stops the bridge only once that is done, so
 // nothing connects after the stop.
 func (e *Engine) start() error {
 	e.mu.Lock()
-	if e.haltCode != "" {
+	relogin := e.relogin
+	if e.haltCode != "" && !relogin {
 		e.mu.Unlock()
 		return ErrHalted
 	}
@@ -270,18 +326,24 @@ func (e *Engine) start() error {
 	ctx, cancel := context.WithCancel(br.Log.WithContext(context.Background()))
 	started := make(chan struct{})
 	e.started = started
+	var listing sync.WaitGroup
+	if e.cfg.Profile == nil && br.Config.Backfill.MaxInitialMessages == 0 {
+		listing.Go(func() { e.takeMissedOnceListed(ctx, br) })
+	}
 	e.stopBridge = sync.OnceFunc(func() {
 		cancel()
 		<-started
+		listing.Wait()
 		// A download uses the bridge's database and connection.
 		e.stopFetches()
 		br.Stop()
+		e.settleSends()
 	})
 	e.mu.Unlock()
 	// The two halves of br.Start, so that only the connecting is left behind.
 	err := br.StartConnectors(ctx)
 	var users []*bridgev2.User
-	if err == nil {
+	if err == nil && !relogin {
 		users, err = br.GetUsersToStart(ctx)
 	}
 	var until time.Time

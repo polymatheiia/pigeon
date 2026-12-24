@@ -83,15 +83,3 @@ internal class LockScreenSection(private val kit: SettingsKit, private val setti
         kit.switch(column, R.id.settings_lock_text, kit.string(R.string.settings_show_message_text_on_the), settings.lockScreenText) { settings.lockScreenText = it }
     }
 }
-
-/** The launcher icon. */
-internal class IconSection(private val kit: SettingsKit, private val settings: AppSettings) : SettingsSection {
-    override fun build(column: LinearLayout) {
-        kit.heading(column, kit.string(R.string.settings_app_icon))
-        kit.text(column, kit.string(R.string.settings_changes_the_launcher_icon_some), R.style.TextAppearance_App_Secondary)
-        kit.radios(column, AppIcon.entries.map { it.label }, settings.icon.ordinal) {
-            settings.icon = AppIcon.entries[it]
-            AppIcons.apply(kit.screen, settings.icon)
-        }
-    }
-}

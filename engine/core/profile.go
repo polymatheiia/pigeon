@@ -13,6 +13,7 @@ import (
 	"go.mau.fi/whatsmeow"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/bridgeconfig"
+	"maunium.net/go/mautrix/bridgev2/database"
 	"maunium.net/go/mautrix/bridgev2/networkid"
 	"maunium.net/go/mautrix/bridgev2/status"
 
@@ -46,6 +47,9 @@ type Profile struct {
 	// CheckInput checks the answer to a user_input step before it reaches the
 	// network, and returns what to hand over. Nil: the PIN and history check.
 	CheckInput func(Step, map[string]string) (map[string]string, error)
+	// IsAccountOf says that the answer to a login step belongs to the account that
+	// was logged in before. Nil: the account ID in Meta's cookies.
+	IsAccountOf func(login *database.UserLogin, values map[string]string) bool
 	// CodeRequestStep is the ID of the user_input step whose answer asks the
 	// network for a pairing code. Such an answer is limited, and kept from
 	// reaching the network when it is too soon or too often. "": no step.
@@ -77,6 +81,10 @@ type Profile struct {
 	// RemoveUnsent removes a message that was unsent with no line in its place.
 	// Messenger and WhatsApp leave a line.
 	RemoveUnsent bool
+	// Encrypted says that the chat is end-to-end encrypted, from its ID on the
+	// network. Nil: the kind of thread that Messenger's sync gives; on a network
+	// without such kinds no chat is.
+	Encrypted func(chat networkid.PortalID) bool
 }
 
 // AccountError is an error after which nothing more may be sent, with the reason

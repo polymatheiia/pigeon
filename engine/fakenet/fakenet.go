@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rs/zerolog"
 	"go.mau.fi/mautrix-meta/pkg/connector"
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 	"go.mau.fi/mautrix-meta/pkg/metaid"
@@ -31,6 +32,9 @@ const (
 // Network is a bridgev2.NetworkConnector that records what the engine asks of
 // it. It survives an engine restart, so tests can see what was repeated.
 type Network struct {
+	logouts   int   // guarded by mu
+	logoutErr error // guarded by mu
+
 	mu           sync.Mutex
 	br           *bridgev2.Bridge
 	failSends    bool
@@ -48,6 +52,7 @@ type Network struct {
 	held         map[string]chan struct{}
 	connects     int
 	sendErr      error
+	answerDelay  time.Duration
 	fetchErr     error
 	onConnect    *status.BridgeState
 	login        loginScript
@@ -66,6 +71,52 @@ type Network struct {
 	avatarErr     error
 	avatarFetches int
 	acts          actions
+
+	onReadState func(context.Context, *bridgev2.Portal, connector.ThreadReadState)
+	onKeyChange func(ctx context.Context, chat networkid.PortalKey, own bool, at time.Time)
+}
+
+// SetOnThreadReadState is what the patched mautrix-meta has.
+func (n *Network) SetOnThreadReadState(tell func(context.Context, *bridgev2.Portal, connector.ThreadReadState)) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.onReadState = tell
+}
+
+// ListChat lists a chat without its messages and says how far the owner has read
+// it, as a first login does.
+func (n *Network) ListChat(chatID string, state connector.ThreadReadState) {
+	n.mu.Lock()
+	tell := n.onReadState
+	n.mu.Unlock()
+	br := n.bridge()
+	br.QueueRemoteEvent(br.GetCachedUserLoginByID(loginID), &simplevent.ChatResync{
+		EventMeta: simplevent.EventMeta{
+			Type:           bridgev2.RemoteEventChatResync,
+			PortalKey:      networkid.PortalKey{ID: networkid.PortalID(chatID), Receiver: loginID},
+			CreatePortal:   true,
+			PostHandleFunc: func(ctx context.Context, portal *bridgev2.Portal) { tell(ctx, portal, state) },
+		},
+		ChatInfo: &bridgev2.ChatInfo{Name: &chatID, Members: &bridgev2.ChatMemberList{}, CanBackfill: true},
+	})
+}
+
+// SetOnKeyChange is what the patched mautrix-meta has.
+func (n *Network) SetOnKeyChange(tell func(ctx context.Context, chat networkid.PortalKey, own bool, at time.Time)) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.onKeyChange = tell
+}
+
+// ChangeKey says that the encryption key of the person in a chat changed, or of
+// one of the owner's own devices.
+func (n *Network) ChangeKey(chatID string, own bool, at time.Time) {
+	n.mu.Lock()
+	tell := n.onKeyChange
+	n.mu.Unlock()
+	if tell != nil {
+		tell(context.Background(), networkid.PortalKey{ID: networkid.PortalID(chatID), Receiver: loginID}, own, at)
+	}
 }
 
 // SentFile is a file as it reached the network.
@@ -289,6 +340,37 @@ func (n *Network) AddChat(chatID string, spec ChatSpec) {
 	})
 }
 
+// Missed is what the network hands over with a chat's update after the phone was
+// away: the messages it missed, and whether the owner has read them elsewhere.
+type Missed struct {
+	Messages []*bridgev2.BackfillMessage
+	Read     bool
+}
+
+// DeliverMissed updates a chat with one message that came while the phone was
+// away, as mautrix-meta does for a chat that is not encrypted.
+func (n *Network) DeliverMissed(chatID, msgID, senderID, text string, read bool) {
+	br := n.bridge()
+	now := time.Now()
+	br.QueueRemoteEvent(br.GetCachedUserLoginByID(loginID), &simplevent.ChatResync{
+		EventMeta: simplevent.EventMeta{
+			Type:         bridgev2.RemoteEventChatResync,
+			PortalKey:    networkid.PortalKey{ID: networkid.PortalID(chatID), Receiver: loginID},
+			CreatePortal: true,
+		},
+		LatestMessageTS: now,
+		BundledBackfillData: &Missed{Read: read, Messages: []*bridgev2.BackfillMessage{{
+			ConvertedMessage: &bridgev2.ConvertedMessage{Parts: []*bridgev2.ConvertedMessagePart{{
+				Type:    event.EventMessage,
+				Content: &event.MessageEventContent{MsgType: event.MsgText, Body: text},
+			}}},
+			Sender:    bridgev2.EventSender{Sender: networkid.UserID(senderID)},
+			ID:        networkid.MessageID(msgID),
+			Timestamp: now,
+		}}},
+	})
+}
+
 // DeliverReadReceipt is the owner reading up to a message on another device.
 func (n *Network) DeliverReadReceipt(chatID, msgID string) {
 	br := n.bridge()
@@ -381,6 +463,14 @@ func (n *Network) FailSendsWith(err error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.sendErr = err
+}
+
+// AnswerSlowly makes a failing send log its error, as the networks do, and
+// answer only after a delay.
+func (n *Network) AnswerSlowly(delay time.Duration) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.answerDelay = delay
 }
 
 // FailFetches makes history requests fail with a given error.
@@ -569,9 +659,33 @@ func (c *client) Connect(ctx context.Context) {
 	}
 }
 
-func (c *client) Disconnect()                  {}
-func (c *client) IsLoggedIn() bool             { return true }
-func (c *client) LogoutRemote(context.Context) {}
+func (c *client) Disconnect()      {}
+func (c *client) IsLoggedIn() bool { return true }
+func (c *client) LogoutRemote(ctx context.Context) {
+	c.n.mu.Lock()
+	c.n.logouts++
+	err := c.n.logoutErr
+	c.n.mu.Unlock()
+	if err != nil {
+		zerolog.Ctx(ctx).Err(err).Msg("Failed to log out")
+	}
+	// The network ends the connection, which looks like any other ended login.
+	c.login.BridgeState.Send(status.BridgeState{StateEvent: status.StateBadCredentials, Error: "fake-logged-out"})
+}
+
+// Logouts returns how often the session was ended on the network.
+func (n *Network) Logouts() int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.logouts
+}
+
+// FailLogouts makes ending the session fail, which is only logged.
+func (n *Network) FailLogouts(err error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.logoutErr = err
+}
 
 func (c *client) IsThisUser(_ context.Context, userID networkid.UserID) bool {
 	return userID == selfID
@@ -623,10 +737,14 @@ func (c *client) GetCapabilities(ctx context.Context, portal *bridgev2.Portal) *
 func (c *client) HandleMatrixMessage(ctx context.Context, msg *bridgev2.MatrixMessage) (*bridgev2.MatrixMessageResponse, error) {
 	c.n.mu.Lock()
 	c.n.attempts++
-	held := c.n.heldSends
+	held, sendErr, delay := c.n.heldSends, c.n.sendErr, c.n.answerDelay
 	c.n.mu.Unlock()
 	if held != nil {
 		<-held
+	}
+	if sendErr != nil && delay > 0 {
+		zerolog.Ctx(ctx).Err(sendErr).Msg("Fake send failure")
+		time.Sleep(delay)
 	}
 	file, err := c.readFile(ctx, msg)
 	if err != nil {
@@ -736,6 +854,14 @@ func (c *client) HandleMatrixDeleteChat(_ context.Context, msg *bridgev2.MatrixD
 // FetchMessages returns two messages older than the oldest one known.
 func (c *client) FetchMessages(_ context.Context, params bridgev2.FetchMessagesParams) (*bridgev2.FetchMessagesResponse, error) {
 	chatID := string(params.Portal.ID)
+	// What came with the chat's update needs no request.
+	if missed, ok := params.BundledData.(*Missed); ok && params.Forward {
+		return &bridgev2.FetchMessagesResponse{Messages: missed.Messages, MarkRead: missed.Read}, nil
+	}
+	// Without it mautrix-meta asks only for an encrypted chat.
+	if meta, ok := params.Portal.Metadata.(*metaid.PortalMetadata); ok && params.Forward && !meta.ThreadType.IsWhatsApp() {
+		return nil, nil
+	}
 	c.n.mu.Lock()
 	c.n.fetches[chatID]++
 	page := c.n.fetches[chatID]

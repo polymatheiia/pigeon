@@ -18,16 +18,18 @@ import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
-fun openRealEngine(dir: File, key: ByteArray, listener: (String) -> Unit): EngineApi =
-    RealEngine(Mobile.open(dir.absolutePath, key, Listener { listener(it) }))
+fun openRealEngine(dir: File, key: ByteArray, fileKey: ByteArray, listener: (String) -> Unit): EngineApi =
+    RealEngine(Mobile.open(dir.absolutePath, key, fileKey, Listener { listener(it) }))
 
 private fun openFromStorage(context: Context, listener: (String) -> Unit): EngineApi {
     val dir = Engine.dataDir(context).apply { mkdirs() }
     val key = DatabaseKey.load(File(context.filesDir, "db.key"), File(dir, "um.db"))
+    val fileKey = Vault.key(context)
     try {
-        return openRealEngine(dir, key, listener)
+        return openRealEngine(dir, key, fileKey, listener)
     } finally {
         key.fill(0)
+        fileKey.fill(0)
     }
 }
 
@@ -38,6 +40,9 @@ object Engine {
 
     /** Networks beside Messenger, each made from the function it reports changes to. */
     var extraSources: List<((String) -> Unit) -> Source> = emptyList()
+
+    /** The networks this build has of its own. Tests put none here, or a build with the api keys would reach Telegram. */
+    var builtIn: (Context) -> List<((String) -> Unit) -> Source> = ::builtInSources
 
     /** Makes the source of a WhatsApp account. Tests put fakes here. */
     var whatsAppFactory: (Context, String) -> (((String) -> Unit) -> Source) = { context, slot ->
@@ -88,6 +93,8 @@ object Engine {
     private val reads = Executors.newSingleThreadExecutor()
     internal val calls = Executors.newCachedThreadPool()
 
+    internal fun onMain(work: () -> Unit) { main.post(work) }
+
     fun dataDir(context: Context) = File(context.filesDir, "engine")
 
     fun listen(listener: (String) -> Unit): Boolean {
@@ -130,8 +137,10 @@ object Engine {
     private fun openSession(context: Context): EngineApi = (
         session ?: runCatching {
             notifier = Notifier(context)
+            // Before an account can be opened or added.
+            runCatching { LoggedOut.sweep(context.applicationContext) }
             open(context.applicationContext, emit).also {
-                val made = (extraSources + builtInSources(context.applicationContext)).map { make -> make(emit) } +
+                val made = (extraSources + builtIn(context.applicationContext)).map { make -> make(emit) } +
                     // An account whose engine does not open leaves the others running.
                     (whatsAppSources(context.applicationContext) + instagramSources(context.applicationContext))
                         .mapNotNull { runCatching { it(emit) }.getOrNull() }

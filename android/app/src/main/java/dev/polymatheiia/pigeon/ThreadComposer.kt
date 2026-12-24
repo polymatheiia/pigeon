@@ -2,12 +2,8 @@ package dev.polymatheiia.pigeon
 
 import android.app.AlertDialog
 import android.os.Bundle
-import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
-import android.widget.Button
 import android.widget.EditText
-import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
@@ -47,21 +43,35 @@ internal class ThreadComposer(
     private val slot get() = if (person != 0L) Slot.Person(person) else Slot.Chat(key)
     private val input get() = screen.findViewById<EditText>(R.id.text)
 
-    /** At a large font the three buttons would leave the box no room: they go under it, and the box takes the width. */
-    fun fit() {
-        if (screen.resources.configuration.fontScale < 1.3f) return
-        val row = screen.findViewById<LinearLayout>(R.id.composer_row)
-        val buttons = LinearLayout(screen).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        for (id in listOf(R.id.attach, R.id.mic, R.id.send)) {
-            val button = screen.findViewById<View>(id)
-            row.removeView(button)
-            if (id == R.id.mic) buttons.addView(android.widget.Space(screen), LinearLayout.LayoutParams(0, 0, 1f))
-            buttons.addView(button)
+    /** The box is a pill, the icons are tinted like the title bar's, and Send is filled with the accent. */
+    private fun paintComposer(p: Palette) {
+        val dp = screen.resources.displayMetrics.density
+        input.apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 24 * dp
+                setColor(p.surfaceContainerHigh)
+            }
+            setTextColor(p.onSurface)
+            setHintTextColor(p.muted)
         }
-        row.orientation = LinearLayout.VERTICAL
-        screen.findViewById<View>(R.id.text).layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        row.addView(buttons, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        for (id in listOf(R.id.attach, R.id.mic)) screen.findViewById<android.widget.ImageButton>(id).apply {
+            imageTintList = enabledOrNot(p.onSurface)
+            background = Ui.ripple(null, p)
+        }
+        screen.findViewById<android.widget.ImageButton>(R.id.send).apply {
+            imageTintList = enabledOrNot(p.onAccent)
+            background = Ui.ripple(android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(p.accent)
+            }, p.copy(accent = p.onAccent))
+        }
     }
+
+    /** A button that cannot be used now is drawn faded, not only left unanswered. */
+    private fun enabledOrNot(color: Int) = android.content.res.ColorStateList(
+        arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+        intArrayOf((color and 0x00FFFFFF) or 0x61000000, color),
+    )
 
     fun bind(state: Bundle?) {
         if (state != null) {
@@ -69,6 +79,7 @@ internal class ThreadComposer(
             replyTo = state.getBundle(REPLYING)?.let(::messageOf)
             state.getString(TARGET_NETWORK)?.let { target = ChatKey(it, state.getString(TARGET_ID).orEmpty()) }
             chosen = state.getBoolean(CHOSEN)
+            setAside = state.getString(SET_ASIDE).orEmpty()
             showAction()
         }
         screen.findViewById<View>(R.id.target).apply {
@@ -76,16 +87,16 @@ internal class ThreadComposer(
             setOnClickListener { chooseTarget() }
         }
         screen.findViewById<View>(R.id.action_cancel).setOnClickListener {
-            if (editing != null) input.text.clear()
+            endEdit()
             clearAction()
         }
         Drafts.attach(slot, this)
         // Read now: opening the thread reads the chat, which takes the notification away.
         Notifier.unsentText(screen, if (person != 0L) Slot.Person(person) else Slot.Chat(key))?.let(input::append)
-        screen.findViewById<Button>(R.id.send).setOnClickListener { send() }
+        screen.findViewById<View>(R.id.send).setOnClickListener { send() }
         // A long press on Send is not seen by a screen reader: it is named as an action of the button.
-        Ui.longPressAction(screen.findViewById<Button>(R.id.send), screen.getString(R.string.thread_send_at_a_chosen_time)) { scheduleFromSend() }
-        screen.findViewById<Button>(R.id.send).setOnLongClickListener { scheduleFromSend(); true }
+        Ui.longPressAction(screen.findViewById<View>(R.id.send), screen.getString(R.string.thread_send_at_a_chosen_time)) { scheduleFromSend() }
+        screen.findViewById<View>(R.id.send).setOnLongClickListener { scheduleFromSend(); true }
     }
 
     fun close() = Drafts.detach(slot, this)
@@ -96,16 +107,17 @@ internal class ThreadComposer(
         replyTo?.let { outState.putBundle(REPLYING, it.toBundle()) }
         target?.let { outState.putString(TARGET_NETWORK, it.network); outState.putString(TARGET_ID, it.id) }
         outState.putBoolean(CHOSEN, chosen)
+        outState.putString(SET_ASIDE, setAside)
     }
 
     private fun send() {
         val text = input.text.toString()
         if (text.isBlank()) return
         // Cleared at once, so that a second tap cannot send it again.
-        input.text.clear()
-        showError(null)
         val replying = replyTo
         val editing = editing
+        if (editing != null) endEdit() else input.text.clear()
+        showError(null)
         val to = target ?: key
         clearAction()
         Engine.call(screen, { api ->
@@ -147,14 +159,35 @@ internal class ThreadComposer(
     }
 
     override fun giveBack(draft: Drafts.Draft) {
-        if (input.text.isEmpty()) input.setText(draft.text)
-        replyTo = draft.replyTo
-        editing = draft.editing
+        val typed = input.text.toString()
+        // An edit gave the box back to the draft it had put aside: that waits again.
+        if (typed.isEmpty() || (draft.editing != null && typed == givenBack && editing == null && replyTo == null)) {
+            setAside = typed
+            input.setText(draft.text)
+            replyTo = draft.replyTo
+            editing = draft.editing
+        } else {
+            // Something new is typed. It stays what it is, not the old edit or reply, and the unsent text stands before it.
+            input.setText("${draft.text}\n$typed")
+        }
+        input.setSelection(input.text.length)
         showAction()
         showError(draft.error)
     }
 
     // The reply or edit bar
+
+    /** What was typed before an edit took the box; it comes back when the edit ends. */
+    private var setAside = ""
+    private var givenBack = ""
+
+    private fun endEdit() {
+        if (editing == null) return
+        input.setText(setAside)
+        input.setSelection(input.text.length)
+        givenBack = setAside
+        setAside = ""
+    }
 
     private fun clearAction() {
         replyTo = null
@@ -164,6 +197,7 @@ internal class ThreadComposer(
 
     /** Reply on a message: in a person's thread the chip moves to its chat, draft or not, and shows the change. */
     fun startReply(message: Message) {
+        endEdit()
         editing = null
         replyTo = message
         val chat = message.chat
@@ -178,6 +212,7 @@ internal class ThreadComposer(
     }
 
     fun startEdit(message: Message) {
+        if (editing == null) setAside = input.text.toString()
         replyTo = null
         editing = message
         input.setText(message.body)
@@ -197,11 +232,12 @@ internal class ThreadComposer(
         }
     }
 
-    /** The bars take the palette of the look. */
+    /** The bars and the composer take the palette of the look. */
     fun paint(p: Palette) {
         screen.findViewById<View>(R.id.action_bar).setBackgroundColor(p.surfaceContainer)
         screen.findViewById<View>(R.id.action_strip).setBackgroundColor(p.accent)
         screen.findViewById<TextView>(R.id.action_text).setTextColor(p.onSurface)
+        paintComposer(p)
     }
 
     // The chip
@@ -274,5 +310,6 @@ internal class ThreadComposer(
         const val TARGET_NETWORK = "targetNetwork"
         const val TARGET_ID = "targetID"
         const val CHOSEN = "chosen"
+        const val SET_ASIDE = "setAside"
     }
 }

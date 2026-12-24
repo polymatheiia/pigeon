@@ -99,7 +99,7 @@ class FakeOrganiseContractTest : OrganiseContract() {
 class RealOrganiseContractTest : OrganiseContract() {
     private val dir = File(context.cacheDir, "organise-contract-" + System.nanoTime())
 
-    override fun open(listener: (String) -> Unit): EngineApi = openRealEngine(dir.apply { deleteRecursively() }, ByteArray(32) { it.toByte() }, listener)
+    override fun open(listener: (String) -> Unit): EngineApi = openRealEngine(dir.apply { deleteRecursively() }, ByteArray(32) { it.toByte() }, ByteArray(32) { it.toByte() }, listener)
     override fun now(engine: EngineApi) = System.currentTimeMillis()
     override fun advance(engine: EngineApi, ms: Long) = Thread.sleep(ms)
 
@@ -226,6 +226,8 @@ abstract class ChatContract {
         assertTrue(last.getBoolean("fromMe"))
         assertEquals("sent", last.getString("status"))
         assertEquals("yo", w.chatState(chat).getString("preview"))
+        // A chat of a kind nobody told is not called encrypted.
+        assertFalse(w.chatState(chat).getBoolean("encrypted"))
         assertThrows(Exception::class.java) { w.engine.send("!nothing:local", "x") }
     }
 

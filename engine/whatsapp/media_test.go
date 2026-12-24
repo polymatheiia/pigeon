@@ -8,7 +8,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mau.fi/mautrix-whatsapp/pkg/connector"
 	"go.mau.fi/mautrix-whatsapp/pkg/waid"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
@@ -120,7 +119,7 @@ func TestFetchWritesFileWithWhatsAppIDs(t *testing.T) {
 
 	path, err := a.e.FetchMedia(ctx, msg.ID, nil)
 	require.NoError(t, err)
-	data, err := os.ReadFile(path)
+	data, err := a.e.Files().ReadFile(path)
 	require.NoError(t, err)
 	assert.Equal(t, "photo bytes", string(data))
 	assert.Equal(t, []string{ref}, a.net.Downloads())
@@ -269,7 +268,7 @@ func TestIncomingMediaMakesNoRequest(t *testing.T) {
 	e, err := core.Open(ctx, core.Config{DataDir: t.TempDir(), Key: make([]byte, 32), Network: network})
 	require.NoError(t, err)
 	defer e.Close()
-	wa := network.(*connector.WhatsAppConnector)
+	wa := network.(*whatsapp.Network).WhatsAppConnector
 	require.True(t, wa.MsgConv.DirectMedia, "the engine turns direct media on")
 
 	chat := types.NewJID("48123", types.DefaultUserServer)

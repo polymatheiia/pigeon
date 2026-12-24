@@ -21,6 +21,9 @@ abstract class Screen<T> : ThemedActivity() {
     /** The network whose stop this screen shows and obeys. */
     protected open val network: String get() = "messenger"
 
+    /** [network], for a load of [inbox]: a screen that can still choose its network chooses it here. Runs in the background. */
+    protected open fun networkIn(inbox: Inbox): String = network
+
     /** Runs in the background. A screen is given the inbox, not the engine behind it. */
     protected abstract fun load(inbox: Inbox, halted: String): T
 
@@ -47,6 +50,8 @@ abstract class Screen<T> : ThemedActivity() {
         refresh()
     }
 
+    override fun onUnlocked() = refresh()
+
     override fun onPause() {
         Engine.unlisten(listener)
         super.onPause()
@@ -70,7 +75,7 @@ abstract class Screen<T> : ThemedActivity() {
 
     private fun startLoad() = Engine.read(this, { api ->
         val inbox = Engine.inbox(api)
-        val source = inbox.source(network)
+        val source = inbox.source(networkIn(inbox))
         val code = source.state().stopped
         Triple(code, source.label, load(inbox, code))
     }) { result ->

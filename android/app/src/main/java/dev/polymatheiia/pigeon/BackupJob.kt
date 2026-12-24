@@ -146,7 +146,10 @@ object Backup {
                 // One engine failing leaves the others backed up; a stop leaves the rest alone.
                 val failure = engines.mapNotNull { (scope, engine) ->
                     if (stopRequested) return@mapNotNull IllegalStateException(STOPPED)
-                    runCatching { engine.backupRun(folder, key, if (scope == "messenger") extra else "", scope) }.exceptionOrNull()
+                    runCatching {
+                        engine.setBackupDisappearing(settings.keepDisappearing)
+                        engine.backupRun(folder, key, if (scope == "messenger") extra else "", scope)
+                    }.exceptionOrNull()
                 }.firstOrNull()
                 if (stopRequested) STOPPED else failure?.let { describe(it) }
             } finally {
