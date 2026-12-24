@@ -111,7 +111,8 @@ build() {
   # As CMake options, because the NDK's toolchain file ignores CFLAGS and CXXFLAGS.
   local map="-ffile-prefix-map=$work/="
   run sed -i "s|cmake -DCMAKE_TOOLCHAIN_FILE=|cmake -DCMAKE_C_FLAGS=$map -DCMAKE_CXX_FLAGS=$map -DCMAKE_TOOLCHAIN_FILE=|" "$ex/build-tdlib.sh"
-  run_in "$ex" bash ./build-tdlib.sh "$SDK" "$NDK_VERSION" "$work/openssl" "$STL" "$INTERFACE" "$API_LEVEL" "$ABIS"
+  # Its last step packs an archive with jar, whose temporary file fills a small /tmp.
+  run_in "$ex" env "JAVA_TOOL_OPTIONS=-Djava.io.tmpdir=$work" bash ./build-tdlib.sh "$SDK" "$NDK_VERSION" "$work/openssl" "$STL" "$INTERFACE" "$API_LEVEL" "$ABIS"
   if [ "$DRY" -eq 0 ] && grep -rlF --include='*.so' "$work" "$ex/tdlib/libs"; then
     echo "Error: the libraries above contain the build directory (kept $work)" >&2; exit 1
   fi
