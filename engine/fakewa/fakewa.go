@@ -500,6 +500,9 @@ func (n *Network) bridge() *bridgev2.Bridge {
 }
 
 func (n *Network) Init(br *bridgev2.Bridge) {
+	// The real connector's capabilities, which the client borrows, are filled in
+	// by its Init and by nothing else.
+	new(connector.WhatsAppConnector).Init(br)
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.br = br
