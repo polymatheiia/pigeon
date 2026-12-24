@@ -95,6 +95,12 @@ func openWith(dataDir string, key, fileKey []byte, l Listener, network bridgev2.
 	return &Session{engine: engine, emit: emit, fetch: engine.FetchMedia, now: time.Now}, nil
 }
 
+// ctx is what every call runs in, so that what the libraries log about it is
+// this account's.
+func (s *Session) ctx() context.Context {
+	return s.engine.Context()
+}
+
 func (s *Session) Close() {
 	s.engine.Close()
 }
@@ -140,13 +146,13 @@ func stringMap(payload string) (map[string]string, error) {
 
 // StartLogin begins the only login and returns its first step.
 func (s *Session) StartLogin(flowID string) (string, error) {
-	return stepJSON(s.engine.StartLogin(context.Background(), flowID))
+	return stepJSON(s.engine.StartLogin(s.ctx(), flowID))
 }
 
 // LogInAgain begins a login that ends a recorded halt and keeps the stored
 // chats. See core.Engine.LogInAgain.
 func (s *Session) LogInAgain(confirm, flowID string) (string, error) {
-	return stepJSON(s.engine.LogInAgain(context.Background(), confirm, flowID))
+	return stepJSON(s.engine.LogInAgain(s.ctx(), confirm, flowID))
 }
 
 // LogInAgainNeeds says what LogInAgain needs after a halt with this code:
@@ -163,7 +169,7 @@ func (s *Session) SubmitCookies(payload, userAgent string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return stepJSON(s.engine.SubmitCookies(context.Background(), cookies, userAgent))
+	return stepJSON(s.engine.SubmitCookies(s.ctx(), cookies, userAgent))
 }
 
 // SubmitInput takes the answers as a JSON object and returns the next step.
@@ -172,30 +178,30 @@ func (s *Session) SubmitInput(payload string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return stepJSON(s.engine.SubmitInput(context.Background(), input))
+	return stepJSON(s.engine.SubmitInput(s.ctx(), input))
 }
 
 // WaitLogin waits for the owner to enter the code that the last step showed
 // on the phone, and returns the next step. It returns by itself after a few
 // minutes; the app sets no timeout, as cancelling would end the login.
 func (s *Session) WaitLogin() (string, error) {
-	return stepJSON(s.engine.WaitLogin(context.Background()))
+	return stepJSON(s.engine.WaitLogin(s.ctx()))
 }
 
 // AccountName returns the phone number of the login as "+" and the digits, or ""
 // when there is none or the account is not named by a number.
 func (s *Session) AccountName() string {
-	return s.engine.AccountName(context.Background())
+	return s.engine.AccountName(s.ctx())
 }
 
 // HistorySetUp reports whether the login can load encrypted history.
 func (s *Session) HistorySetUp() (bool, error) {
-	return s.engine.HistorySetUp(context.Background())
+	return s.engine.HistorySetUp(s.ctx())
 }
 
 // Chats returns all chats as JSON, newest first.
 func (s *Session) Chats() (string, error) {
-	chats, err := s.engine.Chats(context.Background())
+	chats, err := s.engine.Chats(s.ctx())
 	return listJSON(chats, err)
 }
 
@@ -203,13 +209,13 @@ func (s *Session) Chats() (string, error) {
 // and ID beforeID as JSON, oldest first. A zero beforeMS means the newest page;
 // an empty beforeID, everything strictly older than beforeMS.
 func (s *Session) Messages(chatID string, beforeMS int64, beforeID string) (string, error) {
-	messages, err := s.engine.Messages(context.Background(), chatID, beforeMS, beforeID)
+	messages, err := s.engine.Messages(s.ctx(), chatID, beforeMS, beforeID)
 	return listJSON(messages, err)
 }
 
 // Send sends a text once and returns the stored message's ID.
 func (s *Session) Send(chatID, text string) (string, error) {
-	return s.engine.Send(context.Background(), chatID, text)
+	return s.engine.Send(s.ctx(), chatID, text)
 }
 
 // SendFile sends the file at path once and returns the stored message's ID. kind
@@ -224,12 +230,12 @@ func (s *Session) SendFile(chatID, path, kind, mime, name string, width, height,
 	if width > 0 && height > 0 {
 		info.Width, info.Height = int(min(width, math.MaxInt32)), int(min(height, math.MaxInt32))
 	}
-	return s.engine.SendFile(context.Background(), chatID, path, kind, mime, name, info)
+	return s.engine.SendFile(s.ctx(), chatID, path, kind, mime, name, info)
 }
 
 // Retry sends a failed message again, once, and returns the ID of the new one.
 func (s *Session) Retry(messageID string) (string, error) {
-	return s.engine.Retry(context.Background(), messageID)
+	return s.engine.Retry(s.ctx(), messageID)
 }
 
 // Fetch returns the path of a message's file, downloading it unless it is
@@ -246,7 +252,7 @@ func (s *Session) Fetch(messageID string) (string, error) {
 	send := func(status string) {
 		s.emit(localmatrix.Event{Type: "progress", MessageID: messageID, Status: status})
 	}
-	path, err := s.fetch(context.Background(), messageID, func(done, total int64) {
+	path, err := s.fetch(s.ctx(), messageID, func(done, total int64) {
 		status := fmt.Sprintf("%d/%d", done, total)
 		mu.Lock()
 		now := s.now()
@@ -282,7 +288,7 @@ func (s *Session) Touch(messageIDs string) error {
 	if err := json.Unmarshal([]byte(messageIDs), &ids); err != nil {
 		return errors.New("expected a JSON array of strings")
 	}
-	return s.engine.TouchMedia(context.Background(), ids)
+	return s.engine.TouchMedia(s.ctx(), ids)
 }
 
 type person struct {
@@ -292,7 +298,7 @@ type person struct {
 
 // Search asks the network for people matching query and returns them as JSON.
 func (s *Session) Search(query string) (string, error) {
-	found, err := s.engine.Search(context.Background(), query)
+	found, err := s.engine.Search(s.ctx(), query)
 	people := make([]person, 0, len(found))
 	for _, p := range found {
 		people = append(people, person{p.ID, p.Name})
@@ -302,7 +308,7 @@ func (s *Session) Search(query string) (string, error) {
 
 // StartChat opens a chat with a person a search found and returns its ID.
 func (s *Session) StartChat(personID string) (string, error) {
-	return s.engine.StartChat(context.Background(), personID)
+	return s.engine.StartChat(s.ctx(), personID)
 }
 
 // GroupMaybeCreated starts the message of the error CreateGroup returns when the
@@ -324,34 +330,34 @@ func (s *Session) CreateGroup(name, personIDs string) (string, error) {
 	if err := json.Unmarshal([]byte(personIDs), &ids); err != nil {
 		return "", errors.New("expected a JSON array of strings")
 	}
-	chatID, err := s.engine.CreateGroup(context.Background(), name, ids)
+	chatID, err := s.engine.CreateGroup(s.ctx(), name, ids)
 	return chatID, groupError(err)
 }
 
 func (s *Session) MarkRead(chatID string) error {
-	return s.engine.MarkRead(context.Background(), chatID)
+	return s.engine.MarkRead(s.ctx(), chatID)
 }
 
 // LoadOlder fetches one page of older messages. True means there is nothing
 // older.
 func (s *Session) LoadOlder(chatID string) (bool, error) {
-	return s.engine.LoadOlder(context.Background(), chatID)
+	return s.engine.LoadOlder(s.ctx(), chatID)
 }
 
 // NothingOlder says, without asking the network, that LoadOlder has nothing to
 // bring. False means there may be something.
 func (s *Session) NothingOlder(chatID string) (bool, error) {
-	return s.engine.NothingOlder(context.Background(), chatID)
+	return s.engine.NothingOlder(s.ctx(), chatID)
 }
 
 // AcceptRequest accepts a message request.
 func (s *Session) AcceptRequest(chatID string) error {
-	return s.engine.AcceptRequest(context.Background(), chatID)
+	return s.engine.AcceptRequest(s.ctx(), chatID)
 }
 
 // DeleteRequest deletes a message request, on the network and here.
 func (s *Session) DeleteRequest(chatID string) error {
-	return s.engine.DeleteRequest(context.Background(), chatID)
+	return s.engine.DeleteRequest(s.ctx(), chatID)
 }
 
 // Reconnectable reports whether the engine stopped for a reason that says
@@ -406,18 +412,18 @@ func (s *Session) RetryHistory() error {
 // it, so that the owner has to remove this device in its own app. See
 // core.Engine.LogOut.
 func (s *Session) LogOut(confirm string) (bool, error) {
-	return s.engine.LogOut(context.Background(), confirm)
+	return s.engine.LogOut(s.ctx(), confirm)
 }
 
 // ForgetNetwork removes who is who, and what was organised and scheduled, for a
 // network beside Messenger that the app has logged out of.
 func (s *Session) ForgetNetwork(network string) error {
-	return s.engine.ForgetNetwork(context.Background(), network)
+	return s.engine.ForgetNetwork(s.ctx(), network)
 }
 
 // LoggedIn reports whether there is a login.
 func (s *Session) LoggedIn() (bool, error) {
-	return s.engine.LoggedIn(context.Background())
+	return s.engine.LoggedIn(s.ctx())
 }
 
 type brand struct {

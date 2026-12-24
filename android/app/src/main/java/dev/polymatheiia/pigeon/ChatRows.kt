@@ -39,11 +39,12 @@ object ChatRows {
         }
     }
 
-    fun colourOf(network: String, palette: Palette): Int? = when (network) {
-        "messenger" -> palette.networkMessenger
-        "telegram" -> palette.networkTelegram
-        "instagram" -> palette.networkInstagram
-        else -> if (network.startsWith("whatsapp")) palette.networkWhatsapp else null
+    fun colourOf(network: String, palette: Palette): Int? = when (Accounts.kindOf(network)) {
+        NetworkKind.MESSENGER -> palette.networkMessenger
+        NetworkKind.TELEGRAM -> palette.networkTelegram
+        NetworkKind.INSTAGRAM -> palette.networkInstagram
+        NetworkKind.WHATSAPP -> palette.networkWhatsapp
+        null -> null
     }
 
     /** What a search result is, in words: a chat or a message, a group, from you. */

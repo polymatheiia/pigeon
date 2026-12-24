@@ -294,6 +294,12 @@ func Open(ctx context.Context, cfg Config) (_ *Engine, err error) {
 	return e, nil
 }
 
+// Context is what a call to this engine runs in: what the libraries log while
+// serving it is this account's.
+func (e *Engine) Context() context.Context {
+	return e.log.WithContext(context.Background())
+}
+
 // matrix returns the connector of the current bridge.
 func (e *Engine) matrix() *localmatrix.Connector {
 	e.mu.Lock()

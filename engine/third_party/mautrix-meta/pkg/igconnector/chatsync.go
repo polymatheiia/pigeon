@@ -21,7 +21,6 @@ import (
 	"fmt"
 	"runtime/debug"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -31,11 +30,6 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/instameow"
 	"go.mau.fi/mautrix-meta/pkg/instameow/slidetypes"
 	"go.mau.fi/mautrix-meta/pkg/metaid"
-)
-
-var (
-	chatBackfillSlotsOnce sync.Once
-	chatBackfillSlots     chan struct{}
 )
 
 func (ic *IGClient) processMailbox(ctx, retryCtx context.Context, mailbox *slidetypes.Mailbox) {
@@ -139,12 +133,12 @@ func (ic *IGConnector) waitForChatBackfillSlot(ctx context.Context) (func(), err
 	if limit <= 0 {
 		return func() {}, nil
 	}
-	chatBackfillSlotsOnce.Do(func() {
-		chatBackfillSlots = make(chan struct{}, limit)
+	ic.chatBackfillSlotsOnce.Do(func() {
+		ic.chatBackfillSlots = make(chan struct{}, limit)
 	})
 	select {
-	case chatBackfillSlots <- struct{}{}:
-		return func() { <-chatBackfillSlots }, nil
+	case ic.chatBackfillSlots <- struct{}{}:
+		return func() { <-ic.chatBackfillSlots }, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}

@@ -70,11 +70,12 @@ object TimePick {
 
     private fun custom(activity: Activity, done: (Long) -> Unit) {
         val now = Calendar.getInstance()
-        DatePickerDialog(activity, { _, year, month, day ->
-            TimePickerDialog(activity, { _, hour, minute ->
+        fun show(dialog: android.app.Dialog) = (activity as? ThemedActivity)?.showTracked(dialog) ?: dialog.show()
+        show(DatePickerDialog(activity, { _, year, month, day ->
+            show(TimePickerDialog(activity, { _, hour, minute ->
                 done(Calendar.getInstance().apply { set(year, month, day, hour, minute, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis)
-            }, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), android.text.format.DateFormat.is24HourFormat(activity)).also { (activity as? ThemedActivity)?.track(it) }.show()
-        }, now.get(Calendar.YEAR), now.get(Calendar.MONTH), now.get(Calendar.DAY_OF_MONTH)).also { (activity as? ThemedActivity)?.track(it) }.show()
+            }, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), android.text.format.DateFormat.is24HourFormat(activity)))
+        }, now.get(Calendar.YEAR), now.get(Calendar.MONTH), now.get(Calendar.DAY_OF_MONTH)))
     }
 }
 
@@ -186,6 +187,9 @@ private const val REMINDER_NOTIFICATION = 5
 private const val SCHEDULED_NOTIFICATION = 6
 const val SCHEDULED_ACTION = "scheduled_action"
 
+private fun scheduledTag(context: Context, id: String) =
+    notificationTag(context, Uri.Builder().scheme("um").authority("scheduled").appendPath(id).build())
+
 /** Says that a snooze ended, and that a scheduled message waits. */
 class OrganiseNotifier(private val context: Context) {
     companion object {
@@ -207,7 +211,7 @@ class OrganiseNotifier(private val context: Context) {
         val title = name.ifEmpty { UNNAMED }
         val channel = LockScreen.channel(context, manager, reminders)
         manager.notify(
-            chatUri(key).toString(), REMINDER_NOTIFICATION,
+            notificationTag(context, chatUri(key)), REMINDER_NOTIFICATION,
             LockScreen.quiet(context, LockScreen.protect(context, Notification.Builder(context, channel), channel, context.getString(R.string.notify_reminder))
                 .setSmallIcon(R.drawable.ic_stat_pigeon)
                 .setContentTitle(title)
@@ -219,7 +223,7 @@ class OrganiseNotifier(private val context: Context) {
                         context, 0, ThreadActivity.intent(context, key, name).setData(chatUri(key)),
                         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                     ),
-                ), context.getString(R.string.notify_reminder))
+                ), context.getString(R.string.notify_reminder), networkLabel(key.network))
                 .build(),
         )
     }
@@ -245,15 +249,15 @@ class OrganiseNotifier(private val context: Context) {
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 ),
             )
-        // Nothing is sent or deleted from outside a locked app: a tap opens the list.
+        // A quiet notification has no actions: a tap opens the list.
         val quiet = AppSettings(context).quietNotifications
         if (resendable && !quiet) {
             builder.addAction(action(message, "send", context.getString(R.string.notify_send_now)))
             builder.addAction(action(message, "move", context.getString(R.string.notify_move)))
         }
         if (!quiet) builder.addAction(action(message, "delete", context.getString(R.string.delete_request)))
-        LockScreen.quiet(context, builder, context.getString(R.string.notify_a_scheduled_message_was_not))
-        manager.notify(message.id, SCHEDULED_NOTIFICATION, builder.build())
+        LockScreen.quiet(context, builder, context.getString(R.string.notify_a_scheduled_message_was_not), label)
+        manager.notify(scheduledTag(context, message.id), SCHEDULED_NOTIFICATION, builder.build())
     }
 
     private fun action(message: ScheduledMessage, what: String, title: String): Notification.Action {
@@ -291,12 +295,13 @@ class ScheduledActionReceiver : BroadcastReceiver() {
             }
         }) { result ->
             val manager = context.getSystemService(NotificationManager::class.java)
-            result.fold({ manager.cancel(id, SCHEDULED_NOTIFICATION) }, { error ->
+            val tag = scheduledTag(context, id)
+            result.fold({ manager.cancel(tag, SCHEDULED_NOTIFICATION) }, { error ->
                 // Still there, with the reason, so that the owner can try again or choose another way out.
-                manager.activeNotifications.firstOrNull { it.id == SCHEDULED_NOTIFICATION && it.tag == id }?.let { shown ->
+                manager.activeNotifications.firstOrNull { it.id == SCHEDULED_NOTIFICATION && it.tag == tag }?.let { shown ->
                     val why = "Not done: ${error.message ?: error}"
                     manager.notify(
-                        id, SCHEDULED_NOTIFICATION,
+                        tag, SCHEDULED_NOTIFICATION,
                         Notification.Builder.recoverBuilder(context, shown.notification)
                             .setContentText(why).setStyle(Notification.BigTextStyle().bigText(why)).build(),
                     )

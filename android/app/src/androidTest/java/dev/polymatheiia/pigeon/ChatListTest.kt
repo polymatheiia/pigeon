@@ -85,7 +85,7 @@ class ChatListTest {
         fake.isLoggedIn = false
         fake.hasHistory = false
         useFake(fake)
-        launch<SettingsActivity>().use {
+        launch<AccountsActivity>().use {
             shows("Log in to Messenger")
             absent("Encrypted history is not set up.")
         }
@@ -95,19 +95,19 @@ class ChatListTest {
     fun saysWhenHistoryIsNotSetUp() {
         fake.hasHistory = false
         useFake(fake)
-        launch<SettingsActivity>().use {
+        launch<AccountsActivity>().use {
             shows("Encrypted history is not set up.")
         }
     }
 
     @Test
-    fun aStopThatNoLoginEndsIsStartedAgainInSettings() {
+    fun aStopThatNoLoginEndsIsStartedAgainInAccounts() {
         fake.isLoggedIn = false
         useFake(fake)
         launch<ChatListActivity>().use {
             shows("hello there")
             fake.halt("suspended")
-            shows("Messenger stopped. See Settings.").perform(click())
+            shows("Messenger stopped. See Accounts.").perform(click())
             shows(Halts.banner("suspended", "Messenger").toString())
             absent("Log in to Messenger")
             absent("Log in to Messenger again")
@@ -182,7 +182,7 @@ class ChatListTest {
     @Test
     fun offersReconnectOnlyWhenReconnectable() {
         useFake(fake)
-        launch<SettingsActivity>().use {
+        launch<AccountsActivity>().use {
             fake.halt("checkpoint")
             shows(Halts.banner("checkpoint", "Messenger").toString())
             absent("Reconnect Messenger")
@@ -209,8 +209,9 @@ class ChatListTest {
         try {
             useFake(FakeEngineApi().apply { addChat("c1", "Bob Example") })
             launch<SettingsActivity>().use {
-                shows("Messenger is logged in.")
-                absent("Allow running in the background")
+                shows("Chats and data")
+                engineIdle()
+                onView(withId(R.id.allow_background)).check(matches(androidx.test.espresso.matcher.ViewMatchers.withEffectiveVisibility(androidx.test.espresso.matcher.ViewMatchers.Visibility.GONE)))
             }
         } finally {
             exempt("-")

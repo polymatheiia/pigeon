@@ -29,6 +29,9 @@
     <item name="show_log" type="id" />
     <item name="add_whatsapp" type="id" />
     <item name="add_instagram" type="id" />
+    <item name="add_messenger" type="id" />
+    <item name="add_telegram" type="id" />
+    <item name="accounts_open" type="id" />
     <item name="allow_background" type="id" />
     <item name="settings_theme" type="id" />
     <item name="settings_accent_hex" type="id" />

@@ -2,6 +2,8 @@ package dev.polymatheiia.pigeon
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.text.Editable
@@ -22,6 +24,9 @@ private const val AWAIT_CLEAR = "await_clear"
  */
 class TelegramLoginActivity : ThemedActivity() {
     override val secure get() = true
+
+    private val slot get() = intent.getStringExtra(SLOT) ?: NetworkKind.TELEGRAM.id
+    private val extra get() = slot != NetworkKind.TELEGRAM.id
 
     private var source: TelegramSource? = null
     private var session: TelegramSession? = null
@@ -71,7 +76,7 @@ class TelegramLoginActivity : ThemedActivity() {
         submit.setOnClickListener { tapped() }
         findViewById<Button>(R.id.tg_logout).setOnClickListener { confirmLogout() }
 
-        Engine.read(this, { api -> Engine.inbox(api).sources.filterIsInstance<TelegramSource>().firstOrNull() }) { result ->
+        Engine.read(this, { api -> Engine.inbox(api).sources.filterIsInstance<TelegramSource>().firstOrNull { it.network == slot } }) { result ->
             if (isDestroyed) return@read
             val found = result.getOrNull()
             source = found
@@ -83,6 +88,10 @@ class TelegramLoginActivity : ThemedActivity() {
                 }
                 render()
             } else {
+                // Which account this is, when there are several.
+                if (found.label != NetworkKind.TELEGRAM.label) {
+                    findViewById<TextView>(R.id.tg_title).text = getString(R.string.tg_title_named, found.label)
+                }
                 attach(found.session)
                 // Shown after the session ended: it is replaced, so the login can begin again.
                 if (found.session.auth.auth == TgAuth.ENDED) restart()
@@ -141,6 +150,11 @@ class TelegramLoginActivity : ThemedActivity() {
             password.text.clear()
             if (next.auth == TgAuth.ENDED) phone.text.clear()
             programmatic = false
+        }
+        // An added account is removed with its log out: there is nothing to log in to again here.
+        if (next.gone && extra) {
+            if (!isFinishing) finish()
+            return
         }
         if (next.auth == TgAuth.READY && !stayAtReady) {
             if (!isFinishing) finish()
@@ -266,13 +280,19 @@ class TelegramLoginActivity : ThemedActivity() {
     private fun confirmLogout() {
         dialog?.dismiss()
         dialog = AlertDialog.Builder(this)
-            .setMessage(getString(R.string.thread_log_out_of_telegram))
+            .setMessage(
+                if (extra) getString(R.string.log_out_ask, source?.label.orEmpty()) else getString(R.string.thread_log_out_of_telegram),
+            )
             .setNegativeButton(getString(R.string.action_cancel), null)
             .setPositiveButton(getString(R.string.thread_log_out)) { _, _ -> session?.logOut() }
             .showThemed()
     }
 
-    private companion object {
-        val NUMBER = Regex("""\+?[0-9]+""")
+    companion object {
+        private const val SLOT = "slot"
+
+        fun intent(context: Context, slot: String): Intent = Intent(context, TelegramLoginActivity::class.java).putExtra(SLOT, slot)
+
+        private val NUMBER = Regex("""\+?[0-9]+""")
     }
 }

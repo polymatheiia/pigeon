@@ -19,7 +19,7 @@ abstract class Screen<T> : ThemedActivity() {
     private val listener: (String) -> Unit = { onEvent(JSONObject(it)) }
 
     /** The network whose stop this screen shows and obeys. */
-    protected open val network: String get() = "messenger"
+    protected open val network: String get() = Accounts.HOME
 
     /** [network], for a load of [inbox]: a screen that can still choose its network chooses it here. Runs in the background. */
     protected open fun networkIn(inbox: Inbox): String = network

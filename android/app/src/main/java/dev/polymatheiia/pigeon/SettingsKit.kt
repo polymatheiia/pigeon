@@ -33,6 +33,14 @@ internal class SettingsKit(val screen: ThemedActivity) {
             parent.addView(it)
         }
 
+    /** Where a screen says why something failed, hidden until then. */
+    fun errorBanner() = TextView(screen, null, 0, R.style.App_Banner_Danger).also {
+        it.id = R.id.error
+        it.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        it.setTextIsSelectable(true)
+        it.visibility = View.GONE
+    }
+
     fun heading(parent: ViewGroup, title: String) {
         text(parent, title, R.style.TextAppearance_App_Heading).apply {
             isAccessibilityHeading = true
