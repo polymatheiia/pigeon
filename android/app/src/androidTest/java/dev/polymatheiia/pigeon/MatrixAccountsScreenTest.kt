@@ -1,0 +1,151 @@
+package dev.polymatheiia.pigeon
+
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.ScrollView
+import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.Espresso.pressBack
+import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.action.ViewActions.scrollTo
+import androidx.test.espresso.assertion.ViewAssertions.doesNotExist
+import androidx.test.espresso.assertion.ViewAssertions.matches
+import androidx.test.espresso.matcher.RootMatchers.isDialog
+import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
+import androidx.test.espresso.matcher.ViewMatchers.isRoot
+import androidx.test.espresso.matcher.ViewMatchers.withId
+import androidx.test.espresso.matcher.ViewMatchers.withText
+import java.io.File
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+
+/** Matrix accounts on the Accounts screen: added, listed, verified, logged out of and removed like the others. */
+class MatrixAccountsScreenTest {
+    @get:Rule val permission = notifications()
+
+    private val matrix = FakeMatrix()
+
+    @Before fun setUp() {
+        wipe()
+        MatrixAccounts.useForTests { _, _, _ -> matrix }
+        useFake(FakeEngineApi())
+    }
+
+    @After fun tearDown() {
+        Engine.reset()
+        MatrixAccounts.useForTests(null)
+        wipe()
+    }
+
+    private fun wipe() {
+        for (slot in Accounts.slots(NetworkKind.MATRIX)) {
+            Accounts.dir(context, slot).deleteRecursively()
+            File(context.filesDir, "$slot.key").delete()
+        }
+    }
+
+    private fun signedIn() {
+        Accounts.mark(context, "matrix")
+        val session = MatrixAccounts.session(context, "matrix")
+        session.finish(session.begin("http://server"))
+        MatrixAccounts.useForTests { _, _, _ -> matrix }
+    }
+
+    private fun open() = ActivityScenario.launch(AccountsActivity::class.java)
+
+    private fun tap(text: String) = eventually { onView(withText(text)).perform(scrollTo(), click()) }
+
+    private fun answer(text: String) = eventually { onView(withText(text)).inRoot(isDialog()).perform(click()) }
+
+    private fun added() = Accounts.added(context, NetworkKind.MATRIX)
+
+    @Test fun anAccountIsAddedAndItsSignInOpens() {
+        open().use {
+            eventually { onView(withId(R.id.add_matrix)).perform(scrollTo(), click()) }
+            eventually { assertEquals(listOf("matrix"), added()) }
+            eventually { onView(withId(R.id.matrix_server)).check(matches(isDisplayed())) }
+            pressBack()
+            // Never signed in to: nothing is kept, and it goes without asking.
+            tap("Remove")
+            eventually { assertEquals(emptyList<String>(), added()) }
+        }
+    }
+
+    @Test fun fiveAccountsAreAllThereIsRoomFor() {
+        for (slot in Accounts.slots(NetworkKind.MATRIX)) Accounts.mark(context, slot)
+        open().use {
+            shows("Matrix 1 is not logged in.")
+            // The last lines of a long list are reached by scrolling all the way down.
+            eventually {
+                it.onActivity { screen -> (screen.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ScrollView).fullScroll(View.FOCUS_DOWN) }
+                onView(withText("Matrix 5 is not logged in.")).check(matches(isDisplayed()))
+            }
+            onView(withId(R.id.add_matrix)).check(doesNotExist())
+        }
+    }
+
+    @Test fun aSignedInAccountLeadsToItsVerificationAndKeyBackup() {
+        signedIn()
+        open().use {
+            shows("Matrix is logged in.")
+            tap(context.getString(R.string.matrix_verification_of, "Matrix"))
+            eventually { onView(withId(R.id.matrix_backup)).check(matches(isDisplayed())) }
+        }
+    }
+
+    @Test fun logOutRemovesItAndAsksInASealedDialog() {
+        AppSettings(context).hideScreens = true
+        signedIn()
+        open().use {
+            tap("Log out of Matrix")
+            eventually {
+                onView(isRoot()).inRoot(isDialog()).check { root, _ ->
+                    val flags = (root.rootView.layoutParams as WindowManager.LayoutParams).flags
+                    assertTrue(flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+                }
+            }
+            onView(withText(context.getString(R.string.matrix_log_out_ask, "Matrix"))).inRoot(isDialog()).check(matches(isDisplayed()))
+            answer("Log out")
+            eventually { assertEquals(emptyList<String>(), added()) }
+        }
+        assertTrue("logout" in matrix.calls)
+        assertFalse(Accounts.dir(context, "matrix").exists())
+        assertFalse(File(context.filesDir, "matrix.key").exists())
+    }
+
+    @Test fun aLogOutTheServerDidNotConfirmIsSaid() {
+        signedIn()
+        matrix.unreachable = 1000
+        open().use {
+            tap("Log out of Matrix")
+            answer("Log out")
+            shows(context.getString(R.string.log_out_not_confirmed, "Matrix"))
+            eventually { assertEquals(emptyList<String>(), added()) }
+        }
+    }
+
+    @Test fun aLoginTheServerEndedAsksToSignInAgain() {
+        signedIn()
+        open().use {
+            shows("Matrix is logged in.")
+            matrix.listener.signedOut(false)
+            tap("Log in to Matrix again")
+            eventually { onView(withId(R.id.matrix_server)).check(matches(isDisplayed())) }
+        }
+    }
+
+    @Test fun aServerOutOfReachOffersReconnect() {
+        signedIn()
+        matrix.unreachable = 1000
+        open().use {
+            tap("Reconnect Matrix")
+            eventually { assertTrue(matrix.calls.count { it.startsWith("restore") } >= 2) }
+        }
+    }
+}

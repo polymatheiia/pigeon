@@ -105,6 +105,9 @@ interface MatrixListener {
     fun identityChanged(roomID: String, userID: String) {}
 
     fun verification(step: MatrixVerification) {}
+
+    /** A sign-in went through: an account that had stopped runs again. */
+    fun signedIn() {}
 }
 
 /** What keeps a login. It holds tokens: it is only ever written sealed. */

@@ -9,8 +9,13 @@ import java.io.File
 fun useWhatsApp(messenger: FakeEngineApi, vararg accounts: Pair<String, FakeEngineApi>) {
     Engine.reset()
     Engine.open = { _, listener -> messenger.also { it.listener = listener } }
-    Engine.extraSources = accounts.map { (slot, api) ->
+    // As on a phone: each account is marked, and opened by the factory.
+    wipeWhatsApp()
+    accounts.forEach { (slot, _) -> Accounts.mark(context, slot) }
+    val fakes = accounts.toMap()
+    Engine.whatsAppFactory = { _, slot ->
         { emit ->
+            val api = fakes.getValue(slot)
             api.listener = emit
             api.network = slot
             whatsAppSource(slot, api)
@@ -20,8 +25,9 @@ fun useWhatsApp(messenger: FakeEngineApi, vararg accounts: Pair<String, FakeEngi
 
 /** What the accounts left on this device, removed so that a test starts from a fresh install. */
 fun wipeWhatsApp() {
-    for (slot in WhatsAppAccounts.slots) {
-        WhatsAppAccounts.dir(context, slot).deleteRecursively()
+    for (slot in Accounts.slots(NetworkKind.WHATSAPP)) {
+        Accounts.dir(context, slot).deleteRecursively()
         File(context.filesDir, "$slot.key").delete()
     }
+    Accounts.reset()
 }

@@ -141,6 +141,13 @@ type logFile struct {
 	onError func(text, eventID string)
 }
 
+// processWide writes to the engine's file for the loggers the whole process
+// shares. A line there does not say which account it is about, so it stops
+// nothing: an engine's own lines come through its own logger.
+type processWide struct{ file *logFile }
+
+func (w processWide) Write(p []byte) (int, error) { return w.file.write(p) }
+
 func (f *logFile) Write(p []byte) (int, error) {
 	// Before taking the lock: reacting to an error logs more.
 	var line struct {
@@ -150,6 +157,10 @@ func (f *logFile) Write(p []byte) (int, error) {
 	if bytes.Contains(p, []byte(`"error":`)) && json.Unmarshal(p, &line) == nil && line.Error != "" {
 		f.onError(line.Error, line.EventID)
 	}
+	return f.write(p)
+}
+
+func (f *logFile) write(p []byte) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.closed {
@@ -169,8 +180,9 @@ func (f *logFile) Close() error {
 	return f.out.Close()
 }
 
-// openLog sends every logger in the process to DataDir/masked.log. Nothing goes
-// to stderr, which ends up in logcat. The level is fixed: debug logs carry
+// openLog returns the engine's logger, which writes to DataDir/masked.log and
+// hands errors to onError, and sends every logger in the process there too.
+// Nothing goes to stderr, which ends up in logcat. The level is fixed: debug logs carry
 // message text. With shared set, other engines live in this process, so only the
 // returned logger writes there: the process-wide logger, its level and the
 // standard library's log are left to the first engine.
@@ -186,9 +198,10 @@ func openLog(dataDir string, onError func(text, eventID string), shared bool) (z
 	if shared {
 		return logger, file.Close
 	}
-	zlog.Logger = logger
-	zerolog.DefaultContextLogger = &logger
-	stdlog.SetOutput(logger)
+	process := zerolog.New(processWide{file}).Level(zerolog.InfoLevel).With().Timestamp().Logger()
+	zlog.Logger = process
+	zerolog.DefaultContextLogger = &process
+	stdlog.SetOutput(process)
 	stdlog.SetFlags(0)
 	return logger, file.Close
 }

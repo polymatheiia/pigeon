@@ -41,6 +41,7 @@ class InstagramInboxTest {
 
     @Before
     fun start() {
+        showTextInNotifications()
         NewChat.reset()
         manager.cancelAll()
         eventually { assertEquals(0, manager.activeNotifications.count { it.id == Notifier.CHAT_NOTIFICATION }) }
@@ -59,7 +60,7 @@ class InstagramInboxTest {
         ActivityScenario.launch<ThreadActivity>(ThreadActivity.intent(context, ChatKey(network, id), name))
 
     private fun posted() = manager.activeNotifications.filter { it.id == Notifier.CHAT_NOTIFICATION }
-    private fun tags() = posted().map { it.tag }.sorted()
+    private fun tags() = posted().map { addressOfTag(it.tag) }.sorted()
 
     @Test
     fun threadNamesInstagram() {

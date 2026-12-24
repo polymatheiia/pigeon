@@ -108,14 +108,17 @@ class AppSettings(private val prefs: SharedPreferences) {
         get() = get(APP_LOCK)
         set(value) = set(APP_LOCK, value)
 
-    /** With the lock on, notifications name nobody unless the owner asks for it. */
+    /** The owner's "show sender and text in notifications": off, they name nobody. The key is older than that meaning. */
     var lockedNotificationText: Boolean
         get() = get(LOCKED_TEXT)
         set(value) = set(LOCKED_TEXT, value)
 
-    val quietNotifications: Boolean get() = appLock && !lockedNotificationText
+    val quietNotifications: Boolean get() = !lockedNotificationText
 
-    /** Every screen is kept out of screenshots and the recent-apps card. With the lock on they are anyway. */
+    /**
+     * Every window is sealed against assistants, screenshots and the recent-apps card (see [seal]). On unless the owner
+     * turned it off; with the lock on it is in force anyway.
+     */
     var hideScreens: Boolean
         get() = get(HIDE_SCREENS)
         set(value) = set(HIDE_SCREENS, value)
@@ -198,7 +201,7 @@ class AppSettings(private val prefs: SharedPreferences) {
         const val DEFAULT_RADIUS = 12
         const val MAX_RADIUS = 24
         const val DEFAULT_DIM = 40
-        val NETWORKS = listOf("messenger", "telegram", "instagram", "whatsapp")
+        val NETWORKS = listOf("messenger", "telegram", "instagram", "whatsapp", "matrix")
 
         private const val NET = "net_"
         private val THEME = choice("theme", ThemeChoice.SYSTEM)
@@ -214,7 +217,7 @@ class AppSettings(private val prefs: SharedPreferences) {
 
         private val APP_LOCK = Setting("appLock", false)
         private val LOCKED_TEXT = Setting("lockedNotificationText", false)
-        private val HIDE_SCREENS = Setting("hideScreens", false)
+        private val HIDE_SCREENS = Setting("hideScreens", true)
 
         /** Chosen on each phone, and in no backup. */
         private val PRIVACY = listOf(LOCK_TEXT, APP_LOCK, LOCKED_TEXT, HIDE_SCREENS).map { it.key }

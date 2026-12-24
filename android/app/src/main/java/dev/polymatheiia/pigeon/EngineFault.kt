@@ -55,8 +55,8 @@ enum class WayOut {
         fun of(state: SourceState, network: String): WayOut = when {
             state.stopped == "" -> NONE
             state.reconnectable -> RECONNECT
-            // Its session is TDLib's: only a login brings it back.
-            network == "telegram" || LoginAgain.after(state.stopped, false) != LoginAgain.NO -> LOG_IN
+            // Its session is its library's, TDLib's or Matrix's: only a login brings it back.
+            Accounts.kindOf(network) == NetworkKind.TELEGRAM || Accounts.kindOf(network) == NetworkKind.MATRIX || LoginAgain.after(state.stopped, false) != LoginAgain.NO -> LOG_IN
             else -> START_AGAIN
         }
     }

@@ -18,6 +18,7 @@ package igconnector
 
 import (
 	"context"
+	"sync"
 
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/status"
@@ -32,6 +33,11 @@ type IGConnector struct {
 	Config  Config
 	MsgConv *igconv.MessageConverter
 	DB      *metadb.MetaDB
+
+	// Pigeon: each account has its own slots, so that one does not hold
+	// another's up.
+	chatBackfillSlotsOnce sync.Once
+	chatBackfillSlots     chan struct{}
 }
 
 var (

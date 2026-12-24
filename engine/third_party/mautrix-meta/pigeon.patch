@@ -1,4 +1,26 @@
 diff
+--- a/pkg/connector/chatinfo.go
++++ b/pkg/connector/chatinfo.go
+@@ -6,7 +6,6 @@
+ 	"time"
+ 
+ 	"github.com/rs/zerolog"
+-	"github.com/rs/zerolog/log"
+ 	"go.mau.fi/util/ptr"
+ 	"go.mau.fi/whatsmeow/types"
+ 	"maunium.net/go/mautrix/bridgev2"
+@@ -32,7 +31,9 @@
+ 		}
+ 		groupInfo, err := m.E2EEClient.GetGroupInfo(ctx, jid)
+ 		if err != nil {
+-			log.Err(err).Msg("Failed to fetch WhatsApp group info")
++			// Pigeon: the caller's logger, not the process's, so that the line is
++			// the account's own.
++			zerolog.Ctx(ctx).Err(err).Msg("Failed to fetch WhatsApp group info")
+ 			return nil, nil
+ 		}
+ 		return m.wrapWAGroupInfo(groupInfo), nil
+diff
 --- a/pkg/connector/connector.go
 +++ b/pkg/connector/connector.go
 @@ -24,6 +24,9 @@
@@ -236,3 +258,131 @@ diff
 +		return m.markThreadReadEvent(handlerParams{}, &table.LSMarkThreadReadV2{LastReadWatermarkTimestampMs: 30})
 +	}), ThreadReadState{ReadUpToMS: 30})
 +}
+diff
+--- a/pkg/igconnector/chatsync.go
++++ b/pkg/igconnector/chatsync.go
+@@ -21,7 +21,6 @@
+ 	"fmt"
+ 	"runtime/debug"
+ 	"strings"
+-	"sync"
+ 	"time"
+ 
+ 	"github.com/rs/zerolog"
+@@ -33,11 +32,6 @@
+ 	"go.mau.fi/mautrix-meta/pkg/metaid"
+ )
+ 
+-var (
+-	chatBackfillSlotsOnce sync.Once
+-	chatBackfillSlots     chan struct{}
+-)
+-
+ func (ic *IGClient) processMailbox(ctx, retryCtx context.Context, mailbox *slidetypes.Mailbox) {
+ 	wait := make(chan struct{})
+ 	waitPtr := &wait
+@@ -136,12 +130,12 @@
+ 	if limit <= 0 {
+ 		return func() {}, nil
+ 	}
+-	chatBackfillSlotsOnce.Do(func() {
+-		chatBackfillSlots = make(chan struct{}, limit)
++	ic.chatBackfillSlotsOnce.Do(func() {
++		ic.chatBackfillSlots = make(chan struct{}, limit)
+ 	})
+ 	select {
+-	case chatBackfillSlots <- struct{}{}:
+-		return func() { <-chatBackfillSlots }, nil
++	case ic.chatBackfillSlots <- struct{}{}:
++		return func() { <-ic.chatBackfillSlots }, nil
+ 	case <-ctx.Done():
+ 		return nil, ctx.Err()
+ 	}
+diff
+--- a/pkg/igconnector/connector.go
++++ b/pkg/igconnector/connector.go
+@@ -18,6 +18,7 @@
+ 
+ import (
+ 	"context"
++	"sync"
+ 
+ 	"maunium.net/go/mautrix/bridgev2"
+ 	"maunium.net/go/mautrix/bridgev2/status"
+@@ -32,6 +33,11 @@
+ 	Config  Config
+ 	MsgConv *igconv.MessageConverter
+ 	DB      *metadb.MetaDB
++
++	// Pigeon: each account has its own slots, so that one does not hold
++	// another's up.
++	chatBackfillSlotsOnce sync.Once
++	chatBackfillSlots     chan struct{}
+ }
+ 
+ var (
+diff
+--- a/pkg/msgconv/mediadl/download.go
++++ b/pkg/msgconv/mediadl/download.go
+@@ -24,6 +24,7 @@
+ 	"net/http"
+ 	"net/url"
+ 	"strings"
++	"sync/atomic"
+ 	"time"
+ 
+ 	"github.com/rs/zerolog"
+@@ -37,27 +38,29 @@
+ 	"go.mau.fi/mautrix-meta/pkg/messagix/useragent"
+ )
+ 
+-var mediaHTTPClient *http.Client
++// Pigeon: atomic, because every connector in the process sets it when it starts,
++// and several start side by side.
++var mediaHTTPClient atomic.Pointer[http.Client]
++
+ var BypassOnionForMedia bool
+ 
+ func SetProxy(proxy string) {
+ 	parsedURL := exerrors.Must(url.Parse(proxy))
+-	mediaHTTPClient.Transport.(*http.Transport).Proxy = http.ProxyURL(parsedURL)
++	mediaHTTPClient.Load().Transport.(*http.Transport).Proxy = http.ProxyURL(parsedURL)
+ }
+ 
+ func SetHTTP(settings exhttp.ClientSettings) {
+-	oldClient := mediaHTTPClient
+ 	if httpclient.DisableTLSVerification {
+ 		settings.InsecureTLS = true
+ 	}
+-	mediaHTTPClient = settings.WithGlobalTimeout(5 * time.Minute).Compile()
+-	mediaHTTPClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
++	client := settings.WithGlobalTimeout(5 * time.Minute).Compile()
++	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+ 		if req.URL.Hostname() == "video.xx.fbcdn.net" {
+ 			return http.ErrUseLastResponse
+ 		}
+ 		return nil
+ 	}
+-	if oldClient != nil {
++	if oldClient := mediaHTTPClient.Swap(client); oldClient != nil {
+ 		oldClient.CloseIdleConnections()
+ 	}
+ }
+@@ -144,7 +147,7 @@
+ 		req.Header.Set("Range", byteRange)
+ 	}
+ 
+-	resp, err := mediaHTTPClient.Do(req)
++	resp, err := mediaHTTPClient.Load().Do(req)
+ 	if err != nil {
+ 		return 0, nil, fmt.Errorf("failed to send request: %w", err)
+ 	} else if resp.StatusCode >= 300 || resp.StatusCode < 200 {
+@@ -219,7 +222,7 @@
+ 		return 0, nil, fmt.Errorf("failed to prepare request: %w", err)
+ 	}
+ 	addDownloadHeaders(req.Header, mime)
+-	resp, err := mediaHTTPClient.Do(req)
++	resp, err := mediaHTTPClient.Load().Do(req)
+ 	if err == nil {
+ 		// There's no body so close it immediately
+ 		_ = resp.Body.Close()

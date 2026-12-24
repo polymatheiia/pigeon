@@ -48,4 +48,6 @@
     <string name="matrix_done">Done</string>
     <string name="matrix_sign_in_lost">The answer from the browser came, but the app had closed in the meantime, so this sign-in cannot be finished. Start the sign-in again.</string>
     <string name="matrix_verify_first">This login is not verified yet, so it cannot send in encrypted chats. Tap here to verify it.</string>
+    <string name="matrix_verification_of">Verification and key backup of %1$s</string>
+    <string name="matrix_log_out_ask">Log out of %1$s? Its chats and files are removed from this phone. Encrypted messages whose keys are not in the key backup or on another of your devices cannot be read again.</string>
 </resources>
