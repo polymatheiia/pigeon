@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -194,4 +195,49 @@ func TestQRLoginStartHaltsOnAnAccountError(t *testing.T) {
 	halted, code := e.Halted()
 	assert.True(t, halted)
 	assert.Equal(t, "rate-limited", code)
+}
+
+// expectingNetwork refuses the scan of an account other than the one it expects,
+// as Signal's does, before anything connects.
+type expectingNetwork struct {
+	*qrNetwork
+	expected  networkid.UserLoginID
+	connected []networkid.UserLoginID
+}
+
+func (n *expectingNetwork) ExpectAccount(id networkid.UserLoginID) { n.expected = id }
+
+func (n *expectingNetwork) LoadUserLogin(ctx context.Context, login *bridgev2.UserLogin) error {
+	if n.expected != "" && login.ID != n.expected {
+		return fmt.Errorf("load: %w", ErrOtherAccount)
+	}
+	n.connected = append(n.connected, login.ID)
+	return n.qrNetwork.LoadUserLogin(ctx, login)
+}
+
+func TestQRLoginAgainTellsTheNetworkWhichAccountToExpect(t *testing.T) {
+	now := time.Now()
+	e, net := openQR(t, func() time.Time { return now })
+	expecting := &expectingNetwork{qrNetwork: net}
+	e.cfg.Network = expecting
+	_, err := e.StartLogin(ctx, "qr")
+	require.NoError(t, err)
+	assert.Empty(t, expecting.expected)
+	net.links <- "account-a"
+	_, err = e.WaitLogin(ctx)
+	require.NoError(t, err)
+	e.halt("signal-logged-out")
+
+	now = now.Add(pairingGap)
+	_, err = e.LogInAgain(ctx, resumeConfirmation, "qr")
+	require.NoError(t, err)
+	assert.EqualValues(t, "account-a", expecting.expected)
+	net.links <- "account-b"
+	_, err = e.WaitLogin(ctx)
+	assert.Equal(t, ErrOtherAccount, err)
+	assert.NotContains(t, expecting.connected, networkid.UserLoginID("account-b"))
+	logins, err := e.br.DB.UserLogin.GetAllForUser(ctx, owner)
+	require.NoError(t, err)
+	require.Len(t, logins, 1)
+	assert.EqualValues(t, "account-a", logins[0].ID)
 }

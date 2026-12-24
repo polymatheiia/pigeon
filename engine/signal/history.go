@@ -20,7 +20,7 @@ const (
 )
 
 var historyLines = map[string]string{
-	"Fetching transfer archive before syncing chats":       historyPending,
+	"Fetching transfer archive before syncing chats":        historyPending,
 	"Transfer archive fetched and processed, syncing chats": historyDone,
 	"Transfer archive wasn't uploaded in time, giving up":   historyDone,
 	"Transfer archive request was rejected":                 historyDone,

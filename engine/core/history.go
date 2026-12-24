@@ -14,9 +14,9 @@ import (
 
 const historyTimeout = time.Minute
 
-// historyNetwork is a network whose older messages are handed over once, some
+// HistoryNetwork is a network whose older messages are handed over once, some
 // time after the login.
-type historyNetwork interface {
+type HistoryNetwork interface {
 	HistoryPending() bool
 }
 
@@ -33,7 +33,7 @@ func (e *Engine) LoadOlder(ctx context.Context, chatID string) (atStart bool, er
 	}
 	// The network would answer that there is nothing, and the bridge would keep
 	// that answer for good.
-	if network, ok := e.cfg.Network.(historyNetwork); ok && network.HistoryPending() {
+	if network, ok := e.cfg.Network.(HistoryNetwork); ok && network.HistoryPending() {
 		return false, ErrHistoryPending
 	}
 	br := portal.Bridge

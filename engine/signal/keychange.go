@@ -11,8 +11,11 @@ import (
 	"go.mau.fi/mautrix-signal/pkg/libsignalgo"
 	"go.mau.fi/mautrix-signal/pkg/signalid"
 	"go.mau.fi/mautrix-signal/pkg/signalmeow/events"
+	"go.mau.fi/mautrix-signal/pkg/signalmeow/store"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/networkid"
+
+	"pigeon/engine/core"
 )
 
 // Network is upstream's connector, which also tells when a safety number's key
@@ -22,6 +25,9 @@ type Network struct {
 	*connector.SignalConnector
 	onKeyChange func(ctx context.Context, chat networkid.PortalKey, own bool, at time.Time)
 	history     history
+	expected    expected
+	// unlink is where tests put another than unlinkDevice.
+	unlink func(context.Context, *store.Device) error
 }
 
 // SetOnKeyChange sets what is told of a changed key. Set it before the bridge
@@ -33,6 +39,12 @@ func (n *Network) SetOnKeyChange(tell func(ctx context.Context, chat networkid.P
 // LoadUserLogin makes the login's client as upstream does, before it connects,
 // and listens to it.
 func (n *Network) LoadUserLogin(ctx context.Context, login *bridgev2.UserLogin) error {
+	if n.refuses(login.ID) {
+		if err := n.discard(ctx, login); err != nil {
+			login.Log.Err(err).Msg("Failed to remove the refused device")
+		}
+		return core.ErrOtherAccount
+	}
 	if err := n.SignalConnector.LoadUserLogin(ctx, login); err != nil {
 		return err
 	}
@@ -62,3 +74,8 @@ func changedKey(login networkid.UserLoginID, self uuid.UUID, who libsignalgo.Ser
 	}
 	return networkid.PortalKey{ID: signalid.MakeDMPortalID(who), Receiver: login}, who.UUID == self, true
 }
+
+var (
+	_ core.AccountExpecter = (*Network)(nil)
+	_ core.HistoryNetwork  = (*Network)(nil)
+)
