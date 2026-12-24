@@ -215,6 +215,9 @@ class MatrixSource(
 
     override fun send(chatID: String, text: String): String = post(chatID, text(text))
 
+    /** A text goes to the server at once, past any queue: its ID is the server's answer. */
+    override fun sentStatus(chatID: String, messageID: String) = "sent"
+
     override fun reply(messageID: String, text: String): String {
         val (room, event) = parts(messageID)
         val relation = JSONObject().put("m.in_reply_to", JSONObject().put("event_id", event))

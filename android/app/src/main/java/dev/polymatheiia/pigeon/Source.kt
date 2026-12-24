@@ -73,6 +73,9 @@ interface Source {
      */
     fun messages(chatID: String, beforeMS: Long, beforeID: String = ""): List<Message>
 
+    /** How a message that [send] just gave the ID of has fared: see [Message.status]. Null when it is not found. */
+    fun sentStatus(chatID: String, messageID: String): String? = messages(chatID, 0).firstOrNull { it.id == messageID }?.status
+
     /** The message a notification is about, among the newest, or null. */
     fun arrived(chatID: String, messageID: String): Message? = messages(chatID, 0).firstOrNull { it.id == messageID }
 
