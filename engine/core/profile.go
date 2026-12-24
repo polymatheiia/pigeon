@@ -82,6 +82,9 @@ type Profile struct {
 	// SharePreviews makes a shared post or link a text of its caption and link,
 	// with no preview image to fetch.
 	SharePreviews bool
+	// TempFiles is the pattern of the names of the network's temporary files,
+	// which are removed at open and at log out. "": none.
+	TempFiles string
 	// HideViewOnce keeps only a line of a view-once message.
 	HideViewOnce bool
 	// RejectCall turns down the call that rings, whose line is the message with this network ID. Nil: the

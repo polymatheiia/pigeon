@@ -44,7 +44,9 @@ func Profile(source string) *core.Profile {
 		// The connector names a group in the request that creates it.
 		GroupNamed:   true,
 		HideViewOnce: true,
-		Encrypted:    func(networkid.PortalID) bool { return true },
+		// The history from the phone, while it is read.
+		TempFiles: "signalmeow-transfer-archive-*",
+		Encrypted: func(networkid.PortalID) bool { return true },
 	}
 }
 
