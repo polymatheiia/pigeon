@@ -11,6 +11,10 @@ import androidx.test.espresso.Espresso.pressBack
 import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.action.ViewActions.scrollTo
 import androidx.test.espresso.assertion.ViewAssertions.doesNotExist
+import androidx.test.espresso.assertion.ViewAssertions.matches
+import androidx.test.espresso.matcher.ViewMatchers.Visibility
+import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
+import androidx.test.espresso.matcher.ViewMatchers.withEffectiveVisibility
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.espresso.matcher.ViewMatchers.withText
 import java.io.File
@@ -106,7 +110,7 @@ class AccountsScreenTest {
         useFake(messenger, FakeSource("telegram", "Telegram"))
         open().use {
             shows("Telegram is logged in.")
-            onView(withId(R.id.add_telegram)).perform(scrollTo())
+            onView(withId(R.id.add_telegram)).check(matches(withEffectiveVisibility(Visibility.VISIBLE)))
         }
     }
 
@@ -134,7 +138,7 @@ class AccountsScreenTest {
             eventually { onView(withText("Add anyway")).perform(click()) }
             eventually { assertEquals(listOf("whatsapp1", "whatsapp2"), Accounts.added(context, NetworkKind.WHATSAPP)) }
             // Its login opened.
-            eventually { onView(withId(R.id.wa_number)).check(androidx.test.espresso.assertion.ViewAssertions.matches(androidx.test.espresso.matcher.ViewMatchers.isDisplayed())) }
+            eventually { onView(withId(R.id.wa_number)).check(matches(isDisplayed())) }
             pressBack()
         }
     }
@@ -159,7 +163,7 @@ class AccountsScreenTest {
         open().use {
             shows("Messenger 5 is logged in.")
             onView(withId(R.id.add_messenger)).check(doesNotExist())
-            onView(withId(R.id.add_instagram)).perform(scrollTo())
+            onView(withId(R.id.add_instagram)).check(matches(withEffectiveVisibility(Visibility.VISIBLE)))
         }
     }
 
