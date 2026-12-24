@@ -2,11 +2,13 @@ package core
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
 	"go.mau.fi/mautrix-whatsapp/pkg/waid"
 	"go.mau.fi/util/l10n"
 	"maunium.net/go/mautrix/bridgev2"
@@ -23,6 +25,8 @@ type qrNetwork struct {
 	*fakewa.Network
 	links  chan string
 	starts int
+	// startErr is what the next start fails with.
+	startErr error
 }
 
 func (n *qrNetwork) CreateLogin(_ context.Context, user *bridgev2.User, _ string) (bridgev2.LoginProcess, error) {
@@ -36,6 +40,10 @@ type qrProcess struct {
 
 func (p *qrProcess) Start(context.Context) (*bridgev2.LoginStep, error) {
 	p.n.starts++
+	if err := p.n.startErr; err != nil {
+		p.n.startErr = nil
+		return nil, err
+	}
 	return &bridgev2.LoginStep{
 		Type: bridgev2.LoginStepTypeDisplayAndWait, StepID: "qr", Instructions: l10n.Unlocalized("Scan"),
 		DisplayAndWaitParams: &bridgev2.LoginDisplayAndWaitParams{Type: bridgev2.LoginDisplayTypeQR, Data: "sgnl://fake"},
@@ -149,4 +157,41 @@ func TestQRLoginAgainRefusesAnotherAccount(t *testing.T) {
 	require.NoError(t, err)
 	halted, _ = e.Halted()
 	assert.False(t, halted)
+}
+
+// A start that fails, offline or with a code of the network's, says nothing
+// about the account: nothing is recorded, and a halt that the login was to end
+// stays as it was.
+func TestQRLoginThatCannotStartDoesNotHalt(t *testing.T) {
+	now := time.Now()
+	e, net := openQR(t, func() time.Time { return now })
+	for _, failure := range []error{
+		errors.New("failed to open websocket: dial tcp: no route to host"), bridgev2.ErrLoginTimedOut,
+	} {
+		net.startErr = failure
+		_, err := e.StartLogin(ctx, "qr")
+		require.ErrorIs(t, err, failure)
+		halted, code := e.Halted()
+		assert.False(t, halted, code)
+		now = now.Add(pairingGap)
+	}
+
+	e.halt("signal-logged-out")
+	net.startErr = errors.New("offline")
+	_, err := e.LogInAgain(ctx, resumeConfirmation, "qr")
+	require.Error(t, err)
+	code, err := readHalt(e.cfg.DataDir)
+	require.NoError(t, err)
+	assert.Equal(t, "signal-logged-out", code)
+}
+
+// An account warning at the start halts as anywhere else.
+func TestQRLoginStartHaltsOnAnAccountError(t *testing.T) {
+	e, net := openQR(t, time.Now)
+	net.startErr = httpclient.ErrRateLimited
+	_, err := e.StartLogin(ctx, "qr")
+	require.ErrorIs(t, err, ErrHalted)
+	halted, code := e.Halted()
+	assert.True(t, halted)
+	assert.Equal(t, "rate-limited", code)
 }

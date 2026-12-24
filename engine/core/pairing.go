@@ -65,15 +65,7 @@ func (e *Engine) WaitLogin(ctx context.Context) (Step, error) {
 	defer cancel()
 	next, err := process.Wait(ctx)
 	if err != nil {
-		e.dropLogin()
-		e.log.Err(err).Msg("Waiting for the code failed")
-		e.haltIfAccountError(err)
-		// Which kind of halt it was, if it was one. The one that a login was to end
-		// is not news.
-		if _, halted := e.loginBridge(); halted != nil {
-			return Step{}, fmt.Errorf("%w: %w", halted, err)
-		}
-		return Step{}, err
+		return Step{}, e.loginFailed("Waiting for the code failed", err)
 	}
 	// The login is saved and connected.
 	if next.Type == bridgev2.LoginStepTypeComplete {
