@@ -37,14 +37,15 @@ object MatrixAccounts {
     }
 
     /**
-     * Logs a slot's account out and gives the slot up. If the server cannot be told, nothing is removed and the reason
-     * is thrown. Not for the main thread. The inbox keeps the closed source until it is made again.
+     * Logs a slot's account out and gives the slot up. False when the server did not confirm the end of the login.
+     * Not for the main thread. The inbox keeps the closed source until it is made again.
      */
-    fun remove(context: Context, slot: String) {
-        session(context, slot).logOut()
+    fun remove(context: Context, slot: String): Boolean {
+        val told = session(context, slot).logOut()
         dir(context, slot).deleteRecursively()
         File(context.filesDir, "$slot.key").delete()
         sessions.remove(slot)
+        return told
     }
 
     private fun dir(context: Context, slot: String) = File(context.filesDir, slot)

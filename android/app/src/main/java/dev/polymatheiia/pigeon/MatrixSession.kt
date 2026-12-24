@@ -95,16 +95,24 @@ class MatrixSession(
         pending = null
     }
 
-    /** The owner's own logout. If the server cannot be told, nothing is removed and the reason is thrown. */
+    /**
+     * The owner's own logout. What this phone keeps goes whether or not the server can be told, as with the other
+     * networks; false when it did not confirm.
+     */
     @Synchronized
-    fun logOut() {
-        resume()
-        gateway?.let {
-            it.logout()
-            it.close()
+    fun logOut(): Boolean {
+        // A login the server ended for good leaves nothing to tell it.
+        var told = stoppedReason() == HARD || !kept
+        if (!told) runCatching {
+            resume()
+            gateway?.let {
+                it.logout()
+                told = true
+            }
         }
-        gateway = null
+        close()
         wipe()
+        return told
     }
 
     @Synchronized

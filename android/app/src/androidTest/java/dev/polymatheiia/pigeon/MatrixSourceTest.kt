@@ -171,14 +171,17 @@ class MatrixSourceTest {
         assertEquals(listOf("restore access-2", "start"), again.calls)
     }
 
-    @Test fun logoutRemovesEverythingButNotWhenTheServerCannotBeTold() {
+    @Test fun logoutRemovesEverythingEvenWhenTheServerCannotBeTold() {
+        // The server already ended the login, or is gone: the account must still be removable.
         fake.fails = "offline"
-        assertThrows(IllegalStateException::class.java) { session.logOut() }
-        assertTrue(File(dir, "session" + Vault.SUFFIX).exists())
-        fake.fails = null
-        session.logOut()
+        assertFalse("not confirmed", session.logOut())
         assertFalse(File(dir, "session" + Vault.SUFFIX).exists())
         assertFalse(session.loggedIn)
+    }
+
+    @Test fun aLogoutTheServerTookIsConfirmed() {
+        assertTrue(session.logOut())
+        assertTrue("logout" in fake.calls)
     }
 
     /** The process started again: a session over the same directory, which has to restore. */
