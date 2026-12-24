@@ -236,16 +236,16 @@ class MatrixServerTest {
         base.deleteRecursively()
         Link(server).use { link ->
             val carol = device("carol", "carol", link.url)
-            val bob = device("bob", "bob")
+            val dave = device("dave", "dave")
             try {
                 wait("the first device as verified by itself") { carol.gateway.trust().takeIf { it.verified } }
-                val room = carol.gateway.group("offline", listOf("@bob:localhost"))
-                wait("the invite") { bob.gateway.rooms().firstOrNull { it.id == room && it.invite } }
-                bob.gateway.accept(room)
+                val room = carol.gateway.group("offline", listOf("@dave:localhost"))
+                wait("the invite") { dave.gateway.rooms().firstOrNull { it.id == room && it.invite } }
+                dave.gateway.accept(room)
                 wait("the room as joined and encrypted") { carol.gateway.rooms().firstOrNull { it.id == room && it.encrypted } }
                 // One message first, so that the keys are shared while there is a network.
                 val first = carol.gateway.send(room, "m.room.message", JSONObject().put("msgtype", "m.text").put("body", "one").toString())
-                wait("bob reading it") { bob.gateway.items(room).firstOrNull { it.eventID == first && it.kind == MatrixKind.TEXT } }
+                wait("dave reading it") { dave.gateway.items(room).firstOrNull { it.eventID == first && it.kind == MatrixKind.TEXT } }
                 carol.gateway.items(room)
 
                 link.cut = true
@@ -254,12 +254,12 @@ class MatrixServerTest {
                 assertEquals("pending", carol.gateway.items(room).first { it.eventID == id }.status)
                 Thread.sleep(5000)
                 link.cut = false
-                wait("the file, with nothing done by hand") { bob.gateway.items(room).firstOrNull { it.file?.name == "late.txt" } }
+                wait("the file, with nothing done by hand") { dave.gateway.items(room).firstOrNull { it.file?.name == "late.txt" } }
                 Thread.sleep(3000)
-                assertEquals(1, bob.gateway.items(room).count { it.file?.name == "late.txt" })
+                assertEquals(1, dave.gateway.items(room).count { it.file?.name == "late.txt" })
             } finally {
                 carol.gateway.close()
-                bob.gateway.close()
+                dave.gateway.close()
                 base.deleteRecursively()
             }
         }

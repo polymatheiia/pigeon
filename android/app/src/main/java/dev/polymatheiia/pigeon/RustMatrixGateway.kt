@@ -78,7 +78,11 @@ class RustMatrixGateway(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var resending: Job? = null
 
+    /** Set for good by [close]: the key is cleared then, and the directory may be gone. */
+    @Volatile private var closed = false
+
     private fun client(): Client = made ?: runBlocking {
+        check(!closed) { "This login is closed" }
         MatrixPlatform.init(context)
         val data = File(dir, "data").apply { mkdirs() }
         val cache = File(dir, "cache").apply { mkdirs() }
@@ -220,11 +224,23 @@ class RustMatrixGateway(
     }
 
     override fun close() {
+        closed = true
         scope.coroutineContext.cancelChildren()
-        runCatching { runBlocking { sync?.stop() } }
-        sync = null
-        timelines.clear()
+        // What the SDK still calls back to first, then what it runs, and the client last.
+        handles.forEach { handle ->
+            runCatching {
+                (handle as? TaskHandle)?.cancel()
+                (handle as? AutoCloseable)?.close()
+            }
+        }
         handles.clear()
+        runCatching { runBlocking { sync?.stop() } }
+        runCatching { sync?.close() }
+        sync = null
+        runCatching { verifier?.close() }
+        verifier = null
+        timelines.values.forEach { runCatching { it.timeline.close() } }
+        timelines.clear()
         synchronized(roomList) { roomList.clear() }
         runCatching { made?.close() }
         made = null
