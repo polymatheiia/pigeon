@@ -45,6 +45,8 @@ class RustMatrixGateway(
     private val server: String,
     private val dir: File,
     private val key: ByteArray,
+    /** Message keys go only to devices that their owner has signed as theirs. */
+    private val onlyVerified: Boolean = true,
 ) : MatrixGateway, ClientSessionDelegate {
     override var listener: MatrixListener = object : MatrixListener {}
 
@@ -78,8 +80,7 @@ class RustMatrixGateway(
             .autoEnableCrossSigning(true)
             .autoEnableBackups(true)
             .backupDownloadStrategy(BackupDownloadStrategy.AFTER_DECRYPTION_FAILURE)
-            // Keys go to no device that its owner has not signed as theirs.
-            .roomKeyRecipientStrategy(CollectStrategy.IDENTITY_BASED_STRATEGY)
+            .roomKeyRecipientStrategy(if (onlyVerified) CollectStrategy.IDENTITY_BASED_STRATEGY else CollectStrategy.ALL_DEVICES)
             .setSessionDelegate(this@RustMatrixGateway)
             .build()
     }.also { made = it }
@@ -416,6 +417,7 @@ class RustMatrixGateway(
         runBlocking { opened(roomID).timeline.toggleReaction(EventOrTransactionId.EventId(eventID), emoji) }
     }
 
+    override fun typing(roomID: String, on: Boolean) = runBlocking { room(roomID).typingNotice(on) }
     override fun redact(roomID: String, eventID: String) = runBlocking { room(roomID).redact(eventID, null) }
 
     override fun markRead(roomID: String, private: Boolean) =

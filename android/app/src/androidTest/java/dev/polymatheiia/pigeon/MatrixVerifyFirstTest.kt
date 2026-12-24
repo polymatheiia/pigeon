@@ -10,6 +10,7 @@ import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -31,9 +32,25 @@ class MatrixVerifyFirstTest {
     }
 
     @After fun clean() {
+        AppSettings(context).clear()
         runCatching { Engine.logOut(context, "matrix") }
         Engine.reset()
         MatrixAccounts.useForTests(null)
+    }
+
+    @Test fun typingIsToldOnlyWithItsSwitchOn() {
+        fun told() = synchronized(matrix.calls) { matrix.calls.filter { it.startsWith("typing") } }
+        ActivityScenario.launch<ThreadActivity>(ThreadActivity.intent(context, ChatKey("matrix", "!a"), "Alice")).use {
+            shows("hello there")
+            onView(withId(R.id.text)).perform(click(), replaceText("y"))
+            engineIdle()
+            assertEquals(emptyList<String>(), told())
+            AppSettings(context).matrixTyping = true
+            onView(withId(R.id.text)).perform(replaceText("yo"))
+            eventually { assertEquals(listOf("typing !a true"), told()) }
+            onView(withId(R.id.text)).perform(replaceText(""), closeSoftKeyboard())
+            eventually { assertEquals("typing !a false", told().last()) }
+        }
     }
 
     @Test fun aSendThatIsRefusedSaysToVerifyAndLeadsThere() {

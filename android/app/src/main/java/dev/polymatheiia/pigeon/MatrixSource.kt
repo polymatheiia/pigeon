@@ -20,6 +20,8 @@ class MatrixSource(
     override val network: String,
     /** Whether others are told what the owner has read. */
     private val publicReceipts: () -> Boolean = { true },
+    /** Whether others see that the owner is typing. */
+    private val showsTyping: () -> Boolean = { false },
     firstPauseMS: Long = 5_000,
 ) : Source {
     private val context = session.context
@@ -298,6 +300,16 @@ class MatrixSource(
             // The server may have made it before the answer was lost.
             throw IllegalStateException(GROUP_MAYBE_CREATED + (e.message ?: ""), e)
         }
+    }
+
+    override fun typing(chatID: String, on: Boolean) {
+        if (showsTyping()) gateway().typing(chatID, on)
+    }
+
+    /** Makes the client anew, for a choice it takes only as it is built. */
+    fun restart() {
+        session.drop()
+        connect()
     }
 
     override fun markRead(chatID: String) = gateway().markRead(chatID, private = !publicReceipts())

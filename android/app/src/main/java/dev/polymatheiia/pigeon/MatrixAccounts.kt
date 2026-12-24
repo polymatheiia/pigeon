@@ -24,7 +24,8 @@ object MatrixAccounts {
     /** The source of a slot's account. It goes on with the kept login, off the caller's thread: that asks the server. */
     fun source(context: Context, slot: String, emit: (String) -> Unit): MatrixSource {
         val session = session(context, slot)
-        val source = MatrixSource(session, slot)
+        val settings = AppSettings(context)
+        val source = MatrixSource(session, slot, { settings.matrixReadReceipts }, { settings.matrixTyping })
         source.emit = emit
         source.connect()
         return source
@@ -40,7 +41,7 @@ object MatrixAccounts {
     private fun rust(context: Context, slot: String, server: String): MatrixGateway {
         val dir = dir(context, slot)
         val key = DatabaseKey.load(File(context.filesDir, "$slot.key"), File(dir, "data/matrix-sdk-crypto.sqlite3"))
-        return RustMatrixGateway(context, server, dir, key)
+        return RustMatrixGateway(context, server, dir, key, AppSettings(context).matrixOnlyVerified)
     }
 
     internal fun useForTests(fake: ((Context, String, String) -> MatrixGateway)?) {

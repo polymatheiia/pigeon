@@ -60,4 +60,9 @@
     <string name="matrix_log_out_wait">Wait longer</string>
     <string name="matrix_other_user">This account belongs to %1$s. Sign in as that user, or log out of this account first and add the other one.</string>
     <string name="matrix_sign_in_again">Sign in again as %1$s. Your messages and keys stay on this phone.</string>
+    <string name="settings_matrix">Matrix</string>
+    <string name="settings_matrix_receipts">Send read receipts to others. Off: only your own devices learn what you read</string>
+    <string name="settings_matrix_typing">Show others when you are typing</string>
+    <string name="settings_matrix_only_verified">Do not send keys to unverified devices</string>
+    <string name="settings_matrix_only_verified_about">On: a device that its owner has not verified cannot read what you send.</string>
 </resources>

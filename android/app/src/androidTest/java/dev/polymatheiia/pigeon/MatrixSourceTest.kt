@@ -149,6 +149,24 @@ class MatrixSourceTest {
         assertFalse(lines[0].actions.reply)
     }
 
+    @Test fun withReadReceiptsOffOnlyTheOwnersDevicesLearnWhatWasRead() {
+        val settings = AppSettings(context)
+        MatrixAccounts.useForTests { _, _, _ -> fake }
+        try {
+            MatrixAccounts.session(context, "matrix").let { it.finish(it.begin("http://server")) }
+            val made = MatrixAccounts.source(context, "matrix") {}
+            settings.matrixReadReceipts = false
+            made.markRead("!a")
+            settings.matrixReadReceipts = true
+            made.markRead("!a")
+            assertTrue("${fake.calls}", "read !a private=true" in fake.calls && "read !a private=false" in fake.calls)
+        } finally {
+            settings.clear()
+            MatrixAccounts.session(context, "matrix").logOut()
+            MatrixAccounts.useForTests(null)
+        }
+    }
+
     @Test fun readingRequestsAndGroups() {
         source.markRead("!a")
         fake.roomsNow.add(matrixRoom("!b", invite = true))
