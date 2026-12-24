@@ -14,7 +14,19 @@ export PATH="$JAVA_HOME/bin:$PATH:$HOME/go/bin"
 
 mkdir -p "$(dirname "$OUT")"
 
-gomobile bind \
+# SIGNAL=1 adds Signal, which needs libsignal built first (several GB, slow).
+tags=()
+if [ -n "${SIGNAL:-}" ]; then
+	../scripts/build-libsignal.sh arm64-v8a x86_64
+	# cgo wants to be told that signal/link.go may hide the libraries' symbols.
+	export CGO_LDFLAGS_ALLOW='-Wl,--(exclude-libs,ALL|gc-sections)'
+	# libsignalgo asks for -lstdc++, which the NDK makes the shared C++ runtime
+	# that the app does not ship. Nothing is left needing it: C++ is linked in.
+	export CGO_LDFLAGS="-O2 -g -Wl,--as-needed"
+	tags=(-tags signal)
+fi
+
+gomobile bind "${tags[@]}" \
 	-target=android/arm64,android/amd64 \
 	-androidapi 29 \
 	-javapkg dev.polymatheiia.pigeon \
