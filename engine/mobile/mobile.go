@@ -382,6 +382,12 @@ func (s *Session) Resume(confirm string) error {
 	return s.engine.Resume(confirm)
 }
 
+// CancelLogin gives up a "qr" login, ending a startLogin or waitLogin that
+// runs, which then fails. On the other networks it does nothing.
+func (s *Session) CancelLogin() {
+	s.engine.CancelLogin()
+}
+
 // HistoryState says how the history that the phone hands over after a login is
 // going: "pending", "done", "failed", "none" (none will come), or "" when there
 // is nothing to hand over. A change comes as the event

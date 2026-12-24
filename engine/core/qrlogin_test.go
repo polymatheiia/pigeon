@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,6 +29,9 @@ type qrNetwork struct {
 	starts int
 	// startErr is what the next start fails with.
 	startErr error
+	// hangs makes a start wait until it is given up, and says that it waits.
+	hangs     chan struct{}
+	cancelled atomic.Int32
 }
 
 func (n *qrNetwork) CreateLogin(_ context.Context, user *bridgev2.User, _ string) (bridgev2.LoginProcess, error) {
@@ -39,8 +43,13 @@ type qrProcess struct {
 	user *bridgev2.User
 }
 
-func (p *qrProcess) Start(context.Context) (*bridgev2.LoginStep, error) {
+func (p *qrProcess) Start(ctx context.Context) (*bridgev2.LoginStep, error) {
 	p.n.starts++
+	if p.n.hangs != nil {
+		p.n.hangs <- struct{}{}
+		<-ctx.Done()
+		return nil, bridgev2.ErrLoginCancelled
+	}
 	if err := p.n.startErr; err != nil {
 		p.n.startErr = nil
 		return nil, err
@@ -51,7 +60,7 @@ func (p *qrProcess) Start(context.Context) (*bridgev2.LoginStep, error) {
 	}, nil
 }
 
-func (p *qrProcess) Cancel() {}
+func (p *qrProcess) Cancel() { p.n.cancelled.Add(1) }
 
 func (p *qrProcess) Wait(ctx context.Context) (*bridgev2.LoginStep, error) {
 	var account string
@@ -240,4 +249,57 @@ func TestQRLoginAgainTellsTheNetworkWhichAccountToExpect(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, logins, 1)
 	assert.EqualValues(t, "account-a", logins[0].ID)
+}
+
+// A wait holds the login for as long as a code is shown: CancelLogin ends it at
+// once, and nothing is left of the login.
+func TestCancelLoginEndsTheWaitForTheScan(t *testing.T) {
+	now := time.Now()
+	e, net := openQR(t, func() time.Time { return now })
+	_, err := e.StartLogin(ctx, "qr")
+	require.NoError(t, err)
+	waited := make(chan error, 1)
+	go func() {
+		_, err := e.WaitLogin(ctx)
+		waited <- err
+	}()
+	// Either side of the wait beginning.
+	time.Sleep(20 * time.Millisecond)
+	start := time.Now()
+	e.CancelLogin()
+	assert.Less(t, time.Since(start), 5*time.Second)
+	select {
+	case err = <-waited:
+		// Had the wait not begun, there was no code to wait for any more.
+		assert.Error(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the wait goes on")
+	}
+	assert.Positive(t, net.cancelled.Load())
+	_, err = e.WaitLogin(ctx)
+	assert.Error(t, err)
+	halted, code := e.Halted()
+	assert.False(t, halted, code)
+	// Nothing to cancel is no error.
+	e.CancelLogin()
+}
+
+func TestCancelLoginEndsAStartThatWaitsForItsCode(t *testing.T) {
+	e, net := openQR(t, time.Now)
+	net.hangs = make(chan struct{})
+	started := make(chan error, 1)
+	go func() {
+		_, err := e.StartLogin(ctx, "qr")
+		started <- err
+	}()
+	<-net.hangs
+	e.CancelLogin()
+	select {
+	case err := <-started:
+		assert.Equal(t, ErrLoginCancelled, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the start goes on")
+	}
+	halted, code := e.Halted()
+	assert.False(t, halted, code)
 }
