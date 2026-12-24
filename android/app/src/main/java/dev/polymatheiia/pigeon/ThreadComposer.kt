@@ -82,6 +82,11 @@ internal class ThreadComposer(
             setAside = state.getString(SET_ASIDE).orEmpty()
             showAction()
         }
+        input.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(text: android.text.Editable) = tellTyping(text.isNotEmpty())
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+        })
         screen.findViewById<View>(R.id.target).apply {
             visibility = if (person != 0L) View.VISIBLE else View.GONE
             setOnClickListener { chooseTarget() }
@@ -108,6 +113,16 @@ internal class ThreadComposer(
         target?.let { outState.putString(TARGET_NETWORK, it.network); outState.putString(TARGET_ID, it.id) }
         outState.putBoolean(CHOSEN, chosen)
         outState.putString(SET_ASIDE, setAside)
+    }
+
+    /**
+     * Tells a Matrix chat that the owner is typing, where their switch says so. Only what they type themselves counts:
+     * a draft put back into a box they are not in does not. The SDK spaces the notices out itself.
+     */
+    private fun tellTyping(on: Boolean) {
+        val to = target ?: key
+        if (Accounts.kindOf(to.network) != NetworkKind.MATRIX || !input.hasFocus() || !AppSettings(screen).matrixTyping) return
+        Engine.call(screen, { sendSource(it, to).typing(to.id, on) }) {}
     }
 
     private fun send() {

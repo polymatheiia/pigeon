@@ -12,7 +12,9 @@ import androidx.test.espresso.action.ViewActions.scrollTo
 import androidx.test.espresso.assertion.ViewAssertions.doesNotExist
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.RootMatchers.isDialog
+import androidx.test.espresso.matcher.ViewMatchers.isChecked
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
+import androidx.test.espresso.matcher.ViewMatchers.isNotChecked
 import androidx.test.espresso.matcher.ViewMatchers.isRoot
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.espresso.matcher.ViewMatchers.withSubstring
@@ -40,6 +42,7 @@ class MatrixAccountsScreenTest {
 
     @After fun tearDown() {
         Engine.reset()
+        AppSettings(context).clear()
         MatrixAccounts.useForTests(null)
         wipe()
     }
@@ -204,5 +207,45 @@ class MatrixAccountsScreenTest {
             tap("Reconnect Matrix")
             eventually { assertTrue(matrix.calls.count { it.startsWith("restore") } >= 2) }
         }
+    }
+
+    /** Espresso's own scrollTo gives up on this long page, as in SettingsScreenTest. */
+    private fun reveal() = object : androidx.test.espresso.ViewAction {
+        override fun getConstraints() = androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom(View::class.java)
+        override fun getDescription() = "scroll into view"
+        override fun perform(ui: androidx.test.espresso.UiController, view: View) {
+            var top = 0
+            var node = view
+            while (node.parent !is ScrollView) {
+                top += node.top
+                node = node.parent as View
+            }
+            val scroll = node.parent as ScrollView
+            scroll.scrollTo(0, maxOf(0, top + node.top - scroll.height / 2))
+            ui.loopMainThreadUntilIdle()
+        }
+    }
+
+    private fun restores() = synchronized(matrix.calls) { matrix.calls.count { it.startsWith("restore") } }
+
+    @Test fun settingsHasTheThreeSwitchesAndTheKeysOneTakesEffectAtOnce() {
+        signedIn()
+        ActivityScenario.launch(SettingsActivity::class.java).use {
+            connected()
+            for ((id, on) in listOf(
+                R.id.settings_matrix_receipts to true,
+                R.id.settings_matrix_typing to false,
+                R.id.settings_matrix_only_verified to true,
+            )) {
+                eventually { onView(withId(id)).perform(reveal()).check(matches(if (on) isChecked() else isNotChecked())) }
+            }
+            val before = restores()
+            onView(withId(R.id.settings_matrix_typing)).perform(reveal(), click())
+            onView(withId(R.id.settings_matrix_only_verified)).perform(reveal(), click())
+            // The SDK takes that choice only as a client is built.
+            eventually { assertTrue(restores() > before) }
+        }
+        assertTrue(AppSettings(context).matrixTyping)
+        assertFalse(AppSettings(context).matrixOnlyVerified)
     }
 }

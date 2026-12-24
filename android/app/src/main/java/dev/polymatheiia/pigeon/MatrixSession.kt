@@ -197,6 +197,13 @@ class MatrixSession(
         return told
     }
 
+    /** Closes the client of the kept login, which [resume] makes anew. A sign-in under way goes on. */
+    @Synchronized
+    fun drop() {
+        runCatching { gateway?.close() }
+        gateway = null
+    }
+
     @Synchronized
     fun close() {
         abandon()

@@ -119,4 +119,7 @@
     <item type="id" name="matrix_match" />
     <item type="id" name="matrix_no_match" />
     <item name="matrix_close" type="id" />
+    <item name="settings_matrix_receipts" type="id" />
+    <item name="settings_matrix_typing" type="id" />
+    <item name="settings_matrix_only_verified" type="id" />
 </resources>
