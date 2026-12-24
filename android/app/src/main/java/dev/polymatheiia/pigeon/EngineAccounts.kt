@@ -54,3 +54,10 @@ fun Engine.waitWhatsApp(context: Context, slot: String, done: (Result<Step>) -> 
         emit(org.json.JSONObject().put("type", "state").put("network", slot).put("chatID", "").toString())
     }
 }
+
+/** Adds the account of a slot, of any kind, and opens its engine now, as a start would. */
+fun Engine.addAccount(context: Context, slot: String) = when (Accounts.kindOf(slot)) {
+    NetworkKind.WHATSAPP -> addWhatsApp(context, slot)
+    NetworkKind.INSTAGRAM -> addInstagram(context)
+    else -> throw IllegalArgumentException("unknown account")
+}
