@@ -208,7 +208,19 @@ class MatrixServerTest {
             } finally {
                 back.close()
             }
+            // The same name again, right after a start, with the room not loaded yet: the new file, not the old one.
+            val kept = alice.gateway.saved()
             alice.gateway.close()
+            val restarted = RustMatrixGateway(context, server, alice.dir, alice.key.clone())
+            try {
+                restarted.restore(kept)
+                restarted.start()
+                wait("the room after a restart") { restarted.rooms().firstOrNull { it.id == room } }
+                val secondID = restarted.sendFile(room, MatrixUpload(file.path, MediaKind.FILE, "text/plain", 0, 0, 0))
+                assertTrue("the earlier file was taken for this one", secondID != fileID)
+            } finally {
+                restarted.close()
+            }
             more.gateway.close()
 
             // What the SDK wrote, searched for what must not be readable in it.
