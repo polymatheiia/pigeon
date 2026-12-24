@@ -26,6 +26,23 @@ object MatrixAccounts {
         return source
     }
 
+    /** The accounts the owner added, each made from the function it reports changes to. */
+    fun factories(context: Context): List<((String) -> Unit) -> Source> {
+        val app = context.applicationContext
+        return Accounts.added(app, NetworkKind.MATRIX).map { slot -> { emit: (String) -> Unit -> source(app, slot, Accounts.name(slot), emit) } }
+    }
+
+    /**
+     * Logs a slot's account out and gives the slot up. If the server cannot be told, nothing is removed and the reason
+     * is thrown. Not for the main thread. The inbox keeps the closed source until it is made again.
+     */
+    fun remove(context: Context, slot: String) {
+        session(context, slot).logOut()
+        dir(context, slot).deleteRecursively()
+        File(context.filesDir, "$slot.key").delete()
+        sessions.remove(slot)
+    }
+
     private fun dir(context: Context, slot: String) = File(context.filesDir, slot)
 
     private fun rust(context: Context, slot: String, server: String): MatrixGateway {
@@ -38,5 +55,16 @@ object MatrixAccounts {
         sessions.values.forEach { it.close() }
         sessions.clear()
         gateway = fake ?: ::rust
+    }
+}
+
+/** Adds the account of a slot and makes its source now, as a start would. It is signed in from its own screen. */
+fun Engine.addMatrix(context: Context, slot: String) = synchronized(this) {
+    val application = context.applicationContext
+    // The session first: a failure to open it stays.
+    api(application)
+    Accounts.mark(application, slot)
+    if (others.none { it.network == slot }) {
+        others = others + MatrixAccounts.source(application, slot, Accounts.name(slot), emit).also { inForeground(it) }
     }
 }
