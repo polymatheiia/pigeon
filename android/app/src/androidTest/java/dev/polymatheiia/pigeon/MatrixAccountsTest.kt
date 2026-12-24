@@ -1,10 +1,18 @@
 package dev.polymatheiia.pigeon
 
+import android.app.Activity
+import android.content.ComponentName
+import android.content.Intent
+import android.net.Uri
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -44,5 +52,35 @@ class MatrixAccountsTest {
         MatrixAccounts.remove(context, "matrix")
         assertFalse(Accounts.isAdded(context, "matrix"))
         assertEquals("logout", fake.calls.first { it == "logout" })
+    }
+
+    /** A slot of another network has a login of its own in that directory: nothing here may touch it. */
+    @Test fun aSlotOfAnotherNetworkIsRefused() {
+        val kept = File(Accounts.dir(context, "whatsapp5"), "data/kept")
+        try {
+            kept.parentFile!!.mkdirs()
+            kept.writeText("x")
+            for (slot in listOf("whatsapp5", "messenger", "telegram", "", "matrix6")) {
+                assertThrows(slot, IllegalArgumentException::class.java) { MatrixAccounts.session(context, slot) }
+                assertThrows(slot, IllegalArgumentException::class.java) { MatrixAccounts.remove(context, slot) }
+            }
+            for (screen in listOf(MatrixLoginActivity.intent(context, "whatsapp5"), MatrixVerifyActivity.intent(context, "whatsapp5"))) {
+                ActivityScenario.launch<Activity>(screen).use { assertEquals(Lifecycle.State.DESTROYED, it.state) }
+            }
+            assertTrue(kept.isFile)
+        } finally {
+            kept.parentFile!!.parentFile!!.deleteRecursively()
+        }
+    }
+
+    /** Any app can start an exported screen, so only the one that takes the browser's answer is. */
+    @Test fun onlyTheBrowsersWayBackIsExported() {
+        val redirect = Intent(Intent.ACTION_VIEW, Uri.parse(MatrixOAuth.REDIRECT_URI + "?code=1"))
+            .addCategory(Intent.CATEGORY_BROWSABLE).setPackage(context.packageName)
+        val takes = context.packageManager.queryIntentActivities(redirect, 0).map { it.activityInfo.name }
+        assertEquals(listOf("dev.polymatheiia.pigeon.MatrixRedirectActivity"), takes)
+        for (screen in listOf(MatrixLoginActivity::class.java, MatrixVerifyActivity::class.java)) {
+            assertFalse(screen.name, context.packageManager.getActivityInfo(ComponentName(context, screen), 0).exported)
+        }
     }
 }
