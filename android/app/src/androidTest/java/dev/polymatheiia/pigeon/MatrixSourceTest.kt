@@ -177,6 +177,16 @@ class MatrixSourceTest {
         assertTrue("retry !a txn1" in fake.calls)
     }
 
+    @Test fun aLoginTheServerEndedStopsTheClientAndKeepsTheChatList() {
+        fake.roomsNow.add(matrixRoom("!a"))
+        assertEquals(1, source.chats().size)
+        fake.listener.signedOut(false)
+        eventually { assertTrue("${fake.calls}", "close" in fake.calls && session.gateway == null) }
+        fake.listener.roomsChanged()
+        source.idle()
+        assertEquals(1, source.chats().size)
+    }
+
     @Test fun readingRequestsAndGroups() {
         source.markRead("!a")
         fake.roomsNow.add(matrixRoom("!b", invite = true))

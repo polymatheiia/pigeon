@@ -4,6 +4,7 @@ import android.content.Context
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.concurrent.thread
 
 /**
  * What a log out of this phone would take with it. [onlyDevice]: no other verified device of the owner is left.
@@ -256,6 +257,13 @@ class MatrixSession(
             runCatching {
                 dir.mkdirs()
                 ended.writeText(if (soft) SOFT else HARD)
+            }
+            // Left running, the SDK goes on asking with a login that is over. It is the SDK that is calling, so it is
+            // closed from another thread: from this one it would wait for itself.
+            gateway?.let { over ->
+                thread(name = "matrix-signed-out") {
+                    synchronized(this@MatrixSession) { if (gateway === over) drop() }
+                }
             }
             listeners.forEach { it.signedOut(soft) }
         }
