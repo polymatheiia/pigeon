@@ -103,19 +103,11 @@ internal class AccountsList(
     }
 
     private fun confirmLogOut(item: NetworkItem, button: Button) {
+        if (item.kind == NetworkKind.MATRIX) return askMatrixLogOut(screen, item) { logOut(item, button) }
         val telegram = item.kind == NetworkKind.TELEGRAM
         AlertDialog.Builder(screen)
-            // Telegram keeps the chats on its servers, so there is less to say. So does Matrix, but not their keys.
-            .setMessage(
-                kit.string(
-                    when (item.kind) {
-                        NetworkKind.TELEGRAM -> R.string.log_out_telegram_ask
-                        NetworkKind.MATRIX -> R.string.matrix_log_out_ask
-                        else -> R.string.log_out_ask
-                    },
-                    item.label,
-                ),
-            )
+            // Telegram keeps the chats on its servers, so there is less to say.
+            .setMessage(kit.string(if (telegram) R.string.log_out_telegram_ask else R.string.log_out_ask, item.label))
             .setNegativeButton(kit.string(R.string.action_cancel), null)
             .setPositiveButton(kit.string(R.string.thread_log_out)) { _, _ ->
                 if (telegram) ask(item.network, button) { (it as TelegramSource).session.logOut() } else logOut(item, button)

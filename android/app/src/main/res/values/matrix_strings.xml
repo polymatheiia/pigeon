@@ -49,7 +49,15 @@
     <string name="matrix_sign_in_lost">The answer from the browser came, but the app had closed in the meantime, so this sign-in cannot be finished. Start the sign-in again.</string>
     <string name="matrix_verify_first">This login is not verified yet, so it cannot send in encrypted chats. Tap here to verify it.</string>
     <string name="matrix_verification_of">Verification and key backup of %1$s</string>
-    <string name="matrix_log_out_ask">Log out of %1$s? Its chats and files are removed from this phone. Encrypted messages whose keys are not in the key backup or on another of your devices cannot be read again.</string>
+    <string name="matrix_log_out_ask">Log out of %1$s? Its chats and files are removed from this phone.</string>
+    <string name="matrix_log_out_checking">Checking the key backup of %1$s and sending it the last keys. If you log out now, encrypted messages whose keys are not there yet may never be readable again.</string>
+    <string name="matrix_log_out_only_device">This is your only verified device and key backup is not on for this login: your encrypted messages cannot be read again on any device after this. To keep them, turn key backup on first, in Verification and key backup.</string>
+    <string name="matrix_log_out_backup_off">Key backup is not on for this login. Only your other devices keep the keys of your messages.</string>
+    <string name="matrix_log_out_not_uploaded">Not all keys reached the key backup in time. The encrypted messages they belong to may never be readable again.</string>
+    <string name="matrix_log_out_recovery_needed">The keys of your messages are in the key backup. This is your only verified device: you need your recovery key to read old messages again.</string>
+    <string name="matrix_log_out_unchecked">The key backup could not be checked, because the server cannot be reached. Messages whose keys are only on this phone cannot be read again.</string>
+    <string name="matrix_log_out_anyway">Log out anyway</string>
+    <string name="matrix_log_out_wait">Wait longer</string>
     <string name="matrix_other_user">This account belongs to %1$s. Sign in as that user, or log out of this account first and add the other one.</string>
     <string name="matrix_sign_in_again">Sign in again as %1$s. Your messages and keys stay on this phone.</string>
 </resources>

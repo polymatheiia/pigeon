@@ -129,6 +129,7 @@ class MatrixServerTest {
 
             val recovery = alice.gateway.enableRecovery()
             assertTrue(recovery.length > 20)
+            assertTrue("the keys are in the backup", alice.gateway.uploadKeys(30_000))
 
             // The login goes on from what was saved.
             val saved = bob.gateway.saved()

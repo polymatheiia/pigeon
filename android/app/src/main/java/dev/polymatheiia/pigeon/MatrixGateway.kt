@@ -89,6 +89,9 @@ interface MatrixGateway : Closeable {
 
     /** Turns the key backup on and returns the new recovery key, which is shown once and kept nowhere. */
     fun enableRecovery(): String
+
+    /** Waits until the key backup has every key; false when that did not happen within [limitMS]. */
+    fun uploadKeys(limitMS: Long): Boolean
 }
 
 interface MatrixListener {

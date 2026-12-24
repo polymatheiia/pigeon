@@ -6,6 +6,33 @@ import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
+ * What a log out of this phone would take with it. [onlyDevice]: no other verified device of the owner is left.
+ * [backup]: keys go to the server's key backup. [uploaded]: every one of them got there.
+ */
+data class MatrixLogoutRisk(
+    val checked: Boolean = false,
+    val onlyDevice: Boolean = false,
+    val backup: Boolean = false,
+    val uploaded: Boolean = false,
+) {
+    /** Some messages may not be readable again. */
+    val lossy get() = !checked || (backup && !uploaded) || (!backup && onlyDevice)
+
+    /** Waiting longer may help. */
+    val waitable get() = checked && backup && !uploaded
+
+    /** What to say beside the question, if anything. */
+    val loss: Int?
+        get() = when {
+            !checked -> R.string.matrix_log_out_unchecked
+            waitable -> R.string.matrix_log_out_not_uploaded
+            !backup -> if (onlyDevice) R.string.matrix_log_out_only_device else R.string.matrix_log_out_backup_off
+            onlyDevice -> R.string.matrix_log_out_recovery_needed
+            else -> null
+        }
+}
+
+/**
  * One Matrix account: its directory, its login and why it stopped. The login is kept sealed, and a login that the
  * server ended is never tried again by itself.
  *
@@ -134,6 +161,20 @@ class MatrixSession(
     fun abandon() {
         runCatching { pending?.close() }
         pending = null
+    }
+
+    /**
+     * Looks at what a log out would lose, and waits up to [limitMS] for the key backup to have every key. It holds no
+     * lock while it waits, so the owner can log out meanwhile. Not for the main thread.
+     */
+    fun logoutRisk(limitMS: Long): MatrixLogoutRisk {
+        runCatching { resume() }
+        val made = gateway?.takeIf { loggedIn } ?: return MatrixLogoutRisk()
+        val trust = runCatching { made.trust() }.getOrNull()
+        if (trust == null || trust.recovery == MatrixTrust.Recovery.UNKNOWN) return MatrixLogoutRisk()
+        val backup = trust.recovery == MatrixTrust.Recovery.ON
+        val uploaded = backup && runCatching { made.uploadKeys(limitMS) }.getOrDefault(false)
+        return MatrixLogoutRisk(checked = true, onlyDevice = !trust.otherDevices, backup = backup, uploaded = uploaded)
     }
 
     /**
