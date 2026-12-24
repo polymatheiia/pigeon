@@ -115,11 +115,21 @@ class MatrixSession(
 
     private var pending: MatrixGateway? = null
 
+    /** What the server of [made] offers. One that is not reached over HTTPS is refused before anything is sent. */
+    fun probe(made: MatrixGateway): MatrixServer = made.probe().also { check(isSafe(it.url)) { notSafe() } }
+
+    private fun notSafe() = context.getString(R.string.matrix_not_https)
+
     /** The login on [made] went through: it is saved and the sync starts. */
     @Synchronized
     fun finish(made: MatrixGateway) {
         check(made === pending) { "That sign-in was given up" }
         val login = made.saved()
+        // A server may name another address as it takes a login. Nothing more goes there, not even a logout.
+        if (!isSafe(login.homeserver)) {
+            abandon()
+            error(notSafe())
+        }
         val before = softLogin()
         if (before != null && login.userID != before.userID) {
             // The server made it, so the server is told to end it.
@@ -270,6 +280,16 @@ class MatrixSession(
     }
 
     companion object {
+        /**
+         * A password and tokens go over this, and the SDK does not follow Android's rule against plain HTTP. A debug
+         * build also reaches a throwaway server on this computer.
+         */
+        fun isSafe(url: String): Boolean {
+            val address = runCatching { java.net.URI(url) }.getOrNull() ?: return false
+            return address.scheme.equals("https", ignoreCase = true) ||
+                (BuildConfig.DEBUG && address.host in listOf("127.0.0.1", "10.0.2.2"))
+        }
+
         const val SOFT = "The server asks you to sign in again"
         const val HARD = "The server ended this login"
     }

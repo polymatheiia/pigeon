@@ -70,7 +70,7 @@ class MatrixLoginActivity : MatrixScreen() {
             if (name.isEmpty()) return say(getString(R.string.matrix_enter_server))
             work({
                 val gateway = session.begin(name)
-                gateway to gateway.probe()
+                gateway to session.probe(gateway)
             }) { (gateway, offers) ->
                 if (!offers.slidingSync) say(getString(R.string.matrix_no_sliding_sync)) else then(gateway, offers)
             }
@@ -93,7 +93,7 @@ class MatrixLoginActivity : MatrixScreen() {
         kit.button(column, getString(R.string.matrix_continue), R.id.matrix_continue, kind = Look.Kind.FILLED) {
             work({
                 val gateway = session.begin(before.homeserver)
-                gateway to gateway.probe()
+                gateway to session.probe(gateway)
             }) { (gateway, offers) -> showSignIn(gateway, offers, name = offers.url, user = before.userID) }
         }
     }

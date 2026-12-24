@@ -16,6 +16,8 @@ import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -59,6 +61,23 @@ class MatrixLoginTest {
             says(context.getString(R.string.matrix_no_sliding_sync))
             onView(withId(R.id.matrix_password)).check(doesNotExist())
         }
+    }
+
+    /** The SDK does not follow Android's rule against plain HTTP, so the app keeps it. */
+    @Test fun aServerReachedWithoutEncryptionIsRefused() {
+        fake.server = fake.server.copy(url = "http://server")
+        ActivityScenario.launch<MatrixLoginActivity>(MatrixLoginActivity.intent(context, slot)).use {
+            type(R.id.matrix_server, "http://server")
+            tap(R.id.matrix_continue)
+            says(context.getString(R.string.matrix_not_https))
+            onView(withId(R.id.matrix_password)).check(doesNotExist())
+        }
+        // Nor may the server move a login there afterwards.
+        fake.login = fake.login.copy(homeserver = "http://elsewhere")
+        val session = MatrixAccounts.session(context, slot)
+        val made = session.begin("https://server")
+        assertThrows(IllegalStateException::class.java) { session.finish(made) }
+        assertFalse(session.kept)
     }
 
     @Test fun passwordSignInGoesOnToVerification() {
@@ -105,7 +124,7 @@ class MatrixLoginTest {
     @Test fun aStrangersAnswerDoesNotEndAWaitingSignIn() {
         fake.server = fake.server.copy(oauth = true)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val web = android.content.IntentFilter(Intent.ACTION_VIEW).apply { addDataScheme("http") }
+        val web = android.content.IntentFilter(Intent.ACTION_VIEW).apply { addDataScheme("https") }
         web.addCategory(Intent.CATEGORY_BROWSABLE)
         // No browser is opened.
         val browser = instrumentation.addMonitor(web, android.app.Instrumentation.ActivityResult(0, null), true)
