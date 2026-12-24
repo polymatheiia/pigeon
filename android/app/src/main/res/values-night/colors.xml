@@ -23,4 +23,5 @@
     <color name="network_telegram">#FF81C3E4</color>
     <color name="network_instagram">#FFE687B6</color>
     <color name="network_whatsapp">#FF81E4A2</color>
+    <color name="network_signal">#FF90A1E7</color>
 </resources>

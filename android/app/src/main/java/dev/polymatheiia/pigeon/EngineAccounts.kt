@@ -14,6 +14,7 @@ fun Engine.addAccount(context: Context, slot: String) {
     if (slot in TelegramAccounts.extra) return addTelegram(context, slot)
     synchronized(this) {
         val kind = requireNotNull(Accounts.kindOf(slot)) { "unknown account" }
+        check(kind.available) { "This build of Pigeon has no ${kind.label}." }
         val application = context.applicationContext
         // The session first: a failure to open it stays.
         api(application)
@@ -37,11 +38,12 @@ private fun Engine.factoryOf(kind: NetworkKind) = when (kind) {
     NetworkKind.WHATSAPP -> whatsAppFactory
     NetworkKind.INSTAGRAM -> instagramFactory
     NetworkKind.TELEGRAM -> TelegramAccounts.factory
+    NetworkKind.SIGNAL -> signalFactory
 }
 
 /** A source for each account that was added, Telegram's apart. Nothing opens for a slot that was not. */
 internal fun Engine.accountSources(context: Context): List<((String) -> Unit) -> Source> =
-    NetworkKind.entries.filter { it != NetworkKind.TELEGRAM }.flatMap { kind ->
+    NetworkKind.entries.filter { it != NetworkKind.TELEGRAM && it.available }.flatMap { kind ->
         Accounts.added(context, kind).filter { it != Accounts.HOME }.map { factoryOf(kind)(context, it) }
     }
 
@@ -55,6 +57,10 @@ internal fun whatsAppAccount(context: Context, slot: String): ((String) -> Unit)
 
 internal fun instagramAccount(context: Context, slot: String): ((String) -> Unit) -> Source = { emit ->
     instagramSource(openAccountEngine(context, slot, emit, Mobile::openInstagram), slot)
+}
+
+internal fun signalAccount(context: Context, slot: String): ((String) -> Unit) -> Source = { emit ->
+    signalSource(openAccountEngine(context, slot, emit, SignalBuild::open), slot)
 }
 
 /** One engine per account, each with its own directory and database key. */
