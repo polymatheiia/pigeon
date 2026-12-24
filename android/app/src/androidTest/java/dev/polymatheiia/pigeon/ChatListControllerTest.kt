@@ -46,7 +46,7 @@ class ChatListControllerTest {
     fun anEmptyListSaysWhyPerChipAndPerFolder() {
         val c = ChatListController()
         c.load(data(emptyList()))
-        assertEquals("No chats yet. Log in to a network in Settings.", c.emptyText())
+        assertEquals("No chats yet. Log in to a network in Accounts.", c.emptyText())
         c.filter = ChatFilter.UNREAD
         assertEquals("Nothing unread.", c.emptyText())
         c.filter = ChatFilter.SNOOZED

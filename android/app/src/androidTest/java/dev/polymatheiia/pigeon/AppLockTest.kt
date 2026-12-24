@@ -83,6 +83,7 @@ class AppLockTest {
         lockOn()
         val screens = listOf(
             Intent(context, ChatListActivity::class.java), Intent(context, SettingsActivity::class.java),
+            Intent(context, AccountsActivity::class.java),
             Intent(context, FolderEditorActivity::class.java), ThreadActivity.intent(context, ChatKey("fake", "f1"), "Carol Example"),
             LoginActivity.intent(context, "messenger"), WhatsAppLoginActivity.intent(context, "whatsapp1"),
             Intent(context, TelegramLoginActivity::class.java), Intent(context, LogActivity::class.java),

@@ -14,7 +14,8 @@ export PATH="$JAVA_HOME/bin:$PATH:$HOME/go/bin"
 
 mkdir -p "$(dirname "$OUT")"
 
-gomobile bind \
+# -trimpath: no path of this computer in the app.
+gomobile bind -trimpath \
 	-target=android/arm64,android/amd64 \
 	-androidapi 29 \
 	-javapkg dev.polymatheiia.pigeon \

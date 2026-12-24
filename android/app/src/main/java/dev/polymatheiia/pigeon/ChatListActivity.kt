@@ -85,9 +85,9 @@ class ChatListActivity : Screen<ChatListState>() {
         findViewById<Button>(R.id.new_chat).setOnClickListener {
             startActivity(Intent(this, NewChatActivity::class.java))
         }
-        for (id in listOf(R.id.settings_open, R.id.networks_line)) findViewById<View>(id).setOnClickListener {
-            startActivity(Intent(this, SettingsActivity::class.java))
-        }
+        findViewById<View>(R.id.settings_open).setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
+        // What the line says is about accounts, so it leads to them.
+        findViewById<View>(R.id.networks_line).setOnClickListener { startActivity(Intent(this, AccountsActivity::class.java)) }
         findViewById<View>(R.id.settings_open).tooltipText = getString(R.string.settings_open)
 
         // Once per start of the app, not again at every rotation or theme change; and the service may be refused from the background.

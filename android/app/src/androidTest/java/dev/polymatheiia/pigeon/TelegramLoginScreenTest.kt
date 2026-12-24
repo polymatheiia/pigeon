@@ -401,7 +401,7 @@ class TelegramLoginScreenTest {
     fun loginButtonOnlyWhenLoggedOut() {
         val td = begun()
         start(td)
-        launch<SettingsActivity>().use {
+        launch<AccountsActivity>().use {
             shows("Log in to Telegram").perform(click())
             logIn()
             // The login screen is done; Settings is shown again, without the button.
@@ -416,7 +416,7 @@ class TelegramLoginScreenTest {
         File(dir, "ended").writeText("Telegram ended the session")
         val td = begun()
         start(td)
-        launch<SettingsActivity>().use {
+        launch<AccountsActivity>().use {
             shows(Halts.banner("Telegram ended the session", "Telegram").toString())
             shows("Log in to Telegram again")
         }
@@ -425,7 +425,7 @@ class TelegramLoginScreenTest {
     @Test
     fun noTelegramNoButton() {
         useFake(FakeEngineApi())
-        launch<SettingsActivity>().use {
+        launch<AccountsActivity>().use {
             shows("Messenger is logged in.")
             onView(withText("Log in to Telegram")).check(androidx.test.espresso.assertion.ViewAssertions.doesNotExist())
         }
