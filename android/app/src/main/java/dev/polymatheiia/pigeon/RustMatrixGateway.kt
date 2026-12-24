@@ -52,6 +52,9 @@ class RustMatrixGateway(
     private var verifier: SessionVerificationController? = null
     private var login: MatrixSaved? = null
 
+    /** The login whose device a sign-in goes on as, after a soft logout. */
+    private var again: MatrixSaved? = null
+
     /** The rooms in the SDK's order, kept up to date from its differences. */
     private val roomList = ArrayList<Room>()
     private val timelines = ConcurrentHashMap<String, Opened>()
@@ -90,8 +93,12 @@ class RustMatrixGateway(
         )
     }
 
+    override fun signInAs(saved: MatrixSaved) {
+        again = saved
+    }
+
     override fun loginPassword(user: String, password: String) = runBlocking {
-        client().login(user, password, DEVICE_NAME, null)
+        client().login(user, password, DEVICE_NAME, again?.deviceID)
         signedIn()
     }
 
@@ -99,7 +106,9 @@ class RustMatrixGateway(
         val config = OAuthConfiguration(
             "Pigeon", MatrixOAuth.REDIRECT_URI, MatrixOAuth.CLIENT_URI, null, null, null, emptyMap(),
         )
-        client().urlForOauth(config, if (create) OAuthPrompt.Create else null, null, null, null).use { it.loginUrl() }
+        client().urlForOauth(
+            config, if (create) OAuthPrompt.Create else null, again?.let { "mxid:${it.userID}" }, again?.deviceID, null,
+        ).use { it.loginUrl() }
     }
 
     override fun oauthFinish(callback: String) = runBlocking {

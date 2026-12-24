@@ -59,18 +59,27 @@ class MatrixSession(
     }
 
     /**
+     * The login the server asks to have again: the same user and device, on the stores that are there. Null for an
+     * account that is new, runs, or was ended for good.
+     */
+    fun softLogin(): MatrixSaved? = if (saved.isFile && stoppedReason() == SOFT) read() else null
+
+    /**
      * A client for a server the owner is about to sign in to. Stores of an earlier login are of no use to a new device
-     * and are wiped first.
+     * and are wiped first; after a soft logout they are the device's own, and [server] is the one it was on.
      */
     @Synchronized
     fun begin(server: String): MatrixGateway {
         // A kept login that was not gone on with yet would be wiped too.
         check(!kept || stoppedReason().isNotEmpty()) { "This account is signed in" }
+        abandon()
         gateway?.close()
         gateway = null
-        wipe()
+        val again = softLogin()
+        if (again == null) wipe()
         dir.mkdirs()
-        return open(server).also {
+        return open(again?.homeserver ?: server).also {
+            again?.let(it::signInAs)
             it.listener = relay
             pending = it
         }
@@ -82,12 +91,42 @@ class MatrixSession(
     @Synchronized
     fun finish(made: MatrixGateway) {
         check(made === pending) { "That sign-in was given up" }
-        write(made.saved())
+        val login = made.saved()
+        val before = softLogin()
+        if (before != null && login.userID != before.userID) {
+            // The server made it, so the server is told to end it.
+            runCatching { made.logout() }
+            abandon()
+            error(otherUser(before))
+        }
+        write(login)
         ended.delete()
         pending = null
         gateway = made
         made.start()
         listeners.forEach { it.signedIn() }
+    }
+
+    /** Refuses a name that is not the one of the kept login. */
+    fun checkUser(typed: String) {
+        val before = softLogin() ?: return
+        val name = if (typed.startsWith("@")) before.userID else before.userID.removePrefix("@").substringBefore(':')
+        check(typed.equals(name, ignoreCase = true)) { otherUser(before) }
+    }
+
+    private fun otherUser(before: MatrixSaved) = context.getString(R.string.matrix_other_user, before.userID)
+
+    /** Runs the sign-in of [made] and finishes it. */
+    fun signIn(made: MatrixGateway, login: () -> Unit) {
+        try {
+            login()
+        } catch (e: Exception) {
+            // The SDK refuses by itself to mix two users in one store.
+            val before = softLogin()
+            if (before != null && "match the account" in e.message.orEmpty()) throw IllegalStateException(otherUser(before), e)
+            throw e
+        }
+        finish(made)
     }
 
     /** Gives up a sign-in that was not finished. */
@@ -161,8 +200,8 @@ class MatrixSession(
         override fun verification(step: MatrixVerification) = listeners.forEach { it.verification(step) }
 
         override fun savedChanged(saved: MatrixSaved) {
-            // Before the login is finished [finish] writes it.
-            if (this@MatrixSession.saved.isFile) write(saved)
+            // Before a sign-in is finished [finish] writes it, once it is known whose it is.
+            if (pending == null && this@MatrixSession.saved.isFile) write(saved)
         }
 
         override fun signedOut(soft: Boolean) {

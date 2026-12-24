@@ -84,6 +84,56 @@ class MatrixLoginTest {
         }
     }
 
+    @Test fun afterASoftLogoutTheSameServerAsksForThePasswordOnly() {
+        val session = MatrixAccounts.session(context, slot)
+        session.finish(session.begin("http://server"))
+        fake.listener.signedOut(true)
+        ActivityScenario.launch<MatrixLoginActivity>(MatrixLoginActivity.intent(context, slot)).use {
+            says(context.getString(R.string.matrix_sign_in_again, "@me:test"))
+            onView(withId(R.id.matrix_server)).check(doesNotExist())
+            tap(R.id.matrix_continue)
+            eventually { onView(withId(R.id.matrix_user)).check(matches(withText("@me:test"))) }
+            type(R.id.matrix_user, "other")
+            type(R.id.matrix_password, "secret")
+            tap(R.id.matrix_sign_in)
+            says(context.getString(R.string.matrix_other_user, "@me:test"))
+            check(fake.calls.none { call -> call.startsWith("login") }) { "${fake.calls}" }
+        }
+    }
+
+    /** Another app can send an address of the redirect's kind at any time: the real answer must still be taken. */
+    @Test fun aStrangersAnswerDoesNotEndAWaitingSignIn() {
+        fake.server = fake.server.copy(oauth = true)
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val web = android.content.IntentFilter(Intent.ACTION_VIEW).apply { addDataScheme("http") }
+        web.addCategory(Intent.CATEGORY_BROWSABLE)
+        // No browser is opened.
+        val browser = instrumentation.addMonitor(web, android.app.Instrumentation.ActivityResult(0, null), true)
+        try {
+            ActivityScenario.launch<MatrixLoginActivity>(MatrixLoginActivity.intent(context, slot)).use {
+                type(R.id.matrix_server, "server")
+                tap(R.id.matrix_continue)
+                tap(R.id.matrix_oauth)
+                eventually { check(browser.hits == 1) }
+                val redirect = { query: String ->
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse(MatrixOAuth.REDIRECT_URI + query))
+                            .setPackage(context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+                redirect("?code=evil&state=1")
+                redirect("?error=access_denied")
+                Thread.sleep(700)
+                instrumentation.waitForIdleSync()
+                check(fake.calls.none { call -> call.startsWith("oauthFinish") }) { "${fake.calls}" }
+                redirect("?code=1&state=2")
+                eventually { check("oauthFinish ${MatrixOAuth.REDIRECT_URI}?code=1&state=2" in fake.calls) { "${fake.calls}" } }
+            }
+        } finally {
+            instrumentation.removeMonitor(browser)
+        }
+    }
+
     @Test fun emojiAreShownAndConfirmed() {
         val session = MatrixAccounts.session(context, slot)
         session.finish(session.begin("http://server"))

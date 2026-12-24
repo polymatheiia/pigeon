@@ -14,6 +14,9 @@ interface MatrixGateway : Closeable {
     /** What a server offers, asked before a login. */
     fun probe(): MatrixServer
 
+    /** The sign-in to come is of the same device as [saved], on the same stores. */
+    fun signInAs(saved: MatrixSaved)
+
     fun loginPassword(user: String, password: String)
 
     /** The page to open in the browser. */
