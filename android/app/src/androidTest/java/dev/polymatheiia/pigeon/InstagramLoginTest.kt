@@ -249,7 +249,7 @@ class InstagramLoginTest {
         launch<SettingsActivity>().use {
             shows("Add Instagram")
             onView(withText("Log in to Instagram")).check(doesNotExist())
-            assertFalse(InstagramAccount.added(context))
+            assertFalse(Accounts.isAdded(context, "instagram"))
         }
     }
 
@@ -257,7 +257,7 @@ class InstagramLoginTest {
     fun addInstagramAddsTheAccountAndOpensItsLogin() {
         Engine.reset()
         Engine.open = { _, listener -> messenger.also { it.listener = listener } }
-        Engine.instagramFactory = { _ ->
+        Engine.instagramFactory = { _, _ ->
             { emit ->
                 instagram.listener = emit
                 instagram.network = "instagram"
@@ -268,7 +268,7 @@ class InstagramLoginTest {
         launch<SettingsActivity>().use {
             tap("Add Instagram")
             shows("From a computer")
-            assertTrue(InstagramAccount.added(context))
+            assertTrue(Accounts.isAdded(context, "instagram"))
             assertEquals("instagram", instagram.loginFlow)
         }
     }
@@ -356,10 +356,10 @@ class AddedSourceForegroundTest {
     @Test
     fun anInstagramAccountAddedOnAShownScreenIsToldItIsInTheForeground() {
         val instagram = FakeEngineApi()
-        Engine.instagramFactory = { _ ->
+        Engine.instagramFactory = { _, _ ->
             { emit ->
                 instagram.listener = emit
-                instagram.network = InstagramAccount.NETWORK
+                instagram.network = "instagram"
                 watching(instagramSource(instagram))
             }
         }
@@ -367,7 +367,7 @@ class AddedSourceForegroundTest {
         Engine.listen(listener)
         try {
             Engine.addInstagram(context)
-            assertTrue(seen.toString(), InstagramAccount.NETWORK to true in seen)
+            assertTrue(seen.toString(), "instagram" to true in seen)
         } finally {
             Engine.unlisten(listener)
         }
