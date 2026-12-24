@@ -328,6 +328,8 @@ class SimplexMoveTest {
         one.join(10_000)
         two.join(10_000)
         first.discard()
+        // The fake core makes a missing database anew, so unlocking alone would not show the loss.
+        assertEquals("theirs", File(incoming, Simplex.DATABASE + "_chat.db").readText())
         assertEquals(null, failed)
         assertEquals("moved", second.unlock(THEIRS).name)
         second.discard()
