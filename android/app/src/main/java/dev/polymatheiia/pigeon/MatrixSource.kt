@@ -55,7 +55,11 @@ class MatrixSource(
         override fun timelineChanged(roomID: String) = later { announce("message", roomID, "") }
         override fun notification(roomID: String, eventID: String) = later { notify(roomID, eventID) }
         override fun signedOut(soft: Boolean) = later { announce("state", "", "") }
-        override fun signedIn() = later { announce("state", "", "") }
+        override fun signedIn() = later {
+            // Nothing to do when its client runs already.
+            connect()
+            announce("state", "", "")
+        }
         override fun identityChanged(roomID: String, userID: String) = later { keyChanged(roomID, userID) }
     }
 

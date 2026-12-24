@@ -141,7 +141,14 @@ class MatrixSession(
         ended.delete()
         pending = null
         gateway = made
-        made.start()
+        try {
+            made.start()
+        } catch (e: Exception) {
+            // The login is good and saved, so the owner is not told to sign in once more: it is gone on with, as
+            // after a restart. A client left here would look healthy and never sync.
+            gateway = null
+            runCatching { made.close() }
+        }
         listeners.forEach { it.signedIn() }
     }
 
