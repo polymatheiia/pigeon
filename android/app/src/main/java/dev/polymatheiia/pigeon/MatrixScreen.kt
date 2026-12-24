@@ -46,8 +46,8 @@ abstract class MatrixScreen : ThemedActivity() {
         status.text = message
     }
 
-    /** Runs [call] off the main thread, then [done] on it. A failure is said, and [done] is not run. */
-    internal fun <T> work(call: () -> T, done: (T) -> Unit) {
+    /** Runs [call] off the main thread, then [done] on it. A failure is said, and [failed] runs in place of [done]. */
+    internal fun <T> work(call: () -> T, failed: () -> Unit = {}, done: (T) -> Unit) {
         say(getString(R.string.matrix_working))
         worker.execute {
             val result = runCatching(call)
@@ -55,7 +55,10 @@ abstract class MatrixScreen : ThemedActivity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 result.fold(
                     { say(""); done(it) },
-                    { say(getString(R.string.matrix_failed, it.message ?: it.javaClass.simpleName)) },
+                    {
+                        say(getString(R.string.matrix_failed, it.message ?: it.javaClass.simpleName))
+                        failed()
+                    },
                 )
             }
         }

@@ -169,6 +169,29 @@ class MatrixLoginTest {
         }
     }
 
+    /** The key is shown once: nothing may take its screen away before the owner says they have it. */
+    @Test fun theNewRecoveryKeyStaysUntilItIsAcknowledged() {
+        val session = MatrixAccounts.session(context, slot)
+        session.finish(session.begin("http://server"))
+        val made = java.util.concurrent.CountDownLatch(1)
+        fake.recoveryHold = made
+        ActivityScenario.launch<MatrixVerifyActivity>(MatrixVerifyActivity.intent(context, slot)).use {
+            tap(R.id.matrix_backup)
+            eventually { check("enableRecovery" in fake.calls) }
+            androidx.test.espresso.Espresso.pressBackUnconditionally()
+            made.countDown()
+            val key = { onView(withId(R.id.matrix_new_key)).check(matches(withText("EsT0 abcd"))) }
+            eventually { key() }
+            androidx.test.espresso.Espresso.pressBackUnconditionally()
+            fake.listener.verification(MatrixVerification.Done)
+            fake.listener.verification(MatrixVerification.Cancelled)
+            Thread.sleep(700)
+            key()
+            tap(R.id.matrix_done)
+            eventually { onView(withId(R.id.matrix_new_key)).check(doesNotExist()) }
+        }
+    }
+
     private val answer = Uri.parse(MatrixOAuth.REDIRECT_URI + "?code=1&state=2")
 
     /** The process ended while the browser was open: what waited for its answer is gone. */

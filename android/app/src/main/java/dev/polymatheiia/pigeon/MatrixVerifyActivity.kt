@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.text.InputType
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 
 private const val VERIFY_SLOT = "slot"
 
@@ -22,6 +24,19 @@ class MatrixVerifyActivity : MatrixScreen() {
 
     /** Whether this screen asked, and so is the side that starts the emoji. */
     private var asked = false
+
+    /**
+     * True from the moment a new recovery key is asked for until the owner says they have it. It is shown once and
+     * kept nowhere, so until then neither Back nor news of a verification takes the screen.
+     */
+    private var holding = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, stay)
+            else onBackInvokedDispatcher.unregisterOnBackInvokedCallback(stay)
+        }
+    private val stay = OnBackInvokedCallback {}
 
     private val listener = object : MatrixListener {
         override fun verification(step: MatrixVerification) = runOnUiThread { show(step) }
@@ -76,7 +91,8 @@ class MatrixVerifyActivity : MatrixScreen() {
         }
         if (trust.recovery == MatrixTrust.Recovery.OFF) {
             kit.button(column, getString(R.string.matrix_turn_on_backup), R.id.matrix_backup) {
-                work({ gateway().enableRecovery() }, ::showKey)
+                holding = true
+                work({ gateway().enableRecovery() }, failed = { holding = false }, done = ::showKey)
             }
         }
         kit.button(column, getString(R.string.matrix_done), R.id.matrix_done) { finish() }
@@ -88,11 +104,14 @@ class MatrixVerifyActivity : MatrixScreen() {
             id = R.id.matrix_new_key
             setTextIsSelectable(true)
         }
-        kit.button(column, getString(R.string.matrix_done), R.id.matrix_done) { refresh() }
+        kit.button(column, getString(R.string.matrix_done), R.id.matrix_done) {
+            holding = false
+            refresh()
+        }
     }
 
     private fun show(verification: MatrixVerification) {
-        if (isFinishing || isDestroyed) return
+        if (isFinishing || isDestroyed || holding) return
         when (verification) {
             is MatrixVerification.Requested -> step { column ->
                 asked = false

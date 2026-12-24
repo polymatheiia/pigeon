@@ -101,7 +101,12 @@ class FakeMatrix(var login: MatrixSaved = MatrixSaved("access-1", "refresh-1", "
         uploadHold?.await(20, java.util.concurrent.TimeUnit.SECONDS)
         return uploads
     }
-    override fun enableRecovery() = "EsT0 abcd".also { call("enableRecovery") }
+    @Volatile var recoveryHold: java.util.concurrent.CountDownLatch? = null
+    override fun enableRecovery(): String {
+        call("enableRecovery")
+        recoveryHold?.await(20, java.util.concurrent.TimeUnit.SECONDS)
+        return "EsT0 abcd"
+    }
 }
 
 fun matrixRoom(id: String, name: String = "Alice", at: Long = 1000, invite: Boolean = false, muted: Boolean = false, direct: Boolean = true) =
