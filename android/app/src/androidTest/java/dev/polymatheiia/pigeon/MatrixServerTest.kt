@@ -40,7 +40,7 @@ class MatrixServerTest {
     private fun device(name: String, user: String): Device {
         val dir = File(base, name)
         val key = ByteArray(32) { (name.hashCode() + it).toByte() }
-        val gateway = RustMatrixGateway(context, SERVER, dir, key.clone())
+        val gateway = RustMatrixGateway(context, server, dir, key.clone())
         val device = Device(gateway, dir, key)
         gateway.listener = device
         assertTrue(gateway.probe().slidingSync)
@@ -59,7 +59,7 @@ class MatrixServerTest {
     }
 
     @Test fun twoUsersTalkEncryptedAndTheStoresHoldNothingPlain() {
-        assumeTrue(runCatching { Socket().use { it.connect(InetSocketAddress("10.0.2.2", 8008), 1000) } }.isSuccess)
+        assumeTrue("the throwaway server is not running or not reachable", server.isNotEmpty())
         base.deleteRecursively()
         val run = System.currentTimeMillis()
         val roomName = "roomname$run"
@@ -118,7 +118,7 @@ class MatrixServerTest {
             // The login goes on from what was saved.
             val saved = bob.gateway.saved()
             bob.gateway.close()
-            val again = RustMatrixGateway(context, SERVER, bob.dir, bob.key.clone())
+            val again = RustMatrixGateway(context, server, bob.dir, bob.key.clone())
             again.restore(saved)
             again.start()
             try {
@@ -150,13 +150,19 @@ class MatrixServerTest {
     }
 
     private fun stored(token: String, room: String, event: String): JSONObject {
-        val url = URL("$SERVER/_matrix/client/v3/rooms/${java.net.URLEncoder.encode(room, "UTF-8")}/event/${java.net.URLEncoder.encode(event, "UTF-8")}")
+        val url = URL("$server/_matrix/client/v3/rooms/${java.net.URLEncoder.encode(room, "UTF-8")}/event/${java.net.URLEncoder.encode(event, "UTF-8")}")
         val connection = url.openConnection() as HttpURLConnection
         connection.setRequestProperty("Authorization", "Bearer $token")
         return JSONObject(connection.inputStream.use { it.readBytes() }.toString(Charsets.UTF_8))
     }
 
-    private companion object {
-        const val SERVER = "http://10.0.2.2:8008"
+    /**
+     * Where the server is from here, "" if nowhere: the emulator's name for this computer, or its own loopback after
+     * `adb reverse tcp:8008 tcp:8008`, for an emulator that cannot open connections to the computer.
+     */
+    private val server: String by lazy {
+        listOf("10.0.2.2", "127.0.0.1").firstOrNull { host ->
+            runCatching { Socket().use { it.connect(InetSocketAddress(host, 8008), 3000) } }.isSuccess
+        }?.let { "http://$it:8008" }.orEmpty()
     }
 }

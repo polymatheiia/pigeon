@@ -9,9 +9,9 @@ import java.io.File
  * login button is not shown.
  */
 fun builtInSources(context: Context): List<((String) -> Unit) -> Source> {
-    if (!Telegram.configured || !TdJson.available()) return emptyList()
+    if (!Telegram.configured || !TdJson.available()) return MatrixAccounts.factories(context)
     val app = context.applicationContext
-    return listOf { emit -> telegramSource(app, emit) }
+    return MatrixAccounts.factories(app) + listOf { emit -> telegramSource(app, emit) }
 }
 
 private fun telegramSource(app: Context, emit: (String) -> Unit): TelegramSource {
