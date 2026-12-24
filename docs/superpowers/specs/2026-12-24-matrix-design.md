@@ -111,6 +111,10 @@ Item 2 lands before 5-9 can run against a real server; until then they use the f
   they are in the event-cache and state databases (`MatrixStoreTest`). Media cache and search index: not checked.
 - `disableRecovery`, history sharing and UnifiedPush are not used.
 
+## Known limits
+- A notification's message is read through a timeline that is closed again. A later edit or deletion in a room that is
+  not otherwise open therefore does not change that notification.
+
 ## Sources
 [1] https://github.com/mautrix/go/releases [2] https://github.com/mautrix/go/blob/main/CHANGELOG.md [3] https://github.com/matrix-org/matrix-rust-sdk
 [4] https://repo1.maven.org/maven2/org/matrix/rustcomponents/sdk-android/ and https://github.com/matrix-org/matrix-rust-components-kotlin/releases
