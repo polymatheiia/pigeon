@@ -534,7 +534,7 @@ class Notifier(context: Context) {
     private fun revise(changed: Changed, chat: Chat?, seen: Seen) {
         val slot = seen.slot(changed.key)
         val shown = lines[slot] ?: return
-        val index = shown.indexOfFirst { it.message.id == changed.messageID }
+        val index = shown.indexOfFirst { it.message.id == changed.messageID && it.message.chat == changed.key }
         if (index < 0) return
         val now = changed.page.firstOrNull { it.id == changed.messageID }
         // An unsent message is gone from here, whether the network leaves a line for it or not.
@@ -571,7 +571,7 @@ class Notifier(context: Context) {
         )
         val fresh = shown(slot) == null && lines[slot].isNullOrEmpty()
         val shownLines = lines.getOrPut(slot) { mutableListOf() }
-        shownLines.removeAll { it.reaction == line.reaction }
+        shownLines.removeAll { it.reaction == line.reaction && it.message.chat == chat.key }
         shownLines.add(line)
         shownLines.sortBy { it.message.timestampMS }
         while (shownLines.size > MAX_LINES) shownLines.removeAt(0)
@@ -595,7 +595,7 @@ class Notifier(context: Context) {
     private fun reviseReactions(changed: Changed, chat: Chat?, seen: Seen) {
         val slot = seen.slot(changed.key)
         val shown = lines[slot] ?: return
-        val ours = shown.filter { it.reaction?.messageID == changed.messageID }
+        val ours = shown.filter { it.reaction?.messageID == changed.messageID && it.message.chat == changed.key }
         if (ours.isEmpty()) return
         val now = changed.page.firstOrNull { it.id == changed.messageID }
         // A message older than a full page is out of reach, which is not the same as gone.
@@ -659,7 +659,7 @@ class Notifier(context: Context) {
         val shown = lines.getOrPut(slot) { mutableListOf() }
         // A new message makes the chat unread, and it is read as any other.
         reactionOnly.remove(slot)
-        shown.removeAll { it.message.id == message.id }
+        shown.removeAll { it.message.id == message.id && it.message.chat == chat.key }
         shown.add(Line(message.copy(chat = chat.key)))
         shown.sortBy { it.message.timestampMS }
         while (shown.size > MAX_LINES) shown.removeAt(0)

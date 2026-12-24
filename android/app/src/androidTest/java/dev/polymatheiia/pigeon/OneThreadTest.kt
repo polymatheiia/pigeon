@@ -463,6 +463,19 @@ class OneThreadTest {
         }
     }
 
+    /** Two accounts number their messages alike: one line must not take the other's place. */
+    @Test
+    fun messagesNumberedAlikeOnTwoNetworksAreBothSaid() {
+        link()
+        openEngine()
+        manager.cancelAll()
+        eventually { assertEquals(0, posted().size) }
+        other.deliver("f1", "m2", "hello from Fake", 4000)
+        eventually { assertEquals(1, posted().size) }
+        fake.deliver("c1", "m2", "hello from Messenger", 5000)
+        eventually { assertEquals(2, posted().single().notification.extras.getParcelableArray(Notification.EXTRA_MESSAGES)!!.size) }
+    }
+
     @Test
     fun theReplyActionNamesItsNetworkAndKeepsItsFirstTargetWhileTheNotificationStays() {
         link()
