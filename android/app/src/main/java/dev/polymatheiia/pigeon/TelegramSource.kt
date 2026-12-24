@@ -23,15 +23,35 @@ class TelegramSource(
     private val newSession: (() -> TelegramSession)? = null,
     /** How long a send waits for Telegram's answer before it says the message is still pending. */
     private val sendWaitMS: Long = 15_000,
+    /** Told when the owner's log out has finished. */
+    private val onLoggedOut: (TelegramSource) -> Unit = {},
     private val link: (chatID: String, isGroup: Boolean) -> Unit = { _, _ -> },
 ) : Source, Searchable, Schedulable, CallControl {
     /** The current session: [restart] replaces it, because an ended session is never reused. */
     @Volatile var session: TelegramSession = first
         private set
 
-    override val network = "telegram"
+    override val network = first.network
     override val calls: CallControl get() = this
-    override val label = "Telegram"
+    /** "Telegram" while it is the only account; else its number and, once known, its name. */
+    override val label: String get() {
+        if (!severalAccounts()) return NetworkKind.TELEGRAM.label
+        val name = session.myName
+        return if (name.isEmpty()) Accounts.name(network) else context.getString(R.string.tg_account_named, Accounts.name(network), name)
+    }
+
+    /** Kept with the change it was read after: a label is read for every row, and the answer is five files on disk. */
+    @Volatile private var several: Pair<Int, Boolean>? = null
+
+    private fun severalAccounts(): Boolean {
+        val change = TelegramAccounts.changes.get()
+        several?.let { (read, answer) -> if (read == change) return answer }
+        return (Accounts.added(context, NetworkKind.TELEGRAM).size > 1).also { several = change to it }
+    }
+
+    private fun named() {
+        if (severalAccounts()) announce("state", "", "", session.auth.auth.name.lowercase())
+    }
     override val groupNotice = "not end-to-end encrypted: Telegram keeps group messages on its servers"
     override val requestDeleteNote = "It is deleted from this phone only. The sender is not told."
     override val maxFileBytes = 2_000_000_000L
@@ -87,6 +107,7 @@ class TelegramSource(
         override fun help(task: () -> Unit) = this@TelegramSource.help(task)
         override val kept get() = this@TelegramSource.kept
         override val mediaDir get() = File(Engine.dataDir(context), "media")
+        override val accounts get() = Accounts.added(context, NetworkKind.TELEGRAM).size
     })
     /** Who reacted with what to a message, as last reported, to tell a new reaction from one already known. Bounded. */
     private val reactionsSeen = object : LinkedHashMap<String, Set<String>>() {
@@ -120,13 +141,16 @@ class TelegramSource(
             lastReason = reason
             announce("state", "", "", state.auth.name.lowercase())
         }
+        if (state.gone) onLoggedOut(this)
     }
     private val onUpdate: (JSONObject) -> Unit = { update -> locked { handle(update) } }
 
     init {
         session.onUpdate(onUpdate)
         session.listen(onAuth)
+        session.onNamed = ::named
         help { sweepOutbox() }
+        if (session.auth.gone) onLoggedOut(this)
         // A session that was ready before this source existed.
         if (session.auth.auth == TgAuth.READY && started.compareAndSet(false, true)) loader.execute(::load)
     }
@@ -170,6 +194,7 @@ class TelegramSource(
             started.set(false)
             fresh.onUpdate(onUpdate)
             fresh.listen(onAuth)
+            fresh.onNamed = ::named
             lastReason = fresh.stoppedReason()
             help { sweepOutbox() }
             if (fresh.auth.auth == TgAuth.READY && started.compareAndSet(false, true)) loader.execute(::load)
@@ -208,6 +233,13 @@ class TelegramSource(
         helper.shutdownNow()
         strangers.shutdownNow()
         lookups.shutdownNow()
+    }
+
+    /** [close], and the session too, for an account that is being removed. Waits for TDLib: not on the main thread. */
+    fun shutDown() {
+        close()
+        // A restart that is under way finishes first, so that its session is the one closed.
+        synchronized(restarting) { session.close() }
     }
 
     /** True when the chat is a forum supergroup: readable here, but replies go to the official app. */
