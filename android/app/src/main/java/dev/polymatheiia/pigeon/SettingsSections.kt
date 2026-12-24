@@ -81,5 +81,6 @@ internal class LockScreenSection(private val kit: SettingsKit, private val setti
         kit.heading(column, kit.string(R.string.settings_notifications))
         kit.text(column, kit.string(R.string.settings_off_while_the_phone_is), R.style.TextAppearance_App_Secondary)
         kit.switch(column, R.id.settings_lock_text, kit.string(R.string.settings_show_message_text_on_the), settings.lockScreenText) { settings.lockScreenText = it }
+            .isEnabled = settings.lockedNotificationText
     }
 }

@@ -25,7 +25,12 @@ private val STOPPED_SPEC = LockScreen.Spec("stopped", "Stopped connection", Noti
 private const val GROUP = "chats"
 private const val STOPPED = "stopped"
 private const val MAX_LINES = 25
-private const val UNSENT = "unsent"
+
+// Kept in a chat's notification, for when it has to be made quiet later: the networks of its lines, whether the news is a
+// reaction, and whether it says that a reply did not go.
+private const val NETWORKS = "networks"
+private const val REACTION = "reaction"
+private const val FAILED = "failed"
 
 // Android drops, without a word, updates that come faster than about 5 a second.
 private const val UPDATE_GAP_MS = 250L
@@ -82,6 +87,9 @@ class Notifier(context: Context) {
      * half typed would otherwise change where it goes under the owner's fingers.
      */
     private val replyTo = mutableMapOf<Slot, ChatKey>()
+
+    /** Declared above the init block, whose thread uses it. */
+    private val unsent = UnsentReplies(context)
 
     /** What each network is called, for the notifications of networks beside Messenger. */
     private val labels = mutableMapOf<String, String>()
@@ -207,7 +215,7 @@ class Notifier(context: Context) {
         for (spec in listOf(MESSAGES_SPEC, REACTIONS_SPEC)) LockScreen.channel(context, manager, spec, mayShowText = false)
         LockScreen.channel(context, manager, STOPPED_SPEC, mayShowText = false)
         // What an earlier process posted, for the first thing that needs to know.
-        Thread { runCatching { readSystem() }.onSuccess { fresh -> main.post { if (!closed) adopt(fresh) } } }.start()
+        Thread { runCatching { clearOldTags(); readSystem() }.onSuccess { fresh -> main.post { if (!closed) adopt(fresh) } } }.start()
     }
 
     fun onEvent(event: SourceEvent) {
@@ -282,10 +290,29 @@ class Notifier(context: Context) {
         )
     }
 
+    private fun tagOf(slot: Slot) = notificationTag(context, slotUri(slot))
+
+    private fun slotOfTag(tag: String?) = slotOf(notificationAddress(context, tag))
+
+    /**
+     * An earlier version's tags were the addresses themselves, phone numbers and all. Those notifications are taken
+     * away, the words of a failed reply kept; the messages are still unread in the app.
+     */
+    private fun clearOldTags() {
+        val numbered = setOf(CHAT_NOTIFICATION, CALL_NOTIFICATION) + OrganiseNotifier.IDS
+        for (one in manager.activeNotifications) {
+            val tag = one.tag ?: continue
+            if (one.id !in numbered || notificationAddress(context, tag) != null) continue
+            val words = one.notification.extras.getCharSequence("unsent")
+            if (words != null && one.id == CHAT_NOTIFICATION) slotOf(Uri.parse(tag))?.let { unsent.add(it, words.toString()) }
+            manager.cancel(tag, one.id)
+        }
+    }
+
     /** The reply went out, which reads the chat. */
     fun replySent(key: Slot, text: String) {
         // Android 15 and later hold a replied-to notification against cancel until it is updated.
-        shown(key)?.let { post(slotUri(key).toString(), CHAT_NOTIFICATION, allowed(withLine(it, text, null))) }
+        shown(key)?.let { post(tagOf(key), CHAT_NOTIFICATION, allowed(key, withLine(it, text, null))) }
         drop(key)
     }
 
@@ -309,21 +336,23 @@ class Notifier(context: Context) {
             ?: names[key]
             ?: context.getString(R.string.notify_pigeon)
         // It may be gone by now, and the failure has to be said all the same.
+        val made = shown == null
         val notification = shown ?: builder()
             .setStyle(Notification.MessagingStyle(person(context.getString(R.string.notify_you))))
             .setContentIntent(open(key, name.toString()))
             .addAction(replyAction(key, replyTo[key], replyTo[key]?.let { labels[it.network] ?: networkLabel(it.network) }))
             .build()
-        val earlier = shown?.extras?.getCharSequence(UNSENT)
         // As if from the chat: the collapsed notification shows only what came in.
         val failed = withLine(notification, line, person(name.toString()))
-        failed.extras.putCharSequence(UNSENT, if (earlier == null) text else "$earlier\n$text")
+        unsent.add(key, text)
+        failed.extras.putBoolean(FAILED, true)
+        if (made) (replyTo[key] ?: (key as? Slot.Chat)?.key)?.let { failed.extras.putCharSequence(NETWORKS, label(it.network)) }
         publish(key, failed)
     }
 
     /** The chat's notification as it is, or is about to be. */
     private fun shown(key: Slot): Notification? = waiting[key] ?: active
-        .firstOrNull { it.id == CHAT_NOTIFICATION && it.tag == slotUri(key).toString() }
+        .firstOrNull { it.id == CHAT_NOTIFICATION && it.tag == tagOf(key) }
         ?.notification
 
     /** The notification with one more line, and no sound for it. No sender means the owner. */
@@ -335,43 +364,66 @@ class Notifier(context: Context) {
 
     private fun publish(key: Slot, notification: Notification) {
         val idle = waiting.isEmpty()
-        waiting[key] = allowed(notification)
+        waiting[key] = allowed(key, notification)
         if (idle) main.postAtTime(postNext, maxOf(nextAt, SystemClock.uptimeMillis()))
     }
 
-    /** What may be shown of a chat's notification: with the app lock on, only that something came. */
-    private fun allowed(notification: Notification): Notification {
+    private fun label(network: String) = labels[network] ?: networkLabel(network)
+
+    /**
+     * What may be shown of a chat's notification: unless the owner asked for more, only that something came, and on
+     * which network.
+     */
+    private fun allowed(key: Slot, notification: Notification): Notification {
         if (!AppSettings(context).quietNotifications) return notification
-        val someone = person(context.getString(R.string.notify_pigeon))
+        val old = notification.extras
+        val networks = old.getCharSequence(NETWORKS) ?: (key as? Slot.Chat)?.let { label(it.key.network) }
+            ?: old.getCharSequence(Notification.EXTRA_SUB_TEXT)
+        val title = context.getString(
+            when {
+                old.getBoolean(FAILED) -> R.string.notify_may_not_have_been_sent
+                old.getBoolean(REACTION) -> R.string.notify_new_reaction
+                else -> R.string.notify_new_message
+            },
+        )
         // The style stays one of messages: what is added to a notification later counts on it.
         val style = Notification.MessagingStyle(person(context.getString(R.string.notify_you)))
-            .addMessage(context.getString(R.string.notify_new_message), notification.`when`, someone)
-        // No action: a reply would leave from a locked app. The tap opens the chat behind the lock.
-        return builder(if (notification.channelId.startsWith(REACTIONS)) REACTIONS else CHANNEL)
+            // A message's title is its sender's name, so the sender is called what the title says.
+            .addMessage(title, notification.`when`, person(title))
+        // No action: nothing is sent from a notification that does not say to whom. The tap opens the chat.
+        val quiet = builder(if (notification.channelId.startsWith(REACTIONS)) REACTIONS else CHANNEL, title)
             .setStyle(style)
+            .setSubText(networks)
             .setContentIntent(notification.contentIntent)
             .setCategory(Notification.CATEGORY_MESSAGE)
             .setOnlyAlertOnce(notification.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
             .build()
+        quiet.extras.putCharSequence(NETWORKS, networks)
+        for (mark in listOf(REACTION, FAILED)) quiet.extras.putBoolean(mark, old.getBoolean(mark))
+        return quiet
     }
 
-    /** The lock was turned on: what is shown already says no more than what comes after it. */
+    /** The text was turned off: what is shown already says no more than what comes after it. */
     fun quieten() = Engine.read(context, { readSystem() }) { result ->
         if (closed) return@read
         result.onSuccess(::adopt)
         for (one in active.filter { it.id == CHAT_NOTIFICATION }) {
-            val slot = slotOf(Uri.parse(one.tag)) ?: continue
+            val slot = slotOfTag(one.tag) ?: continue
             publish(slot, Notification.Builder.recoverBuilder(context, waiting[slot] ?: one.notification).setOnlyAlertOnce(true).build())
         }
-        for (one in waiting.keys.toList()) waiting[one] = allowed(waiting.getValue(one))
+        for (slot in waiting.keys.toList()) waiting[slot] = allowed(slot, waiting.getValue(slot))
+        // A call has the same number as a reminder, and its own address.
+        val (ringing, timers) = active.filter { it.id == CALL_NOTIFICATION || it.id in OrganiseNotifier.IDS }
+            .partition { notificationAddress(context, it.tag)?.authority == "call" }
+        ringing.forEach(calls::quieten)
         // A reminder or a scheduled message is said once and not again: it is in the app.
-        for (one in active.filter { it.id in OrganiseNotifier.IDS }) take(one.tag, one.id)
+        for (one in timers) take(one.tag, one.id)
     }
 
     private fun flush() {
         val (key, notification) = waiting.entries.firstOrNull()?.toPair() ?: return
         waiting.remove(key)
-        post(slotUri(key).toString(), CHAT_NOTIFICATION, notification)
+        post(tagOf(key), CHAT_NOTIFICATION, notification)
         // Posted again, it would use up the allowance for nothing.
         if (active.none { it.id == SUMMARY }) {
             post(
@@ -390,14 +442,15 @@ class Notifier(context: Context) {
         waiting.remove(key)
         // Left behind, the next turn would let one post follow another too closely.
         if (waiting.isEmpty()) main.removeCallbacks(postNext)
-        take(slotUri(key).toString(), CHAT_NOTIFICATION)
+        take(tagOf(key), CHAT_NOTIFICATION)
+        unsent.remove(key)
     }
 
     /** Cancels one chat's notification, and the summary if it was the last. */
     private fun drop(key: Slot) {
         cancel(key)
         if (waiting.isEmpty() && active.none {
-                it.id == CHAT_NOTIFICATION && it.tag != slotUri(key).toString()
+                it.id == CHAT_NOTIFICATION && it.tag != tagOf(key)
             }
         ) {
             take(null, SUMMARY)
@@ -413,7 +466,8 @@ class Notifier(context: Context) {
             if (closed) return@read
             result.onSuccess(::adopt)
             take(network, STATE_NOTIFICATION)
-            val shown = active.filter { it.id == CHAT_NOTIFICATION }.mapNotNull { slotOf(Uri.parse(it.tag)) }.toSet() + lines.keys + waiting.keys
+            unsent.forget(network)
+            val shown = active.filter { it.id == CHAT_NOTIFICATION }.mapNotNull { slotOfTag(it.tag) }.toSet() + lines.keys + waiting.keys
             for (slot in shown) {
                 val its = when (slot) {
                     is Slot.Chat -> slot.key.network == network
@@ -512,7 +566,7 @@ class Notifier(context: Context) {
         val who = event.name.ifEmpty { chat.name.ifEmpty { context.getString(R.string.notify_someone) } }
         val text = reactionText(who, event.emoji, reacted.message)
         val line = Line(
-            Message("reaction|${event.messageID}|${event.emoji}|$who", who, text, "", System.currentTimeMillis(), false),
+            Message("reaction|${event.messageID}|${event.emoji}|$who", who, text, "", System.currentTimeMillis(), false, chat = chat.key),
             Reacting(event.messageID, event.emoji, who),
         )
         val fresh = shown(slot) == null && lines[slot].isNullOrEmpty()
@@ -524,7 +578,7 @@ class Notifier(context: Context) {
         names[slot] = seen.people[slot]?.name ?: chat.name
         if (fresh && !chat.unread) reactionOnly.add(slot)
         // New in the reactions channel, which is silent; an update of a posted one only alerts once.
-        render(slot, chat, quiet = true, seen, channel = if (shown(slot) == null) REACTIONS else CHANNEL)
+        render(slot, chat, quiet = true, seen, channel = if (shown(slot) == null) REACTIONS else CHANNEL, reaction = true)
     }
 
     /** The words of a reaction line: who reacted, with what, and to what the message says now. */
@@ -578,7 +632,7 @@ class Notifier(context: Context) {
         }
         val shown = active
             .filter { it.id == CHAT_NOTIFICATION }
-            .mapNotNull { slotOf(Uri.parse(it.tag)) }
+            .mapNotNull { slotOfTag(it.tag) }
             .toSet() + lines.keys + waiting.keys
         val read = shown.filter { key ->
             if (key in reactionOnly) return@filter false
@@ -609,10 +663,14 @@ class Notifier(context: Context) {
         shown.add(Line(message.copy(chat = chat.key)))
         shown.sortBy { it.message.timestampMS }
         while (shown.size > MAX_LINES) shown.removeAt(0)
-        render(slot, chat, quiet = false, seen)
+        render(slot, chat, quiet = false, seen, reaction = false)
     }
 
-    private fun render(slot: Slot, chat: Chat, quiet: Boolean, seen: Seen, channel: String = CHANNEL) {
+    /** [reaction] says whether the news is a reaction; a mere change of the lines leaves that as it was. */
+    private fun render(
+        slot: Slot, chat: Chat, quiet: Boolean, seen: Seen, channel: String = CHANNEL,
+        reaction: Boolean = shown(slot)?.extras?.getBoolean(REACTION) == true,
+    ) {
         val row = seen.people[slot]
         val name = row?.name ?: chat.name
         val style = Notification.MessagingStyle(person(context.getString(R.string.notify_you)))
@@ -641,7 +699,9 @@ class Notifier(context: Context) {
                 }
             }
             .build()
-        shown(slot)?.extras?.getCharSequence(UNSENT)?.let { notification.extras.putCharSequence(UNSENT, it) }
+        val networks = lines.getValue(slot).mapNotNull { it.message.chat?.network }.distinct().ifEmpty { listOf(chat.key.network) }
+        notification.extras.putCharSequence(NETWORKS, networks.joinToString(", ", transform = ::label))
+        notification.extras.putBoolean(REACTION, reaction)
         publish(slot, notification)
     }
 
@@ -677,9 +737,9 @@ class Notifier(context: Context) {
     }
 
     /** [channel] is the base channel; the owner's lock-screen choice picks which of its two is posted to. */
-    private fun builder(channel: String = CHANNEL): Notification.Builder {
+    private fun builder(channel: String = CHANNEL, publicTitle: String = context.getString(R.string.notify_new_message)): Notification.Builder {
         val id = LockScreen.channel(context, manager, if (channel == REACTIONS) REACTIONS_SPEC else MESSAGES_SPEC)
-        return LockScreen.protect(context, Notification.Builder(context, id), id)
+        return LockScreen.protect(context, Notification.Builder(context, id), id, publicTitle)
             .setSmallIcon(R.drawable.ic_stat_pigeon)
             .setGroup(GROUP)
     }
@@ -699,11 +759,7 @@ class Notifier(context: Context) {
         const val CALL_NOTIFICATION = 5
         const val REPLY = "reply"
 
-        /** What was typed into this chat's notification and did not go out. */
-        fun unsentText(context: Context, key: Slot): CharSequence? = context
-            .getSystemService(NotificationManager::class.java)
-            .activeNotifications
-            .firstOrNull { it.id == CHAT_NOTIFICATION && it.tag == slotUri(key).toString() }
-            ?.notification?.extras?.getCharSequence(UNSENT)
+        /** What was typed into this chat's notification and did not go out; asked for once. */
+        fun unsentText(context: Context, key: Slot): CharSequence? = UnsentReplies(context).take(key)
     }
 }

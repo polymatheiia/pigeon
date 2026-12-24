@@ -146,7 +146,7 @@ class LogOutTest {
         openEngine()
         phone.deliver("w1", "w-m2", "psst", 3000)
         messenger.deliver("c1", "m2", "still here", 3000)
-        fun tags() = manager.activeNotifications.filter { it.id == Notifier.CHAT_NOTIFICATION }.map { it.tag }.toSet()
+        fun tags() = manager.activeNotifications.filter { it.id == Notifier.CHAT_NOTIFICATION }.map { addressOfTag(it.tag) }.toSet()
         eventually { assertEquals(2, tags().size) }
         Engine.logOut(context, slot)
         eventually { assertEquals(setOf(chatUri(ChatKey("messenger", "c1")).toString()), tags()) }
