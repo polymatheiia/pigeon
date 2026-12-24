@@ -103,6 +103,14 @@ Item 2 lands before 5-9 can run against a real server; until then they use the f
 - The project's GitHub page may be the web address for OAuth client registration.
 - No UnifiedPush in version 1: sync in the foreground service.
 
+## Spike results (2026-12-24)
+- sdk-android 2026.12.22 (SDK commit 0b5a3e1, its changelog has the 17 December fixes). Needs Kotlin 2.5.0 (the plugin's
+  2.2.10 cannot read it) and, for TLS, rustls-platform-verifier's Kotlin component, copied into the source tree.
+- It loads and syncs in the app's process beside the Go engine. `.so`: 49.1 MB arm64, 55.2 MB x86_64.
+- With the passphrase, no file the SDK wrote holds a synced message body, room name, room ID or sender ID; without it
+  they are in the event-cache and state databases (`MatrixStoreTest`). Media cache and search index: not checked.
+- `disableRecovery`, history sharing and UnifiedPush are not used.
+
 ## Sources
 [1] https://github.com/mautrix/go/releases [2] https://github.com/mautrix/go/blob/main/CHANGELOG.md [3] https://github.com/matrix-org/matrix-rust-sdk
 [4] https://repo1.maven.org/maven2/org/matrix/rustcomponents/sdk-android/ and https://github.com/matrix-org/matrix-rust-components-kotlin/releases
