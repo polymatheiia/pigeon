@@ -1,0 +1,509 @@
+package dev.polymatheiia.pigeon
+
+import android.content.Context
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.matrix.rustcomponents.sdk.*
+import uniffi.matrix_sdk.BackupDownloadStrategy
+import uniffi.matrix_sdk_base.EncryptionState
+import uniffi.matrix_sdk_common.BackgroundTaskFailureReason
+import uniffi.matrix_sdk_crypto.CollectStrategy
+import uniffi.matrix_sdk_crypto.IdentityState
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+
+/** The addresses the app registers itself with at a server that signs in through the browser. */
+object MatrixOAuth {
+    const val CLIENT_URI = "https://github.com/polymatheiia/pigeon"
+
+    /** Its scheme is [CLIENT_URI]'s host backwards, as such servers ask. */
+    const val REDIRECT_URI = "com.github.polymatheiia.pigeon:/oauth"
+}
+
+/** What the SDK needs once in a process, before its first client. Its logs go nowhere: they would name rooms. */
+private object MatrixPlatform {
+    private var done = false
+
+    @Synchronized
+    fun init(context: Context) {
+        if (done) return
+        System.loadLibrary("matrix_sdk_ffi")
+        org.matrix.rustsdk.Android.init(context.applicationContext)
+        initPlatform(TracingConfiguration(LogLevel.ERROR, emptyList(), emptyList(), false, null, null), false)
+        done = true
+    }
+}
+
+/**
+ * [MatrixGateway] by matrix-rust-sdk. The SDK keeps everything it syncs, and the device's keys, in [dir], encrypted
+ * with [key].
+ */
+class RustMatrixGateway(
+    private val context: Context,
+    private val server: String,
+    private val dir: File,
+    private val key: ByteArray,
+) : MatrixGateway, ClientSessionDelegate {
+    override var listener: MatrixListener = object : MatrixListener {}
+
+    private var made: Client? = null
+    private var sync: SyncService? = null
+    private var verifier: SessionVerificationController? = null
+    private var login: MatrixSaved? = null
+
+    /** The rooms in the SDK's order, kept up to date from its differences. */
+    private val roomList = ArrayList<Room>()
+    private val timelines = ConcurrentHashMap<String, Opened>()
+
+    /** Objects the SDK stops telling things once they are collected. */
+    private val handles = ArrayList<Any>()
+
+    private class Opened(val timeline: Timeline) {
+        val items = ArrayList<TimelineItem>()
+    }
+
+    private fun client(): Client = made ?: runBlocking {
+        MatrixPlatform.init(context)
+        val data = File(dir, "data").apply { mkdirs() }
+        val cache = File(dir, "cache").apply { mkdirs() }
+        ClientBuilder()
+            .serverNameOrHomeserverUrl(server)
+            .sqliteStore(SqliteStoreBuilder(data.path, cache.path).key(key))
+            .slidingSyncVersionBuilder(SlidingSyncVersionBuilder.DISCOVER)
+            .autoEnableCrossSigning(true)
+            .autoEnableBackups(true)
+            .backupDownloadStrategy(BackupDownloadStrategy.AFTER_DECRYPTION_FAILURE)
+            // Keys go to no device that its owner has not signed as theirs.
+            .roomKeyRecipientStrategy(CollectStrategy.IDENTITY_BASED_STRATEGY)
+            .setSessionDelegate(this@RustMatrixGateway)
+            .build()
+    }.also { made = it }
+
+    override fun probe(): MatrixServer = runBlocking {
+        val details = client().homeserverLoginDetails()
+        MatrixServer(
+            details.url(),
+            details.supportsPasswordLogin(),
+            details.supportsOauthLogin(),
+            details.slidingSyncVersion() != SlidingSyncVersion.NONE,
+        )
+    }
+
+    override fun loginPassword(user: String, password: String) = runBlocking {
+        client().login(user, password, DEVICE_NAME, null)
+        signedIn()
+    }
+
+    override fun oauthStart(create: Boolean): String = runBlocking {
+        val config = OAuthConfiguration(
+            "Pigeon", MatrixOAuth.REDIRECT_URI, MatrixOAuth.CLIENT_URI, null, null, null, emptyMap(),
+        )
+        client().urlForOauth(config, if (create) OAuthPrompt.Create else null, null, null, null).use { it.loginUrl() }
+    }
+
+    override fun oauthFinish(callback: String) = runBlocking {
+        client().loginWithOauthCallback(callback)
+        signedIn()
+    }
+
+    override fun restore(saved: MatrixSaved) = runBlocking {
+        login = saved
+        client().restoreSession(
+            Session(saved.accessToken, saved.refreshToken, saved.userID, saved.deviceID, saved.homeserver, saved.oauthData, SlidingSyncVersion.STABLE),
+        )
+        signedIn()
+    }
+
+    private suspend fun signedIn() {
+        client().setDelegate(object : ClientDelegate {
+            override fun didReceiveAuthError(isSoftLogout: Boolean) = listener.signedOut(isSoftLogout)
+            override fun onBackgroundTaskErrorReport(taskName: String, error: BackgroundTaskFailureReason) {}
+        })?.let(handles::add)
+    }
+
+    override fun saved(): MatrixSaved = saved(client().session())
+
+    private fun saved(session: Session) = MatrixSaved(
+        session.accessToken, session.refreshToken, session.userId, session.deviceId, session.homeserverUrl, session.oauthData,
+    )
+
+    override fun retrieveSessionFromKeychain(userId: String): Session {
+        val kept = checkNotNull(login) { "no login" }
+        return Session(kept.accessToken, kept.refreshToken, kept.userID, kept.deviceID, kept.homeserver, kept.oauthData, SlidingSyncVersion.STABLE)
+    }
+
+    override fun saveSessionInKeychain(session: Session) {
+        saved(session).also { login = it }.let(listener::savedChanged)
+    }
+
+    override fun start() = runBlocking {
+        val client = client()
+        client.encryption().waitForE2eeInitializationTasks()
+        client.registerNotificationHandler(object : SyncNotificationListener {
+            override fun onNotification(notification: NotificationItem, roomId: String) {
+                when (val event = notification.event) {
+                    is NotificationEvent.Timeline -> listener.notification(roomId, event.event.eventId())
+                    is NotificationEvent.Invite -> listener.roomsChanged()
+                }
+            }
+        })
+        verifier = client.getSessionVerificationController().also { it.setDelegate(verificationDelegate) }
+        val service = client.syncService().withOfflineMode().finish()
+        sync = service
+        val list = service.roomListService().allRooms()
+        val result = list.entriesWithDynamicAdapters(PAGE_OF_ROOMS, object : RoomListEntriesListener {
+            override fun onUpdate(roomEntriesUpdate: List<RoomListEntriesUpdate>) {
+                synchronized(roomList) { roomEntriesUpdate.forEach(::apply) }
+                listener.roomsChanged()
+            }
+        })
+        result.controller().setFilter(RoomListEntriesDynamicFilterKind.NonLeft)
+        handles.add(list)
+        handles.add(result)
+        service.start()
+    }
+
+    private fun apply(update: RoomListEntriesUpdate) {
+        when (update) {
+            is RoomListEntriesUpdate.Append -> roomList.addAll(update.values)
+            is RoomListEntriesUpdate.Clear -> roomList.clear()
+            is RoomListEntriesUpdate.PushFront -> roomList.add(0, update.value)
+            is RoomListEntriesUpdate.PushBack -> roomList.add(update.value)
+            is RoomListEntriesUpdate.PopFront -> roomList.removeAt(0)
+            is RoomListEntriesUpdate.PopBack -> roomList.removeAt(roomList.lastIndex)
+            is RoomListEntriesUpdate.Insert -> roomList.add(update.index.toInt(), update.value)
+            is RoomListEntriesUpdate.Set -> roomList[update.index.toInt()] = update.value
+            is RoomListEntriesUpdate.Remove -> roomList.removeAt(update.index.toInt())
+            is RoomListEntriesUpdate.Truncate -> roomList.subList(update.length.toInt(), roomList.size).clear()
+            is RoomListEntriesUpdate.Reset -> { roomList.clear(); roomList.addAll(update.values) }
+        }
+    }
+
+    override fun logout() = runBlocking {
+        sync?.stop()
+        client().logout()
+    }
+
+    override fun close() {
+        runCatching { runBlocking { sync?.stop() } }
+        sync = null
+        timelines.clear()
+        handles.clear()
+        synchronized(roomList) { roomList.clear() }
+        runCatching { made?.close() }
+        made = null
+        key.fill(0)
+    }
+
+    override fun rooms(): List<MatrixRoom> = runBlocking {
+        synchronized(roomList) { roomList.toList() }.mapNotNull { room -> runCatching { read(room) }.getOrNull() }
+    }
+
+    private suspend fun read(room: Room): MatrixRoom? {
+        val info = room.roomInfo()
+        if (info.isSpace || info.membership == Membership.LEFT || info.membership == Membership.BANNED) return null
+        var preview = ""
+        var at = 0L
+        var incoming = 0L
+        when (val latest = room.latestEvent()) {
+            is LatestEventValue.Remote -> {
+                preview = previewOf(latest.content)
+                at = latest.timestamp.toLong()
+                if (!latest.isOwn) incoming = at
+            }
+            is LatestEventValue.Local -> {
+                preview = previewOf(latest.content)
+                at = latest.timestamp.toLong()
+            }
+            else -> {}
+        }
+        return MatrixRoom(
+            info.id,
+            info.displayName ?: info.id,
+            preview,
+            at,
+            info.isDm,
+            info.isMarkedUnread || info.numUnreadMessages > 0u,
+            info.cachedUserDefinedNotificationMode == RoomNotificationMode.MUTE,
+            info.membership == Membership.INVITED,
+            info.encryptionState != EncryptionState.NOT_ENCRYPTED,
+            incoming,
+        )
+    }
+
+    private fun previewOf(content: TimelineItemContent): String = (content as? TimelineItemContent.MsgLike)?.let {
+        when (val kind = it.content.kind) {
+            is MsgLikeKind.Message -> kind.content.body
+            is MsgLikeKind.Sticker -> kind.body
+            is MsgLikeKind.Poll -> kind.question
+            else -> ""
+        }
+    } ?: ""
+
+    private fun room(roomID: String): Room = checkNotNull(client().getRoom(roomID)) { "That chat is not there any more" }
+
+    private fun opened(roomID: String): Opened = timelines[roomID] ?: synchronized(timelines) {
+        timelines[roomID] ?: runBlocking {
+            val room = room(roomID)
+            runCatching { sync?.roomListService()?.setRoomSubscriptions(timelines.keys.toList() + roomID) }
+            val opened = Opened(room.timeline())
+            handles.add(opened.timeline.addListener(object : TimelineListener {
+                override fun onUpdate(diff: List<TimelineDiff>) {
+                    synchronized(opened.items) { diff.forEach { apply(opened.items, it) } }
+                    listener.timelineChanged(roomID)
+                }
+            }))
+            if (room.latestEncryptionState() != EncryptionState.NOT_ENCRYPTED) {
+                handles.add(room.subscribeToIdentityStatusChanges(object : IdentityStatusChangeListener {
+                    override fun call(identityStatusChange: List<IdentityStatusChange>) {
+                        for (change in identityStatusChange) {
+                            if (change.changedTo == IdentityState.PIN_VIOLATION || change.changedTo == IdentityState.VERIFICATION_VIOLATION) {
+                                listener.identityChanged(roomID, change.userId)
+                            }
+                        }
+                    }
+                }))
+            }
+            opened
+        }.also { timelines[roomID] = it }
+    }
+
+    private fun apply(items: MutableList<TimelineItem>, diff: TimelineDiff) {
+        when (diff) {
+            is TimelineDiff.Append -> items.addAll(diff.values)
+            is TimelineDiff.Clear -> items.clear()
+            is TimelineDiff.PushFront -> items.add(0, diff.value)
+            is TimelineDiff.PushBack -> items.add(diff.value)
+            is TimelineDiff.PopFront -> items.removeAt(0)
+            is TimelineDiff.PopBack -> items.removeAt(items.lastIndex)
+            is TimelineDiff.Insert -> items.add(diff.index.toInt(), diff.value)
+            is TimelineDiff.Set -> items[diff.index.toInt()] = diff.value
+            is TimelineDiff.Remove -> items.removeAt(diff.index.toInt())
+            is TimelineDiff.Truncate -> items.subList(diff.length.toInt(), items.size).clear()
+            is TimelineDiff.Reset -> { items.clear(); items.addAll(diff.values) }
+        }
+    }
+
+    override fun items(roomID: String): List<MatrixItem> {
+        val opened = opened(roomID)
+        return synchronized(opened.items) { opened.items.toList() }.mapNotNull { it.asEvent()?.let(::item) }
+    }
+
+    private fun item(event: EventTimelineItem): MatrixItem? {
+        val id = when (val of = event.eventOrTransactionId) {
+            is EventOrTransactionId.EventId -> of.eventId
+            is EventOrTransactionId.TransactionId -> of.transactionId
+        }
+        val base = MatrixItem(
+            id,
+            event.sender,
+            nameOf(event.senderProfile, event.sender),
+            event.isOwn,
+            event.timestamp.toLong(),
+            MatrixKind.OTHER,
+            "",
+            status = when (event.localSendState) {
+                null, is EventSendState.Sent -> "sent"
+                is EventSendState.NotSentYet -> "pending"
+                is EventSendState.SendingFailed -> "failed"
+            },
+        )
+        return when (val content = event.content) {
+            is TimelineItemContent.CallInvite, is TimelineItemContent.RtcNotification -> base.copy(kind = MatrixKind.CALL)
+            is TimelineItemContent.MsgLike -> {
+                val like = content.content
+                val with = base.copy(
+                    replyTo = like.inReplyTo?.let(::quote),
+                    threadRoot = like.threadRoot,
+                    reactions = event.reactions.map { reaction ->
+                        val senders = reaction.senders.map { it.senderId }
+                        MatrixReaction(reaction.key, senders, client().userId() in senders)
+                    },
+                )
+                when (val kind = like.kind) {
+                    is MsgLikeKind.Message -> message(with, kind.content)
+                    is MsgLikeKind.Redacted -> with.copy(kind = MatrixKind.DELETED)
+                    is MsgLikeKind.UnableToDecrypt -> with.copy(kind = MatrixKind.UNDECRYPTABLE)
+                    is MsgLikeKind.Sticker -> with.copy(kind = MatrixKind.TEXT, body = kind.body)
+                    is MsgLikeKind.Poll -> with.copy(kind = MatrixKind.TEXT, body = kind.question)
+                    else -> with
+                }
+            }
+            // Joins, renames and the other room events have no line.
+            else -> null
+        }
+    }
+
+    private fun nameOf(profile: ProfileDetails, id: String) = (profile as? ProfileDetails.Ready)?.displayName ?: id
+
+    private fun quote(reply: InReplyToDetails): Quote = reply.use {
+        when (val original = it.event()) {
+            is EmbeddedEventDetails.Ready -> {
+                val kind = (original.content as? TimelineItemContent.MsgLike)?.content?.kind
+                Quote(
+                    it.eventId(),
+                    nameOf(original.senderProfile, original.sender),
+                    previewOf(original.content),
+                    unsent = kind is MsgLikeKind.Redacted,
+                )
+            }
+            else -> Quote(it.eventId(), missing = true)
+        }
+    }
+
+    private fun message(base: MatrixItem, content: MessageContent): MatrixItem {
+        val text = base.copy(kind = MatrixKind.TEXT, body = content.body, edited = content.isEdited)
+        fun file(kind: MediaKind, name: String, caption: String?, mime: String?, size: ULong?, source: MediaSource, width: ULong? = null, height: ULong? = null, duration: java.time.Duration? = null) =
+            text.copy(
+                kind = MatrixKind.FILE,
+                body = caption.orEmpty(),
+                file = MatrixFile(
+                    kind, name, mime.orEmpty(), size?.toLong() ?: 0, source.toJson(),
+                    width?.toInt() ?: 0, height?.toInt() ?: 0, duration?.toMillis() ?: 0,
+                ),
+            )
+        return when (val type = content.msgType) {
+            is MessageType.Image -> type.content.let { file(MediaKind.PHOTO, it.filename, it.caption, it.info?.mimetype, it.info?.size, it.source, it.info?.width, it.info?.height) }
+            is MessageType.Video -> type.content.let { file(MediaKind.VIDEO, it.filename, it.caption, it.info?.mimetype, it.info?.size, it.source, it.info?.width, it.info?.height, it.info?.duration) }
+            is MessageType.Audio -> type.content.let { file(if (it.voice != null) MediaKind.VOICE else MediaKind.AUDIO, it.filename, it.caption, it.info?.mimetype, it.info?.size, it.source, duration = it.info?.duration) }
+            is MessageType.File -> type.content.let { file(MediaKind.FILE, it.filename, it.caption, it.info?.mimetype, it.info?.size, it.source) }
+            else -> text
+        }
+    }
+
+    override fun older(roomID: String): Boolean = runBlocking { opened(roomID).timeline.paginateBackwards(OLDER.toUShort()) }
+
+    override fun send(roomID: String, type: String, content: String): String = runBlocking { room(roomID).sendRaw(type, content) }
+
+    override fun toggleReaction(roomID: String, eventID: String, emoji: String) {
+        runBlocking { opened(roomID).timeline.toggleReaction(EventOrTransactionId.EventId(eventID), emoji) }
+    }
+
+    override fun redact(roomID: String, eventID: String) = runBlocking { room(roomID).redact(eventID, null) }
+
+    override fun markRead(roomID: String, private: Boolean) =
+        runBlocking { room(roomID).markAsRead(if (private) ReceiptType.READ_PRIVATE else ReceiptType.READ) }
+
+    override fun sendFile(roomID: String, file: MatrixUpload): String = runBlocking {
+        val timeline = opened(roomID).timeline
+        val path = File(file.path)
+        val before = items(roomID).mapTo(HashSet()) { it.eventID }
+        val params = UploadParameters(UploadSource.File(file.path), null, null, null, null)
+        val size = path.length().toULong()
+        val width = file.width.takeIf { it > 0 }?.toULong()
+        val height = file.height.takeIf { it > 0 }?.toULong()
+        val duration = file.durationMS.takeIf { it > 0 }?.let(java.time.Duration::ofMillis)
+        when (file.kind) {
+            MediaKind.PHOTO -> timeline.sendImage(params, null, ImageInfo(height, width, file.mime, size, null, null, null, null))
+            MediaKind.VIDEO -> timeline.sendVideo(params, null, VideoInfo(duration, height, width, file.mime, size, null, null, null))
+            MediaKind.VOICE -> timeline.sendVoiceMessage(params, AudioInfo(duration, size, file.mime), emptyList())
+            MediaKind.AUDIO -> timeline.sendAudio(params, AudioInfo(duration, size, file.mime))
+            MediaKind.FILE -> timeline.sendFile(params, FileInfo(file.mime, size, null, null))
+        }.join()
+        repeat(SEND_POLLS) {
+            val mine = items(roomID).lastOrNull { it.own && it.file?.name == path.name && it.eventID !in before }
+            check(mine?.status != "failed") { "The file was not sent" }
+            if (mine?.status == "sent") return@runBlocking mine.eventID
+            delay(SEND_POLL_MS)
+        }
+        error("The file is not sent yet")
+    }
+
+    override fun download(source: String, mime: String, into: File) = runBlocking {
+        MediaSource.fromJson(source).use { media ->
+            client().getMediaFile(media, null, mime.ifEmpty { "application/octet-stream" }, false, into.parent, null).use {
+                check(it.persist(into.path)) { "The file could not be kept" }
+            }
+        }
+    }
+
+    override fun searchUsers(query: String): List<Person> = runBlocking {
+        client().searchUsers(query, 20u).results.map { Person(it.userId, it.displayName ?: it.userId) }
+    }
+
+    override fun direct(userID: String): String = runBlocking {
+        client().getDmRoom(userID)?.id() ?: create(null, listOf(userID), true)
+    }
+
+    override fun group(name: String, userIDs: List<String>): String = runBlocking { create(name, userIDs, false) }
+
+    private suspend fun create(name: String?, invite: List<String>, direct: Boolean): String = client().createRoom(
+        CreateRoomParameters(
+            name = name,
+            isEncrypted = true,
+            isDirect = direct,
+            visibility = RoomVisibility.Private,
+            preset = if (direct) RoomPreset.TRUSTED_PRIVATE_CHAT else RoomPreset.PRIVATE_CHAT,
+            invite = invite,
+        ),
+    )
+
+    override fun accept(roomID: String) = runBlocking { room(roomID).join() }
+
+    override fun reject(roomID: String) = runBlocking {
+        val room = room(roomID)
+        room.leave()
+        room.forget()
+    }
+
+    override fun trust(): MatrixTrust = runBlocking {
+        val encryption = client().encryption()
+        encryption.waitForE2eeInitializationTasks()
+        MatrixTrust(
+            encryption.verificationState() == VerificationState.VERIFIED,
+            when (encryption.recoveryState()) {
+                RecoveryState.ENABLED -> MatrixTrust.Recovery.ON
+                RecoveryState.DISABLED -> MatrixTrust.Recovery.OFF
+                RecoveryState.INCOMPLETE -> MatrixTrust.Recovery.INCOMPLETE
+                RecoveryState.UNKNOWN -> MatrixTrust.Recovery.UNKNOWN
+            },
+            runCatching { encryption.hasDevicesToVerifyAgainst() }.getOrDefault(false),
+        )
+    }
+
+    private fun controller() = checkNotNull(verifier) { "Not signed in" }
+    override fun requestVerification() = runBlocking { controller().requestDeviceVerification() }
+    override fun acceptVerification() = runBlocking { controller().acceptVerificationRequest() }
+    override fun startEmoji() = runBlocking { controller().startSasVerification() }
+    override fun confirmEmoji() = runBlocking { controller().approveVerification() }
+    override fun cancelVerification() = runBlocking { controller().cancelVerification() }
+
+    private val verificationDelegate = object : SessionVerificationControllerDelegate {
+        override fun didReceiveVerificationRequest(details: SessionVerificationRequestDetails) {
+            // Only the owner's own devices are verified from here.
+            if (details.senderProfile.userId != client().userId()) return
+            runCatching { runBlocking { controller().acknowledgeVerificationRequest(details.senderProfile.userId, details.flowId) } }
+            listener.verification(MatrixVerification.Requested(details.deviceDisplayName ?: details.deviceId))
+        }
+
+        override fun didAcceptVerificationRequest() = listener.verification(MatrixVerification.Accepted)
+        override fun didStartSasVerification() {}
+
+        override fun didReceiveVerificationData(data: SessionVerificationData) {
+            if (data is SessionVerificationData.Emojis) {
+                listener.verification(MatrixVerification.Emojis(data.emojis.map { it.symbol() to it.description() }))
+            }
+        }
+
+        override fun didFail() = listener.verification(MatrixVerification.Cancelled)
+        override fun didCancel() = listener.verification(MatrixVerification.Cancelled)
+        override fun didFinish() = listener.verification(MatrixVerification.Done)
+    }
+
+    override fun recover(recoveryKey: String) = runBlocking { client().encryption().recover(recoveryKey) }
+
+    override fun enableRecovery(): String = runBlocking {
+        client().encryption().enableRecovery(false, null, object : EnableRecoveryProgressListener {
+            override fun onUpdate(status: EnableRecoveryProgress) {}
+        })
+    }
+
+    private companion object {
+        const val DEVICE_NAME = "Pigeon (Android)"
+        val PAGE_OF_ROOMS = 10_000u
+        const val OLDER = 30
+        const val SEND_POLLS = 1200
+        const val SEND_POLL_MS = 100L
+    }
+}

@@ -1,0 +1,83 @@
+package dev.polymatheiia.pigeon
+
+import java.io.File
+
+/** [MatrixGateway] in memory. It keeps what it was asked in [calls]. */
+class FakeMatrix(var login: MatrixSaved = MatrixSaved("access-1", "refresh-1", "@me:test", "DEVICE", "http://server", null)) : MatrixGateway {
+    override var listener: MatrixListener = object : MatrixListener {}
+    val calls = mutableListOf<String>()
+    val roomsNow = mutableListOf<MatrixRoom>()
+    val timelines = HashMap<String, MutableList<MatrixItem>>()
+    /** What [older] puts in front, a room's batch at a time. */
+    val history = HashMap<String, MutableList<List<MatrixItem>>>()
+    val sent = mutableListOf<Pair<String, String>>()
+    var server = MatrixServer("http://server", password = true, oauth = false, slidingSync = true)
+    var trustNow = MatrixTrust(false, MatrixTrust.Recovery.OFF, otherDevices = false)
+    var fails: String? = null
+    var content = "file content".toByteArray()
+
+    private fun call(name: String) {
+        calls.add(name)
+        fails?.let { error(it) }
+    }
+
+    override fun probe() = server.also { call("probe") }
+    override fun loginPassword(user: String, password: String) = call("login $user")
+    override fun oauthStart(create: Boolean) = "http://server/authorize".also { call("oauthStart create=$create") }
+    override fun oauthFinish(callback: String) = call("oauthFinish $callback")
+    override fun restore(saved: MatrixSaved) {
+        login = saved
+        call("restore ${saved.accessToken}")
+    }
+    override fun saved() = login
+    override fun start() = call("start")
+    override fun logout() = call("logout")
+    override fun close() { calls.add("close") }
+    override fun rooms(): List<MatrixRoom> = roomsNow.toList()
+    override fun items(roomID: String): List<MatrixItem> = timelines[roomID].orEmpty().toList()
+    override fun older(roomID: String): Boolean {
+        call("older $roomID")
+        val batches = history[roomID]
+        if (batches.isNullOrEmpty()) return true
+        timelines.getOrPut(roomID) { mutableListOf() }.addAll(0, batches.removeAt(batches.lastIndex))
+        return false
+    }
+    override fun send(roomID: String, type: String, content: String): String {
+        call("send $roomID $type")
+        sent.add(roomID to content)
+        return "\$sent${sent.size}"
+    }
+    override fun toggleReaction(roomID: String, eventID: String, emoji: String) = call("toggle $eventID $emoji")
+    override fun redact(roomID: String, eventID: String) = call("redact $eventID")
+    override fun markRead(roomID: String, private: Boolean) = call("read $roomID private=$private")
+    override fun sendFile(roomID: String, file: MatrixUpload): String {
+        call("sendFile ${File(file.path).name} ${File(file.path).readText()}")
+        return "\$file"
+    }
+    override fun download(source: String, mime: String, into: File) {
+        call("download $source")
+        into.writeBytes(content)
+    }
+    override fun searchUsers(query: String) = listOf(Person("@$query:test", query))
+    override fun direct(userID: String) = "!direct".also { call("direct $userID") }
+    override fun group(name: String, userIDs: List<String>) = "!group".also { call("group $name") }
+    override fun accept(roomID: String) = call("accept $roomID")
+    override fun reject(roomID: String) {
+        call("reject $roomID")
+        roomsNow.removeAll { it.id == roomID }
+    }
+    override fun trust() = trustNow
+    override fun requestVerification() = call("requestVerification")
+    override fun acceptVerification() = call("acceptVerification")
+    override fun startEmoji() = call("startEmoji")
+    override fun confirmEmoji() = call("confirmEmoji")
+    override fun cancelVerification() = call("cancelVerification")
+    override fun recover(recoveryKey: String) = call("recover")
+    override fun enableRecovery() = "EsT0 abcd".also { call("enableRecovery") }
+}
+
+fun matrixRoom(id: String, name: String = "Alice", at: Long = 1000, invite: Boolean = false, muted: Boolean = false, direct: Boolean = true) =
+    MatrixRoom(id, name, "hi", at, direct, unread = false, muted = muted, invite = invite, encrypted = true)
+
+fun matrixItem(event: String, body: String = "hi", own: Boolean = false, at: Long = 1000, kind: MatrixKind = MatrixKind.TEXT) =
+    MatrixItem(event, if (own) "@me:test" else "@alice:test", if (own) "Me" else "Alice", own, at, kind, body)

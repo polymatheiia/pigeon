@@ -1,0 +1,100 @@
+package dev.polymatheiia.pigeon
+
+import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.action.ViewActions.closeSoftKeyboard
+import androidx.test.espresso.action.ViewActions.replaceText
+import androidx.test.espresso.action.ViewActions.scrollTo
+import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.assertion.ViewAssertions.doesNotExist
+import androidx.test.espresso.assertion.ViewAssertions.matches
+import androidx.test.espresso.matcher.ViewMatchers.withId
+import androidx.test.espresso.matcher.ViewMatchers.withSubstring
+import androidx.test.espresso.matcher.ViewMatchers.withText
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class MatrixLoginTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val fake = FakeMatrix()
+    private val slot = "matrix"
+
+    @Before fun fakeClient() = MatrixAccounts.useForTests { _, _, _ -> fake }
+
+    @After fun clean() {
+        runCatching { MatrixAccounts.session(context, slot).logOut() }
+        MatrixAccounts.useForTests(null)
+    }
+
+    /** The screens ask on a thread of their own: a check is tried until it passes. */
+    private fun eventually(check: () -> Unit) {
+        val until = System.currentTimeMillis() + 5000
+        while (true) {
+            try {
+                return check()
+            } catch (e: Throwable) {
+                if (System.currentTimeMillis() > until) throw e
+                Thread.sleep(50)
+            }
+        }
+    }
+
+    private fun tap(id: Int) = eventually { onView(withId(id)).perform(scrollTo(), click()) }
+    private fun type(id: Int, text: String) = eventually { onView(withId(id)).perform(scrollTo(), replaceText(text), closeSoftKeyboard()) }
+    private fun says(text: String) = eventually { onView(withSubstring(text)).check(matches(androidx.test.espresso.matcher.ViewMatchers.isEnabled())) }
+
+    @Test fun aServerWithoutSlidingSyncIsRefusedInWords() {
+        fake.server = fake.server.copy(slidingSync = false)
+        ActivityScenario.launch<MatrixLoginActivity>(MatrixLoginActivity.intent(context, slot)).use {
+            says("homeserver")
+            type(R.id.matrix_server, "old.example")
+            tap(R.id.matrix_continue)
+            says(context.getString(R.string.matrix_no_sliding_sync))
+            onView(withId(R.id.matrix_password)).check(doesNotExist())
+        }
+    }
+
+    @Test fun passwordSignInGoesOnToVerification() {
+        ActivityScenario.launch<MatrixLoginActivity>(MatrixLoginActivity.intent(context, slot)).use {
+            type(R.id.matrix_server, "server")
+            tap(R.id.matrix_continue)
+            type(R.id.matrix_user, "me")
+            type(R.id.matrix_password, "secret")
+            tap(R.id.matrix_sign_in)
+            says(context.getString(R.string.matrix_unverified))
+            tap(R.id.matrix_backup)
+            eventually { onView(withId(R.id.matrix_new_key)).check(matches(withText("EsT0 abcd"))) }
+        }
+        check("login me" in fake.calls && "start" in fake.calls)
+    }
+
+    @Test fun withoutAnAccountAServerWithoutItsOwnPageSendsToElement() {
+        ActivityScenario.launch<MatrixLoginActivity>(MatrixLoginActivity.intent(context, slot)).use {
+            says(context.getString(R.string.matrix_no_account))
+            type(R.id.matrix_server, "server")
+            tap(R.id.matrix_create)
+            says(context.getString(R.string.matrix_create_in_element))
+        }
+    }
+
+    @Test fun emojiAreShownAndConfirmed() {
+        val session = MatrixAccounts.session(context, slot)
+        session.finish(session.begin("http://server"))
+        fake.trustNow = MatrixTrust(false, MatrixTrust.Recovery.ON, otherDevices = true)
+        ActivityScenario.launch<MatrixVerifyActivity>(MatrixVerifyActivity.intent(context, slot)).use {
+            tap(R.id.matrix_verify_other)
+            eventually { check("requestVerification" in fake.calls) }
+            fake.listener.verification(MatrixVerification.Accepted)
+            eventually { check("startEmoji" in fake.calls) }
+            fake.listener.verification(MatrixVerification.Emojis(listOf("A" to "Dog", "B" to "Cat")))
+            eventually { onView(withId(R.id.matrix_emojis)).check(matches(withSubstring("Dog"))) }
+            tap(R.id.matrix_match)
+            eventually { check("confirmEmoji" in fake.calls) }
+        }
+    }
+}
