@@ -306,6 +306,7 @@ func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, *localmatrix.
 	matrix.MediaDir = filepath.Join(e.cfg.DataDir, mediaDir)
 	matrix.Files = e.st.Files()
 	matrix.SharePreviews = e.cfg.Profile != nil && e.cfg.Profile.SharePreviews
+	matrix.HideViewOnce = e.cfg.Profile != nil && e.cfg.Profile.HideViewOnce
 	matrix.UnsendLine = e.cfg.Profile == nil || !e.cfg.Profile.RemoveUnsent
 	br := bridgev2.NewBridge("um", e.db, e.log, bridgeConfig(e.cfg.HistoryDelaySeconds, e.cfg.Profile), matrix, e.cfg.Network, commands.NewProcessor)
 	if e.requestsByPolicy() {

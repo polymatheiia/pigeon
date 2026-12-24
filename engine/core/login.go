@@ -12,6 +12,7 @@ import (
 
 	"go.mau.fi/mautrix-meta/pkg/metaid"
 	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/networkid"
 )
 
 // ErrAlreadyLoggedIn means there is a login, and there is only ever one.
@@ -49,7 +50,8 @@ type Step struct {
 	// Set on user_input steps.
 	Fields []Field `json:"fields"`
 	// Set on display_and_wait steps: what to show, and the thing itself. Display
-	// is "code", the code to enter on the phone.
+	// is "code", the code to enter on the phone, or "qr", the text of a QR code to
+	// scan with it.
 	Display     string `json:"display"`
 	DisplayData string `json:"displayData"`
 }
@@ -61,6 +63,8 @@ type loginState struct {
 	br      *bridgev2.Bridge
 	process bridgev2.LoginProcess
 	step    Step
+	// linked is the account that a QR login has to link again, "" for any.
+	linked networkid.UserLoginID
 }
 
 var pinPattern = regexp.MustCompile(`^[0-9]{6}$`)
@@ -79,6 +83,9 @@ func (e *Engine) StartLogin(ctx context.Context, flowID string) (Step, error) {
 		return Step{}, ErrAlreadyLoggedIn
 	}
 	e.dropLogin()
+	if err = e.startQR(ctx, br); err != nil {
+		return Step{}, err
+	}
 	process, err := br.Network.CreateLogin(ctx, user, flowID)
 	if err != nil {
 		return Step{}, fmt.Errorf("create login: %w", err)
@@ -237,7 +244,7 @@ func (e *Engine) nextStep(next *bridgev2.LoginStep) (Step, error) {
 		e.dropLogin()
 		return Step{}, err
 	}
-	step, err := convertStep(next)
+	step, err := e.convertStep(next)
 	if p := e.cfg.Profile; err == nil && p != nil && step.Type == string(bridgev2.LoginStepTypeCookies) && step.UserAgent == "" {
 		step.UserAgent = p.LoginUserAgent
 	}

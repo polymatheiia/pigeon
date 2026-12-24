@@ -77,6 +77,10 @@ func (e *Engine) WaitLogin(ctx context.Context) (Step, error) {
 	}
 	// The login is saved and connected.
 	if next.Type == bridgev2.LoginStepTypeComplete {
+		if err = e.refuseOtherScan(ctx, next); err != nil {
+			e.dropLogin()
+			return Step{}, err
+		}
 		if err = e.loggedInAgain(); err != nil {
 			e.dropLogin()
 			return Step{}, err
