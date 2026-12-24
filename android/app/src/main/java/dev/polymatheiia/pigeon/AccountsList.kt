@@ -34,10 +34,20 @@ internal class AccountsList(
             if (free != null) addAdder(kind, free, warn = kind in state.taken)
         }
         state.items.filter { it.kind == null }.forEach(::addAccount)
-        // Neither two buttons nor a banner and its button run into one.
-        for (i in 0 until list.childCount) {
+        space()
+    }
+
+    private fun space() {
+        for (i in 1 until list.childCount) {
             val view = list.getChildAt(i)
-            if (view is Button || view.background != null) (view.layoutParams as LinearLayout.LayoutParams).topMargin = kit.px(R.dimen.space_s)
+            val margin = when {
+                // Buttons do not run into one, or into the banner over them.
+                view is Button -> R.dimen.space_s
+                // What follows an account's buttons starts the next one, so it stands further off.
+                list.getChildAt(i - 1) is Button && !view.isAccessibilityHeading -> R.dimen.space_l
+                else -> continue
+            }
+            (view.layoutParams as LinearLayout.LayoutParams).topMargin = kit.px(margin)
         }
     }
 

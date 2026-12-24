@@ -110,9 +110,11 @@ class SpacingAndPicturesTest {
         launch<AccountsActivity>().use { screen ->
             eventually {
                 screen.onActivity { a ->
-                    val first = a.findViewById<View>(R.id.add_whatsapp)
-                    val second = a.findViewById<View>(R.id.add_instagram)
-                    assertNotNull("not loaded yet", first)
+                    val second = a.findViewById<View>(R.id.add_messenger)
+                    assertNotNull("not loaded yet", second)
+                    // The button above it: Log out of the first account.
+                    val list = second.parent as android.view.ViewGroup
+                    val first = list.getChildAt(list.indexOfChild(second) - 1)
                     assertTrue("${second.top - first.bottom} px apart", second.top - first.bottom >= a.resources.getDimensionPixelSize(R.dimen.space_s))
                 }
             }

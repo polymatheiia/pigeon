@@ -210,7 +210,8 @@ class ChatListTest {
             useFake(FakeEngineApi().apply { addChat("c1", "Bob Example") })
             launch<SettingsActivity>().use {
                 shows("Chats and data")
-                absent("Allow running in the background")
+                engineIdle()
+                onView(withId(R.id.allow_background)).check(matches(androidx.test.espresso.matcher.ViewMatchers.withEffectiveVisibility(androidx.test.espresso.matcher.ViewMatchers.Visibility.GONE)))
             }
         } finally {
             exempt("-")
