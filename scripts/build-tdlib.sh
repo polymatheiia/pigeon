@@ -107,7 +107,14 @@ build() {
   fi
   # The machine already has the Android SDK, so example/android/fetch-sdk.sh is not used.
   run_in "$ex" bash ./build-openssl.sh "$SDK" "$NDK_VERSION" "$work/openssl" "$OPENSSL_VERSION"
+  # Without the map, TDLib's log lines carry this directory, and with it the computer's user name, into the app.
+  # As CMake options, because the NDK's toolchain file ignores CFLAGS and CXXFLAGS.
+  local map="-ffile-prefix-map=$work/="
+  run sed -i "s|cmake -DCMAKE_TOOLCHAIN_FILE=|cmake -DCMAKE_C_FLAGS=$map -DCMAKE_CXX_FLAGS=$map -DCMAKE_TOOLCHAIN_FILE=|" "$ex/build-tdlib.sh"
   run_in "$ex" bash ./build-tdlib.sh "$SDK" "$NDK_VERSION" "$work/openssl" "$STL" "$INTERFACE" "$API_LEVEL" "$ABIS"
+  if [ "$DRY" -eq 0 ] && grep -rlF --include='*.so' "$work" "$ex/tdlib/libs"; then
+    echo "Error: the libraries above contain the build directory (kept $work)" >&2; exit 1
+  fi
   run rm -rf "$OUT/libs" "$OUT/java"
   run mkdir -p "$OUT"
   run cp -r "$ex/tdlib/libs" "$OUT/libs"
