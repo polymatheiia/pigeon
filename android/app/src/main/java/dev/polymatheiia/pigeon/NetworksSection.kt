@@ -51,7 +51,7 @@ internal class NetworksSection(
             adder(R.string.add_whatsapp, R.id.add_whatsapp, { Engine.addWhatsApp(it, slot) }) { WhatsAppLoginActivity.intent(screen, slot) }
         }
         if (!state.instagramAdded) {
-            adder(R.string.add_instagram, R.id.add_instagram, { Engine.addInstagram(it) }) { LoginActivity.intent(screen, InstagramAccount.NETWORK) }
+            adder(R.string.add_instagram, R.id.add_instagram, { Engine.addInstagram(it) }) { LoginActivity.intent(screen, NetworkKind.INSTAGRAM.id) }
         }
         if (!state.backgroundAllowed) {
             kit.button(networks, kit.string(R.string.allow_background), R.id.allow_background) {
@@ -94,7 +94,7 @@ internal class NetworksSection(
             else -> open(
                 when (item.network) {
                     "telegram" -> Intent(screen, TelegramLoginActivity::class.java)
-                    in WhatsAppAccounts.slots -> WhatsAppLoginActivity.intent(screen, item.network)
+                    in Accounts.slots(NetworkKind.WHATSAPP) -> WhatsAppLoginActivity.intent(screen, item.network)
                     else -> LoginActivity.intent(screen, item.network)
                 },
             )

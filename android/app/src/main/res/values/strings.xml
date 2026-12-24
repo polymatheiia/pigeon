@@ -278,6 +278,8 @@
     <string name="thread_delete_this_scheduled_message_it">Delete this scheduled message? It will not be sent.</string>
     <string name="thread_keep">Keep</string>
     <string name="thread_working">Working…</string>
+    <string name="login_ends_other">A login to %1$s is open. Logging in here ends it.</string>
+    <string name="login_end_other">End it and log in</string>
     <string name="login_check_first">Open the network\'s own app or website and do what it asks. Log in here only after that.</string>
     <string name="login_checked">I checked the account</string>
     <string name="thread_from_a_computer">From a computer</string>

@@ -27,12 +27,12 @@ data class NetworkItem(
     }
 
     /** There is a login, or what a stopped one left. */
-    val canLogOut get() = loggedIn || (state.stopped != "" && network != "telegram")
+    val canLogOut get() = loggedIn || (state.stopped != "" && Accounts.kindOf(network) != NetworkKind.TELEGRAM)
 
-    private val isWhatsApp get() = network in WhatsAppAccounts.slots
+    private val isWhatsApp get() = Accounts.kindOf(network) == NetworkKind.WHATSAPP
 
-    /** Messenger and Telegram are offered by every build; WhatsApp and Instagram are here because the owner added them. */
-    private val addedByOwner get() = isWhatsApp || network == InstagramAccount.NETWORK
+    /** The first Messenger and Telegram are offered by every build; the others are here because the owner added them. */
+    private val addedByOwner get() = network != Accounts.HOME && network != NetworkKind.TELEGRAM.id
 
     val needsOwner get() = state.stopped != "" || step == NetworkStep.CONTINUE || (step == NetworkStep.LOG_IN && addedByOwner)
 
@@ -80,7 +80,7 @@ internal fun networkItems(inbox: Inbox, askHistory: Boolean = false): List<Netwo
         source.network, source.label, state, loggedIn,
         unfinished = LoginProgress.pendingStepFor(source.network) != null,
         // While a login step runs this is refused; the next load asks again.
-        noHistory = askHistory && source.network == "messenger" && state.stopped == "" && loggedIn &&
+        noHistory = askHistory && Accounts.kindOf(source.network) == NetworkKind.MESSENGER && state.stopped == "" && loggedIn &&
             !runCatching { api!!.historySetUp() }.getOrDefault(true),
     )
 }
@@ -96,9 +96,9 @@ data class NetworksState(
 ) {
     companion object {
         fun load(context: Context, inbox: Inbox): NetworksState {
-            val added = WhatsAppAccounts.added(context)
             return NetworksState(
-                networkItems(inbox, askHistory = true), WhatsAppAccounts.slots.firstOrNull { it !in added }, InstagramAccount.added(context),
+                networkItems(inbox, askHistory = true), Accounts.free(context, NetworkKind.WHATSAPP),
+                Accounts.isAdded(context, NetworkKind.INSTAGRAM.id),
                 context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName),
             )
         }

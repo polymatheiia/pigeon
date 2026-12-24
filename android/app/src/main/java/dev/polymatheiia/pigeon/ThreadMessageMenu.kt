@@ -110,7 +110,7 @@ internal class ThreadMessageMenu(
 
     private fun confirmUnsend(message: Message) {
         val network = message.chat?.network ?: fallbackNetwork
-        val leaves = if (network == "telegram" || network == InstagramAccount.NETWORK) screen.getString(R.string.thread_it_is_removed_for_everyone) else screen.getString(R.string.thread_everyone_sees_that_you_unsent)
+        val leaves = if (Accounts.kindOf(network).let { it == NetworkKind.TELEGRAM || it == NetworkKind.INSTAGRAM }) screen.getString(R.string.thread_it_is_removed_for_everyone) else screen.getString(R.string.thread_everyone_sees_that_you_unsent)
         AlertDialog.Builder(screen)
             .setMessage(screen.getString(R.string.thread_unsend_this_message, leaves))
             .setNegativeButton(screen.getString(R.string.action_cancel), null)

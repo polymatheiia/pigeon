@@ -36,7 +36,7 @@ object LookChoices {
 
     /** Checks the colour against what it will sit on in both themes: the surfaces, the bubble and the backgrounds. */
     fun checkNetwork(network: String, colour: Int, accent: Int): NetworkCheck {
-        val name = networkLabel(network)
+        val name = NetworkKind.entries.firstOrNull { it.id == network }?.label ?: networkLabel(network)
         val fitted = listOf(false, true).map { dark ->
             val p = (PaletteGenerator.generate(accent, dark) as? PaletteResult.Ok)?.palette
                 ?: return NetworkCheck.Refused("The accent colour is not usable, so $name cannot be checked.")
@@ -51,9 +51,9 @@ object LookChoices {
         return NetworkCheck.Ok(light.colour, dark.colour, light.adjusted || dark.adjusted)
     }
 
-    /** The letter that stands for a network in a row: its own, W for every WhatsApp account, else the first letter of its name. */
+    /** The letter that stands for a network in a row: its kind's, else the first letter of its name. */
     fun markLetter(network: String, label: String): String =
-        MARKS[network] ?: if (network.startsWith("whatsapp")) "W" else label.take(1).uppercase()
+        MARKS[Accounts.kindOf(network)?.id ?: network] ?: label.take(1).uppercase()
 
     /** The palette as drawn: the accent's, with the networks' own colours if they are switched on and pass the check. */
     fun resolved(settings: AppSettings, dark: Boolean): Palette {
