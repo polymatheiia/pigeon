@@ -5,7 +5,10 @@
     <string name="matrix_deleted">Message deleted</string>
     <string name="matrix_waiting_for_key">Waiting for the key to read this message</string>
     <string name="matrix_call">Call</string>
-    <string name="matrix_identity_changed">%1$s has a new identity. Verify them again before you trust it.</string>
+    <string name="matrix_identity_changed">%1$s has a new identity. Tap to accept it, after you checked with them that it is theirs.</string>
+    <string name="matrix_accept_identity">Accept the new identity</string>
+    <string name="matrix_accept_identity_ask">Accept it only if you know why it changed, for example because they told you another way. Until then, messages to someone you had verified are not sent.</string>
+    <string name="matrix_unverified_sender">Unverified device</string>
     <string name="matrix_not_signed_in">This Matrix account is not signed in.</string>
     <string name="matrix_message_gone">That message is not there any more.</string>
     <string name="matrix_login_title">Matrix</string>

@@ -82,6 +82,9 @@ interface Source {
     /** The owner started or stopped typing in the chat; a network that does not tell others does nothing. */
     fun typing(chatID: String, on: Boolean) {}
 
+    /** The owner takes the new identity that the notice [messageID] speaks of; for networks that ask. */
+    fun acceptIdentity(messageID: String) {}
+
     /** True means there is nothing older. */
     fun loadOlder(chatID: String): Boolean
 

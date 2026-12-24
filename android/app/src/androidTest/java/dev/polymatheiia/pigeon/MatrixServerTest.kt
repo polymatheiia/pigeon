@@ -136,6 +136,8 @@ class MatrixServerTest {
             val event = alice.gateway.send(room, "m.room.message", content)
             val seen = wait("bob reading it") { bob.gateway.items(room).firstOrNull { it.eventID == event && it.kind == MatrixKind.TEXT } }
             assertEquals(body, seen.body)
+            // A device its owner signed needs no mark, though bob has verified nobody.
+            assertTrue(!seen.unverified)
             // The server itself holds it only encrypted.
             assertEquals("m.room.encrypted", stored(alice.gateway.saved().accessToken, room, event).getString("type"))
 

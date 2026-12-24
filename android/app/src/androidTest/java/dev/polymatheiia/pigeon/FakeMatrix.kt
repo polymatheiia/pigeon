@@ -86,6 +86,7 @@ class FakeMatrix(var login: MatrixSaved = MatrixSaved("access-1", "refresh-1", "
         roomsNow.removeAll { it.id == roomID }
     }
     override fun trust() = trustNow
+    override fun acceptIdentity(userID: String) = call("acceptIdentity $userID")
     override fun requestVerification() = call("requestVerification")
     override fun acceptVerification() = call("acceptVerification")
     override fun startEmoji() = call("startEmoji")

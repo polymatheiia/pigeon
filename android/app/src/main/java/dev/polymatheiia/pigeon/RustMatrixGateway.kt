@@ -372,6 +372,8 @@ class RustMatrixGateway(
             event.timestamp.toLong(),
             MatrixKind.OTHER,
             "",
+            // Red or grey: something about the sending device does not check out.
+            unverified = !event.isOwn && event.lazyProvider.getShields(false) != ShieldState.None,
             status = when (val state = event.localSendState) {
                 null, is EventSendState.Sent -> "sent"
                 is EventSendState.NotSentYet -> "pending"
@@ -454,6 +456,13 @@ class RustMatrixGateway(
         opened(roomID).timeline.retrySend(EventOrTransactionId.TransactionId(id), SendTarget.Event)
         // A failure that could pass turns the room's queue off.
         room(roomID).enableSendQueue(true)
+    }
+    override fun acceptIdentity(userID: String) = runBlocking {
+        checkNotNull(client().encryption().userIdentity(userID, true)) { "Their identity cannot be read" }.use {
+            // Someone verified before stays refused until that is withdrawn; anyone else only has to be pinned anew.
+            if (it.hasVerificationViolation()) it.withdrawVerification()
+            it.pin()
+        }
     }
     override fun typing(roomID: String, on: Boolean) = runBlocking { room(roomID).typingNotice(on) }
     override fun redact(roomID: String, eventID: String) = runBlocking { room(roomID).redact(eventID, null) }
