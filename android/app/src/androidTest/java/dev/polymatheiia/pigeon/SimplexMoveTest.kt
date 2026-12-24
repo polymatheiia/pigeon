@@ -238,6 +238,19 @@ class SimplexMoveTest {
         nothingLeft()
     }
 
+    /** As after the picker when Android made the screen anew: the answer comes before the account is read. */
+    @Test
+    fun aFileChosenBeforeTheScreenIsReadyIsTakenOnceItIs() {
+        Engine.open = { _, listener ->
+            Thread.sleep(3000)
+            FakeEngineApi().also { it.listener = listener }
+        }
+        screen().use {
+            it.onActivity { screen -> screen.picked(android.net.Uri.fromFile(archive)) }
+            eventually { onView(withId(R.id.sx_passphrase)).perform(scrollTo()).check(matches(isDisplayed())) }
+        }
+    }
+
     @Test
     fun leavingTheScreenDropsTheImport() {
         screen().use {
