@@ -49,7 +49,7 @@ class LogOutTest {
         manager.cancelAll()
     }
 
-    private fun settings() = ActivityScenario.launch(SettingsActivity::class.java)
+    private fun settings() = ActivityScenario.launch(AccountsActivity::class.java)
 
     private fun tap(text: String) = eventually { onView(withText(text)).perform(scrollTo(), click()) }
 

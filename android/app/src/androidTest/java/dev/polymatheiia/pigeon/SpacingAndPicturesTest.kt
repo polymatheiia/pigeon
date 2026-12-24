@@ -106,8 +106,8 @@ class SpacingAndPicturesTest {
     }
 
     @Test
-    fun theButtonsOfTheNetworksInSettingsDoNotTouch() {
-        launch<SettingsActivity>().use { screen ->
+    fun theButtonsOfTheAccountsDoNotTouch() {
+        launch<AccountsActivity>().use { screen ->
             eventually {
                 screen.onActivity { a ->
                     val first = a.findViewById<View>(R.id.add_whatsapp)

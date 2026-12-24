@@ -148,14 +148,14 @@ class WhatsAppLoginTest {
     }
 
     @Test
-    fun anUnlinkedAccountIsLinkedAgainFromSettings() {
+    fun anUnlinkedAccountIsLinkedAgainFromAccounts() {
         wa1.isLoggedIn = true
         wa1.accountName = "+48123456789"
         wa1.haltedCode = "wa-logged-out"
         wa1.loginSteps.addAll(listOf(number, code))
         wa1.whileWaiting = { Thread.sleep(60_000) }
         useWhatsApp(messenger, "whatsapp1" to wa1)
-        launch<SettingsActivity>().use {
+        launch<AccountsActivity>().use {
             eventually { onView(withText("Link WhatsApp 1 +48123456789 again")).perform(click()) }
             // The number is known, and the warning about new accounts is not about this one.
             eventually { onView(withId(R.id.wa_number)).check(matches(withText("+48123456789"))) }
@@ -181,7 +181,7 @@ class WhatsAppLoginTest {
         wa1.isLoggedIn = true
         wa1.haltedCode = "wa-temporary-ban"
         useWhatsApp(messenger, "whatsapp1" to wa1)
-        launch<SettingsActivity>().use {
+        launch<AccountsActivity>().use {
             eventually { onView(withText(org.hamcrest.Matchers.containsString("is banned for a while"))).check(matches(withEffectiveVisibility(Visibility.VISIBLE))) }
             onView(withText(org.hamcrest.Matchers.startsWith("Link WhatsApp"))).check(androidx.test.espresso.assertion.ViewAssertions.doesNotExist())
         }
@@ -214,7 +214,7 @@ class WhatsAppLoginTest {
     }
 
     @Test
-    fun addButtonShownUntilBothSlotsAdded() {
+    fun addingASecondAccountWarnsAndTheButtonStaysWhileASlotIsFree() {
         val fakes = mapOf("whatsapp1" to wa1, "whatsapp2" to wa2)
         useWhatsApp(messenger)
         Engine.whatsAppFactory = { _, slot ->
@@ -223,7 +223,7 @@ class WhatsAppLoginTest {
                 whatsAppSource(slot, fakes.getValue(slot))
             }
         }
-        launch<SettingsActivity>().use {
+        launch<AccountsActivity>().use {
             eventually { onView(withId(R.id.add_whatsapp)).check(matches(withEffectiveVisibility(Visibility.VISIBLE))) }
             onView(withId(R.id.add_whatsapp)).perform(click())
             shows(WARNING)
@@ -234,10 +234,11 @@ class WhatsAppLoginTest {
             assertEquals(listOf("whatsapp1"), WhatsAppAccounts.added(context))
 
             onView(withId(R.id.add_whatsapp)).perform(click())
+            eventually { onView(withText("Add anyway")).perform(click()) }
             shows(WARNING)
             pressBack()
             shows("Link WhatsApp 2")
-            eventually { onView(withId(R.id.add_whatsapp)).check(androidx.test.espresso.assertion.ViewAssertions.doesNotExist()) }
+            eventually { onView(withId(R.id.add_whatsapp)).check(matches(withEffectiveVisibility(Visibility.VISIBLE))) }
             assertEquals(listOf("whatsapp1", "whatsapp2"), WhatsAppAccounts.added(context))
         }
     }

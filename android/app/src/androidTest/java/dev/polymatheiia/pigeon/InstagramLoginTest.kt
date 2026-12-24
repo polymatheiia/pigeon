@@ -246,8 +246,8 @@ class InstagramLoginTest {
     @Test
     fun addInstagramShownUntilAdded() {
         useInstagram(messenger)
-        launch<SettingsActivity>().use {
-            shows("Add Instagram")
+        launch<AccountsActivity>().use {
+            shows("Add an Instagram account")
             onView(withText("Log in to Instagram")).check(doesNotExist())
             assertFalse(InstagramAccount.added(context))
         }
@@ -265,8 +265,8 @@ class InstagramLoginTest {
             }
         }
         instagram.loginSteps.add { cookieStep("http://127.0.0.1:9/") }
-        launch<SettingsActivity>().use {
-            tap("Add Instagram")
+        launch<AccountsActivity>().use {
+            tap("Add an Instagram account")
             shows("From a computer")
             assertTrue(InstagramAccount.added(context))
             assertEquals("instagram", instagram.loginFlow)
@@ -276,12 +276,11 @@ class InstagramLoginTest {
     @Test
     fun loginButtonShownWhenNotLoggedIn() {
         useInstagram(messenger, instagram)
-        launch<SettingsActivity>().use {
+        launch<AccountsActivity>().use {
             shows("Log in to Instagram")
-            onView(withId(R.id.add_instagram)).check(doesNotExist())
             instagram.isLoggedIn = true
         }
-        launch<SettingsActivity>().use {
+        launch<AccountsActivity>().use {
             shows("Instagram is logged in.")
             onView(withText("Log in to Instagram")).check(doesNotExist())
         }
@@ -291,7 +290,7 @@ class InstagramLoginTest {
     fun loginButtonOpensInstagramsLogin() {
         instagram.loginSteps.add { cookieStep("http://127.0.0.1:9/") }
         useInstagram(messenger, instagram)
-        launch<SettingsActivity>().use {
+        launch<AccountsActivity>().use {
             tap("Log in to Instagram")
             shows("From a computer")
             assertEquals("instagram", instagram.loginFlow)
@@ -304,7 +303,7 @@ class InstagramLoginTest {
         useInstagram(messenger, instagram)
         val step = Step("user_input", "", "", "", "", emptyList(), emptyList())
         LoginProgress.pendingStepFor("instagram", step)
-        launch<SettingsActivity>().use {
+        launch<AccountsActivity>().use {
             shows("Continue login to Instagram")
         }
     }
@@ -313,7 +312,7 @@ class InstagramLoginTest {
     fun aSuspendedInstagramOffersNoLogin() {
         instagram.haltedCode = "suspended"
         useInstagram(messenger, instagram)
-        launch<SettingsActivity>().use {
+        launch<AccountsActivity>().use {
             shows(Halts.banner("suspended", "Instagram").toString())
             onView(withText(org.hamcrest.Matchers.startsWith("Log in to Instagram"))).check(doesNotExist())
         }
@@ -325,7 +324,7 @@ class InstagramLoginTest {
         instagram.isLoggedIn = true
         instagram.loginSteps.add { cookieStep("http://127.0.0.1:9/") }
         useInstagram(messenger, instagram)
-        launch<SettingsActivity>().use {
+        launch<AccountsActivity>().use {
             tap("Log in to Instagram again")
             shows("From a computer")
             assertEquals(listOf(CHECKED_ACCOUNT), instagram.loginConfirmations.toList())
