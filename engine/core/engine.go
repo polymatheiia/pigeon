@@ -162,6 +162,9 @@ func bridgeConfig(historyDelaySeconds int, profile *Profile) *bridgeconfig.Bridg
 		cfg.Backfill = *profile.Backfill
 		cfg.Backfill.Queue.BatchDelay = historyDelaySeconds
 	}
+	// Without it Signal's connector adds its own line about a view-once message
+	// and has both gone in five minutes.
+	cfg.ViewLimitedMedia = profile != nil && profile.HideViewOnce
 	return cfg
 }
 
