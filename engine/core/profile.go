@@ -28,6 +28,9 @@ type Profile struct {
 	// SharedProcess means that other engines run in this process: this one does
 	// not take over the process-wide logger and level.
 	SharedProcess bool
+	// TakeMissed gets the messages that came while the engine was off, as
+	// Messenger (the nil profile) always does.
+	TakeMissed bool
 	// AccountErrors replaces the list of errors after which nothing more is sent.
 	AccountErrors []AccountError
 	// RejectedSend says that an error is a refusal of a message, which can be the
@@ -85,6 +88,17 @@ type Profile struct {
 	// network. Nil: the kind of thread that Messenger's sync gives; on a network
 	// without such kinds no chat is.
 	Encrypted func(chat networkid.PortalID) bool
+}
+
+// MessengerProfile is a further Messenger account beside the session's own:
+// Messenger's behaviour, with its events tagged and no hold on the process.
+func MessengerProfile(source string) *Profile {
+	return &Profile{Source: source, SharedProcess: true, TakeMissed: true}
+}
+
+func (e *Engine) takesMissed() bool {
+	p := e.cfg.Profile
+	return p == nil || p.TakeMissed
 }
 
 // AccountError is an error after which nothing more may be sent, with the reason

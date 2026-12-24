@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -37,27 +38,29 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/useragent"
 )
 
-var mediaHTTPClient *http.Client
+// Pigeon: atomic, because every connector in the process sets it when it starts,
+// and several start side by side.
+var mediaHTTPClient atomic.Pointer[http.Client]
+
 var BypassOnionForMedia bool
 
 func SetProxy(proxy string) {
 	parsedURL := exerrors.Must(url.Parse(proxy))
-	mediaHTTPClient.Transport.(*http.Transport).Proxy = http.ProxyURL(parsedURL)
+	mediaHTTPClient.Load().Transport.(*http.Transport).Proxy = http.ProxyURL(parsedURL)
 }
 
 func SetHTTP(settings exhttp.ClientSettings) {
-	oldClient := mediaHTTPClient
 	if httpclient.DisableTLSVerification {
 		settings.InsecureTLS = true
 	}
-	mediaHTTPClient = settings.WithGlobalTimeout(5 * time.Minute).Compile()
-	mediaHTTPClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+	client := settings.WithGlobalTimeout(5 * time.Minute).Compile()
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if req.URL.Hostname() == "video.xx.fbcdn.net" {
 			return http.ErrUseLastResponse
 		}
 		return nil
 	}
-	if oldClient != nil {
+	if oldClient := mediaHTTPClient.Swap(client); oldClient != nil {
 		oldClient.CloseIdleConnections()
 	}
 }
@@ -144,7 +147,7 @@ func downloadMedia(ctx context.Context, mime, url string, maxSize int64, byteRan
 		req.Header.Set("Range", byteRange)
 	}
 
-	resp, err := mediaHTTPClient.Do(req)
+	resp, err := mediaHTTPClient.Load().Do(req)
 	if err != nil {
 		return 0, nil, fmt.Errorf("failed to send request: %w", err)
 	} else if resp.StatusCode >= 300 || resp.StatusCode < 200 {
@@ -219,7 +222,7 @@ func downloadChunkedVideo(ctx context.Context, mime, url string, maxSize int64) 
 		return 0, nil, fmt.Errorf("failed to prepare request: %w", err)
 	}
 	addDownloadHeaders(req.Header, mime)
-	resp, err := mediaHTTPClient.Do(req)
+	resp, err := mediaHTTPClient.Load().Do(req)
 	if err == nil {
 		// There's no body so close it immediately
 		_ = resp.Body.Close()

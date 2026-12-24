@@ -161,7 +161,7 @@ func TestInstagramHaltLeavesMessengerRunning(t *testing.T) {
 }
 
 func TestGroupCreationErrors(t *testing.T) {
-	p := instagram.Profile()
+	p := instagram.Profile(instagram.Source)
 	assert.True(t, p.NeverLeft(dgw.ErrSocketNotOpen))
 	assert.True(t, p.NeverLeft(instameow.ErrClientIsNil))
 	assert.False(t, p.NeverLeft(context.DeadlineExceeded))
@@ -169,6 +169,6 @@ func TestGroupCreationErrors(t *testing.T) {
 }
 
 func TestCookieStepGetsTheDesktopUserAgent(t *testing.T) {
-	assert.NotEmpty(t, instagram.Profile().LoginUserAgent)
-	assert.Contains(t, instagram.Profile().LoginUserAgent, "Chrome/")
+	assert.NotEmpty(t, instagram.Profile(instagram.Source).LoginUserAgent)
+	assert.Contains(t, instagram.Profile(instagram.Source).LoginUserAgent, "Chrome/")
 }

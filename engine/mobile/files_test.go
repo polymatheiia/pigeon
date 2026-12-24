@@ -107,7 +107,7 @@ func TestTheAppsKeySealsTheEnginesFiles(t *testing.T) {
 	for name, open := range map[string]func(dir string) (*Session, error){
 		"messenger": func(dir string) (*Session, error) { return Open(dir, make([]byte, 32), key, nil) },
 		"whatsapp":  func(dir string) (*Session, error) { return OpenWhatsApp(dir, make([]byte, 32), key, WhatsApp1, nil) },
-		"instagram": func(dir string) (*Session, error) { return OpenInstagram(dir, make([]byte, 32), key, nil) },
+		"instagram": func(dir string) (*Session, error) { return OpenInstagram(dir, make([]byte, 32), key, Instagram, nil) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
