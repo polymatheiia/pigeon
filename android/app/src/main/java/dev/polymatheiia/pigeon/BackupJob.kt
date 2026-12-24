@@ -36,6 +36,9 @@ object Backup {
 
     var clock: () -> Long = System::currentTimeMillis
 
+    /** Hands a job to the system, which may start it at once. Tests keep it from doing so. */
+    var place: (JobScheduler, JobInfo) -> Unit = { scheduler, job -> scheduler.schedule(job) }
+
     /** How long a run waits for the engines before it tells them to stop. Tests shorten it. */
     @Volatile var waitMS: Long = 30 * 60 * 1000L
 
@@ -208,7 +211,8 @@ object Backup {
         if (!BackupSettings(app).configured) return
         val scheduler = app.getSystemService(JobScheduler::class.java)
         if (scheduler.getPendingJob(RUN_JOB) == null) {
-            scheduler.schedule(
+            place(
+                scheduler,
                 JobInfo.Builder(RUN_JOB, ComponentName(app, BackupJobService::class.java))
                     .setRequiresCharging(true)
                     .setPeriodic(DAY_MS)
@@ -217,7 +221,8 @@ object Backup {
             )
         }
         if (scheduler.getPendingJob(CHECK_JOB) == null) {
-            scheduler.schedule(
+            place(
+                scheduler,
                 JobInfo.Builder(CHECK_JOB, ComponentName(app, BackupJobService::class.java))
                     .setPeriodic(DAY_MS / 2)
                     .setPersisted(true)

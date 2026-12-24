@@ -22,6 +22,8 @@ class CleanSlate : RunListener() {
         TestHooks.resetAll().let { if (it.isNotEmpty()) dirty += "hooks $it" }
         // A build with the api keys would open the real Telegram beside a test's fake one.
         Engine.builtIn = { emptyList() }
+        // The system starts a daily backup at once while charging, and it would run into the next test's engine.
+        Backup.place = { _, _ -> }
         // The first-run lines are not what a test is about; the test of one clears it first.
         Hints(context).markSeen(Hints.LONG_PRESS)
         // New chat starts on the network used last, which must not be the last test's.

@@ -272,7 +272,6 @@ class BackupActivity : ThemedActivity() {
                 Backup.keyStore(app).save(key)
                 key.fill(0)
                 BackupSettings(app).configure(uri, Backup.clock())
-                Backup.schedule(app)
                 BackupWork.end()
                 backUpNow(app)
             }, { BackupWork.end(explain(it)) })
@@ -290,6 +289,9 @@ class BackupActivity : ThemedActivity() {
         BackupWork.begin(getString(R.string.backup_backing_up))
         thread {
             val note = try { Backup.runNow(app) } catch (t: Throwable) { t.javaClass.simpleName }
+            // Only now: the system may start the daily run at once, and of two runs one is refused as a failure.
+            // If the app dies before this, the chat list schedules it.
+            Backup.schedule(app)
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 BackupWork.end(note?.let { getString(R.string.backup_the_backup_did_not_finish, it) })
             }

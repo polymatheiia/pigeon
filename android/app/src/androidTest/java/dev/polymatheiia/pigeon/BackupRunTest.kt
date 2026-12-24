@@ -234,6 +234,19 @@ class BackupRunTest {
     @Test
     fun theJobsAreScheduledOnceWhenSetUp() {
         val scheduler = context.getSystemService(android.app.job.JobScheduler::class.java)
+        // The real system, but not charging: the backup job stays pending instead of running into the next test.
+        Backup.place = { system, job -> system.schedule(job) }
+        shell("dumpsys battery unplug")
+        try {
+            eventually { assertEquals("false", shell("cmd jobscheduler get-battery-charging").trim()) }
+            checkJobs(scheduler)
+        } finally {
+            Backup.unschedule(context)
+            shell("dumpsys battery reset")
+        }
+    }
+
+    private fun checkJobs(scheduler: android.app.job.JobScheduler) {
         Backup.schedule(context)
         assertTrue(scheduler.allPendingJobs.none { it.service.className.endsWith("BackupJobService") })
         configure()
