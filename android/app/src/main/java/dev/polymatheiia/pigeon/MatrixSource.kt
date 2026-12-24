@@ -165,6 +165,7 @@ class MatrixSource(
             reactions = item.reactions.map { Reaction(it.emoji, it.senders.size, it.mine) },
             replyTo = item.replyTo?.let { it.copy(messageID = id(roomID, it.messageID)) },
             edited = item.edited,
+            unverified = item.unverified,
             unsent = item.kind == MatrixKind.DELETED,
             actions = Allowed(
                 react = answerable && sent,
@@ -385,6 +386,15 @@ class MatrixSource(
 
     private fun readNotices(): JSONArray =
         if (!notices.isFile) JSONArray() else JSONArray(Vault.open(context, notices).stream().use { it.readBytes() }.toString(Charsets.UTF_8))
+
+    /** [messageID] is the line that said the identity is new: the one it speaks of is taken as theirs. */
+    override fun acceptIdentity(messageID: String) {
+        val (room, event) = parts(messageID)
+        val all = synchronized(notices) { readNotices() }
+        val line = (0 until all.length()).map(all::getJSONObject)
+            .first { it.getString("chat") == room && "key-changed:" + it.getLong("at") == event }
+        gateway().acceptIdentity(line.getString("user"))
+    }
 
     private fun notices(roomID: String): List<Message> = synchronized(notices) {
         val all = readNotices()

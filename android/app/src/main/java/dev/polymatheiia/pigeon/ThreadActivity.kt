@@ -119,7 +119,7 @@ class ThreadActivity : Screen<ThreadState>() {
         findViewById<Button>(R.id.delete_request).setOnClickListener { confirmDelete() }
 
         media = MediaRows(this, { id -> owners[id] ?: key.network }, ::showError, ::refresh, ::dropReplaced)
-        messages = MessageAdapter(this, media, ::openLink, { paging.scrollTo(it) }, { messageMenu.show(it) }, ::declineCall)
+        messages = MessageAdapter(this, media, ::openLink, { paging.scrollTo(it) }, { messageMenu.show(it) }, ::declineCall, ::askIdentity)
         list = findViewById(R.id.messages)
         threadLook = ThreadLook.of(this)
         messages.look = threadLook
@@ -240,6 +240,19 @@ class ThreadActivity : Screen<ThreadState>() {
             val control = sourceOf(api, message).calls ?: throw UnsupportedOperationException(getString(R.string.call_cannot_decline))
             control.decline(message.id, message.call?.video == true)
         }) { result -> result.onFailure(::showError) }
+    }
+
+    private fun askIdentity(message: Message) {
+        val network = message.chat?.network ?: key.network
+        if (Accounts.kindOf(network) != NetworkKind.MATRIX) return
+        android.app.AlertDialog.Builder(this)
+            .setMessage(R.string.matrix_accept_identity_ask)
+            .setNegativeButton(R.string.action_cancel, null)
+            .setPositiveButton(R.string.matrix_accept_identity) { _, _ ->
+                showError(null)
+                Engine.call(this, { api -> sourceOf(api, message).acceptIdentity(message.id) }) { result -> result.onFailure(::showError) }
+            }
+            .showThemed()
     }
 
     private fun source(api: EngineApi) = Engine.inbox(api).source(key.network)

@@ -82,6 +82,9 @@ interface MatrixGateway : Closeable {
 
     fun trust(): MatrixTrust
 
+    /** The owner takes a contact's new identity as theirs: sending to them goes on. */
+    fun acceptIdentity(userID: String)
+
     /** Asks the owner's other devices to verify this one. */
     fun requestVerification()
 
@@ -169,6 +172,8 @@ data class MatrixItem(
     val reactions: List<MatrixReaction> = emptyList(),
     /** "sent", "pending" or "failed". */
     val status: String = "sent",
+    /** The device that sent it is not one its owner has vouched for. */
+    val unverified: Boolean = false,
 )
 
 data class MatrixReaction(val emoji: String, val senders: List<String>, val mine: Boolean)

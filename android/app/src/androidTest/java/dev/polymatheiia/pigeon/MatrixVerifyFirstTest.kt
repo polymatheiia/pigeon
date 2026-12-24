@@ -6,7 +6,10 @@ import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.action.ViewActions.closeSoftKeyboard
 import androidx.test.espresso.action.ViewActions.replaceText
 import androidx.test.espresso.assertion.ViewAssertions.matches
+import androidx.test.espresso.matcher.RootMatchers.isDialog
+import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.espresso.matcher.ViewMatchers.withId
+import androidx.test.espresso.matcher.ViewMatchers.withSubstring
 import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
@@ -50,6 +53,19 @@ class MatrixVerifyFirstTest {
             eventually { assertEquals(listOf("typing !a true"), told()) }
             onView(withId(R.id.text)).perform(replaceText(""), closeSoftKeyboard())
             eventually { assertEquals("typing !a false", told().last()) }
+        }
+    }
+
+    @Test fun anUnverifiedSenderIsMarkedAndANewIdentityCanBeAccepted() {
+        matrix.timelines["!a"] = mutableListOf(matrixItem("\$1", "hello there").copy(unverified = true))
+        ActivityScenario.launch<ThreadActivity>(ThreadActivity.intent(context, ChatKey("matrix", "!a"), "Alice")).use {
+            eventually { onView(withSubstring(context.getString(R.string.matrix_unverified_sender))).check(matches(isDisplayed())) }
+            matrix.listener.identityChanged("!a", "@alice:test")
+            val line = context.getString(R.string.matrix_identity_changed, "Alice")
+            shows(line)
+            onView(withText(line)).perform(click())
+            eventually { onView(withText(R.string.matrix_accept_identity)).inRoot(isDialog()).perform(click()) }
+            eventually { assertEquals(listOf("acceptIdentity @alice:test"), synchronized(matrix.calls) { matrix.calls.filter { it.startsWith("accept") } }) }
         }
     }
 
