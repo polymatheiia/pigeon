@@ -1,0 +1,162 @@
+package dev.polymatheiia.pigeon
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.URL
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+
+/**
+ * The real SDK against the throwaway server of scripts/matrix-test-server.sh. Skipped when it does not run. It shows
+ * that two accounts talk encrypted, that a second device is verified by emoji, and what the stores hold in the clear.
+ */
+@RunWith(AndroidJUnit4::class)
+class MatrixServerTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val base = File(context.cacheDir, "matrix-server")
+
+    private class Device(val gateway: MatrixGateway, val dir: File, val key: ByteArray) : MatrixListener {
+        val steps = LinkedBlockingQueue<MatrixVerification>()
+        override fun verification(step: MatrixVerification) { steps.add(step) }
+        inline fun <reified T : MatrixVerification> next(): T {
+            while (true) {
+                val step = checkNotNull(steps.poll(30, TimeUnit.SECONDS)) { "no ${T::class.simpleName}" }
+                if (step is T) return step
+                check(step !is MatrixVerification.Cancelled) { "cancelled" }
+            }
+        }
+    }
+
+    private fun device(name: String, user: String): Device {
+        val dir = File(base, name)
+        val key = ByteArray(32) { (name.hashCode() + it).toByte() }
+        val gateway = RustMatrixGateway(context, SERVER, dir, key.clone())
+        val device = Device(gateway, dir, key)
+        gateway.listener = device
+        assertTrue(gateway.probe().slidingSync)
+        gateway.loginPassword(user, "throwaway-password")
+        gateway.start()
+        return device
+    }
+
+    private fun <T : Any> wait(what: String, get: () -> T?): T {
+        val until = System.currentTimeMillis() + 40_000
+        while (System.currentTimeMillis() < until) {
+            get()?.let { return it }
+            Thread.sleep(200)
+        }
+        error("waited for $what")
+    }
+
+    @Test fun twoUsersTalkEncryptedAndTheStoresHoldNothingPlain() {
+        assumeTrue(runCatching { Socket().use { it.connect(InetSocketAddress("10.0.2.2", 8008), 1000) } }.isSuccess)
+        base.deleteRecursively()
+        val run = System.currentTimeMillis()
+        val roomName = "roomname$run"
+        val body = "plaintextmarker$run"
+        val fileBody = "filemarker$run"
+        val alice = device("alice", "alice")
+        val bob = device("bob", "bob")
+        var second: Device? = null
+        try {
+            val room = alice.gateway.group(roomName, listOf("@bob:localhost"))
+            wait("the invite") { bob.gateway.rooms().firstOrNull { it.id == room && it.invite } }
+            bob.gateway.accept(room)
+            wait("bob joining") { bob.gateway.rooms().firstOrNull { it.id == room && !it.invite } }
+            wait("the room as encrypted") { alice.gateway.rooms().firstOrNull { it.id == room && it.encrypted } }
+            bob.gateway.items(room)
+            alice.gateway.items(room)
+
+            val content = JSONObject().put("msgtype", "m.text").put("body", body).toString()
+            val event = alice.gateway.send(room, "m.room.message", content)
+            val seen = wait("bob reading it") { bob.gateway.items(room).firstOrNull { it.eventID == event && it.kind == MatrixKind.TEXT } }
+            assertEquals(body, seen.body)
+            // The server itself holds it only encrypted.
+            assertEquals("m.room.encrypted", stored(alice.gateway.saved().accessToken, room, event).getString("type"))
+
+            bob.gateway.toggleReaction(room, event, "x")
+            wait("the reaction") { alice.gateway.items(room).firstOrNull { it.eventID == event && it.reactions.isNotEmpty() } }
+
+            val file = File(base, "note.txt").apply { writeText(fileBody) }
+            val fileID = alice.gateway.sendFile(room, MatrixUpload(file.path, MediaKind.FILE, "text/plain", 0, 0, 0))
+            val got = wait("the file") { bob.gateway.items(room).firstOrNull { it.eventID == fileID && it.file != null } }
+            val into = File(base, "downloaded")
+            bob.gateway.download(got.file!!.source, "text/plain", into)
+            assertEquals(fileBody, into.readText())
+
+            // A second device of alice, verified by emoji with the first.
+            val more = device("alice2", "alice").also { second = it }
+            wait("another device to verify with") { more.gateway.trust().takeIf { it.otherDevices } }
+            more.gateway.requestVerification()
+            alice.next<MatrixVerification.Requested>()
+            alice.gateway.acceptVerification()
+            more.next<MatrixVerification.Accepted>()
+            more.gateway.startEmoji()
+            val theirs = alice.next<MatrixVerification.Emojis>()
+            val ours = more.next<MatrixVerification.Emojis>()
+            assertEquals(theirs, ours)
+            assertEquals(7, ours.emojis.size)
+            alice.gateway.confirmEmoji()
+            more.gateway.confirmEmoji()
+            alice.next<MatrixVerification.Done>()
+            more.next<MatrixVerification.Done>()
+            wait("the second device as verified") { more.gateway.trust().takeIf { it.verified } }
+
+            val recovery = alice.gateway.enableRecovery()
+            assertTrue(recovery.length > 20)
+
+            // The login goes on from what was saved.
+            val saved = bob.gateway.saved()
+            bob.gateway.close()
+            val again = RustMatrixGateway(context, SERVER, bob.dir, bob.key.clone())
+            again.restore(saved)
+            again.start()
+            try {
+                wait("the history after a restart") { again.items(room).firstOrNull { it.body == body } }
+            } finally {
+                again.close()
+            }
+            alice.gateway.close()
+            more.gateway.close()
+
+            // What the SDK wrote, searched for what must not be readable in it.
+            val secrets = mapOf(
+                "message" to body, "file" to fileBody, "room name" to roomName, "recovery key" to recovery,
+                "bob's token" to saved.accessToken,
+            )
+            val found = sortedSetOf<String>()
+            var files = 0
+            for (file in base.walk().filter { it.isFile && it.name != "note.txt" && it.name != "downloaded" }) {
+                files++
+                val bytes = file.readBytes().toString(Charsets.ISO_8859_1)
+                for ((what, text) in secrets) if (text in bytes) found.add("$what in ${file.relativeTo(base)}")
+            }
+            assertTrue(files > 3)
+            assertEquals(emptyList<String>(), found.toList())
+        } finally {
+            listOf(alice, bob, second).forEach { runCatching { it?.gateway?.close() } }
+            base.deleteRecursively()
+        }
+    }
+
+    private fun stored(token: String, room: String, event: String): JSONObject {
+        val url = URL("$SERVER/_matrix/client/v3/rooms/${java.net.URLEncoder.encode(room, "UTF-8")}/event/${java.net.URLEncoder.encode(event, "UTF-8")}")
+        val connection = url.openConnection() as HttpURLConnection
+        connection.setRequestProperty("Authorization", "Bearer $token")
+        return JSONObject(connection.inputStream.use { it.readBytes() }.toString(Charsets.UTF_8))
+    }
+
+    private companion object {
+        const val SERVER = "http://10.0.2.2:8008"
+    }
+}

@@ -1,0 +1,183 @@
+package dev.polymatheiia.pigeon
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+@RunWith(AndroidJUnit4::class)
+class MatrixSourceTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val dir = File(context.cacheDir, "matrix-test")
+    private val fake = FakeMatrix()
+    private val events = mutableListOf<SourceEvent>()
+    private lateinit var session: MatrixSession
+    private lateinit var source: MatrixSource
+
+    @Before fun signIn() {
+        dir.deleteRecursively()
+        session = MatrixSession(context, dir) { fake }
+        val made = session.begin("http://server")
+        session.finish(made)
+        source = MatrixSource(session, "matrix", "Matrix")
+        source.emit = { synchronized(events) { events.add(parseEvent(it)) } }
+    }
+
+    @After fun clean() {
+        source.close()
+        dir.deleteRecursively()
+    }
+
+    private fun told(): List<SourceEvent> {
+        source.idle()
+        return synchronized(events) { events.toList().also { events.clear() } }
+    }
+
+    @Test fun roomsAreChatsAndInvitesAreRequests() {
+        fake.roomsNow.add(matrixRoom("!a"))
+        fake.roomsNow.add(matrixRoom("!b", "Club", invite = true, direct = false))
+        fake.listener.roomsChanged()
+        assertEquals(listOf("!a", "!b"), told().map { it.key.id })
+        val (a, b) = source.chats()
+        assertTrue(a.encrypted && !a.request && !a.isGroup)
+        assertTrue(b.request && b.isGroup)
+    }
+
+    @Test fun messagesArePagedFromTheLoadedTimelineAndOlderOnesAreAskedFor() {
+        fake.timelines["!a"] = (51..60).map { matrixItem("\$$it", at = it.toLong()) }.toMutableList()
+        fake.history["!a"] = mutableListOf((1..50).map { matrixItem("\$$it", at = it.toLong()) })
+        val newest = source.messages("!a", 0)
+        assertEquals(50, newest.size)
+        assertEquals("!a \$60", newest.last().id)
+        val older = source.messages("!a", newest.first().timestampMS, newest.first().id)
+        assertEquals(10, older.size)
+        assertEquals("!a \$10", older.last().id)
+        assertTrue(source.loadOlder("!a"))
+        assertTrue(source.nothingOlder("!a"))
+    }
+
+    @Test fun deletedAndUndecryptableSayWhatTheyAreAndTakeNoActions() {
+        fake.timelines["!a"] = mutableListOf(
+            matrixItem("\$1", "", kind = MatrixKind.DELETED, own = true),
+            matrixItem("\$2", "", kind = MatrixKind.UNDECRYPTABLE),
+        )
+        val (deleted, locked) = source.messages("!a", 0)
+        assertTrue(deleted.unsent)
+        assertEquals(context.getString(R.string.matrix_waiting_for_key), locked.body)
+        assertFalse(deleted.actions.react || locked.actions.reply)
+    }
+
+    @Test fun replyEditAndThreadGoOutWithTheirRelations() {
+        fake.timelines["!a"] = mutableListOf(matrixItem("\$1").copy(threadRoot = "\$root"), matrixItem("\$2", own = true))
+        assertEquals("!a \$sent1", source.reply("!a \$1", "yes"))
+        source.edit("!a \$2", "fixed")
+        val reply = JSONObject(fake.sent[0].second).getJSONObject("m.relates_to")
+        assertEquals("m.thread", reply.getString("rel_type"))
+        assertEquals("\$root", reply.getString("event_id"))
+        assertEquals("\$1", reply.getJSONObject("m.in_reply_to").getString("event_id"))
+        val edit = JSONObject(fake.sent[1].second)
+        assertEquals("fixed", edit.getJSONObject("m.new_content").getString("body"))
+        assertEquals("m.replace", edit.getJSONObject("m.relates_to").getString("rel_type"))
+    }
+
+    @Test fun aReactionIsOnlyFlippedWhenThatIsWanted() {
+        fake.timelines["!a"] = mutableListOf(matrixItem("\$1").copy(reactions = listOf(MatrixReaction("x", listOf("@me:test"), true))))
+        source.react("!a \$1", "x")
+        source.unreact("!a \$1", "y")
+        source.unreact("!a \$1", "x")
+        assertEquals(listOf("toggle \$1 x"), fake.calls.filter { it.startsWith("toggle") })
+    }
+
+    @Test fun aFileIsKeptSealedAndNoPlainCopyStays() {
+        fake.timelines["!a"] = mutableListOf(
+            matrixItem("\$1", kind = MatrixKind.FILE).copy(file = MatrixFile(MediaKind.FILE, "a.txt", "text/plain", 12, "{source}")),
+        )
+        val path = source.fetch("!a \$1")
+        assertTrue(path.endsWith(Vault.SUFFIX))
+        assertEquals("file content", Vault.open(context, File(path)).stream().use { it.readBytes() }.toString(Charsets.UTF_8))
+        assertEquals(path, source.fetch("!a \$1"))
+        assertEquals(1, fake.calls.count { it.startsWith("download") })
+        assertEquals(emptyList<File>(), File(dir, "plain").walk().filter { it.isFile }.toList())
+    }
+
+    @Test fun aFileIsSentUnderItsNameAndTheCopyGoes() {
+        val from = File(context.cacheDir, "out.txt").apply { writeText("payload") }
+        assertEquals("!a \$file", source.sendFile("!a", from.path, MediaKind.FILE, "text/plain", "note.txt"))
+        assertTrue("sendFile note.txt payload" in fake.calls)
+        assertEquals(emptyList<File>(), File(dir, "plain").walk().filter { it.isFile }.toList())
+        from.delete()
+    }
+
+    @Test fun onlyWhatPushRulesPointAtNotifiesAndNotFromAMutedRoom() {
+        fake.roomsNow.add(matrixRoom("!a"))
+        fake.roomsNow.add(matrixRoom("!m", muted = true))
+        fake.timelines["!a"] = mutableListOf(matrixItem("\$1"))
+        fake.timelines["!m"] = mutableListOf(matrixItem("\$2"))
+        fake.listener.notification("!a", "\$1")
+        fake.listener.notification("!m", "\$2")
+        fake.listener.timelineChanged("!a")
+        assertEquals(listOf(true, false, false), told().map { it.notify })
+    }
+
+    @Test fun aNewIdentityPutsOneLineInTheThread() {
+        fake.timelines["!a"] = mutableListOf(matrixItem("\$1", at = 5))
+        fake.listener.identityChanged("!a", "@alice:test")
+        fake.listener.identityChanged("!a", "@alice:test")
+        source.idle()
+        val lines = source.messages("!a", 0).filter { it.notice == "key-changed" }
+        assertEquals(1, lines.size)
+        assertTrue("Alice" in lines[0].body)
+        assertFalse(lines[0].actions.reply)
+    }
+
+    @Test fun readingRequestsAndGroups() {
+        source.markRead("!a")
+        fake.roomsNow.add(matrixRoom("!b", invite = true))
+        source.deleteRequest("!b")
+        assertTrue("read !a private=false" in fake.calls && "reject !b" in fake.calls)
+        fake.fails = "no answer"
+        val failed = assertThrows(IllegalStateException::class.java) { source.createGroup("g", listOf("@x:test")) }
+        assertTrue(failed.groupMaybeCreated())
+    }
+
+    @Test fun aLoginTheServerEndedStopsAndIsNotTriedAgain() {
+        fake.listener.signedOut(false)
+        assertEquals(listOf("state"), told().map { it.type })
+        assertEquals(MatrixSession.HARD, source.state().stopped)
+        assertFalse(source.canStartChat())
+        assertThrows(IllegalStateException::class.java) { source.send("!a", "x") }
+        session.close()
+        fake.calls.clear()
+        session.resume()
+        source.reconnect()
+        assertEquals(emptyList<String>(), fake.calls)
+    }
+
+    @Test fun theLoginIsKeptSealedRenewedAndResumed() {
+        fake.listener.savedChanged(fake.login.copy(accessToken = "access-2"))
+        val file = File(dir, "session" + Vault.SUFFIX)
+        assertFalse("access-2" in file.readBytes().toString(Charsets.ISO_8859_1))
+        session.close()
+        val again = FakeMatrix()
+        MatrixSession(context, dir) { again }.resume()
+        assertEquals(listOf("restore access-2", "start"), again.calls)
+    }
+
+    @Test fun logoutRemovesEverythingButNotWhenTheServerCannotBeTold() {
+        fake.fails = "offline"
+        assertThrows(IllegalStateException::class.java) { session.logOut() }
+        assertTrue(File(dir, "session" + Vault.SUFFIX).exists())
+        fake.fails = null
+        session.logOut()
+        assertFalse(File(dir, "session" + Vault.SUFFIX).exists())
+        assertFalse(session.loggedIn)
+    }
+}

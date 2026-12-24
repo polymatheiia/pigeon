@@ -91,4 +91,23 @@
     <item name="arriving" type="id" />
     <item name="call_options" type="id" />
     <item name="call_remember" type="id" />
+    <item type="id" name="matrix_status" />
+    <item type="id" name="matrix_server" />
+    <item type="id" name="matrix_continue" />
+    <item type="id" name="matrix_create" />
+    <item type="id" name="matrix_open_element" />
+    <item type="id" name="matrix_user" />
+    <item type="id" name="matrix_password" />
+    <item type="id" name="matrix_sign_in" />
+    <item type="id" name="matrix_oauth" />
+    <item type="id" name="matrix_verify_other" />
+    <item type="id" name="matrix_recovery" />
+    <item type="id" name="matrix_use_recovery" />
+    <item type="id" name="matrix_backup" />
+    <item type="id" name="matrix_done" />
+    <item type="id" name="matrix_new_key" />
+    <item type="id" name="matrix_accept" />
+    <item type="id" name="matrix_emojis" />
+    <item type="id" name="matrix_match" />
+    <item type="id" name="matrix_no_match" />
 </resources>
