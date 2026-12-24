@@ -3,7 +3,7 @@ package dev.polymatheiia.pigeon
 import java.io.File
 
 /** [MatrixGateway] in memory. It keeps what it was asked in [calls]. */
-class FakeMatrix(var login: MatrixSaved = MatrixSaved("access-1", "refresh-1", "@me:test", "DEVICE", "http://server", null)) : MatrixGateway {
+class FakeMatrix(var login: MatrixSaved = MatrixSaved("access-1", "refresh-1", "@me:test", "DEVICE", "https://server", null)) : MatrixGateway {
     override var listener: MatrixListener = object : MatrixListener {}
     val calls = mutableListOf<String>()
     val roomsNow = mutableListOf<MatrixRoom>()
@@ -11,7 +11,7 @@ class FakeMatrix(var login: MatrixSaved = MatrixSaved("access-1", "refresh-1", "
     /** What [older] puts in front, a room's batch at a time. */
     val history = HashMap<String, MutableList<List<MatrixItem>>>()
     val sent = mutableListOf<Pair<String, String>>()
-    var server = MatrixServer("http://server", password = true, oauth = false, slidingSync = true)
+    var server = MatrixServer("https://server", password = true, oauth = false, slidingSync = true)
     var trustNow = MatrixTrust(false, MatrixTrust.Recovery.OFF, otherDevices = false)
     var fails: String? = null
     /** How many more restores fail, as they do without a network. */
@@ -26,7 +26,7 @@ class FakeMatrix(var login: MatrixSaved = MatrixSaved("access-1", "refresh-1", "
     override fun probe() = server.also { call("probe") }
     override fun signInAs(saved: MatrixSaved) = call("signInAs ${saved.userID} ${saved.deviceID}")
     override fun loginPassword(user: String, password: String) = call("login $user")
-    override fun oauthStart(create: Boolean) = "http://server/authorize?state=2".also { call("oauthStart create=$create") }
+    override fun oauthStart(create: Boolean) = "https://server/authorize?state=2".also { call("oauthStart create=$create") }
     override fun oauthFinish(callback: String) = call("oauthFinish $callback")
     override fun restore(saved: MatrixSaved) {
         login = saved
