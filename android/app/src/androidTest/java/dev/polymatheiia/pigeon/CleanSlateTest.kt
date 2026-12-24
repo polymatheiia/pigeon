@@ -9,11 +9,7 @@ class CleanSlateTest {
      * Not putSetting: that also waits for this process's resources to show the font scale, which a process with no
      * screen open may take long to be told (it failed in full runs). This test reads the setting, not a screen.
      */
-    private fun shellPut(value: String) {
-        shell("settings put system font_scale $value")
-        // The value read is in the message: this failed once in a full run, only in the finally, and said nothing about what it saw.
-        eventually { shell("settings get system font_scale").trim().let { now -> check(now.toFloatOrNull() == value.toFloat()) { "font_scale is $now, not $value yet" } } }
-    }
+    private fun shellPut(value: String) = keepSetting("system", "font_scale", value)
 
     @Test
     fun aSettingThatWasNeverWrittenIsNormalAndOneThatWasChangedIsFound() {

@@ -65,13 +65,13 @@ class HaltBannerLookTest {
                 screen.onActivity { activity ->
                     val line = activity.findViewById<TextView>(R.id.networks_line)
                     assertTrue(line.isShown)
-                    assertEquals("Messenger stopped. See Settings.", line.text.toString())
+                    assertEquals("Messenger stopped. See Accounts.", line.text.toString())
                     assertTrue(PaletteGenerator.contrast(line.currentTextColor, fillOf(line)) >= PaletteGenerator.TEXT)
                     ScreenRules.check(activity.window.decorView)
                 }
             }
         }
-        launch<SettingsActivity>().use { screen ->
+        launch<AccountsActivity>().use { screen ->
             eventually {
                 screen.onActivity { activity ->
                     val reconnect = ScreenRules.views(activity.window.decorView).filterIsInstance<Button>().first { it.text == "Reconnect Messenger" }
@@ -87,7 +87,7 @@ class HaltBannerLookTest {
         val other = FakeSource().apply { addChat("f1", "Anna"); addStored("f1", "f-m1", "hi", 3000) }
         useFake(fake, other)
         other.currentState = SourceState(stopped = "ban")
-        launch<SettingsActivity>().use { screen ->
+        launch<AccountsActivity>().use { screen ->
             eventually {
                 screen.onActivity { activity ->
                     val banner = ScreenRules.views(activity.window.decorView).filterIsInstance<TextView>().first { it.text.endsWith("Details: ban") }

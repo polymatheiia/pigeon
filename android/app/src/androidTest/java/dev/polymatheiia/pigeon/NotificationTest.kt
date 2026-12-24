@@ -31,6 +31,7 @@ class NotificationTest {
 
     @Before
     fun start() {
+        showTextInNotifications()
         useFake(fake)
         manager.cancelAll()
         // Not the service's own, which cannot be cancelled.
@@ -47,7 +48,7 @@ class NotificationTest {
     }
 
     private fun posted() = manager.activeNotifications.filter { it.id == Notifier.CHAT_NOTIFICATION }
-    private fun tags() = posted().map { it.tag }.sorted()
+    private fun tags() = posted().map { addressOfTag(it.tag) }.sorted()
     private fun summaries() = manager.activeNotifications.count { it.id == Notifier.SUMMARY }
     private fun expect(vararg tags: String) = eventually { assertEquals(tags.toList(), tags()) }
 
@@ -258,7 +259,7 @@ class NotificationTest {
         return other
     }
 
-    private fun shownFor(tag: String) = posted().single { it.tag == tag }.notification
+    private fun shownFor(tag: String) = posted().single { addressOfTag(it.tag) == tag }.notification
     private fun textOf(tag: String) = shownFor(tag).extras.getCharSequence(Notification.EXTRA_TEXT).toString()
 
     /** What the reply box of the notification does. */
@@ -349,7 +350,7 @@ class NotificationTest {
         val other = twoNetworks()
         other.sendError = "still connecting"
         val gone = shownFor(CAROL)
-        manager.cancel(CAROL, Notifier.CHAT_NOTIFICATION)
+        manager.cancel(notificationTag(context, android.net.Uri.parse(CAROL)), Notifier.CHAT_NOTIFICATION)
         expect(BOB)
 
         reply(gone, "ok")
@@ -466,7 +467,7 @@ class NotificationTest {
         }
 
         expect("um://chat/messenger/b", "um://chat/messenger/c")
-        val (b, c) = posted().sortedBy { it.tag }.map { it.postTime }
+        val (b, c) = posted().sortedBy { addressOfTag(it.tag) }.map { it.postTime }
         assertTrue("${c - b} ms apart", c - b >= 200)
     }
 
@@ -497,7 +498,7 @@ class NotificationTest {
     fun anAccountWarningOffersNoReconnect() {
         fake.halt("checkpoint_required")
 
-        expectStop("Messenger stopped. Nothing more is sent. See Networks in Settings, or open Log for details.")
+        expectStop("Messenger stopped. Nothing more is sent. See Accounts, or open Log for details.")
         assertTrue(stops().single().notification.contentIntent.isActivity)
         assertEquals(0, fake.reconnects)
     }
@@ -509,7 +510,7 @@ class NotificationTest {
         useFake(fake)
         openEngine()
 
-        expectStop("Messenger stopped. Nothing more is sent. See Networks in Settings, or open Log for details.")
+        expectStop("Messenger stopped. Nothing more is sent. See Accounts, or open Log for details.")
     }
 
     @Test

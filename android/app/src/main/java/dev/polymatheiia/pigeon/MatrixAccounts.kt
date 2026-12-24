@@ -22,30 +22,17 @@ object MatrixAccounts {
     fun isSlot(slot: String) = Accounts.kindOf(slot) == NetworkKind.MATRIX
 
     /** The source of a slot's account. It goes on with the kept login, off the caller's thread: that asks the server. */
-    fun source(context: Context, slot: String, label: String, emit: (String) -> Unit): MatrixSource {
+    fun source(context: Context, slot: String, emit: (String) -> Unit): MatrixSource {
         val session = session(context, slot)
-        val source = MatrixSource(session, slot, label)
+        val source = MatrixSource(session, slot)
         source.emit = emit
         source.connect()
         return source
     }
 
-    /** The accounts the owner added, each made from the function it reports changes to. */
-    fun factories(context: Context): List<((String) -> Unit) -> Source> {
-        val app = context.applicationContext
-        return Accounts.added(app, NetworkKind.MATRIX).map { slot -> { emit: (String) -> Unit -> source(app, slot, Accounts.name(slot), emit) } }
-    }
-
-    /**
-     * Logs a slot's account out and gives the slot up. False when the server did not confirm the end of the login.
-     * Not for the main thread. The inbox keeps the closed source until it is made again.
-     */
-    fun remove(context: Context, slot: String): Boolean {
-        val told = session(context, slot).logOut()
-        dir(context, slot).deleteRecursively()
-        File(context.filesDir, "$slot.key").delete()
-        sessions.remove(slot)
-        return told
+    /** The slot was given up: the account added there next starts with a session of its own. */
+    fun forget(slot: String) {
+        sessions.remove(slot)?.close()
     }
 
     private fun dir(context: Context, slot: String) = File(context.filesDir, slot)
@@ -60,16 +47,5 @@ object MatrixAccounts {
         sessions.values.forEach { it.close() }
         sessions.clear()
         gateway = fake ?: ::rust
-    }
-}
-
-/** Adds the account of a slot and makes its source now, as a start would. It is signed in from its own screen. */
-fun Engine.addMatrix(context: Context, slot: String) = synchronized(this) {
-    val application = context.applicationContext
-    // The session first: a failure to open it stays.
-    api(application)
-    Accounts.mark(application, slot)
-    if (others.none { it.network == slot }) {
-        others = others + MatrixAccounts.source(application, slot, Accounts.name(slot), emit).also { inForeground(it) }
     }
 }

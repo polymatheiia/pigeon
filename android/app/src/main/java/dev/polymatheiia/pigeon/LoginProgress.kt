@@ -12,8 +12,11 @@ object LoginProgress {
 
     /** Messenger's. */
     var pendingStep: Step?
-        get() = steps["messenger"]
-        set(step) = pendingStepFor("messenger", step)
+        get() = steps[Accounts.HOME]
+        set(step) = pendingStepFor(Accounts.HOME, step)
+
+    /** Whether any account's login waits for a step. */
+    val anyPendingStep: Boolean get() = steps.isNotEmpty()
 
     fun pendingStepFor(network: String): Step? = steps[network]
 

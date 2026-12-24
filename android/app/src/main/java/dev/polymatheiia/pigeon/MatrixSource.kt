@@ -18,12 +18,13 @@ class MatrixUnverified(val slot: String, message: String, cause: Throwable) : Il
 class MatrixSource(
     val session: MatrixSession,
     override val network: String,
-    override val label: String,
     /** Whether others are told what the owner has read. */
     private val publicReceipts: () -> Boolean = { true },
     firstPauseMS: Long = 5_000,
 ) : Source {
     private val context = session.context
+
+    override val label: String get() = Accounts.label(network) { session.userID.orEmpty() }
 
     override val groupNotice: String get() = context.getString(R.string.matrix_group_notice)
     override val requestDeleteNote: String get() = context.getString(R.string.matrix_request_delete_note)
@@ -46,6 +47,7 @@ class MatrixSource(
         override fun timelineChanged(roomID: String) = later { announce("message", roomID, "") }
         override fun notification(roomID: String, eventID: String) = later { notify(roomID, eventID) }
         override fun signedOut(soft: Boolean) = later { announce("state", "", "") }
+        override fun signedIn() = later { announce("state", "", "") }
         override fun identityChanged(roomID: String, userID: String) = later { keyChanged(roomID, userID) }
     }
 

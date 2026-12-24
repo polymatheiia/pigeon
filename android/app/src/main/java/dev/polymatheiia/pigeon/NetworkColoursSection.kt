@@ -21,7 +21,7 @@ internal class NetworkColoursSection(
             refresh()
         }
         for (network in AppSettings.NETWORKS) {
-            val label = networkLabel(network)
+            val label = NetworkKind.entries.first { it.id == network }.label
             val mark = kit.text(column, "${LookChoices.MARKS[network]}  $label", R.style.TextAppearance_App_Heading)
             val hex = kit.field(
                 column, networkId(network, "hex"), kit.string(R.string.settings_colour_as_hex_like_1d668b, label),
@@ -70,6 +70,7 @@ internal class NetworkColoursSection(
                     "messenger" -> p.networkMessenger
                     "telegram" -> p.networkTelegram
                     "instagram" -> p.networkInstagram
+                    "matrix" -> p.networkMatrix
                     else -> p.networkWhatsapp
                 },
             )
@@ -82,17 +83,21 @@ internal class NetworkColoursSection(
         "hex:telegram" -> R.id.settings_net_hex_telegram
         "hex:instagram" -> R.id.settings_net_hex_instagram
         "hex:whatsapp" -> R.id.settings_net_hex_whatsapp
+        "hex:matrix" -> R.id.settings_net_hex_matrix
         "set:messenger" -> R.id.settings_net_set_messenger
         "set:telegram" -> R.id.settings_net_set_telegram
         "set:instagram" -> R.id.settings_net_set_instagram
         "set:whatsapp" -> R.id.settings_net_set_whatsapp
+        "set:matrix" -> R.id.settings_net_set_matrix
         "reset:messenger" -> R.id.settings_net_reset_messenger
         "reset:telegram" -> R.id.settings_net_reset_telegram
         "reset:instagram" -> R.id.settings_net_reset_instagram
         "reset:whatsapp" -> R.id.settings_net_reset_whatsapp
+        "reset:matrix" -> R.id.settings_net_reset_matrix
         "note:messenger" -> R.id.settings_net_note_messenger
         "note:telegram" -> R.id.settings_net_note_telegram
         "note:instagram" -> R.id.settings_net_note_instagram
+        "note:matrix" -> R.id.settings_net_note_matrix
         else -> R.id.settings_net_note_whatsapp
     }
 }

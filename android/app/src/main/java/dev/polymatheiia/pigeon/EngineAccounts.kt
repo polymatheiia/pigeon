@@ -1,28 +1,82 @@
 package dev.polymatheiia.pigeon
 
 import android.content.Context
+import dev.polymatheiia.pigeon.mobile.Listener
+import dev.polymatheiia.pigeon.mobile.Mobile
+import dev.polymatheiia.pigeon.mobile.Session
+import java.io.File
 
-// The accounts that are added while the app runs, and the wait for a WhatsApp code: moved out of the Engine object, called as before.
+// The accounts beside the session's own: their engines, adding one while the app runs, and the wait for a WhatsApp code.
 
-/** Adds the account and opens its engine now, as a start would. */
-fun Engine.addWhatsApp(context: Context, slot: String) = synchronized(this) {
-    val application = context.applicationContext
-    // The session first: a failure to open it stays.
-    api(application)
-    WhatsAppAccounts.add(application, slot)
-    if (others.none { it.network == slot }) {
-        others = others + whatsAppFactory(application, slot)(emit).also { inForeground(it); restoreOwed(application, it) }
+/** Adds the account of a slot, of any kind, and opens its engine now, as a start would. The session's own is always there. */
+fun Engine.addAccount(context: Context, slot: String) {
+    // It takes the slot's lock before the Engine's.
+    if (slot in TelegramAccounts.extra) return addTelegram(context, slot)
+    synchronized(this) {
+        val kind = requireNotNull(Accounts.kindOf(slot)) { "unknown account" }
+        val application = context.applicationContext
+        // The session first: a failure to open it stays.
+        api(application)
+        if (slot == Accounts.HOME) return
+        Accounts.mark(application, slot)
+        // The first Telegram account is one of the build's own, made with the session.
+        if (slot != NetworkKind.TELEGRAM.id && others.none { it.network == slot }) {
+            val make = factoryOf(kind)(application, slot)
+            others = others + make(emit).also { inForeground(it); restoreOwed(application, it) }
+        }
     }
 }
 
-/** Adds the Instagram account and opens its engine now, as a start would. */
-fun Engine.addInstagram(context: Context) = synchronized(this) {
-    val application = context.applicationContext
-    // The session first: a failure to open it stays.
-    api(application)
-    InstagramAccount.add(application)
-    if (others.none { it.network == InstagramAccount.NETWORK }) {
-        others = others + instagramFactory(application)(emit).also { inForeground(it); restoreOwed(application, it) }
+fun Engine.addWhatsApp(context: Context, slot: String) = addAccount(context, slot)
+
+/** Adds the first Instagram account. */
+fun Engine.addInstagram(context: Context) = addAccount(context, NetworkKind.INSTAGRAM.id)
+
+private fun Engine.factoryOf(kind: NetworkKind) = when (kind) {
+    NetworkKind.MESSENGER -> messengerFactory
+    NetworkKind.WHATSAPP -> whatsAppFactory
+    NetworkKind.INSTAGRAM -> instagramFactory
+    NetworkKind.TELEGRAM -> TelegramAccounts.factory
+    NetworkKind.MATRIX -> matrixFactory
+}
+
+/** A source for each account that was added, Telegram's apart. Nothing opens for a slot that was not. */
+internal fun Engine.accountSources(context: Context): List<((String) -> Unit) -> Source> =
+    NetworkKind.entries.filter { it != NetworkKind.TELEGRAM }.flatMap { kind ->
+        Accounts.added(context, kind).filter { it != Accounts.HOME }.map { factoryOf(kind)(context, it) }
+    }
+
+internal fun matrixAccount(context: Context, slot: String): ((String) -> Unit) -> Source = { emit ->
+    MatrixAccounts.source(context, slot, emit)
+}
+
+internal fun messengerAccount(context: Context, slot: String): ((String) -> Unit) -> Source = { emit ->
+    EngineSource.messenger(openAccountEngine(context, slot, emit, Mobile::openMessenger), slot)
+}
+
+internal fun whatsAppAccount(context: Context, slot: String): ((String) -> Unit) -> Source = { emit ->
+    whatsAppSource(slot, openAccountEngine(context, slot, emit, Mobile::openWhatsApp))
+}
+
+internal fun instagramAccount(context: Context, slot: String): ((String) -> Unit) -> Source = { emit ->
+    instagramSource(openAccountEngine(context, slot, emit, Mobile::openInstagram), slot)
+}
+
+/** One engine per account, each with its own directory and database key. */
+private fun openAccountEngine(
+    context: Context,
+    slot: String,
+    listener: (String) -> Unit,
+    open: (String, ByteArray, ByteArray, String, Listener) -> Session,
+): EngineApi {
+    val dir = Accounts.dir(context, slot).apply { mkdirs() }
+    val key = DatabaseKey.load(File(context.filesDir, "$slot.key"), File(dir, "um.db"))
+    val fileKey = Vault.key(context)
+    try {
+        return RealEngine(open(dir.absolutePath, key, fileKey, slot, Listener { listener(it) }))
+    } finally {
+        key.fill(0)
+        fileKey.fill(0)
     }
 }
 
@@ -53,12 +107,4 @@ fun Engine.waitWhatsApp(context: Context, slot: String, done: (Result<Step>) -> 
         done(result)
         emit(org.json.JSONObject().put("type", "state").put("network", slot).put("chatID", "").toString())
     }
-}
-
-/** Adds the account of a slot, of any kind, and opens its engine now, as a start would. */
-fun Engine.addAccount(context: Context, slot: String) = when (Accounts.kindOf(slot)) {
-    NetworkKind.WHATSAPP -> addWhatsApp(context, slot)
-    NetworkKind.INSTAGRAM -> addInstagram(context)
-    NetworkKind.MATRIX -> addMatrix(context, slot)
-    else -> throw IllegalArgumentException("unknown account")
 }

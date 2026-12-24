@@ -29,6 +29,7 @@ class MatrixAccountsTest {
     }
 
     @After fun clean() {
+        Engine.reset()
         for (slot in Accounts.slots(NetworkKind.MATRIX)) {
             Accounts.dir(context, slot).deleteRecursively()
             File(context.filesDir, "$slot.key").delete()
@@ -37,11 +38,11 @@ class MatrixAccountsTest {
 
     @Test fun fiveSlotsAndOnlyAddedOnesHaveASource() {
         assertEquals(listOf("matrix", "matrix2", "matrix3", "matrix4", "matrix5"), Accounts.slots(NetworkKind.MATRIX))
-        assertEquals(0, MatrixAccounts.factories(context).size)
+        assertEquals(emptyList<String>(), Accounts.added(context, NetworkKind.MATRIX))
         Accounts.mark(context, "matrix2")
-        val source = MatrixAccounts.factories(context).single()({})
+        val source = matrixAccount(context, "matrix2")({})
         assertEquals("matrix2", source.network)
-        assertEquals("Matrix 2", source.label)
+        assertEquals("Matrix", source.label)
         source.close()
     }
 
@@ -49,7 +50,8 @@ class MatrixAccountsTest {
         Accounts.mark(context, "matrix")
         val session = MatrixAccounts.session(context, "matrix")
         session.finish(session.begin("http://server"))
-        MatrixAccounts.remove(context, "matrix")
+        useFake(FakeEngineApi())
+        Engine.logOut(context, "matrix")
         assertFalse(Accounts.isAdded(context, "matrix"))
         assertEquals("logout", fake.calls.first { it == "logout" })
     }
@@ -59,8 +61,9 @@ class MatrixAccountsTest {
         val first = MatrixAccounts.session(context, "matrix")
         first.finish(first.begin("http://server"))
         MatrixAccounts.useForTests { _, _, _ -> fake }
+        useFake(FakeEngineApi())
         fake.unreachable = 1000
-        assertFalse("not confirmed", MatrixAccounts.remove(context, "matrix"))
+        assertFalse("not confirmed", Engine.logOut(context, "matrix"))
         assertFalse(Accounts.isAdded(context, "matrix"))
         assertFalse(Accounts.dir(context, "matrix").exists())
     }
@@ -72,7 +75,7 @@ class MatrixAccountsTest {
         first.finish(first.begin("http://server"))
         MatrixAccounts.useForTests { _, _, _ -> fake }
         fake.unreachable = 1000
-        val source = MatrixAccounts.factories(context).single()({})
+        val source = matrixAccount(context, "matrix")({})
         try {
             val until = System.currentTimeMillis() + 5000
             while (source.state().stopped == "" && System.currentTimeMillis() < until) Thread.sleep(20)
@@ -85,6 +88,16 @@ class MatrixAccountsTest {
         }
     }
 
+    /** Until the kept login is gone on with the account looks signed out: signing in then must not wipe it. */
+    @Test fun aKeptLoginIsNotWipedByAnotherSignIn() {
+        val first = MatrixAccounts.session(context, "matrix")
+        first.finish(first.begin("http://server"))
+        MatrixAccounts.useForTests { _, _, _ -> fake }
+        val again = MatrixAccounts.session(context, "matrix")
+        assertThrows(IllegalStateException::class.java) { again.begin("http://other") }
+        assertTrue(again.kept)
+    }
+
     /** A slot of another network has a login of its own in that directory: nothing here may touch it. */
     @Test fun aSlotOfAnotherNetworkIsRefused() {
         val kept = File(Accounts.dir(context, "whatsapp5"), "data/kept")
@@ -93,7 +106,6 @@ class MatrixAccountsTest {
             kept.writeText("x")
             for (slot in listOf("whatsapp5", "messenger", "telegram", "", "matrix6")) {
                 assertThrows(slot, IllegalArgumentException::class.java) { MatrixAccounts.session(context, slot) }
-                assertThrows(slot, IllegalArgumentException::class.java) { MatrixAccounts.remove(context, slot) }
             }
             for (screen in listOf(MatrixLoginActivity.intent(context, "whatsapp5"), MatrixVerifyActivity.intent(context, "whatsapp5"))) {
                 ActivityScenario.launch<Activity>(screen).use { assertEquals(Lifecycle.State.DESTROYED, it.state) }

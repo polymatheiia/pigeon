@@ -23,7 +23,7 @@ class BackupAccountScopeTest {
         Backup.folderFactory = { _, _ -> SafFolder(MemoryDocuments()) }
         useFake(messenger)
         Engine.whatsAppFactory = { _, slot -> { emit -> whatsapp.also { it.listener = emit; it.network = slot }.let { whatsAppSource(slot, it) } } }
-        Engine.instagramFactory = { _ -> { emit -> instagram.also { it.listener = emit; it.network = InstagramAccount.NETWORK }.let { instagramSource(it) } } }
+        Engine.instagramFactory = { _, slot -> { emit -> instagram.also { it.listener = emit; it.network = slot }.let { instagramSource(it, slot) } } }
     }
 
     @After
@@ -83,6 +83,12 @@ class BackupAccountScopeTest {
         engineIdle()
         assertTrue(settings.owed.isEmpty())
         assertEquals("The whatsapp1 backup was not restored: open Backup and restore again", settings.lastFailure)
+    }
+
+    /** A Matrix account's history is on its server and its keys in the key backup: the app's backup has no part of it. */
+    @Test
+    fun noMatrixAccountIsOwedAScope() {
+        assertEquals(emptyList<String>(), Backup.accountScopes.filter { Accounts.kindOf(it) == NetworkKind.MATRIX })
     }
 
     @Test

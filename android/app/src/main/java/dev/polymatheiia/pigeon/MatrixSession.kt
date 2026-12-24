@@ -64,7 +64,8 @@ class MatrixSession(
      */
     @Synchronized
     fun begin(server: String): MatrixGateway {
-        check(!loggedIn) { "This account is signed in" }
+        // A kept login that was not gone on with yet would be wiped too.
+        check(!kept || stoppedReason().isNotEmpty()) { "This account is signed in" }
         gateway?.close()
         gateway = null
         wipe()
@@ -86,6 +87,7 @@ class MatrixSession(
         pending = null
         gateway = made
         made.start()
+        listeners.forEach { it.signedIn() }
     }
 
     /** Gives up a sign-in that was not finished. */

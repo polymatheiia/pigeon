@@ -22,6 +22,8 @@ data class TgAuthState(
     val codeLength: Int = 0,
     val error: String = "",
     val endedReason: String = "",
+    /** The owner's own log out has finished: there is nothing left of this login. */
+    val gone: Boolean = false,
 )
 
 /**
@@ -38,6 +40,9 @@ class TelegramSession(
     private val apiHash: String,
     private val emit: (String) -> Unit,
 ) {
+    /** The slot of the account: its directory is named after it, see [Accounts]. */
+    val network: String = dir.name.takeIf { Accounts.kindOf(it) == NetworkKind.TELEGRAM } ?: NetworkKind.TELEGRAM.id
+
     private val worker = Executors.newSingleThreadExecutor { task -> Thread(task, "telegram-session").apply { isDaemon = true } }
     private val listeners = CopyOnWriteArrayList<(TgAuthState) -> Unit>()
     private val updateListeners = CopyOnWriteArrayList<(JSONObject) -> Unit>()
@@ -61,11 +66,19 @@ class TelegramSession(
 
     @Volatile var myID: Long = 0L
 
+    /** The account's own name, once Telegram has told it. */
+    @Volatile var myName: String = ""
+        private set
+
+    /** Told when [myName] becomes known. */
+    @Volatile var onNamed: () -> Unit = {}
+
     val isClosed: Boolean get() = closed.get()
 
     init {
         dir.mkdirs()
         td.onUpdate = { update -> post { handle(update) } }
+        td.transport.start()
     }
 
     fun listen(l: (TgAuthState) -> Unit) {
@@ -139,7 +152,9 @@ class TelegramSession(
         if (finished) return@post
         ownLogout = true
         marker.delete()
-        request(obj("logOut"), failed = { ownLogout = false })
+        // On disk: the app may stop before Telegram has confirmed, and the log out then ends at a later start.
+        runCatching { leaving.createNewFile() }
+        request(obj("logOut"), failed = { ownLogout = false; leaving.delete() })
     }
 
     fun close() {
@@ -149,6 +164,9 @@ class TelegramSession(
     }
 
     private val marker: File get() = File(dir, "ended")
+    private val leaving: File get() = File(dir, "leaving")
+
+    private fun gone() = change(auth.copy(gone = true))
 
     private fun post(task: () -> Unit) {
         try {
@@ -187,12 +205,19 @@ class TelegramSession(
         val type = state.optString("@type")
         if (finished) {
             // Whatever TDLib goes on to say after the end (a phone number again, say) is not a login.
-            if (type == "authorizationStateClosed") shutDown()
+            if (type == "authorizationStateClosed") {
+                shutDown()
+                if (leaving.exists()) gone()
+            }
             return
         }
         when (type) {
             "authorizationStateWaitTdlibParameters" -> sendParameters()
-            "authorizationStateWaitPhoneNumber" -> set(TgAuth.PHONE)
+            "authorizationStateWaitPhoneNumber" -> {
+                set(TgAuth.PHONE)
+                // Asked for a number although a log out was under way: it finished while nobody listened.
+                if (leaving.exists()) gone()
+            }
             "authorizationStateWaitCode" -> {
                 val codeType = state.optJSONObject("code_info")?.optJSONObject("type")
                 set(TgAuth.CODE, codeLength = codeType?.optInt("length", 0) ?: 0)
@@ -213,7 +238,10 @@ class TelegramSession(
                     marker.delete()
                     set(TgAuth.ENDED)
                 }
-                if (type == "authorizationStateClosed") shutDown()
+                if (type == "authorizationStateClosed") {
+                    shutDown()
+                    if (leaving.exists()) gone()
+                }
             }
         }
     }
@@ -265,9 +293,14 @@ class TelegramSession(
         wasReady = true
         val hadReason = stoppedReason().isNotEmpty()
         marker.delete()
+        leaving.delete()
         set(TgAuth.READY)
         if (hadReason) emitState()
-        request(obj("getMe")) { answer -> myID = answer.optLong("id") }
+        request(obj("getMe")) { answer ->
+            myID = answer.optLong("id")
+            myName = listOf(answer.optString("first_name"), answer.optString("last_name")).filter { it.isNotBlank() }.joinToString(" ")
+            if (myName.isNotEmpty()) runCatching { onNamed() }
+        }
     }
 
     /** Telegram ended the session. The reason is kept until the next login completes. */
@@ -309,7 +342,7 @@ class TelegramSession(
     private fun emitState() {
         val event = JSONObject()
             .put("type", "state")
-            .put("network", "telegram")
+            .put("network", network)
             .put("chatID", "")
             .put("messageID", "")
             .put("notify", false)

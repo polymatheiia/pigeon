@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** What Settings offers for each network, and the one line the chat list says about them. */
+/** What Accounts offers for each account, and the one line the chat list says about them. */
 class NetworkItemTest {
     private fun item(network: String = "messenger", stopped: String = "", reconnectable: Boolean = false, loggedIn: Boolean = true, unfinished: Boolean = false, waiting: Long = 0) =
         NetworkItem(network, networkLabel(network), SourceState(stopped, reconnectable, waiting), loggedIn, unfinished)
@@ -34,18 +34,34 @@ class NetworkItemTest {
     }
 
     @Test
+    fun aFurtherAccountIsTreatedAsItsNetworkIs() {
+        for (slot in listOf("messenger2", "whatsapp5", "instagram3", "telegram2")) {
+            val never = item(slot, loggedIn = false)
+            assertEquals(slot, NetworkStep.LOG_IN, never.step)
+            // The owner added it, so it asks for them until it is logged in or removed.
+            assertEquals(slot, true, never.needsOwner)
+            assertEquals(slot, true, never.removable)
+            assertEquals(slot, false, item(slot).removable)
+        }
+        for (first in listOf("messenger", "telegram")) assertEquals(first, false, item(first, loggedIn = false).removable)
+        assertEquals(NetworkStep.LOG_IN_AGAIN, item("telegram3", stopped = "Telegram ended the session", loggedIn = false).step)
+        // A stopped account that keeps what it had is logged out of, not removed.
+        assertEquals(false, item("instagram2", stopped = "suspended", loggedIn = false).removable)
+    }
+
+    @Test
     fun theChatListSaysOneLineAndOnlyWhenSomethingWantsTheOwner() {
         fun line(vararg items: NetworkItem) = networksLine(context, items.toList())
         assertNull(line(item(), item("telegram")))
-        // A network that was never used is not a problem: Settings offers it.
+        // A network that was never used is not a problem: Accounts offers it.
         assertNull(line(item(), item("telegram", loggedIn = false)))
-        assertEquals("Messenger stopped. See Settings.", line(item(stopped = "suspended"), item("telegram")))
-        assertEquals("Instagram is not logged in. See Settings.", line(item(), item("instagram", loggedIn = false)))
-        assertEquals("2 networks need attention. See Settings.", line(item(stopped = "suspended"), item("instagram", loggedIn = false)))
+        assertEquals("Messenger stopped. See Accounts.", line(item(stopped = "suspended"), item("telegram")))
+        assertEquals("Instagram is not logged in. See Accounts.", line(item(), item("instagram", loggedIn = false)))
+        assertEquals("2 accounts need attention. See Accounts.", line(item(stopped = "suspended"), item("instagram", loggedIn = false)))
         val at = 1_700_000_000_000
         val time = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(at))
         assertEquals("Messenger connects again at $time.", line(item(waiting = at)))
         // What wants the owner comes first.
-        assertEquals("Instagram stopped. See Settings.", line(item(waiting = at), item("instagram", stopped = "consent")))
+        assertEquals("Instagram stopped. See Accounts.", line(item(waiting = at), item("instagram", stopped = "consent")))
     }
 }

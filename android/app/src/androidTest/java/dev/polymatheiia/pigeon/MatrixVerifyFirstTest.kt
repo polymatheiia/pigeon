@@ -27,12 +27,12 @@ class MatrixVerifyFirstTest {
         matrix.timelines["!a"] = mutableListOf(matrixItem("\$1", "hello there"))
         val session = MatrixAccounts.session(context, "matrix")
         session.finish(session.begin("http://server"))
-        Engine.addMatrix(context, "matrix")
+        Engine.addAccount(context, "matrix")
     }
 
     @After fun clean() {
+        runCatching { Engine.logOut(context, "matrix") }
         Engine.reset()
-        runCatching { MatrixAccounts.remove(context, "matrix") }
         MatrixAccounts.useForTests(null)
     }
 

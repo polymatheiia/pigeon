@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
-	"github.com/rs/zerolog/log"
 	"go.mau.fi/util/ptr"
 	"go.mau.fi/whatsmeow/types"
 	"maunium.net/go/mautrix/bridgev2"
@@ -32,7 +31,9 @@ func (m *MetaClient) GetChatInfo(ctx context.Context, portal *bridgev2.Portal) (
 		}
 		groupInfo, err := m.E2EEClient.GetGroupInfo(ctx, jid)
 		if err != nil {
-			log.Err(err).Msg("Failed to fetch WhatsApp group info")
+			// Pigeon: the caller's logger, not the process's, so that the line is
+			// the account's own.
+			zerolog.Ctx(ctx).Err(err).Msg("Failed to fetch WhatsApp group info")
 			return nil, nil
 		}
 		return m.wrapWAGroupInfo(groupInfo), nil

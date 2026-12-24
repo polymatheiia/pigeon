@@ -110,7 +110,7 @@ class ChatListLayoutTest {
         val empty = FakeEngineApi()
         useFake(empty)
         launch<ChatListActivity>().use { screen ->
-            eventually { assertEquals("No chats yet. Log in to a network in Settings.", screen.read { it.findViewById<TextView>(R.id.empty).text.toString() }) }
+            eventually { assertEquals("No chats yet. Log in to a network in Accounts.", screen.read { it.findViewById<TextView>(R.id.empty).text.toString() }) }
             assertEquals(View.VISIBLE, screen.read { it.findViewById<View>(R.id.empty).visibility })
             onView(withId(R.id.filter_unread)).perform(click())
             eventually { assertEquals("Nothing unread.", screen.read { it.findViewById<TextView>(R.id.empty).text.toString() }) }

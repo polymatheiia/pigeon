@@ -18,17 +18,19 @@ object Halts {
             "$label wants you to confirm it is you. Open $label, confirm it, then log in again here. Nothing more is sent until then."
         "consent" ->
             "$label wants you to accept new terms. Open $label, accept them, then log in again here. Nothing more is sent until then."
-        "suspended" -> "$label suspended the account. Nothing more is sent. Check the account on $label, then start again in Settings."
+        "suspended" -> "$label suspended the account. Nothing more is sent. Check the account on $label, then start again in Accounts."
         "logged-out" -> "$label logged this phone out. Log in again to continue. Nothing more is sent until then."
-        "rate-limited" -> "$label is slowing the connection down. Nothing more is sent. Wait a while, then start again in Settings."
-        "send-rejected" -> "$label refused a message. Nothing more is sent. Check the account on $label, then start again in Settings."
+        "rate-limited" -> "$label is slowing the connection down. Nothing more is sent. Wait a while, then start again in Accounts."
+        "send-rejected" -> "$label refused a message. Nothing more is sent. Check the account on $label, then start again in Accounts."
         "wa-logged-out", "wa-main-device-gone", "wa-unknown-logout", "wa-not-logged-in" ->
             "$label unlinked this phone. Link it again to continue. Nothing more is sent until then."
-        "wa-temporary-ban" -> "$label is banned for a while. Nothing more is sent. Open WhatsApp to see for how long, then start again in Settings."
-        "wa-client-outdated" -> "$label no longer accepts this version of Pigeon. Nothing more is sent. Update Pigeon, then start again in Settings."
+        "wa-temporary-ban" -> "$label is banned for a while. Nothing more is sent. Open WhatsApp to see for how long, then start again in Accounts."
+        "wa-client-outdated" -> "$label no longer accepts this version of Pigeon. Nothing more is sent. Update Pigeon, then start again in Accounts."
         MATRIX_UNREACHED -> "$label could not reach its server. Nothing arrives until it does. It tries again by itself, or tap Reconnect."
         "Telegram ended the session" -> "Telegram ended this phone's session. Log in again to continue. Nothing more is sent until then."
-        else -> "$label stopped. Nothing more is sent. See Networks in Settings, or open Log for details."
+        MatrixSession.SOFT -> "$label asks this phone to sign in again. Log in again to continue. Nothing more is sent until then."
+        MatrixSession.HARD -> "$label ended this phone's login. Log in again to continue. Nothing more is sent until then."
+        else -> "$label stopped. Nothing more is sent. See Accounts, or open Log for details."
     }
 
     /** The banner of a stopped network: the sentence, then, only for a code the sentence does not explain, the code in small type. */
@@ -38,7 +40,7 @@ object Halts {
     private val EXPLAINED = setOf(
         "checkpoint", "challenge", "consent", "suspended", "logged-out", "rate-limited", "send-rejected", "Telegram ended the session",
         "wa-logged-out", "wa-main-device-gone", "wa-unknown-logout", "wa-not-logged-in", "wa-temporary-ban", "wa-client-outdated",
-        MATRIX_UNREACHED,
+        MATRIX_UNREACHED, MatrixSession.SOFT, MatrixSession.HARD,
     )
 
     /** The text of a failed call: a known failure in words, an unknown one as a generic sentence, the original on a second line. */

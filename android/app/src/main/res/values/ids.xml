@@ -29,6 +29,10 @@
     <item name="show_log" type="id" />
     <item name="add_whatsapp" type="id" />
     <item name="add_instagram" type="id" />
+    <item name="add_messenger" type="id" />
+    <item name="add_telegram" type="id" />
+    <item name="add_matrix" type="id" />
+    <item name="accounts_open" type="id" />
     <item name="allow_background" type="id" />
     <item name="settings_theme" type="id" />
     <item name="settings_accent_hex" type="id" />
@@ -61,6 +65,10 @@
     <item name="settings_net_set_telegram" type="id" />
     <item name="settings_net_reset_telegram" type="id" />
     <item name="settings_net_note_telegram" type="id" />
+    <item name="settings_net_hex_matrix" type="id" />
+    <item name="settings_net_set_matrix" type="id" />
+    <item name="settings_net_reset_matrix" type="id" />
+    <item name="settings_net_note_matrix" type="id" />
     <item name="settings_net_hex_instagram" type="id" />
     <item name="settings_net_set_instagram" type="id" />
     <item name="settings_net_reset_instagram" type="id" />

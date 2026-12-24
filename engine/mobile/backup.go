@@ -30,7 +30,7 @@ const (
 // backupContext returns the context of a Run or a Restore, which BackupCancel ends, and what to call when
 // the call is over.
 func (s *Session) backupContext() (context.Context, func()) {
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(s.ctx())
 	s.backupMu.Lock()
 	s.backupCancel = cancel
 	s.backupMu.Unlock()
@@ -61,7 +61,7 @@ func (s *Session) BackupCancel() {
 // stores the passphrase or the key.
 func (s *Session) BackupSetup(folder BackupFolder, passphrase string) (key []byte, err error) {
 	err = s.engine.BackupExclusive(func() error {
-		if err := s.engine.BackupStore().EnableTombstones(context.Background()); err != nil {
+		if err := s.engine.BackupStore().EnableTombstones(s.ctx()); err != nil {
 			return err
 		}
 		key, err = backup.Setup(folder, passphrase, s.engine.BackupTempDir())

@@ -57,7 +57,7 @@ class LoginAgainTest {
     fun theBannersLogInAgainIsAButtonThatLeadsThroughTheLogin() {
         fake.loginSteps.addAll(listOf({ cookies }, { choice }))
         useFake(fake)
-        launch<SettingsActivity>().use {
+        launch<AccountsActivity>().use {
             tap("Log in to Messenger again")
             shows("From a computer")
             // A refresh of the stopped screen must not take the choice away.

@@ -2,6 +2,7 @@ package dev.polymatheiia.pigeon
 
 import android.content.Context
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /** The networks there are, whatever the number of accounts on each. */
 enum class NetworkKind(val id: String, val label: String) {
@@ -54,6 +55,41 @@ object Accounts {
     fun mark(context: Context, slot: String) {
         requireNotNull(kindOf(slot)) { "unknown account" }
         if (!builtIn(slot)) File(dir(context, slot).apply { mkdirs() }, MARKER).createNewFile()
+        refresh(context)
+    }
+
+    /** The kinds with more than one account. Kept, because a label is read for every row and banner. */
+    @Volatile private var several: Set<NetworkKind> = emptySet()
+
+    /** The names of the accounts that have told theirs, by slot. */
+    private val names = ConcurrentHashMap<String, String>()
+
+    /** Counts the accounts again: after a start, and after one was added or removed. */
+    fun refresh(context: Context) {
+        several = NetworkKind.entries.filter { added(context, it).size > 1 }.toSet()
+    }
+
+    /**
+     * What an account is called on screen: the kind alone while it is the only one of its kind, else with its number and,
+     * once known, its name. [accountName] is asked until it answers, and then the answer is kept.
+     */
+    fun label(slot: String, accountName: () -> String = { "" }): String {
+        val kind = requireNotNull(kindOf(slot)) { "unknown account" }
+        if (kind !in several) return kind.label
+        val known = names[slot] ?: runCatching(accountName).getOrDefault("").also { if (it.isNotEmpty()) names[slot] = it }
+        val numbered = "${kind.label} ${number(slot)}"
+        return if (known.isEmpty()) numbered else "$numbered $known"
+    }
+
+    /** The account of the slot is gone: the next one there has a name of its own. */
+    fun forget(slot: String) {
+        names.remove(slot)
+    }
+
+    /** For tests: nothing is counted and no name is known. */
+    fun reset() {
+        several = emptySet()
+        names.clear()
     }
 
     /** What an account is called before its name is known: "Messenger", "Messenger 2", "WhatsApp 1". */

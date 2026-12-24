@@ -31,7 +31,7 @@ class HaltsTest {
         // Only a stop that Reconnect ends may name it, and these are not: the way on is to start again after a look at the account.
         for (code in listOf("suspended", "rate-limited", "send-rejected", "wa-temporary-ban", "wa-client-outdated")) {
             val text = Halts.headline(code, "Instagram")
-            assertTrue(text, "start again in Settings" in text)
+            assertTrue(text, "start again in Accounts" in text)
             assertFalse(text, "Reconnect" in text)
         }
         assertFalse(Halts.headline("something-new", "Instagram").contains("Reconnect"))

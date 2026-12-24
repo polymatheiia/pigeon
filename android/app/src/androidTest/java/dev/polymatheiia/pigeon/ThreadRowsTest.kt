@@ -135,7 +135,7 @@ class ThreadRowsTest {
     @Test
     fun withNetworkColoursOffASenderIsNotColouredAsANetwork() {
         val palette = (PaletteGenerator.generate(PaletteGenerator.DEFAULT_ACCENT, false) as PaletteResult.Ok).palette
-        val network = setOf(palette.networkMessenger, palette.networkTelegram, palette.networkInstagram, palette.networkWhatsapp) - palette.accent
+        val network = setOf(palette.networkMessenger, palette.networkTelegram, palette.networkInstagram, palette.networkWhatsapp, palette.networkMatrix) - palette.accent
         for (name in listOf("Ann", "Bob", "Chiara", "Dan", "Eve", "Frank", "Gil")) {
             val c = ThreadRows.senderColour(name, palette, palette.bubbleIn, palette.surface, networkColours = false)
             assertTrue("$name is in a network's colour", c !in network)
@@ -149,7 +149,7 @@ class ThreadRowsTest {
         // A name is hashed over the whole set: what the background rules out changes the colour only of those it rules out.
         val onSurface = ThreadRows.senderColour("Chiara", palette, palette.bubbleIn, palette.surface)
         val onOther = ThreadRows.senderColour("Chiara", palette, palette.bubbleIn, palette.surfaceContainer)
-        val all = listOf(palette.accent, palette.networkMessenger, palette.networkTelegram, palette.networkInstagram, palette.networkWhatsapp)
+        val all = listOf(palette.accent, palette.networkMessenger, palette.networkTelegram, palette.networkInstagram, palette.networkWhatsapp, palette.networkMatrix)
         val own = all[Math.floorMod("Chiara".hashCode(), all.size)]
         val fits = { c: Int, bg: Int -> PaletteGenerator.contrast(c, palette.bubbleIn) >= PaletteGenerator.TEXT && PaletteGenerator.contrast(c, bg) >= PaletteGenerator.TEXT }
         if (fits(own, palette.surface)) assertEquals(own, onSurface)
