@@ -42,6 +42,7 @@ class InsetsTest {
 
     @Test fun theChatListClearsACutout() = check<ChatListActivity>()
     @Test fun theSettingsScreenClearsACutout() = check<SettingsActivity>()
+    @Test fun theAccountsScreenClearsACutout() = check<AccountsActivity>()
     @Test fun theBackupScreenClearsACutout() = check<BackupActivity>()
     @Test fun theScheduledScreenClearsACutout() = check<ScheduledActivity>()
     @Test fun theTelegramLoginClearsACutout() = check<TelegramLoginActivity>()

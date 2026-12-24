@@ -7,7 +7,7 @@ import java.util.Date
 /** The one thing a network asks of the owner now. */
 enum class NetworkStep { RECONNECT, START_AGAIN, LOG_IN, LOG_IN_AGAIN, CONTINUE }
 
-/** A network as Settings lists it, and as the chat list judges whether it wants the owner. */
+/** An account as the Accounts screen lists it, and as the chat list judges whether it wants the owner. */
 data class NetworkItem(
     val network: String,
     val label: String,
@@ -27,12 +27,18 @@ data class NetworkItem(
     }
 
     /** There is a login, or what a stopped one left. */
-    val canLogOut get() = loggedIn || (state.stopped != "" && network != "telegram")
+    val canLogOut get() = loggedIn || (state.stopped != "" && kind != NetworkKind.TELEGRAM)
 
-    private val isWhatsApp get() = network in WhatsAppAccounts.slots
+    /** Null for a network that is no account. */
+    val kind get() = Accounts.kindOf(network)
 
-    /** Messenger and Telegram are offered by every build; WhatsApp and Instagram are here because the owner added them. */
-    private val addedByOwner get() = isWhatsApp || network == InstagramAccount.NETWORK
+    private val isWhatsApp get() = kind == NetworkKind.WHATSAPP
+
+    /** The first Messenger and Telegram accounts are there in every build; any other is here because the owner added it. */
+    private val addedByOwner get() = kind != null && network != Accounts.HOME && network != NetworkKind.TELEGRAM.id
+
+    /** An account the owner added and never logged in to, or logged out of where that keeps it. */
+    val removable get() = addedByOwner && !canLogOut
 
     val needsOwner get() = state.stopped != "" || step == NetworkStep.CONTINUE || (step == NetworkStep.LOG_IN && addedByOwner)
 
@@ -80,25 +86,30 @@ internal fun networkItems(inbox: Inbox, askHistory: Boolean = false): List<Netwo
         source.network, source.label, state, loggedIn,
         unfinished = LoginProgress.pendingStepFor(source.network) != null,
         // While a login step runs this is refused; the next load asks again.
-        noHistory = askHistory && source.network == "messenger" && state.stopped == "" && loggedIn &&
+        noHistory = askHistory && Accounts.kindOf(source.network) == NetworkKind.MESSENGER && state.stopped == "" && loggedIn &&
             !runCatching { api!!.historySetUp() }.getOrDefault(true),
     )
 }
 
-/** What the Networks area of Settings shows. */
+/** What Settings and the Accounts screen show of the accounts. */
 data class NetworksState(
     val items: List<NetworkItem>,
-    /** The WhatsApp slot that is still free, if any. */
-    val freeSlot: String?,
-    val instagramAdded: Boolean,
+    /** The slot the next account of a kind takes; a kind with no room, or that this build has not, is left out. */
+    val free: Map<NetworkKind, String>,
+    /** The kinds that have an account already: one more is warned about. */
+    val taken: Set<NetworkKind>,
     /** Android lets the app run in the background. */
     val backgroundAllowed: Boolean,
 ) {
     companion object {
         fun load(context: Context, inbox: Inbox): NetworksState {
-            val added = WhatsAppAccounts.added(context)
+            val items = networkItems(inbox, askHistory = true)
+            // Telegram's first account is there in every build that has Telegram at all.
+            val kinds = NetworkKind.entries.filter { kind -> kind != NetworkKind.TELEGRAM || items.any { it.kind == kind } }
             return NetworksState(
-                networkItems(inbox, askHistory = true), WhatsAppAccounts.slots.firstOrNull { it !in added }, InstagramAccount.added(context),
+                items,
+                kinds.mapNotNull { kind -> Accounts.free(context, kind)?.let { kind to it } }.toMap(),
+                kinds.filter { Accounts.added(context, it).isNotEmpty() }.toSet(),
                 context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName),
             )
         }
