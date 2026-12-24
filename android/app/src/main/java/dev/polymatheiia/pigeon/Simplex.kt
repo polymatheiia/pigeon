@@ -11,6 +11,9 @@ object Simplex {
     /** Tests put a fake core here. */
     @Volatile var testCore: ((String) -> SxTransport)? = null
 
+    /** And here the one a profile is moved in with, which opens a path with a key. */
+    @Volatile var testImport: ((String, String) -> SxTransport)? = null
+
     /** Whether SimpleX is offered at all: the build and the phone have the core. */
     val available: Boolean get() = testCore != null || SimplexNative.present
 
@@ -53,9 +56,11 @@ object Simplex {
     }
 
     /** The core takes the key as text. */
-    private fun key(context: Context, slot: String): String {
-        val database = File(Accounts.dir(context, slot), DATABASE + "_chat.db")
-        val bytes = DatabaseKey.load(File(context.filesDir, "$slot.key"), database)
+    private fun key(context: Context, slot: String) =
+        keyText(File(context.filesDir, "$slot.key"), File(Accounts.dir(context, slot), DATABASE + "_chat.db"))
+
+    internal fun keyText(keyFile: File, database: File): String {
+        val bytes = DatabaseKey.load(keyFile, database)
         return try {
             bytes.joinToString("") { "%02x".format(it) }
         } finally {
@@ -63,7 +68,7 @@ object Simplex {
         }
     }
 
-    private const val DATABASE = "sx"
+    internal const val DATABASE = "sx"
 }
 
 /** The account of a slot, started. */
@@ -80,4 +85,25 @@ fun simplexSources(context: Context): List<((String) -> Unit) -> Source> =
 fun Engine.removeSimplex(context: Context, slot: String) {
     require(Simplex.isSlot(slot)) { "unknown account" }
     removeAccount(context, slot)
+}
+
+/** Puts what [move] brought into its account, which has no profile, and starts it: from here the old app must not run. */
+fun Engine.moveInSimplex(context: Context, move: SimplexMove) {
+    val application = context.applicationContext
+    api(application)
+    synchronized(this) {
+        val slot = move.slot
+        val there = others.firstOrNull { it.network == slot } as SimplexSource?
+        val empty = there?.session?.run { userID == 0L && state.phase == SxPhase.NEEDS_PROFILE }
+            ?: !File(Accounts.dir(application, slot), Simplex.DATABASE + "_chat.db").exists()
+        check(empty) { "There is a profile in this account already." }
+        val tor = there?.session?.tor == true
+        others = others.filter { it.network != slot }
+        there?.close()
+        try {
+            move.install(tor)
+        } finally {
+            others = others + Simplex.source(application, slot, emit).also { inForeground(it) }
+        }
+    }
 }

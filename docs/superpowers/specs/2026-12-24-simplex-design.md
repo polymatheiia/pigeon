@@ -86,7 +86,9 @@ One profile cannot run on two devices ([FAQ](https://github.com/simplex-chat/sim
   temporary profile, `/_download info`, `/_download` (not into the core's temp folder: `/_db delete` empties it), then as for a file.
   Upload and download run here; link lifetime not verified.
 - Steps: `/_db import` (chat stopped) -> close -> open with their passphrase (the import keeps their key; wrong one: ask again) ->
-  `/_db encryption` to our key -> reopen -> `/_start main=off` (reads, no connections seen) to show what arrived.
+  `/_db encryption` to our key -> reopen -> `/u`, `/users`, `/_get chats` to show what arrived. The chat is not started at
+  all: these answer without it (asked of the desktop core). The copy of the file and the core's `.bak` copies are deleted
+  after each step. Files the old app kept unencrypted stay so; the screen says it.
 - Then the user confirms: "In the old app I chose delete (or uninstalled it) and will not start it again." Only now `main=on`.
 - **Half way**: before `main=on` anything failing deletes `.incoming/`; the old app is untouched and may be started again. After it,
   the old app must never run. A database newer than our core: refuse, "update Pigeon".

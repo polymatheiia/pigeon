@@ -64,7 +64,8 @@ internal fun sxError(error: JSONObject): SxError {
     val inner = sequenceOf("errorType", "agentError", "storeError", "databaseError")
         .firstNotNullOfOrNull { error.optJSONObject(it) }
     val type = inner?.optString("type").orEmpty().ifEmpty { outer }
-    return SxError(type, outer)
+    // What went wrong in the core's own code is only said here, as a full disk; it is never shown.
+    return SxError(type, if (type == "exception") inner?.optString("message").orEmpty() else outer)
 }
 
 /** The C calls of one controller, as [SimplexNative] has them. */

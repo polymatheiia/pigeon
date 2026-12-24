@@ -138,6 +138,7 @@ object Engine {
             notifier = Notifier(context)
             // Before an account can be opened or added.
             runCatching { LoggedOut.sweep(context.applicationContext) }
+            runCatching { SimplexMove.sweep(context.applicationContext) }
             // Before a label is read.
             Accounts.refresh(context.applicationContext)
             open(context.applicationContext, emit).also {
