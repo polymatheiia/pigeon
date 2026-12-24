@@ -44,12 +44,18 @@ class SimplexLoginActivity : ThemedActivity() {
     private val kit by lazy { SettingsKit(this) }
     private var shownPhase: SxPhase? = null
     private var dialog: AlertDialog? = null
-    /** The profile being moved in, while there is one. It goes with this screen. */
-    private var move: SimplexMove? = null
+    /** The profile being moved in, until it is in the account. */
+    private var moving: Moving? = null
     private var mayMove: () -> Unit = {}
     private lateinit var moveBox: LinearLayout
-    /** A file chosen before there was a screen to take it: Android may make the screen anew behind the picker. */
-    private var chosen: Uri? = null
+
+    /** A move in hand. It outlives a screen made anew, and answers whichever screen there is. */
+    private class Moving(val move: SimplexMove) {
+        var screen: SimplexLoginActivity? = null
+        var working = true
+        var fault: SxMoveFault? = null
+        var installed = false
+    }
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
@@ -60,6 +66,7 @@ class SimplexLoginActivity : ThemedActivity() {
         }
         setContentView(ScrollView(this).apply { addView(column) })
         fitSystemBars(findViewById(android.R.id.content))
+        moving = (lastNonConfigurationInstance as Moving?)?.also { it.screen = this }
         render(null)
         Engine.read(this, { api -> Engine.inbox(api).sources.filterIsInstance<SimplexSource>().firstOrNull { it.network == slot } }) { result ->
             if (isDestroyed) return@read
@@ -73,9 +80,14 @@ class SimplexLoginActivity : ThemedActivity() {
         }
     }
 
+    @Deprecated("Deprecated in Java")
+    override fun onRetainNonConfigurationInstance(): Any? = moving
+
     override fun onDestroy() {
         dialog?.dismiss()
-        dropMove()
+        moving?.screen = null
+        // Left for good: what is not in the account yet is dropped.
+        if (isFinishing) dropMove()
         listener?.let { source?.session?.unlisten(it) }
         super.onDestroy()
     }
@@ -93,6 +105,7 @@ class SimplexLoginActivity : ThemedActivity() {
                 kit.text(column, getString(if (Simplex.available) R.string.sx_starting else R.string.sx_not_built)).id = R.id.sx_status
             state.phase == SxPhase.STARTING -> kit.text(column, getString(R.string.sx_starting)).id = R.id.sx_status
             state.phase == SxPhase.NEEDS_PROFILE -> newProfile(session, state)
+            state.phase == SxPhase.MOVED -> moved(session)
             state.phase == SxPhase.READY -> ready(session, state)
             else -> stopped(session, state)
         }
@@ -104,6 +117,7 @@ class SimplexLoginActivity : ThemedActivity() {
         kit.button(column, getString(R.string.sx_source), R.id.sx_source) { browse(SOURCE_URL) }
         errorView(bottom)
         showError(state?.error.orEmpty())
+        if (state?.phase == SxPhase.NEEDS_PROFILE) showMove()
     }
 
     private fun errorView(at: Int) {
@@ -141,7 +155,7 @@ class SimplexLoginActivity : ThemedActivity() {
             create.isEnabled = false
             session.createProfile(name.text.toString())
             // A refusal leaves the screen as it is, so the button comes back once it was answered.
-            Engine.call(this, { session.idle() }) { create.isEnabled = accept.isChecked && move == null }
+            Engine.call(this, { session.idle() }) { create.isEnabled = accept.isChecked && moving == null }
         }
         kit.heading(column, getString(R.string.sx_move_heading))
         kit.text(column, getString(R.string.sx_move_note), R.style.TextAppearance_App_Secondary)
@@ -153,14 +167,10 @@ class SimplexLoginActivity : ThemedActivity() {
         moveBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(moveBox)
         fun mayCreate() {
-            create.isEnabled = move == null && accept.isChecked && name.text.isNotBlank()
-            pick.isEnabled = move == null && accept.isChecked
+            create.isEnabled = moving == null && accept.isChecked && name.text.isNotBlank()
+            pick.isEnabled = moving == null && accept.isChecked
         }
         mayMove = ::mayCreate
-        chosen?.let {
-            chosen = null
-            picked(it)
-        }
         accept.setOnCheckedChangeListener { _, _ -> mayCreate() }
         name.addTextChangedListener(changed(::mayCreate))
         mayCreate()
@@ -174,96 +184,115 @@ class SimplexLoginActivity : ThemedActivity() {
 
     /** The owner chose the file. Its content is only ever in the app's own folder, and only until it is unpacked. */
     internal fun picked(uri: Uri) {
-        if (!::moveBox.isInitialized) {
-            chosen = uri
+        if (moving != null) return
+        val application = applicationContext
+        val taken = Moving(SimplexMove(application, slot)).also { it.screen = this }
+        moving = taken
+        showError("")
+        moveStep(taken) {
+            val resolver = application.contentResolver
+            val size = resolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: -1
+            checkNotNull(resolver.openInputStream(uri)).use { taken.move.read(it, size) }
+        }
+        if (::moveBox.isInitialized) mayMove()
+    }
+
+    /** One step of the move, off the main thread. Its end is shown by the screen there is then. */
+    private fun moveStep(taken: Moving, work: () -> Unit) {
+        taken.working = true
+        taken.fault = null
+        showMove()
+        Engine.call(applicationContext, { work() }) { result ->
+            taken.working = false
+            result.onFailure { taken.fault = (it as? SxMoveError)?.fault ?: SxMoveFault.FAILED }
+            taken.screen?.showMove()
+        }
+    }
+
+    /** Draws where the move stands. A refusal is said in words. */
+    private fun showMove() {
+        val taken = moving ?: return
+        // The account has a new core: the screen is made anew for it.
+        if (taken.installed) {
+            moving = null
+            recreate()
             return
         }
-        if (move != null) return
-        val taken = SimplexMove(applicationContext, slot)
-        move = taken
-        showError("")
-        moveStep(taken, {
-            val size = contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: -1
-            checkNotNull(contentResolver.openInputStream(uri)).use { taken.read(it, size) }
-        }) { askPassphrase(taken) }
+        if (!::moveBox.isInitialized) return
+        moveBox.removeAllViews()
         mayMove()
-    }
-
-    /** One step of the move, off the main thread; [then] has what it answered. A refusal is said in words. */
-    private fun <T> moveStep(taken: SimplexMove, work: () -> T, then: (T) -> Unit) {
-        moveBox.removeAllViews()
-        kit.text(moveBox, getString(R.string.sx_move_working))
-        Engine.call(this, { work() }) { result ->
-            if (isDestroyed || move !== taken) return@call
-            result.fold(then) { refused(taken, it) }
+        if (taken.working) {
+            kit.text(moveBox, getString(R.string.sx_move_working))
+            return
         }
-    }
-
-    private fun refused(taken: SimplexMove, error: Throwable) {
-        val fault = (error as? SxMoveError)?.fault ?: SxMoveFault.FAILED
-        val words = getString(
-            when (fault) {
-                SxMoveFault.WRONG_PASSPHRASE -> R.string.sx_move_wrong_passphrase
-                SxMoveFault.DAMAGED -> R.string.sx_move_damaged
-                SxMoveFault.NO_SPACE -> R.string.sx_move_no_space
-                SxMoveFault.NEWER -> R.string.sx_move_newer
-                SxMoveFault.FAILED -> R.string.sx_move_failed
-            },
-        )
+        val fault = taken.fault ?: return askPassphrase(taken)
         if (fault == SxMoveFault.WRONG_PASSPHRASE) askPassphrase(taken) else dropMove()
-        showError(words)
+        showError(
+            getString(
+                when (fault) {
+                    SxMoveFault.WRONG_PASSPHRASE -> R.string.sx_move_wrong_passphrase
+                    SxMoveFault.DAMAGED -> R.string.sx_move_damaged
+                    SxMoveFault.NO_SPACE -> R.string.sx_move_no_space
+                    SxMoveFault.NEWER -> R.string.sx_move_newer
+                    SxMoveFault.FAILED -> R.string.sx_move_failed
+                },
+            ),
+        )
     }
 
-    private fun askPassphrase(taken: SimplexMove) {
-        moveBox.removeAllViews()
+    private fun askPassphrase(taken: Moving) {
         val field = kit.field(moveBox, R.id.sx_passphrase, getString(R.string.sx_move_passphrase), "")
         field.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         kit.button(moveBox, getString(R.string.sx_move_unlock), R.id.sx_unlock, kind = Look.Kind.FILLED) {
             showError("")
             val passphrase = field.text.toString()
             field.text.clear()
-            moveStep(taken, { taken.unlock(passphrase) }) { showArrived(taken, it) }
+            val application = applicationContext
+            // Into the account at once, and not started: nothing that happens to this screen or this process loses it.
+            moveStep(taken) {
+                taken.move.unlock(passphrase)
+                Engine.moveInSimplex(application, taken.move)
+                taken.installed = true
+            }
         }
         kit.button(moveBox, getString(R.string.sx_move_cancel), R.id.sx_move_cancel) { dropMove() }
     }
 
-    private fun showArrived(taken: SimplexMove, arrived: SxArrived) {
-        moveBox.removeAllViews()
-        kit.text(moveBox, getString(R.string.sx_move_arrived, arrived.name, arrived.chats))
-        if (arrived.others.isNotEmpty()) kit.text(moveBox, getString(R.string.sx_move_others, arrived.others.joinToString(", ")))
-        if (arrived.missing > 0) kit.text(moveBox, getString(R.string.sx_move_missing, arrived.missing))
-        kit.text(moveBox, getString(R.string.sx_move_plain), R.style.TextAppearance_App_Secondary)
-        moveBox.addView(TextView(this, null, 0, R.style.App_Banner_Danger).apply { text = getString(R.string.sx_move_stop_old) })
+    private fun dropMove() {
+        val dropped = moving ?: return
+        moving = null
+        // It waits for a step that is running, so not here.
+        Engine.calls.execute { dropped.move.discard() }
+        if (!isDestroyed && ::moveBox.isInitialized) {
+            moveBox.removeAllViews()
+            mayMove()
+        }
+    }
+
+    /** A profile that was brought here and waits for the owner's word about the old app. */
+    private fun moved(session: SimplexSession) {
+        moving = null
+        val arrived = session.moved ?: return
+        kit.text(column, getString(R.string.sx_move_arrived, arrived.name, arrived.chats)).id = R.id.sx_status
+        if (arrived.others.isNotEmpty()) kit.text(column, getString(R.string.sx_move_others, arrived.others.joinToString(", ")))
+        if (arrived.missing > 0) kit.text(column, getString(R.string.sx_move_missing, arrived.missing))
+        kit.text(column, getString(R.string.sx_move_plain), R.style.TextAppearance_App_Secondary)
+        column.addView(TextView(this, null, 0, R.style.App_Banner_Danger).apply { text = getString(R.string.sx_move_stop_old) })
         val stopped = look.paint(CheckBox(this), Look.Kind.CONTROL).apply {
             id = R.id.sx_move_stopped
             text = getString(R.string.sx_move_stopped)
             minHeight = kit.px(R.dimen.touch_min)
         }
-        moveBox.addView(stopped)
+        column.addView(stopped)
         lateinit var start: Button
-        start = kit.button(moveBox, getString(R.string.sx_move_start), R.id.sx_move_start, kind = Look.Kind.FILLED) {
+        start = kit.button(column, getString(R.string.sx_move_start), R.id.sx_move_start, kind = Look.Kind.FILLED) {
             start.isEnabled = false
-            // It is put in place whether or not this screen is still there.
-            val application = applicationContext
-            Engine.call(this, { Engine.moveInSimplex(application, taken) }) { result ->
-                if (isDestroyed) return@call
-                // The account has a new core: the screen is made anew for it.
-                result.fold({ recreate() }, { refused(taken, it) })
-            }
+            session.confirmMove()
         }
         start.isEnabled = false
         stopped.setOnCheckedChangeListener { _, on -> start.isEnabled = on }
-        kit.button(moveBox, getString(R.string.sx_move_cancel), R.id.sx_move_cancel) { dropMove() }
-    }
-
-    private fun dropMove() {
-        val dropped = move ?: return
-        move = null
-        // It waits for a step that is running, so not here.
-        Engine.calls.execute { dropped.discard() }
-        if (!isDestroyed) {
-            moveBox.removeAllViews()
-            mayMove()
+        kit.button(column, getString(R.string.sx_move_cancel), R.id.sx_move_cancel) {
+            confirmRemove(R.string.sx_move_undo_ask)
         }
     }
 
@@ -386,9 +415,9 @@ class SimplexLoginActivity : ThemedActivity() {
         kit.button(column, getString(R.string.start_again), R.id.sx_again, kind = Look.Kind.FILLED) { session.startAgain() }
     }
 
-    private fun confirmRemove() {
+    private fun confirmRemove(question: Int = R.string.sx_remove_ask) {
         dialog = AlertDialog.Builder(this)
-            .setMessage(getString(R.string.sx_remove_ask))
+            .setMessage(getString(question))
             .setNegativeButton(getString(R.string.action_cancel), null)
             .setPositiveButton(getString(R.string.sx_remove)) { _, _ ->
                 Engine.call(this, { Engine.removeSimplex(applicationContext, slot) }) { result ->

@@ -8,7 +8,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 
-enum class SxPhase { STARTING, NEEDS_PROFILE, READY, STOPPED }
+/** [MOVED]: a profile was brought from the old app and waits for the owner to say that app is done with. */
+enum class SxPhase { STARTING, NEEDS_PROFILE, MOVED, READY, STOPPED }
 
 /** Where the account stands. [stopped] is the code of why it does not run (see [Halts]), [error] the last refusal in words. */
 data class SxState(
@@ -63,6 +64,17 @@ class SimplexSession(
     private val conditions get() = File(dir, "conditions")
 
     val tor: Boolean get() = torMarker.exists()
+
+    /** What was moved in and is not confirmed yet. */
+    val moved: SxArrived? get() = SimplexMove.arrivedIn(dir)
+
+    /** The owner says that the old app is done with: from here the moved profile runs here, and only here. */
+    fun confirmMove() = post {
+        if (state.phase != SxPhase.MOVED) return@post
+        check(File(dir, SimplexMove.MOVED).delete())
+        change(SxState(SxPhase.STARTING))
+        boot()
+    }
 
     fun listen(l: (SxState) -> Unit) {
         listeners.add(l)
@@ -200,6 +212,8 @@ class SimplexSession(
         if (transport != null) return
         val reason = runCatching { stopMarker.takeIf { it.isFile }?.readText() }.getOrNull()
         if (reason != null) return change(SxState(SxPhase.STOPPED, reason))
+        // Not even opened: nothing may run before the owner's word.
+        moved?.let { return change(SxState(SxPhase.MOVED, name = it.name)) }
         try {
             dir.mkdirs()
             val opened = open()
