@@ -54,6 +54,26 @@ class MatrixAccountsTest {
         assertEquals("logout", fake.calls.first { it == "logout" })
     }
 
+    /** The app starts without a network: the account says so, and the owner can tap Reconnect. */
+    @Test fun anAccountThatCouldNotBeReachedSaysSo() {
+        Accounts.mark(context, "matrix")
+        val first = MatrixAccounts.session(context, "matrix")
+        first.finish(first.begin("http://server"))
+        MatrixAccounts.useForTests { _, _, _ -> fake }
+        fake.unreachable = 1000
+        val source = MatrixAccounts.factories(context).single()({})
+        try {
+            val until = System.currentTimeMillis() + 5000
+            while (source.state().stopped == "" && System.currentTimeMillis() < until) Thread.sleep(20)
+            assertTrue(source.state().stopped, source.state().stopped != "" && source.state().reconnectable)
+            fake.unreachable = 0
+            source.reconnect()
+            assertEquals(SourceState(), source.state())
+        } finally {
+            source.close()
+        }
+    }
+
     /** A slot of another network has a login of its own in that directory: nothing here may touch it. */
     @Test fun aSlotOfAnotherNetworkIsRefused() {
         val kept = File(Accounts.dir(context, "whatsapp5"), "data/kept")

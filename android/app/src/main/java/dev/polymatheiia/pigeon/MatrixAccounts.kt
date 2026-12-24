@@ -26,7 +26,7 @@ object MatrixAccounts {
         val session = session(context, slot)
         val source = MatrixSource(session, slot, label)
         source.emit = emit
-        Thread({ runCatching { session.resume() } }, "matrix-resume-$slot").start()
+        source.connect()
         return source
     }
 

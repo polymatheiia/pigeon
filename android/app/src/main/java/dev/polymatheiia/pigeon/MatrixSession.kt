@@ -28,6 +28,9 @@ class MatrixSession(
     /** Why this account stopped, until the next login. "" while it runs or never did. */
     fun stoppedReason(): String = runCatching { ended.takeIf { it.isFile }?.readText()?.trim() }.getOrNull().orEmpty()
 
+    /** A login is kept on this phone, whether or not it could be gone on with. */
+    val kept: Boolean get() = saved.isFile
+
     val loggedIn: Boolean get() = gateway != null && stoppedReason().isEmpty()
 
     fun listen(listener: MatrixListener) {

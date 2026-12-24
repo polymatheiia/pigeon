@@ -3,6 +3,7 @@ package dev.polymatheiia.pigeon
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -112,6 +113,10 @@ class MatrixStoreTest {
                 gateway.close()
             }
         }
+        // With the server gone a kept login cannot be gone on with: the client is not even built.
+        val later = RustMatrixGateway(context, "http://127.0.0.1:1", dir, ByteArray(32) { it.toByte() })
+        assertThrows(Exception::class.java) { later.restore(MatrixSaved(TOKEN, null, "@me:localhost", "DEVICE", "http://127.0.0.1:1", null)) }
+        later.close()
         val files = dir.walk().filter { it.isFile }.toList()
         val found = files.flatMap { file ->
             val bytes = file.readBytes().toString(Charsets.ISO_8859_1)

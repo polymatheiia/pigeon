@@ -14,6 +14,8 @@ class FakeMatrix(var login: MatrixSaved = MatrixSaved("access-1", "refresh-1", "
     var server = MatrixServer("http://server", password = true, oauth = false, slidingSync = true)
     var trustNow = MatrixTrust(false, MatrixTrust.Recovery.OFF, otherDevices = false)
     var fails: String? = null
+    /** How many more restores fail, as they do without a network. */
+    @Volatile var unreachable = 0
     var content = "file content".toByteArray()
 
     private fun call(name: String) {
@@ -28,6 +30,10 @@ class FakeMatrix(var login: MatrixSaved = MatrixSaved("access-1", "refresh-1", "
     override fun restore(saved: MatrixSaved) {
         login = saved
         call("restore ${saved.accessToken}")
+        if (unreachable > 0) {
+            unreachable--
+            error("no network")
+        }
     }
     override fun saved() = login
     override fun start() = call("start")
