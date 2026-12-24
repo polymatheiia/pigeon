@@ -3,6 +3,7 @@ package dev.polymatheiia.pigeon
 import android.content.Context
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 
 // The Telegram accounts beside the first: each has a directory, a database key and a TDLib client of its own.
 
@@ -20,6 +21,16 @@ internal object TelegramAccounts {
 
     val extra = Accounts.slots(NetworkKind.TELEGRAM) - NetworkKind.TELEGRAM.id
 
+    /** One for each slot: whoever opens or removes its directory holds it. Taken before the Engine's lock, never after. */
+    val locks = extra.associateWith { Any() }
+
+    /** Goes up when an account is added or removed, so that what was read of the accounts is read again. */
+    val changes = AtomicInteger()
+
+    fun changed() {
+        changes.incrementAndGet()
+    }
+
     /** The key goes before the files, which cannot be read without it. The rename takes the marker away in one step. */
     fun discard(context: Context, slot: String) {
         val dir = Accounts.dir(context, slot)
@@ -28,6 +39,7 @@ internal object TelegramAccounts {
         check(!dir.exists() || dir.renameTo(gone)) { "The files of the account could not be removed." }
         File(context.filesDir, "$slot.key").delete()
         gone.deleteRecursively()
+        changed()
     }
 }
 
@@ -45,13 +57,17 @@ fun Engine.addTelegram(context: Context, slot: String) {
     val application = context.applicationContext
     // The session first: a failure to open it stays.
     api(application)
-    synchronized(this) {
-        if (others.none { it.network == slot }) {
-            if (!Accounts.isAdded(application, slot)) TelegramAccounts.discard(application, slot)
-            val source = TelegramAccounts.factory(application, slot)(emit)
-            // Marked once it is open: a build without Telegram adds nothing.
-            Accounts.mark(application, slot)
-            others = others + source.also { inForeground(it) }
+    // A removal of the slot that is under way finishes first.
+    synchronized(TelegramAccounts.locks.getValue(slot)) {
+        synchronized(this) {
+            if (others.none { it.network == slot }) {
+                if (!Accounts.isAdded(application, slot)) TelegramAccounts.discard(application, slot)
+                val source = TelegramAccounts.factory(application, slot)(emit)
+                // Marked once it is open: a build without Telegram adds nothing.
+                Accounts.mark(application, slot)
+                TelegramAccounts.changed()
+                others = others + source.also { inForeground(it) }
+            }
         }
     }
     telegramChanged(slot)
@@ -78,20 +94,26 @@ internal fun Engine.removeLoggedOut(context: Context, source: TelegramSource) {
     calls.execute {
         runCatching {
             api(context)
-            // Not one that was removed, or added anew, since.
-            synchronized(this) { if (others.any { it === source }) dropTelegram(context, source.network) }
+            dropTelegram(context, source.network, only = source)
         }
     }
 }
 
-private fun Engine.dropTelegram(context: Context, slot: String) {
-    synchronized(this) {
-        val source = others.firstOrNull { it.network == slot }
-        others = others.filter { it.network != slot }
+/** With [only], nothing happens unless that is still the slot's source: it was not removed, or added anew, since. */
+private fun Engine.dropTelegram(context: Context, slot: String, only: Source? = null) {
+    synchronized(TelegramAccounts.locks.getValue(slot)) {
+        val source = synchronized(this) {
+            val found = others.firstOrNull { it.network == slot }
+            if (only != null && found !== only) return
+            others = others.filter { it.network != slot }
+            found
+        }
+        // Waits for TDLib, so not under the Engine's lock: every network's reads take that one.
         runCatching { if (source is TelegramSource) source.shutDown() else source?.close() }
         TelegramAccounts.discard(context, slot)
+        // Still under the slot's lock: an account added anew must not be forgotten.
+        api(context).forgetNetwork(slot)
     }
-    api(context).forgetNetwork(slot)
     LoginProgress.forget(slot)
     onMain {
         Pictures.forget(slot)
