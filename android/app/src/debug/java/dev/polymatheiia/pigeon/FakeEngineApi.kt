@@ -688,6 +688,7 @@ class FakeEngineApi : EngineApi {
             snoozes.keys.removeAll { it.first == own }
             scheduledRows.removeAll { it.getString("network") == own }
             persons.keys.removeAll { it.network == own }
+            personPictures.values.removeAll { it.network == own }
             dismissed.removeAll { pair -> pair.any { it.network == own } }
             isLoggedIn = false
             haltedCode = ""

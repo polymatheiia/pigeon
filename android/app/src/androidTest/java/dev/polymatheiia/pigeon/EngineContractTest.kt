@@ -479,7 +479,11 @@ class FakeChatContractTest : ChatContract() {
 
 class FakeChatWorld : ChatWorld {
     private val log = java.util.concurrent.CopyOnWriteArrayList<JSONObject>()
-    val fake = FakeEngineApi().also { it.listener = { json -> log += JSONObject(json) } }
+    val fake = FakeEngineApi().also {
+        it.listener = { json -> log += JSONObject(json) }
+        // So that only its own refusal keeps a login from starting.
+        it.loginSteps.add { """{"type":"cookies"}""" }
+    }
     override val engine: EngineApi get() = fake
     override val events: List<JSONObject> get() = log
     override val pageSize get() = fake.pageSize
