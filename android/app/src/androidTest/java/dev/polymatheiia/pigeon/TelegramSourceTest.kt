@@ -1,6 +1,7 @@
 package dev.polymatheiia.pigeon
 
 import dev.polymatheiia.pigeon.FakeTd.Companion.authState
+import dev.polymatheiia.pigeon.FakeTd.Companion.ok
 import dev.polymatheiia.pigeon.FakeTd.Companion.basicGroup
 import dev.polymatheiia.pigeon.FakeTd.Companion.basicGroupChatID
 import dev.polymatheiia.pigeon.FakeTd.Companion.basicGroupType
@@ -426,6 +427,59 @@ class TelegramSourceTest {
         // A second acceptance does not repeat the line.
         second.source.acceptRequest("2")
         assertEquals(listOf("2"), File(dir, "accepted").readLines())
+    }
+
+    /** A source that can log out and in again, as the app's can: each login is over a TDLib of its own. */
+    private inner class Relogin {
+        lateinit var td: FakeTd
+        private val make = {
+            td = FakeTd {
+                scriptReady(me)
+                scriptChats(listOf(bobChat()), people, 100)
+                on("logOut") {
+                    update(authState("authorizationStateLoggingOut"))
+                    update(authState("authorizationStateClosed"))
+                    ok()
+                }
+            }.also { fakes += it }
+            TelegramSession(dir, key, { td }, 12345, "hash-abc", {}).also { sessions += it }
+        }
+        val source = TelegramSource(make(), context, newSession = make).also { sources += it }
+
+        fun request() = eventually { source.chats().single { it.key.id == "2" } }.request
+
+        /** One account accepts the stranger, then logs out. */
+        fun acceptAndLogOut() {
+            td.update(authState("authorizationStateReady"))
+            assertTrue(request())
+            source.acceptRequest("2")
+            File(dir, "wrote").writeText("2\n")
+            val first = source.session
+            first.logOut()
+            eventually { assertTrue(first.isClosed) }
+            source.idle()
+        }
+    }
+
+    @Test
+    fun whomOneAccountAcceptedIsARequestForTheNext() {
+        val app = Relogin()
+        app.acceptAndLogOut()
+        app.source.restart()
+        app.td.update(authState("authorizationStateReady"))
+        assertTrue(app.request())
+    }
+
+    @Test
+    fun aStartOfTheAppBetweenTwoAccountsForgetsTheAcceptedToo() {
+        val app = Relogin()
+        app.acceptAndLogOut()
+        app.source.close()
+        assertFalse(File(dir, "accepted").exists())
+        assertFalse(File(dir, "wrote").exists())
+        val next = start(listOf(bobChat()))
+        next.listed(1)
+        assertTrue(next.chat(2).request)
     }
 
     @Test

@@ -190,10 +190,18 @@ class TelegramSource(
         }
     }
 
-    /** What was fetched and what never went out, of a login that is over. */
+    /** What was fetched, what never went out and whom the owner knew, of a login that is over. */
     private fun wipe() {
         kept.clear()
         File(session.dir, OUTBOX).deleteRecursively()
+        // Now and not at the next [restart]: the app may start again before another account logs in.
+        locked {
+            accepted = emptySet()
+            foundWritten = emptySet()
+            wrote.clear()
+            File(session.dir, ACCEPTED).delete()
+            File(session.dir, WROTE).delete()
+        }
     }
 
     private val restarting = Any()
