@@ -438,7 +438,8 @@ func (r *runner) run(ctx context.Context, extra map[string]string) (res Result, 
 	mediaPath := map[string]string{}
 
 	nowMS := r.now().UnixMilli()
-	leave := func(m pmsg) bool { return m.Timed && (!r.keepTimed || (m.ExpiresMS > 0 && m.ExpiresMS <= nowMS)) }
+	// One whose time has not started (0) is left out too: a restore would drop it.
+	leave := func(m pmsg) bool { return m.Timed && (!r.keepTimed || m.ExpiresMS <= nowMS) }
 	for _, l := range pieces {
 		// A stop from the app ends the run between two pieces, whatever the piece needs from the store.
 		if err = ctx.Err(); err != nil {

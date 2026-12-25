@@ -38,7 +38,7 @@ func TestTurningItOffTakesThemOutAgain(t *testing.T) {
 	e.timed = true
 	path := e.file("m3", "c1", "picture", ts+2)
 	require.NotEmpty(t, path)
-	must(t, e.st.SetTimed(ctx, "m3", 0))
+	must(t, e.st.SetTimed(ctx, "m3", time.Now().Add(1000*time.Hour).UnixMilli()))
 	e.run(nil)
 	require.Len(t, e.bodies("c1", ts), 3)
 	require.Zero(t, e.run(nil).Written)
@@ -68,6 +68,30 @@ func TestAnExpiredOneLeavesTheBackup(t *testing.T) {
 	require.Len(t, e.bodies("c1", ts), 2)
 	e.run(nil)
 	require.Equal(t, []string{"stays"}, e.bodies("c1", ts))
+}
+
+// Restore always drops a message whose time has not started: it is not stored.
+func TestOneWhoseTimeHasNotStartedWaits(t *testing.T) {
+	e, ts, later := timedEnv(t)
+	e.timed = true
+	e.run(nil)
+	before := len(e.files())
+	e.file("m3", "c1", "picture", ts+2)
+	must(t, e.st.SetTimed(ctx, "m3", 0))
+	e.run(nil)
+	require.Len(t, e.bodies("c1", ts), 2)
+	require.Len(t, e.files(), before, "nor its file")
+
+	must(t, e.st.SetTimed(ctx, "m3", later))
+	e.run(nil)
+	require.Len(t, e.bodies("c1", ts), 3)
+	require.Len(t, e.files(), before+1)
+
+	// As an earlier version left it in a backup.
+	must(t, e.st.SetTimed(ctx, "m3", 0))
+	e.run(nil)
+	require.Len(t, e.bodies("c1", ts), 2)
+	require.Len(t, e.files(), before)
 }
 
 func TestRestoreKeepsTheTimeAndLeavesExpiredOnesOut(t *testing.T) {
