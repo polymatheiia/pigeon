@@ -130,7 +130,7 @@ class ChatListActivity : Screen<ChatListState>() {
         findViewById<TextView>(R.id.networks_line).apply {
             text = line.orEmpty()
             visibility = if (line == null) View.GONE else View.VISIBLE
-            val danger = data.networks.any { it.state.stopped != "" }
+            val danger = data.networks.any { it.state.stopped != "" || !it.opened }
             setBackgroundColor(context.getColor(if (danger) R.color.danger_container else R.color.surface_container_high))
             setTextColor(if (danger) context.getColor(R.color.on_danger_container) else ListLook.of(context).palette.onSurface)
         }
