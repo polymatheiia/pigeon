@@ -83,11 +83,10 @@ type Engine struct {
 	relogin bool
 	// leaving means that the owner logs out: nothing uses the bridge, and what the
 	// network says about the login ending is no warning.
-	leaving       bool
-	leavingFailed bool // an error was logged meanwhile
-	stopBridge    func()
-	started       <-chan struct{} // closed once the bridge has connected or given up
-	waitingUntil  time.Time       // zero unless waiting for room to connect
+	leaving      bool
+	stopBridge   func()
+	started      <-chan struct{} // closed once the bridge has connected or given up
+	waitingUntil time.Time       // zero unless waiting for room to connect
 
 	haltUnwritten  bool       // guarded by mu: the halt is recorded in memory only, its write failed
 	haltWriteTried time.Time  // guarded by mu: when that write was last tried again

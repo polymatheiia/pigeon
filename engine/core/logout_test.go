@@ -130,6 +130,18 @@ func TestLogOutSaysWhenTheNetworkRefused(t *testing.T) {
 	notHalted(t, e)
 }
 
+// Only what goes wrong while ending the session counts, not whatever else the
+// engine logs meanwhile.
+func TestLogOutIgnoresAnotherErrorLoggedMeanwhile(t *testing.T) {
+	e, net, _, _ := used(t, nil)
+	net.FailElsewhereDuringLogout(errors.New("a download broke off"))
+	ended, err := e.LogOut(ctx, logOutConfirmation)
+	require.NoError(t, err)
+	require.True(t, ended)
+	require.Equal(t, 1, net.Logouts())
+	notHalted(t, e)
+}
+
 func TestLogOutCutShortIsFinishedAtTheNextStart(t *testing.T) {
 	e, net, dir, _ := used(t, nil)
 	e.halt("checkpoint")

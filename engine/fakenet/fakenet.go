@@ -34,6 +34,7 @@ const (
 type Network struct {
 	logouts   int   // guarded by mu
 	logoutErr error // guarded by mu
+	strayErr  error // guarded by mu
 
 	mu           sync.Mutex
 	br           *bridgev2.Bridge
@@ -664,8 +665,11 @@ func (c *client) IsLoggedIn() bool { return true }
 func (c *client) LogoutRemote(ctx context.Context) {
 	c.n.mu.Lock()
 	c.n.logouts++
-	err := c.n.logoutErr
+	err, stray := c.n.logoutErr, c.n.strayErr
 	c.n.mu.Unlock()
+	if stray != nil {
+		c.login.Log.Err(stray).Msg("Failed to do something else")
+	}
 	if err != nil {
 		zerolog.Ctx(ctx).Err(err).Msg("Failed to log out")
 	}
@@ -685,6 +689,14 @@ func (n *Network) FailLogouts(err error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.logoutErr = err
+}
+
+// FailElsewhereDuringLogout logs an error that is not about ending the session
+// while it is ended.
+func (n *Network) FailElsewhereDuringLogout(err error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.strayErr = err
 }
 
 func (c *client) IsThisUser(_ context.Context, userID networkid.UserID) bool {

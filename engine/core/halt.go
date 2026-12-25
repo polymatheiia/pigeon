@@ -120,7 +120,7 @@ func (e *Engine) haltIfSendWarning(err error) {
 // the network also logs for harmless things. eventID is the event that the line is
 // about: a send is logged before it is answered.
 func (e *Engine) haltIfAccountLog(text, eventID string) {
-	if e.isLeaving(true) {
+	if e.isLeaving() {
 		return
 	}
 	for _, account := range e.accountErrors() {
@@ -133,7 +133,7 @@ func (e *Engine) haltIfAccountLog(text, eventID string) {
 
 // onEvent passes events on to the app and stops on a broken login.
 func (e *Engine) onEvent(evt localmatrix.Event) {
-	if evt.Type == "state" && e.isLeaving(false) {
+	if evt.Type == "state" && e.isLeaving() {
 		return
 	}
 	e.sink(evt)

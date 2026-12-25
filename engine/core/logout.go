@@ -7,7 +7,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
+
+	"github.com/rs/zerolog"
 
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/status"
@@ -63,7 +66,7 @@ func (e *Engine) LogOut(ctx context.Context, confirm string) (ended bool, err er
 		running = false
 	}
 	br, stop := e.br, e.stopBridge
-	e.leaving, e.leavingFailed = true, false
+	e.leaving = true
 	e.mu.Unlock()
 	defer func() {
 		e.mu.Lock()
@@ -96,9 +99,16 @@ func (e *Engine) LogOut(ctx context.Context, confirm string) (ended bool, err er
 }
 
 // endSession asks the network to end the session. The connectors only log what
-// goes wrong, so any error logged meanwhile counts.
+// goes wrong, to the logger of the context they are given: an error there counts,
+// whatever else the engine logs meanwhile does not.
 func (e *Engine) endSession(ctx context.Context, br *bridgev2.Bridge) bool {
-	ctx, cancel := context.WithTimeout(e.log.WithContext(ctx), logOutTimeout)
+	var failed atomic.Bool
+	log := e.log.Hook(zerolog.HookFunc(func(_ *zerolog.Event, level zerolog.Level, _ string) {
+		if level == zerolog.ErrorLevel {
+			failed.Store(true)
+		}
+	}))
+	ctx, cancel := context.WithTimeout(log.WithContext(ctx), logOutTimeout)
 	defer cancel()
 	login, err := defaultLogin(ctx, br)
 	if err != nil {
@@ -106,17 +116,13 @@ func (e *Engine) endSession(ctx context.Context, br *bridgev2.Bridge) bool {
 	}
 	connected := login.Client.IsLoggedIn()
 	login.Delete(ctx, status.BridgeState{}, bridgev2.DeleteOpts{LogoutRemote: true, BlockingCleanup: true})
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return connected && !e.leavingFailed && ctx.Err() == nil
+	return connected && !failed.Load() && ctx.Err() == nil
 }
 
-// isLeaving reports whether a log out runs. An error logged meanwhile may be the
-// network's answer to it.
-func (e *Engine) isLeaving(failed bool) bool {
+// isLeaving reports whether a log out runs.
+func (e *Engine) isLeaving() bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.leavingFailed = e.leavingFailed || e.leaving && failed
 	return e.leaving
 }
 
