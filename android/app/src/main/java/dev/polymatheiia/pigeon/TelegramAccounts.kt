@@ -95,7 +95,7 @@ private fun Engine.forgetFirstTelegram(context: Context, source: TelegramSource)
     // Another account has logged in since: what there is now is its own.
     if (source.session.auth.auth == TgAuth.READY) return
     // Before the network is forgotten: a read of the old chats would tell the engine of them again.
-    source.forgetChats()
+    source.forgetLogin()
     snapshot.changed(source.network)
     api(context).forgetNetwork(source.network)
     forgetAccount(source.network)

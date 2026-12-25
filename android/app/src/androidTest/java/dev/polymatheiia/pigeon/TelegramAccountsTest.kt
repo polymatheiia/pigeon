@@ -295,6 +295,25 @@ class TelegramAccountsTest {
         assertEquals(emptyList<String>(), givenBack)
     }
 
+    /** The app stopped before Telegram said the log out was done: its session never ends, it asks for a number. */
+    @Test
+    fun aFirstAccountsLogOutThatEndsAtALaterStartKeepsNothing() {
+        dir("telegram").mkdirs()
+        val left = listOf("leaving", "accepted", "wrote", "outbox/photo.jpg").map { File(dir("telegram"), it) }
+        for (file in left) file.apply { parentFile!!.mkdirs() }.writeText("1\n")
+        Engine.extraSources = listOf { emit ->
+            val td = fake()
+            open("telegram", td) { session ->
+                td.update(authState("authorizationStateWaitPhoneNumber"))
+                eventually { assertTrue(session.auth.gone) }
+            }.also { it.emit = emit }
+        }
+        Engine.api(context)
+        eventually { assertEquals(listOf("telegram"), engine.forgotten) }
+        assertEquals(emptyList<File>(), left.drop(1).filter { it.exists() })
+        assertEquals(listOf("telegram"), others())
+    }
+
     @Test
     fun anAccountNeverLoggedInCanBeRemoved() {
         Engine.addTelegram(context, "telegram2")

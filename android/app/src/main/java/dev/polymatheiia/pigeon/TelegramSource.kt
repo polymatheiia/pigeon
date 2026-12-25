@@ -190,10 +190,16 @@ class TelegramSource(
         }
     }
 
-    /** The account was logged out of: its chats are not listed until [restart]. */
-    fun forgetChats() = locked {
-        chats.clear()
-        shown.clear()
+    /**
+     * The account was logged out of: nothing of it is listed or kept. A log out that ends at a later start leaves no
+     * ended session, so this cannot wait for one.
+     */
+    fun forgetLogin() {
+        wipe()
+        locked {
+            chats.clear()
+            shown.clear()
+        }
     }
 
     /** What was fetched, what never went out and whom the owner knew, of a login that is over. */
