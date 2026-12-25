@@ -10,6 +10,7 @@ import androidx.test.espresso.matcher.ViewMatchers.Visibility
 import androidx.test.espresso.matcher.ViewMatchers.withEffectiveVisibility
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.espresso.matcher.ViewMatchers.withText
+import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -91,7 +92,7 @@ class SignalAccountsTest {
         signal.haltedCode = "signal-connection-failed"
         signal.reconnectable = true
         open().use {
-            see(Halts.headline("signal-connection-failed", "Signal"))
+            see("The connection to Signal failed. Nothing is wrong with the account. Tap Reconnect.")
             tap("Reconnect Signal")
             eventually { assertEquals(1, signal.reconnects) }
         }
@@ -141,7 +142,8 @@ class SignalAccountsTest {
     fun aBuildWithoutSignalShowsNothingOfIt() {
         // An account a build with Signal made stays on the phone.
         SignalBuild.present = { false }
-        Engine.signalFactory = { _, _ -> error("there is no Signal to open") }
+        var asked = 0
+        Engine.signalFactory = { _, _ -> asked++; error("there is no Signal to open") }
         open().use {
             see("Add a WhatsApp account")
             onView(withText("Signal")).check(doesNotExist())
@@ -149,6 +151,8 @@ class SignalAccountsTest {
             onView(withText(context.getString(R.string.network_not_opened, "Signal"))).check(doesNotExist())
         }
         assertNull(Engine.inbox(messenger).sources.firstOrNull { it.network == "signal" })
+        // Not asked at all: a factory that fails would leave no source either.
+        assertEquals(0, asked)
         ActivityScenario.launch(SettingsActivity::class.java).use {
             eventually { onView(withId(R.id.settings_network_colours)).perform(reveal()) }
             onView(withId(R.id.settings_net_hex_whatsapp)).check(matches(withEffectiveVisibility(Visibility.VISIBLE)))
@@ -169,12 +173,33 @@ class SignalAccountsTest {
 
     @Test
     fun itsMarkIsAnSAndItsColourItsOwn() {
-        assertEquals("S", LookChoices.markLetter("signal", "Signal"))
+        // A label that starts with another letter: the mark is the network's, not the name's.
+        assertEquals("S", LookChoices.markLetter("signal", "Work"))
         val palette = (PaletteGenerator.generate(PaletteGenerator.DEFAULT_ACCENT, false) as PaletteResult.Ok).palette
         assertEquals(palette.networkSignal, ChatRows.colourOf("signal", palette))
         assertTrue(palette.networkSignal != palette.networkTelegram && palette.networkSignal != palette.networkMessenger)
     }
 
     @Test
-    fun itsScopeIsOwedAfterARestoreAsEveryAccountsIs() = assertTrue("signal" in Backup.accountScopes)
+    fun itsScopeIsOwedAfterARestoreAndPaidWhenItIsAdded() {
+        useSignal(messenger, signal, added = false)
+        val folders = Backup.folderFactory
+        val settings = BackupSettings(context)
+        try {
+            Backup.keyStore(context).save(ByteArray(32) { 5 })
+            Backup.folderFactory = { _, _ -> SafFolder(MemoryDocuments()) }
+            settings.configure("content://tree/backup", 1)
+            Backup.oweScopesWithoutEngine(context, listOf("messenger"))
+            assertTrue("signal" in settings.owed)
+
+            openEngine()
+            Engine.addAccount(context, "signal")
+            eventually { assertEquals(listOf("restoreKey:signal:false"), signal.backupCalls) }
+            eventually { assertTrue("signal" !in settings.owed) }
+        } finally {
+            Backup.folderFactory = folders
+            settings.clear()
+            File(context.filesDir, "backup.key").delete()
+        }
+    }
 }
