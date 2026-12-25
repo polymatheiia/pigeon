@@ -12,6 +12,10 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 
 @RunWith(AndroidJUnit4::class)
 class MatrixSourceTest {
@@ -158,6 +162,42 @@ class MatrixSourceTest {
         session.logOut()
         session.finish(session.begin("http://server"))
         assertEquals(0, source.messages("!a", 0).count { it.notice == "key-changed" })
+    }
+
+    /** The list is read on the source's thread and on the screens': a slow read must not put the old one back. */
+    @Test fun aSlowReadOfTheRoomsDoesNotOverwriteALaterOne() {
+        val hold = AtomicBoolean()
+        val reading = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val slow = object : MatrixGateway by fake {
+            override fun rooms(): List<MatrixRoom> {
+                val listed = fake.rooms()
+                if (hold.compareAndSet(true, false)) {
+                    reading.countDown()
+                    release.await(20, TimeUnit.SECONDS)
+                }
+                return listed
+            }
+        }
+        val other = MatrixSession(context, File(dir, "slow")) { slow }
+        other.finish(other.begin("http://server"))
+        val source = MatrixSource(other, "matrix")
+        try {
+            fake.roomsNow.add(matrixRoom("!a", invite = true))
+            hold.set(true)
+            fake.listener.roomsChanged()
+            assertTrue(reading.await(5, TimeUnit.SECONDS))
+            fake.roomsNow[0] = matrixRoom("!a")
+            val accepting = thread { source.acceptRequest("!a") }
+            accepting.join(1000)
+            release.countDown()
+            accepting.join(5000)
+            source.idle()
+            assertFalse(source.chats().single().request)
+        } finally {
+            release.countDown()
+            source.close()
+        }
     }
 
     @Test fun withReadReceiptsOffOnlyTheOwnersDevicesLearnWhatWasRead() {
