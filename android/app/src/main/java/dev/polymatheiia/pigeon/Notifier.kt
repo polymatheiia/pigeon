@@ -494,15 +494,15 @@ class Notifier(context: Context) {
         val arrived = chats[event.key.network]?.get(event.key)
             ?.takeIf { event.type == "message" && event.notify }
             ?.let { chat ->
-                inbox.source(event.key.network).messages(event.key.id, 0)
-                    .firstOrNull { it.id == event.messageID && !it.fromMe }
+                inbox.source(event.key.network).arrived(event.key.id, event.messageID)
+                    ?.takeIf { !it.fromMe }
                     ?.let { chat to it }
             }
         val changed = event.takeIf { (it.type == "message" || it.type == "reaction") && !it.notify }
             ?.let { Changed(it.key, it.messageID, inbox.source(it.key.network).messages(it.key.id, 0), it.type == "reaction") }
         val reacted = event.takeIf { it.type == "reaction" && it.notify }?.let { news ->
             chats[news.key.network]?.get(news.key)?.let { chat ->
-                Reacted(chat, news, inbox.source(news.key.network).messages(news.key.id, 0).firstOrNull { it.id == news.messageID })
+                Reacted(chat, news, inbox.source(news.key.network).arrived(news.key.id, news.messageID))
             }
         }
         val found = runCatching { inbox.rowsKnown(api) }.getOrNull()

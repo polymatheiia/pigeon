@@ -32,12 +32,16 @@ class SecureScreensTest {
 
     @Test
     fun theScreensThatShowSecretsAreSecure() {
+        AppSettings(context).hideScreens = false
         val screens = mapOf(
             "computer login" to LoginActivity.intent(context, "messenger"),
             "log" to Intent(context, LogActivity::class.java),
             "backup" to Intent(context, BackupActivity::class.java),
             "WhatsApp link code" to WhatsAppLoginActivity.intent(context, "whatsapp1"),
             "Telegram login" to Intent(context, TelegramLoginActivity::class.java),
+            // They stay sealed with the switch off: a password, a recovery key and emoji are on them.
+            "Matrix sign-in" to MatrixLoginActivity.intent(context, "matrix"),
+            "Matrix verification" to MatrixVerifyActivity.intent(context, "matrix"),
         )
         for ((name, intent) in screens) assertTrue("$name is secure", secure(intent))
     }

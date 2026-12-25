@@ -111,7 +111,7 @@ object ThreadRows {
     fun senderColour(name: String, palette: Palette, bubble: Int, background: Int?, networkColours: Boolean = true): Int {
         // Without network colours a sender is not coloured as a network: the accent and the two quiet text colours.
         val all = if (networkColours) {
-            listOf(palette.accent, palette.networkMessenger, palette.networkTelegram, palette.networkInstagram, palette.networkWhatsapp)
+            listOf(palette.accent, palette.networkMessenger, palette.networkTelegram, palette.networkInstagram, palette.networkWhatsapp, palette.networkMatrix)
         } else {
             listOf(palette.accent, palette.muted, palette.onSurface)
         }

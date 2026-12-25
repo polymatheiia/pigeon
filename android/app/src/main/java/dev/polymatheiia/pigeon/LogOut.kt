@@ -15,6 +15,14 @@ private const val GONE = ".gone"
 fun Engine.logOut(context: Context, network: String): Boolean {
     val application = context.applicationContext
     val session = api(application)
+    // Its library has the login, and takes its own files with it: then the slot goes like any other.
+    if (Accounts.kindOf(network) == NetworkKind.MATRIX) {
+        val told = MatrixAccounts.session(application, network).logOut()
+        drop(application, session, network)
+        MatrixAccounts.forget(network)
+        forgetAccount(network)
+        return told
+    }
     val ended = if (network == Accounts.HOME) {
         session.logOut(LOG_OUT)
     } else {
@@ -36,6 +44,7 @@ fun Engine.removeAccount(context: Context, slot: String) {
     if (slot in TelegramAccounts.extra) return removeTelegram(context, slot)
     val application = context.applicationContext
     drop(application, api(application), slot)
+    if (MatrixAccounts.isSlot(slot)) MatrixAccounts.forget(slot)
     forgetAccount(slot)
 }
 

@@ -131,9 +131,22 @@ class AppSettingsTest {
         val keys = AppSettings.SCHEMA.map { it.key }
         assertEquals(keys.size, keys.toSet().size)
         assertEquals(
-            setOf("theme", "accent", "networkColours", "text", "radius", "density", "bgKind", "bgColour", "bgDim", "lockScreenText", "appLock", "lockedNotificationText", "hideScreens"),
+            setOf("theme", "accent", "networkColours", "text", "radius", "density", "bgKind", "bgColour", "bgDim", "lockScreenText", "appLock", "lockedNotificationText", "hideScreens", "matrixReadReceipts", "matrixTyping", "matrixOnlyVerified"),
             keys.toSet(),
         )
+    }
+
+    @Test
+    fun theMatrixSwitchesStartAsTheDesignHasThem() {
+        assertTrue(settings.matrixReadReceipts)
+        assertFalse(settings.matrixTyping)
+        assertTrue(settings.matrixOnlyVerified)
+        // What tells others more is not brought back by a restore.
+        settings.matrixTyping = true
+        settings.matrixOnlyVerified = false
+        settings.matrixReadReceipts = false
+        val exported = org.json.JSONObject(settings.export().getValue(AppSettings.BACKUP_KEY)).keys().asSequence().toSet()
+        assertEquals(setOf("matrixReadReceipts"), exported)
     }
 
     private fun assertDefaults() {

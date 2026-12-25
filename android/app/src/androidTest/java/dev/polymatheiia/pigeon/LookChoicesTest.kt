@@ -62,6 +62,22 @@ class LookChoicesTest {
         assertEquals(LookChoices.palette(s, false).networkTelegram, LookChoices.resolved(s, false).networkTelegram)
     }
 
+    /** A Matrix account has a colour of its own, as each network does, and the owner can change it. */
+    @Test
+    fun matrixHasItsOwnColour() {
+        val s = AppSettings(context).apply { clear(); networkColours = true }
+        try {
+            val own = LookChoices.resolved(s, false)
+            assertEquals(own.networkMatrix, ChatRows.colourOf("matrix2", own))
+            assertNotEquals(own.accent, own.networkMatrix)
+            assertEquals("X", LookChoices.markLetter("matrix2", "Matrix 2"))
+            s.setNetworkColour("matrix", 0xFF1D8B3A.toInt())
+            assertNotEquals(own.networkMatrix, LookChoices.resolved(s, false).networkMatrix)
+        } finally {
+            s.clear()
+        }
+    }
+
     @Test
     fun theSameSettingsGiveThePaletteWithoutMakingItAgain() {
         val settings = AppSettings(context).apply { clear(); networkColours = true; setNetworkColour("telegram", 0xFFE0A000.toInt()) }

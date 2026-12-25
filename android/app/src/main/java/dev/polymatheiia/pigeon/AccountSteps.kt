@@ -14,6 +14,7 @@ internal object AccountSteps {
     fun login(context: Context, slot: String): Intent = when (Accounts.kindOf(slot)) {
         NetworkKind.WHATSAPP -> WhatsAppLoginActivity.intent(context, slot)
         NetworkKind.TELEGRAM -> TelegramLoginActivity.intent(context, slot)
+        NetworkKind.MATRIX -> MatrixLoginActivity.intent(context, slot)
         else -> LoginActivity.intent(context, slot)
     }
 }

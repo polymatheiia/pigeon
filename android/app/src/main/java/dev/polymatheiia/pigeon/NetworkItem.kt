@@ -93,6 +93,8 @@ private fun openItems(inbox: Inbox, askHistory: Boolean): List<NetworkItem> = in
     val api = (source as? EngineSource)?.api
     val loggedIn = when (source) {
         is TelegramSource -> source.session.auth.auth == TgAuth.READY
+        // A kept login counts before it was gone on with: offering to sign in then would replace it.
+        is MatrixSource -> source.session.kept && source.session.stoppedReason().isEmpty()
         else -> runCatching { api?.loggedIn() }.getOrNull() ?: true
     }
     NetworkItem(

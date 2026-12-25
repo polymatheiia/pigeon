@@ -85,6 +85,12 @@ class BackupAccountScopeTest {
         assertEquals("The whatsapp1 backup was not restored: open Backup and restore again", settings.lastFailure)
     }
 
+    /** A Matrix account's history is on its server and its keys in the key backup: the app's backup has no part of it. */
+    @Test
+    fun noMatrixAccountIsOwedAScope() {
+        assertEquals(emptyList<String>(), Backup.accountScopes.filter { Accounts.kindOf(it) == NetworkKind.MATRIX })
+    }
+
     @Test
     fun stoppingTheBackupForgetsWhatIsOwed() {
         settings.configure("content://tree/backup", 1)

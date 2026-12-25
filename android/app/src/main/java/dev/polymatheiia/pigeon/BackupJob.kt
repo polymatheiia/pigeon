@@ -61,7 +61,7 @@ object Backup {
 
     /** The scopes of the accounts that can be added later; the session's own is always there, and Telegram keeps no scope. */
     val accountScopes: List<String> =
-        NetworkKind.entries.filter { it != NetworkKind.TELEGRAM }.flatMap(Accounts::slots) - Accounts.HOME
+        NetworkKind.entries.filter { it != NetworkKind.TELEGRAM && it != NetworkKind.MATRIX }.flatMap(Accounts::slots) - Accounts.HOME
 
     /** After a restore: the scopes it did not reach for want of an engine are owed, and restored when theirs is made. */
     fun oweScopesWithoutEngine(context: Context, restored: Collection<String>) {

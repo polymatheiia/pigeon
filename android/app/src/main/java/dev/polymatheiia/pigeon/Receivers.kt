@@ -122,7 +122,7 @@ class ReplyReceiver : BroadcastReceiver() {
         val deadline = SystemClock.elapsedRealtime() + ANSWER_WAIT_MS
         var status: String?
         while (true) {
-            status = runCatching { source.messages(to.id, 0).firstOrNull { it.id == id }?.status }.getOrNull()
+            status = runCatching { source.sentStatus(to.id, id) }.getOrNull()
             if (status != "pending" || SystemClock.elapsedRealtime() >= deadline) break
             SystemClock.sleep(100)
         }

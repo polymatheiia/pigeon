@@ -63,6 +63,11 @@ internal class AccountsList(
         }
         if (item.noHistory) kit.text(list, kit.string(R.string.notice), R.style.TextAppearance_App_Secondary)
         item.step?.let { addStep(item, it) }
+        if (item.kind == NetworkKind.MATRIX && item.opened && item.loggedIn && item.state.stopped == "") {
+            kit.button(list, kit.string(R.string.matrix_verification_of, item.label)) {
+                screen.startActivity(MatrixVerifyActivity.intent(screen, item.network))
+            }
+        }
         if (item.canLogOut) {
             lateinit var button: Button
             button = kit.button(list, kit.string(R.string.log_out_of, item.label)) { confirmLogOut(item, button) }
@@ -98,6 +103,7 @@ internal class AccountsList(
     }
 
     private fun confirmLogOut(item: NetworkItem, button: Button) {
+        if (item.kind == NetworkKind.MATRIX) return askMatrixLogOut(screen, item) { logOut(item, button) }
         val telegram = item.kind == NetworkKind.TELEGRAM
         AlertDialog.Builder(screen)
             // Telegram keeps the chats on its servers, so there is less to say.
@@ -137,6 +143,7 @@ internal class AccountsList(
             NetworkKind.WHATSAPP -> R.string.add_whatsapp to R.id.add_whatsapp
             NetworkKind.INSTAGRAM -> R.string.add_instagram to R.id.add_instagram
             NetworkKind.TELEGRAM -> R.string.add_telegram to R.id.add_telegram
+            NetworkKind.MATRIX -> R.string.add_matrix to R.id.add_matrix
         }
         lateinit var button: Button
         fun add() = run(button, { AccountSteps.add(screen.applicationContext, slot) }) { openLogin(slot) }

@@ -325,6 +325,8 @@ internal class MessageAdapter(
     private val menu: (Message) -> Unit = {},
     /** Turns down the call of a message; the screen says what came of it. */
     private val decline: (Message) -> Unit = {},
+    /** Asks the owner about the new identity that a line of the thread speaks of. */
+    private val identity: (Message) -> Unit = {},
 ) :
     ArrayAdapter<Message>(context, R.layout.message) {
     /** What each position says about its neighbours, in the order of the messages. */
@@ -376,6 +378,11 @@ internal class MessageAdapter(
             setTypeface(null, if (message.unsent) android.graphics.Typeface.ITALIC else android.graphics.Typeface.NORMAL)
             // A file's name is already shown with the file.
             visibility = if (!message.unsent && message.media != null && (message.body.isEmpty() || message.body == message.media.name)) View.GONE else View.VISIBLE
+            // Only such a line takes a tap of its own; on every other one it goes to the row.
+            if (message.notice == "key-changed") setOnClickListener { identity(message) } else {
+                setOnClickListener(null)
+                isClickable = false
+            }
         }
         view.findViewById<Button>(R.id.call_decline).apply {
             visibility = if (message.actions.decline && !message.unsent) View.VISIBLE else View.GONE
@@ -387,7 +394,8 @@ internal class MessageAdapter(
             setOnClickListener { link?.let(open) }
         }
         view.findViewById<TextView>(R.id.status).apply {
-            text = ThreadRows.statusLine(message)
+            val shield = if (message.unverified) context.getString(R.string.matrix_unverified_sender) else ""
+            text = listOf(ThreadRows.statusLine(message), shield).filter { it.isNotEmpty() }.joinToString(" · ")
             visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
         }
         view.findViewById<View>(R.id.meta).visibility = if (message.notice == "") View.VISIBLE else View.GONE

@@ -27,7 +27,7 @@ class ShareFixtureProvider : FileProvider() {
     override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, sort: String?): Cursor {
         val name = uri.getQueryParameter("displayName").orEmpty()
         if (!name.startsWith("liar-")) return super.query(uri, projection, selection, args, sort)
-        return MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)).apply { addRow(arrayOf(name, 1L)) }
+        return MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)).apply { addRow(arrayOf<Any>(name, 1L)) }
     }
 
     /** A pipe that is fed one byte every pauseMS, count times, and then ended; the reader may leave before. */

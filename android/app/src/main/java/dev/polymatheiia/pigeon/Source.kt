@@ -73,6 +73,18 @@ interface Source {
      */
     fun messages(chatID: String, beforeMS: Long, beforeID: String = ""): List<Message>
 
+    /** How a message that [send] just gave the ID of has fared: see [Message.status]. Null when it is not found. */
+    fun sentStatus(chatID: String, messageID: String): String? = messages(chatID, 0).firstOrNull { it.id == messageID }?.status
+
+    /** The message a notification is about, among the newest, or null. */
+    fun arrived(chatID: String, messageID: String): Message? = messages(chatID, 0).firstOrNull { it.id == messageID }
+
+    /** The owner started or stopped typing in the chat; a network that does not tell others does nothing. */
+    fun typing(chatID: String, on: Boolean) {}
+
+    /** The owner takes the new identity that the notice [messageID] speaks of; for networks that ask. */
+    fun acceptIdentity(messageID: String) {}
+
     /** True means there is nothing older. */
     fun loadOlder(chatID: String): Boolean
 

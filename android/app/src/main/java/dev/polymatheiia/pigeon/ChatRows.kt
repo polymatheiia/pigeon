@@ -44,6 +44,7 @@ object ChatRows {
         NetworkKind.TELEGRAM -> palette.networkTelegram
         NetworkKind.INSTAGRAM -> palette.networkInstagram
         NetworkKind.WHATSAPP -> palette.networkWhatsapp
+        NetworkKind.MATRIX -> palette.networkMatrix
         null -> null
     }
 

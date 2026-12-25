@@ -123,6 +123,21 @@ class AppSettings(private val prefs: SharedPreferences) {
         get() = get(HIDE_SCREENS)
         set(value) = set(HIDE_SCREENS, value)
 
+    /** Matrix: others are told what the owner has read. Off, only their own devices are. */
+    var matrixReadReceipts: Boolean
+        get() = get(MATRIX_RECEIPTS)
+        set(value) = set(MATRIX_RECEIPTS, value)
+
+    /** Matrix: others see that the owner is typing. */
+    var matrixTyping: Boolean
+        get() = get(MATRIX_TYPING)
+        set(value) = set(MATRIX_TYPING, value)
+
+    /** Matrix: no message key goes to a device that its owner has not verified. */
+    var matrixOnlyVerified: Boolean
+        get() = get(MATRIX_ONLY_VERIFIED)
+        set(value) = set(MATRIX_ONLY_VERIFIED, value)
+
     /**
      * What goes in a backup, as one string: every setting of the schema that was chosen. The picture is not in it (it
      * is a file, not a setting), so a restored picture background falls back to none.
@@ -201,7 +216,7 @@ class AppSettings(private val prefs: SharedPreferences) {
         const val DEFAULT_RADIUS = 12
         const val MAX_RADIUS = 24
         const val DEFAULT_DIM = 40
-        val NETWORKS = listOf("messenger", "telegram", "instagram", "whatsapp")
+        val NETWORKS = listOf("messenger", "telegram", "instagram", "whatsapp", "matrix")
 
         private const val NET = "net_"
         private val THEME = choice("theme", ThemeChoice.SYSTEM)
@@ -218,12 +233,16 @@ class AppSettings(private val prefs: SharedPreferences) {
         private val APP_LOCK = Setting("appLock", false)
         private val LOCKED_TEXT = Setting("lockedNotificationText", false)
         private val HIDE_SCREENS = Setting("hideScreens", true)
+        private val MATRIX_RECEIPTS = Setting("matrixReadReceipts", true)
+        private val MATRIX_TYPING = Setting("matrixTyping", false)
+        private val MATRIX_ONLY_VERIFIED = Setting("matrixOnlyVerified", true)
 
         /** Chosen on each phone, and in no backup. */
-        private val PRIVACY = listOf(LOCK_TEXT, APP_LOCK, LOCKED_TEXT, HIDE_SCREENS).map { it.key }
+        private val PRIVACY = listOf(LOCK_TEXT, APP_LOCK, LOCKED_TEXT, HIDE_SCREENS, MATRIX_TYPING, MATRIX_ONLY_VERIFIED).map { it.key }
 
         /** Every setting there is, bar the colours of networks (a key per network, see [NETWORKS]). */
         val SCHEMA: List<Setting<*>> =
-            listOf(THEME, ACCENT, NETWORK_COLOURS, TEXT, RADIUS, DENSITY, BG_KIND, BG_COLOUR, BG_DIM, LOCK_TEXT, APP_LOCK, LOCKED_TEXT, HIDE_SCREENS)
+            listOf(THEME, ACCENT, NETWORK_COLOURS, TEXT, RADIUS, DENSITY, BG_KIND, BG_COLOUR, BG_DIM, LOCK_TEXT, APP_LOCK, LOCKED_TEXT, HIDE_SCREENS,
+                MATRIX_RECEIPTS, MATRIX_TYPING, MATRIX_ONLY_VERIFIED)
     }
 }

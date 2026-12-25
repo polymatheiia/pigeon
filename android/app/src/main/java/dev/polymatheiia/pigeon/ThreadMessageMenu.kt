@@ -61,7 +61,7 @@ internal class ThreadMessageMenu(
                         MessageActions.Item.REPLY -> screen.getString(R.string.thread_reply)
                         MessageActions.Item.COPY -> screen.getString(R.string.thread_copy)
                         MessageActions.Item.EDIT -> screen.getString(R.string.folders_edit)
-                        MessageActions.Item.UNSEND -> screen.getString(R.string.thread_unsend)
+                        MessageActions.Item.UNSEND -> screen.getString(if (waits(message)) R.string.thread_remove else R.string.thread_unsend)
                     }
                     setOnClickListener {
                         dialog.dismiss()
@@ -108,13 +108,16 @@ internal class ThreadMessageMenu(
         screen.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(clip)
     }
 
+    /** Not at the network yet, so nobody has seen it. */
+    private fun waits(message: Message) = message.status == "pending" || message.status == "failed"
+
     private fun confirmUnsend(message: Message) {
         val network = message.chat?.network ?: fallbackNetwork
         val leaves = if (Accounts.kindOf(network).let { it == NetworkKind.TELEGRAM || it == NetworkKind.INSTAGRAM }) screen.getString(R.string.thread_it_is_removed_for_everyone) else screen.getString(R.string.thread_everyone_sees_that_you_unsent)
         AlertDialog.Builder(screen)
-            .setMessage(screen.getString(R.string.thread_unsend_this_message, leaves))
+            .setMessage(if (waits(message)) screen.getString(R.string.thread_remove_unsent_message) else screen.getString(R.string.thread_unsend_this_message, leaves))
             .setNegativeButton(screen.getString(R.string.action_cancel), null)
-            .setPositiveButton(screen.getString(R.string.thread_unsend)) { _, _ -> act(message) { it.unsend(message.id) } }
+            .setPositiveButton(screen.getString(if (waits(message)) R.string.thread_remove else R.string.thread_unsend)) { _, _ -> act(message) { it.unsend(message.id) } }
             .showThemed()
     }
 }
