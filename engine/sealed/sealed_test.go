@@ -3,6 +3,7 @@ package sealed
 import (
 	"bytes"
 	"crypto/rand"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -218,4 +219,28 @@ func TestTheKeyIsNotTheDatabaseKey(t *testing.T) {
 	require.Equal(t, key, again)
 	_, err = New(db[:5])
 	require.Error(t, err)
+}
+
+// The new name is on disk only once the directory is: whoever removes the plain
+// file after a Commit must not be able to lose both.
+func TestCommitSyncsTheDirectoryAfterTheRename(t *testing.T) {
+	defer func(sync func(string) error) { syncDir = sync }(syncDir)
+	dir := t.TempDir()
+	plain := filepath.Join(dir, "a")
+	require.NoError(t, os.WriteFile(plain, []byte("x"), 0o600))
+	box, err := New(make([]byte, KeySize))
+	require.NoError(t, err)
+	var synced []string
+	syncDir = func(d string) error {
+		require.Equal(t, dir, d)
+		names, err := filepath.Glob(filepath.Join(d, "*"))
+		require.NoError(t, err)
+		synced = names
+		return errors.New("disk full")
+	}
+
+	_, err = box.Seal(plain)
+	require.ErrorContains(t, err, "disk full")
+	require.Equal(t, []string{plain, plain + Suffix}, synced, "renamed, and nothing temporary left")
+	require.FileExists(t, plain)
 }

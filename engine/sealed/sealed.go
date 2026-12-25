@@ -172,6 +172,15 @@ func (w *Writer) Write(p []byte) (n int, err error) {
 // Size is how much content was written.
 func (w *Writer) Size() int64 { return w.size }
 
+// syncDir puts a directory's names on disk. Tests replace it.
+var syncDir = func(dir string) error {
+	handle, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	return errors.Join(handle.Sync(), handle.Close())
+}
+
 // Commit ends the file and puts it under its name.
 func (w *Writer) Commit() error {
 	defer w.Close()
@@ -184,7 +193,12 @@ func (w *Writer) Commit() error {
 	if err := w.file.Sync(); err != nil {
 		return err
 	}
-	return os.Rename(w.file.Name(), w.path)
+	if err := os.Rename(w.file.Name(), w.path); err != nil {
+		return err
+	}
+	// Without it a power cut can undo the rename, after the caller has removed
+	// what the file was made from.
+	return syncDir(filepath.Dir(w.path))
 }
 
 // Close removes what was not committed.
