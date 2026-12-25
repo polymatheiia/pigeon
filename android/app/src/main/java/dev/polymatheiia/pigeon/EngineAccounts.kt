@@ -5,6 +5,15 @@ import dev.polymatheiia.pigeon.mobile.Listener
 import dev.polymatheiia.pigeon.mobile.Mobile
 import dev.polymatheiia.pigeon.mobile.Session
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+
+private val slotLocks = ConcurrentHashMap<String, Any>()
+
+/**
+ * Whoever opens or removes a slot's account holds its lock. Taken before the Engine's lock, never after. Telegram's
+ * added accounts have [TelegramAccounts.locks].
+ */
+internal fun slotLock(slot: String): Any = slotLocks.getOrPut(slot) { Any() }
 
 // The accounts beside the session's own: their engines, adding one while the app runs, and the wait for a WhatsApp code.
 
@@ -12,18 +21,21 @@ import java.io.File
 fun Engine.addAccount(context: Context, slot: String) {
     // It takes the slot's lock before the Engine's.
     if (slot in TelegramAccounts.extra) return addTelegram(context, slot)
-    synchronized(this) {
-        val kind = requireNotNull(Accounts.kindOf(slot)) { "unknown account" }
-        check(kind.available) { "This build of Pigeon has no ${kind.label}." }
-        val application = context.applicationContext
-        // The session first: a failure to open it stays.
-        api(application)
-        if (slot == Accounts.HOME) return
-        Accounts.mark(application, slot)
-        // The first Telegram account is one of the build's own, made with the session.
-        if (slot != NetworkKind.TELEGRAM.id && others.none { it.network == slot }) {
-            val make = factoryOf(kind)(application, slot)
-            others = others + make(emit).also { inForeground(it); restoreOwed(application, it) }
+    // A removal of the slot that is under way finishes first.
+    synchronized(slotLock(slot)) {
+        synchronized(this) {
+            val kind = requireNotNull(Accounts.kindOf(slot)) { "unknown account" }
+            check(kind.available) { "This build of Pigeon has no ${kind.label}." }
+            val application = context.applicationContext
+            // The session first: a failure to open it stays.
+            api(application)
+            if (slot == Accounts.HOME) return
+            Accounts.mark(application, slot)
+            // The first Telegram account is one of the build's own, made with the session.
+            if (slot != NetworkKind.TELEGRAM.id && others.none { it.network == slot }) {
+                val make = factoryOf(kind)(application, slot)
+                others = others + make(emit).also { inForeground(it); restoreOwed(application, it) }
+            }
         }
     }
 }

@@ -190,10 +190,30 @@ class TelegramSource(
         }
     }
 
-    /** What was fetched and what never went out, of a login that is over. */
+    /**
+     * The account was logged out of: nothing of it is listed or kept. A log out that ends at a later start leaves no
+     * ended session, so this cannot wait for one.
+     */
+    fun forgetLogin() {
+        wipe()
+        locked {
+            chats.clear()
+            shown.clear()
+        }
+    }
+
+    /** What was fetched, what never went out and whom the owner knew, of a login that is over. */
     private fun wipe() {
         kept.clear()
         File(session.dir, OUTBOX).deleteRecursively()
+        // Now and not at the next [restart]: the app may start again before another account logs in.
+        locked {
+            accepted = emptySet()
+            foundWritten = emptySet()
+            wrote.clear()
+            File(session.dir, ACCEPTED).delete()
+            File(session.dir, WROTE).delete()
+        }
     }
 
     private val restarting = Any()

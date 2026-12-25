@@ -12,6 +12,10 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 
 @RunWith(AndroidJUnit4::class)
 class MatrixSourceTest {
@@ -147,6 +151,67 @@ class MatrixSourceTest {
         assertEquals(1, lines.size)
         assertTrue("Alice" in lines[0].body)
         assertFalse(lines[0].actions.reply)
+    }
+
+    /** The slot's next login may be another user's: the lines name people of the last one. */
+    @Test fun aWipedSlotKeepsNoLinesAboutPeople() {
+        fake.timelines["!a"] = mutableListOf(matrixItem("\$1", at = 5))
+        fake.listener.identityChanged("!a", "@alice:test")
+        source.idle()
+        assertEquals(1, source.messages("!a", 0).count { it.notice == "key-changed" })
+        session.logOut()
+        session.finish(session.begin("http://server"))
+        assertEquals(0, source.messages("!a", 0).count { it.notice == "key-changed" })
+    }
+
+    /** The list is read on the source's thread and on the screens': a slow read must not put the old one back. */
+    @Test fun aSlowReadOfTheRoomsDoesNotOverwriteALaterOne() {
+        val hold = AtomicBoolean()
+        val reading = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val slow = object : MatrixGateway by fake {
+            override fun rooms(): List<MatrixRoom> {
+                val listed = fake.rooms()
+                if (hold.compareAndSet(true, false)) {
+                    reading.countDown()
+                    release.await(20, TimeUnit.SECONDS)
+                }
+                return listed
+            }
+        }
+        val other = MatrixSession(context, File(dir, "slow")) { slow }
+        other.finish(other.begin("http://server"))
+        val source = MatrixSource(other, "matrix")
+        try {
+            fake.roomsNow.add(matrixRoom("!a", invite = true))
+            hold.set(true)
+            fake.listener.roomsChanged()
+            assertTrue(reading.await(5, TimeUnit.SECONDS))
+            fake.roomsNow[0] = matrixRoom("!a")
+            val accepting = thread { source.acceptRequest("!a") }
+            accepting.join(1000)
+            release.countDown()
+            accepting.join(5000)
+            source.idle()
+            assertFalse(source.chats().single().request)
+        } finally {
+            release.countDown()
+            source.close()
+        }
+    }
+
+    @Test fun aTryAskedForAsTheConnectorClosesIsNotAFailure() {
+        repeat(1000) { attempt ->
+            val connector = MatrixConnector(session, {})
+            val start = CountDownLatch(1)
+            var failed: Throwable? = null
+            val asking = thread { start.await(); runCatching { connector.now() }.onFailure { failed = it } }
+            val closing = thread { start.await(); connector.close() }
+            start.countDown()
+            asking.join()
+            closing.join()
+            failed?.let { throw AssertionError("at try $attempt", it) }
+        }
     }
 
     @Test fun withReadReceiptsOffOnlyTheOwnersDevicesLearnWhatWasRead() {

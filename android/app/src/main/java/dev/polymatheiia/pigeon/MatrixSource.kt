@@ -40,6 +40,7 @@ class MatrixSource(
     private val worker = ScheduledThreadPoolExecutor(1) { task -> Thread(task, "matrix-$network").apply { isDaemon = true } }
         .apply { executeExistingDelayedTasksAfterShutdownPolicy = false }
     @Volatile private var shown: List<Chat>? = null
+    private val reading = Any()
 
     /** The rooms whose first message has been loaded: there is nothing older. */
     private val ended = ConcurrentHashMap.newKeySet<String>()
@@ -108,26 +109,28 @@ class MatrixSource(
         checkNotNull(session.gateway.takeIf { session.loggedIn }) { context.getString(R.string.matrix_not_signed_in) }
 
     private fun refresh(): List<Chat> {
-        // A login that the server ended has no client: its chats stay as they were.
-        if (session.gateway == null && session.stoppedReason().isNotEmpty()) return shown.orEmpty()
-        val listed = session.gateway?.rooms().orEmpty()
-        news.values.removeIf { System.currentTimeMillis() - it >= newsMS }
-        val unlisted = news.keys.filter { id -> listed.none { it.id == id } }.mapNotNull { session.gateway?.roomNow(it) }
-        val rooms = (unlisted + listed).map { room ->
-            // Once the SDK counts it itself, its count is what goes.
-            if (room.unread) news.remove(room.id)
-            if (news.containsKey(room.id)) room.copy(unread = true) else room
+        // One at a time, or a slow read puts an old list over a newer one. Nothing is told while the lock is held.
+        val (before, now) = synchronized(reading) {
+            // A login that the server ended has no client: its chats stay as they were.
+            if (session.gateway == null && session.stoppedReason().isNotEmpty()) return shown.orEmpty()
+            val listed = session.gateway?.rooms().orEmpty()
+            news.values.removeIf { System.currentTimeMillis() - it >= newsMS }
+            val unlisted = news.keys.filter { id -> listed.none { it.id == id } }.mapNotNull { session.gateway?.roomNow(it) }
+            val rooms = (unlisted + listed).map { room ->
+                // Once the SDK counts it itself, its count is what goes.
+                if (room.unread) news.remove(room.id)
+                if (news.containsKey(room.id)) room.copy(unread = true) else room
+            }
+            val made = rooms.map { room ->
+                Chat(
+                    ChatKey(network, room.id), room.name, room.preview, room.lastActivityMS,
+                    isGroup = !room.isDirect, unread = room.unread, muted = room.muted, request = room.invite,
+                    lastIncomingMS = room.lastIncomingMS, encrypted = room.encrypted,
+                    encryptionUnknown = room.encryptionUnknown,
+                )
+            }
+            shown.orEmpty().associateBy { it.key.id }.also { shown = made } to made
         }
-        val now = rooms.map { room ->
-            Chat(
-                ChatKey(network, room.id), room.name, room.preview, room.lastActivityMS,
-                isGroup = !room.isDirect, unread = room.unread, muted = room.muted, request = room.invite,
-                lastIncomingMS = room.lastIncomingMS, encrypted = room.encrypted,
-                encryptionUnknown = room.encryptionUnknown,
-            )
-        }
-        val before = shown.orEmpty().associateBy { it.key.id }
-        shown = now
         for (chat in now) if (before[chat.key.id] != chat) announce("chat", chat.key.id, "")
         for (gone in before.keys - now.mapTo(HashSet()) { it.key.id }) announce("chat", gone, "")
         return now

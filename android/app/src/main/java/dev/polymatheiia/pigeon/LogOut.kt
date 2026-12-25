@@ -19,7 +19,6 @@ fun Engine.logOut(context: Context, network: String): Boolean {
     if (Accounts.kindOf(network) == NetworkKind.MATRIX) {
         val told = MatrixAccounts.session(application, network).logOut()
         drop(application, session, network)
-        MatrixAccounts.forget(network)
         forgetAccount(network)
         return told
     }
@@ -44,24 +43,30 @@ fun Engine.removeAccount(context: Context, slot: String) {
     if (slot in TelegramAccounts.extra) return removeTelegram(context, slot)
     val application = context.applicationContext
     drop(application, api(application), slot)
-    if (MatrixAccounts.isSlot(slot)) MatrixAccounts.forget(slot)
     forgetAccount(slot)
 }
 
-/** Closes the account's engine and removes its files and key. */
+/** Closes the account's engine and removes its files and key. Until then the slot is not opened again. */
 private fun Engine.drop(application: Context, session: EngineApi, network: String) {
-    synchronized(this) {
-        val source = others.firstOrNull { it.network == network }
-        others = others.filter { it.network != network }
+    synchronized(slotLock(network)) {
+        val source = synchronized(this) {
+            val found = others.firstOrNull { it.network == network }
+            others = others.filter { it.network != network }
+            found
+        }
+        // Can take seconds, so not under the Engine's lock: every network's reads take that one.
         runCatching { source?.engine?.close() }
         runCatching { source?.close() }
-        LoggedOut.remove(application, network)
+        // Under it: the sweep goes through every slot, and must not meet one being added.
+        synchronized(this) { LoggedOut.remove(application, network) }
+        // Still under the slot's lock: an account added anew must not be forgotten.
+        if (MatrixAccounts.isSlot(network)) MatrixAccounts.forget(network)
+        session.forgetNetwork(network)
     }
-    session.forgetNetwork(network)
 }
 
 /** What the app itself holds of an account that is gone or logged out; the screens are told. */
-private fun Engine.forgetAccount(network: String) {
+internal fun Engine.forgetAccount(network: String) {
     Accounts.forget(network)
     LoginProgress.forget(network)
     onMain {
