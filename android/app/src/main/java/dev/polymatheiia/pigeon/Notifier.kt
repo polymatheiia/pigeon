@@ -345,7 +345,7 @@ class Notifier(context: Context) {
             .build()
         // As if from the chat: the collapsed notification shows only what came in.
         val failed = withLine(notification, line, person(name.toString()))
-        unsent.add(key, text)
+        unsent.add(key, text, replyTo[key]?.network)
         failed.extras.putBoolean(FAILED, true)
         if (made) (replyTo[key] ?: (key as? Slot.Chat)?.key)?.let { failed.extras.putCharSequence(NETWORKS, label(it.network)) }
         publish(key, failed)
