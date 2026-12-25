@@ -72,25 +72,7 @@ type Engine struct {
 	reg  *Registry
 	sink func(localmatrix.Event)
 
-	mu       sync.Mutex // guards br, haltCode, haltInMemory, relogin, stopBridge and started
-	br       *bridgev2.Bridge
-	mx       *localmatrix.Connector // br's
-	haltCode string
-	// haltInMemory means the halt is not on disk and ends with a restart.
-	haltInMemory bool
-	// relogin means that the halt stays, on disk too, but its bridge runs with no
-	// login connected, for the owner to log in again.
-	relogin bool
-	// leaving means that the owner logs out: nothing uses the bridge, and what the
-	// network says about the login ending is no warning.
-	leaving      bool
-	stopBridge   func()
-	started      <-chan struct{} // closed once the bridge has connected or given up
-	waitingUntil time.Time       // zero unless waiting for room to connect
-
-	haltUnwritten  bool       // guarded by mu: the halt is recorded in memory only, its write failed
-	haltWriteTried time.Time  // guarded by mu: when that write was last tried again
-	restarting     sync.Mutex // held while a stopped bridge is replaced, and to close
+	lifecycle
 
 	close func()
 
@@ -124,8 +106,6 @@ type Engine struct {
 
 	pictures pictureFetcher
 	due      scheduler
-
-	stopping atomic.Bool // the bridge is being stopped
 }
 
 func bridgeConfig(historyDelaySeconds int, profile *Profile) *bridgeconfig.BridgeConfig {
@@ -195,11 +175,10 @@ func Open(ctx context.Context, cfg Config) (_ *Engine, err error) {
 	close(idle)
 	// Not the result, which a failing return sets to nil before the cleanup runs.
 	e := &Engine{
-		started:      idle,
+		lifecycle:    lifecycle{started: idle, stopBridge: func() {}},
 		cfg:          cfg,
 		now:          now,
 		sink:         cfg.Sink,
-		stopBridge:   func() {},
 		historyDelay: time.Duration(cfg.HistoryDelaySeconds) * time.Second,
 		historySlot:  make(chan struct{}, 1),
 		due:          scheduler{gap: dueGap},

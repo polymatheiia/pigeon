@@ -15,6 +15,8 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/metaid"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/database"
+
+	"pigeon/engine/localmatrix"
 )
 
 // ErrOtherAccount means the cookies are of another account than the stored
@@ -83,7 +85,7 @@ func (e *Engine) openForLogin() error {
 	e.restarting.Lock()
 	defer e.restarting.Unlock()
 	e.mu.Lock()
-	code, temporary, open, stop := e.haltCode, e.haltInMemory, e.relogin, e.stopBridge
+	code, temporary, open := e.haltCode, e.haltInMemory, e.relogin
 	e.mu.Unlock()
 	switch {
 	case code == "" || open:
@@ -93,17 +95,15 @@ func (e *Engine) openForLogin() error {
 	case e.cfg.Profile.LogInAgainNeeds(code) == "":
 		return ErrHalted
 	}
-	stop()
-	if err := e.finishLogOut(context.Background()); err != nil {
-		return err
-	}
-	br, matrix, err := e.newBridge(context.Background())
+	err := e.replaceBridge(context.Background(), func(br *bridgev2.Bridge, matrix *localmatrix.Connector) error {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		e.br, e.mx, e.relogin = br, matrix, true
+		return nil
+	})
 	if err != nil {
 		return err
 	}
-	e.mu.Lock()
-	e.br, e.mx, e.relogin = br, matrix, true
-	e.mu.Unlock()
 	if err = e.start(); err != nil {
 		e.haltUntilRestart("start-failed")
 	}

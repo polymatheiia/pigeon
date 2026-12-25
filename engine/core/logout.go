@@ -65,7 +65,7 @@ func (e *Engine) LogOut(ctx context.Context, confirm string) (ended bool, err er
 	default:
 		running = false
 	}
-	br, stop := e.br, e.stopBridge
+	br := e.br
 	e.leaving = true
 	e.mu.Unlock()
 	defer func() {
@@ -82,16 +82,11 @@ func (e *Engine) LogOut(ctx context.Context, confirm string) (ended bool, err er
 	if running {
 		ended = e.endSession(ctx, br)
 	}
-	stop()
 	// The data goes.
-	if err = e.finishLogOut(context.WithoutCancel(ctx)); err != nil {
-		return ended, err
-	}
-	fresh, matrix, err := e.newBridge(context.WithoutCancel(ctx))
+	err = e.replaceBridge(context.WithoutCancel(ctx), func(fresh *bridgev2.Bridge, matrix *localmatrix.Connector) error {
+		return e.clearHalt(fresh, matrix, false)
+	})
 	if err != nil {
-		return ended, err
-	}
-	if err = e.clearHalt(fresh, matrix, false); err != nil {
 		return ended, err
 	}
 	if err = e.start(); err != nil {
