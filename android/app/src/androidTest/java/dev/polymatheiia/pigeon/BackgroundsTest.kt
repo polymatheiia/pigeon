@@ -29,7 +29,7 @@ class BackgroundsTest {
         for ((p, dark, accent) in palettes()) {
             for ((_, colour) in Backgrounds.offered(dark, p)) {
                 offered++
-                for (text in listOf(p.onSurface, p.muted, p.accent, p.danger, p.networkTelegram, p.networkWhatsapp)) {
+                for (text in listOf(p.onSurface, p.muted, p.accent, p.danger, p.networkTelegram, p.networkWhatsapp, p.networkMatrix, p.networkSignal)) {
                     assertTrue("accent ${Integer.toHexString(accent)} dark=$dark", ratio(text, colour) >= 4.5)
                 }
             }
