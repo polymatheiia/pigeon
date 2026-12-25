@@ -24,6 +24,14 @@ class ThreadTest {
         add("c1", "m1", "hello there", 1000)
     }
 
+    /** What is typed to another person is not for a password manager, which would be shown it. */
+    @Test
+    fun theMessageFieldIsNotOfferedToAutofill() {
+        openThread().use { scenario ->
+            scenario.onActivity { assertEquals(false, it.findViewById<android.widget.EditText>(R.id.text).isImportantForAutofill) }
+        }
+    }
+
     private fun openThread(): ActivityScenario<ThreadActivity> {
         useFake(fake)
         return ActivityScenario.launch(ThreadActivity.intent(context, ChatKey("messenger", "c1"), "Bob Example"))

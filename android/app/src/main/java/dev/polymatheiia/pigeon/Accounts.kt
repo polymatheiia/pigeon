@@ -87,6 +87,12 @@ object Accounts {
         return if (known.isEmpty()) numbered else "$numbered $known"
     }
 
+    /** [label] without the account's name, which may be its phone number. */
+    fun quietLabel(slot: String): String {
+        val kind = requireNotNull(kindOf(slot)) { "unknown account" }
+        return if (kind !in several) kind.label else "${kind.label} ${number(slot)}"
+    }
+
     /** The account of the slot is gone: the next one there has a name of its own. */
     fun forget(slot: String) {
         names.remove(slot)

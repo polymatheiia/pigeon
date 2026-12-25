@@ -190,6 +190,19 @@ class AccountsScreenTest {
     }
 
     @Test
+    fun theChatListShowsAnAccountThatDidNotOpenAsDanger() {
+        Accounts.mark(context, "instagram")
+        Engine.instagramFactory = { _, _ -> { error("damaged") } }
+        launch<ChatListActivity>().use { scenario ->
+            shows(context.getString(R.string.networks_one_stopped, "Instagram"))
+            scenario.onActivity {
+                val line = it.findViewById<android.widget.TextView>(R.id.networks_line)
+                assertEquals(it.getColor(R.color.danger_container), (line.background as android.graphics.drawable.ColorDrawable).color)
+            }
+        }
+    }
+
+    @Test
     fun anAccountWhoseEngineDoesNotOpenIsShownAndRemovedOnlyAfterAsking() {
         Accounts.mark(context, "instagram")
         Engine.instagramFactory = { _, _ -> { error("damaged") } }

@@ -159,8 +159,18 @@ class SettingsScreenTest {
     fun networkColoursAreOffByDefaultAndEachNetworkKeepsItsLetterAndName() {
         open().use {
             onView(withId(R.id.settings_network_colours)).perform(reveal()).check(matches(androidx.test.espresso.matcher.ViewMatchers.isNotChecked()))
-            for (n in AppSettings.NETWORKS) {
-                onView(withText("${LookChoices.MARKS[n]}  ${networkLabel(n)}")).perform(reveal()).check(matches(androidx.test.espresso.matcher.ViewMatchers.isDisplayed()))
+            for (kind in NetworkKind.entries.filter { it.available }) {
+                onView(withText("${LookChoices.MARKS[kind.id]}  ${kind.label}")).perform(reveal()).check(matches(androidx.test.espresso.matcher.ViewMatchers.isDisplayed()))
+            }
+        }
+    }
+
+    /** Among them the Matrix recovery key and password and the SimpleX passphrase: none is for a password manager. */
+    @Test
+    fun noFieldOfTheKitIsOfferedToAutofill() {
+        open().use { scenario ->
+            scenario.onActivity {
+                assertEquals(android.view.View.IMPORTANT_FOR_AUTOFILL_NO, it.findViewById<EditText>(R.id.settings_accent_hex).importantForAutofill)
             }
         }
     }

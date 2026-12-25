@@ -25,4 +25,5 @@
     <color name="network_whatsapp">#FF176D34</color>
     <color name="network_matrix">#FF89531D</color>
     <color name="network_signal">#FF243EA8</color>
+    <color name="network_simplex">#FF476916</color>
 </resources>

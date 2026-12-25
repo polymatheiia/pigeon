@@ -68,6 +68,8 @@ internal class SettingsKit(val screen: ThemedActivity) {
             it.setText(value)
             it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             it.setSingleLine()
+            // Passwords and keys are among what is typed here, and none of it is a password manager's to keep.
+            it.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
             parent.addView(it)
         }
 

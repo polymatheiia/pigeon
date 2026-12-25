@@ -16,27 +16,50 @@ internal class UnsentReplies(context: Context) {
 
     private fun name(slot: Slot) = notificationTag(app, slotUri(slot))
 
-    fun add(slot: Slot, text: String) {
-        val all = listOfNotNull(get(slot), text).joinToString("\n")
+    /**
+     * Each reply is kept by itself, one to a line: a new one needs no opening of those before it. [network] is where it
+     * was to go, which a person's slot does not say; it follows the reply after a space.
+     */
+    fun add(slot: Slot, text: String, network: String? = null) {
         // A Keystore that fails costs the draft, not the app.
-        val kept = runCatching { Base64.encodeToString(wrap.wrap(all.toByteArray()), Base64.NO_WRAP) }.getOrNull() ?: return
-        prefs.edit().putString(name(slot), kept).commit()
+        val kept = runCatching { Base64.encodeToString(wrap.wrap(text.toByteArray()), Base64.NO_WRAP) }.getOrNull() ?: return
+        val line = if (network == null) kept else "$kept $network"
+        val all = listOfNotNull(prefs.getString(name(slot), null), line).joinToString("\n")
+        prefs.edit().putString(name(slot), all).commit()
     }
 
-    private fun get(slot: Slot): String? = prefs.getString(name(slot), null)?.let { kept ->
-        wrap.unwrapOrNull(Base64.decode(kept, Base64.NO_WRAP))?.let { String(it) }
-    }
+    private fun open(kept: String): String? =
+        runCatching { wrap.unwrap(Base64.decode(kept.substringBefore(' '), Base64.NO_WRAP)) }.getOrNull()?.let { String(it) }
 
-    /** The text, which is then the screen's: it is not given twice. */
-    fun take(slot: Slot): String? = get(slot).also { remove(slot) }
+    /**
+     * The text, which is then the screen's: it is not given twice. What cannot be opened now stays, for a Keystore that
+     * may open it another time.
+     */
+    fun take(slot: Slot): String? {
+        val kept = prefs.getString(name(slot), null) ?: return null
+        val (opened, shut) = kept.split('\n').map { it to open(it) }.partition { it.second != null }
+        if (opened.isEmpty()) return null
+        if (shut.isEmpty()) remove(slot) else prefs.edit().putString(name(slot), shut.joinToString("\n") { it.first }).apply()
+        return opened.joinToString("\n") { it.second.orEmpty() }
+    }
 
     fun remove(slot: Slot) {
         if (prefs.contains(name(slot))) prefs.edit().remove(name(slot)).apply()
     }
 
-    /** The network was logged out of. */
+    /** The network was logged out of. A person's reply of which it is not known where it was to go goes too. */
     fun forget(network: String) {
-        val its = prefs.all.keys.filter { (slotOf(notificationAddress(app, it)) as? Slot.Chat)?.key?.network == network }
-        prefs.edit().apply { its.forEach(::remove) }.apply()
+        val edit = prefs.edit()
+        for ((name, value) in prefs.all) {
+            when (val slot = slotOf(notificationAddress(app, name))) {
+                is Slot.Chat -> if (slot.key.network == network) edit.remove(name)
+                is Slot.Person -> {
+                    val others = value.toString().split('\n').filter { it.substringAfter(' ', network) != network }
+                    if (others.isEmpty()) edit.remove(name) else edit.putString(name, others.joinToString("\n"))
+                }
+                null -> {}
+            }
+        }
+        edit.apply()
     }
 }

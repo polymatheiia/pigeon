@@ -26,6 +26,7 @@ import android.widget.EditText
 import androidx.test.espresso.matcher.ViewMatchers.withEffectiveVisibility
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.espresso.matcher.ViewMatchers.withText
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -461,6 +462,23 @@ class OneThreadTest {
             assertEquals(2, notification.extras.getParcelableArray(Notification.EXTRA_MESSAGES)!!.size)
             assertEquals("Fake, Messenger", notification.extras.getCharSequence(Notification.EXTRA_SUB_TEXT).toString())
         }
+    }
+
+    /** The reply goes to Messenger, the network that wrote first; a line of the other network is in it all the same. */
+    @Test
+    fun loggingOutANetworkTakesAPersonsNotificationThatHasItsLines() {
+        link()
+        openEngine()
+        manager.cancelAll()
+        eventually { assertEquals(0, posted().size) }
+        fake.deliver("c1", "m2", "hello from Messenger", 4000)
+        eventually { assertEquals(1, posted().size) }
+        other.deliver("f1", "f-m2", "hello from Fake", 5000)
+        eventually { assertEquals(2, posted().single().notification.extras.getParcelableArray(Notification.EXTRA_MESSAGES)!!.size) }
+
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { Engine.notifier!!.forget("fake") }
+
+        eventually { assertEquals(0, posted().size) }
     }
 
     /** Two accounts number their messages alike: one line must not take the other's place. */

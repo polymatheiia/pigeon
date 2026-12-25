@@ -254,10 +254,11 @@ class Notifier(context: Context) {
             if (shown != null) take(source.network, STATE_NOTIFICATION)
             return
         }
+        val name = if (AppSettings(context).quietNotifications) quietNetworkLabel(source.network, source.label) else source.label
         val text = if (state.reconnectable) {
-            context.getString(R.string.notify_stopped_tap_to_reconnect, source.label)
+            context.getString(R.string.notify_stopped_tap_to_reconnect, name)
         } else {
-            Halts.headline(state.stopped, source.label)
+            Halts.headline(state.stopped, name)
         }
         // Said once: repeating it would only make noise.
         if (shown?.notification?.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString() == text) return
@@ -314,6 +315,7 @@ class Notifier(context: Context) {
         // Android 15 and later hold a replied-to notification against cancel until it is updated.
         shown(key)?.let { post(tagOf(key), CHAT_NOTIFICATION, allowed(key, withLine(it, text, null))) }
         drop(key)
+        unsent.remove(key)
     }
 
     /** The reply went out, but the notification stays: something in it may be unseen. */
@@ -324,8 +326,11 @@ class Notifier(context: Context) {
         shown(key)?.let { publish(key, withLine(it, text, null)) }
     }
 
-    /** Says in the chat's notification that a reply did not go out, and keeps its text. */
-    fun replyFailed(key: Slot, text: String, why: String) {
+    /**
+     * Says in the chat's notification that a reply did not go out, and keeps its text. [network] is where it was to go,
+     * as the reply itself says: what this notifier remembers of a person's notification may be of a later one, or nothing.
+     */
+    fun replyFailed(key: Slot, text: String, why: String, network: String? = replyTo[key]?.network) {
         val line = "$why: $text"
         val now = System.currentTimeMillis()
         // So that the next message does not take it away.
@@ -344,9 +349,9 @@ class Notifier(context: Context) {
             .build()
         // As if from the chat: the collapsed notification shows only what came in.
         val failed = withLine(notification, line, person(name.toString()))
-        unsent.add(key, text)
+        unsent.add(key, text, network)
         failed.extras.putBoolean(FAILED, true)
-        if (made) (replyTo[key] ?: (key as? Slot.Chat)?.key)?.let { failed.extras.putCharSequence(NETWORKS, label(it.network)) }
+        if (made) (replyTo[key] ?: (key as? Slot.Chat)?.key)?.let { failed.extras.putCharSequence(NETWORKS, quietLabel(it.network)) }
         publish(key, failed)
     }
 
@@ -368,7 +373,7 @@ class Notifier(context: Context) {
         if (idle) main.postAtTime(postNext, maxOf(nextAt, SystemClock.uptimeMillis()))
     }
 
-    private fun label(network: String) = labels[network] ?: networkLabel(network)
+    private fun quietLabel(network: String) = quietNetworkLabel(network, labels[network] ?: networkLabel(network))
 
     /**
      * What may be shown of a chat's notification: unless the owner asked for more, only that something came, and on
@@ -377,7 +382,7 @@ class Notifier(context: Context) {
     private fun allowed(key: Slot, notification: Notification): Notification {
         if (!AppSettings(context).quietNotifications) return notification
         val old = notification.extras
-        val networks = old.getCharSequence(NETWORKS) ?: (key as? Slot.Chat)?.let { label(it.key.network) }
+        val networks = old.getCharSequence(NETWORKS) ?: (key as? Slot.Chat)?.let { quietLabel(it.key.network) }
             ?: old.getCharSequence(Notification.EXTRA_SUB_TEXT)
         val title = context.getString(
             when {
@@ -418,6 +423,8 @@ class Notifier(context: Context) {
         ringing.forEach(calls::quieten)
         // A reminder or a scheduled message is said once and not again: it is in the app.
         for (one in timers) take(one.tag, one.id)
+        // A stopped connection's notice may name an account by its phone number: it is said again without it.
+        checkStops()
     }
 
     private fun flush() {
@@ -443,7 +450,6 @@ class Notifier(context: Context) {
         // Left behind, the next turn would let one post follow another too closely.
         if (waiting.isEmpty()) main.removeCallbacks(postNext)
         take(tagOf(key), CHAT_NOTIFICATION)
-        unsent.remove(key)
     }
 
     /** Cancels one chat's notification, and the summary if it was the last. */
@@ -458,8 +464,8 @@ class Notifier(context: Context) {
     }
 
     /**
-     * The network was logged out of: nothing may show what its chats said. A person's notification goes too if it began
-     * with that network or an earlier process posted it: which networks its lines are from is not known.
+     * The network was logged out of: nothing may show what its chats said. A person's notification goes too if it has a
+     * line of that network, began with it, or an earlier process posted it: which networks its lines are from is not known.
      */
     fun forget(network: String) {
         Engine.read(context, { readSystem() }) { result ->
@@ -467,11 +473,13 @@ class Notifier(context: Context) {
             result.onSuccess(::adopt)
             take(network, STATE_NOTIFICATION)
             unsent.forget(network)
+            for (one in active.filter { OrganiseNotifier.isOf(context, it, network) }) take(one.tag, one.id)
             val shown = active.filter { it.id == CHAT_NOTIFICATION }.mapNotNull { slotOfTag(it.tag) }.toSet() + lines.keys + waiting.keys
             for (slot in shown) {
                 val its = when (slot) {
                     is Slot.Chat -> slot.key.network == network
-                    is Slot.Person -> replyTo[slot].let { it == null || it.network == network }
+                    is Slot.Person -> replyTo[slot].let { it == null || it.network == network } ||
+                        lines[slot]?.any { it.message.chat?.network == network } == true
                 }
                 if (its) drop(slot)
             }
@@ -700,7 +708,7 @@ class Notifier(context: Context) {
             }
             .build()
         val networks = lines.getValue(slot).mapNotNull { it.message.chat?.network }.distinct().ifEmpty { listOf(chat.key.network) }
-        notification.extras.putCharSequence(NETWORKS, networks.joinToString(", ", transform = ::label))
+        notification.extras.putCharSequence(NETWORKS, networks.joinToString(", ", transform = ::quietLabel))
         notification.extras.putBoolean(REACTION, reaction)
         publish(slot, notification)
     }

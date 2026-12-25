@@ -30,7 +30,31 @@ class LookChoicesTest {
 
     @Test
     fun everyNetworkHasATextMark() {
-        for (n in AppSettings.NETWORKS) assertTrue(LookChoices.MARKS[n]!!.isNotEmpty())
+        for (kind in NetworkKind.entries) assertTrue(kind.id, !LookChoices.MARKS[kind.id].isNullOrEmpty())
+        val marks = NetworkKind.entries.map { LookChoices.markLetter(it.id, it.label) }
+        assertEquals("two networks share a mark: $marks", marks.size, marks.toSet().size)
+    }
+
+    @Test
+    fun everyNetworkHasAColourOfItsOwnThatTheOwnerCanChange() {
+        assertEquals(NetworkKind.entries.map { it.id }.toSet(), AppSettings.NETWORKS.toSet())
+        val s = AppSettings(context).apply { networkColours = true }
+        for (dark in listOf(false, true)) {
+            val palette = LookChoices.resolved(s, dark)
+            val colours = NetworkKind.entries.map { ChatRows.colourOf(Accounts.slots(it).first(), palette)!! }
+            assertEquals(colours.size, colours.toSet().size)
+            for (colour in colours) {
+                assertNotEquals(palette.accent, colour)
+                assertTrue(PaletteGenerator.contrast(colour, palette.surface) >= 4.5)
+            }
+        }
+        for (kind in NetworkKind.entries) {
+            s.clear()
+            s.networkColours = true
+            val before = ChatRows.colourOf(Accounts.slots(kind).first(), LookChoices.resolved(s, false))!!
+            s.setNetworkColour(kind.id, 0xFF5D4037.toInt())
+            assertNotEquals(kind.id, before, ChatRows.colourOf(Accounts.slots(kind).first(), LookChoices.resolved(s, false))!!)
+        }
     }
 
     @Test
