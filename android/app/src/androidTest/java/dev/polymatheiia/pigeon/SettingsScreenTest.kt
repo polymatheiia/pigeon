@@ -165,6 +165,16 @@ class SettingsScreenTest {
         }
     }
 
+    /** Among them the Matrix recovery key and password and the SimpleX passphrase: none is for a password manager. */
+    @Test
+    fun noFieldOfTheKitIsOfferedToAutofill() {
+        open().use { scenario ->
+            scenario.onActivity {
+                assertEquals(android.view.View.IMPORTANT_FOR_AUTOFILL_NO, it.findViewById<EditText>(R.id.settings_accent_hex).importantForAutofill)
+            }
+        }
+    }
+
     @Test
     fun aNetworkColourIsCheckedAdjustedOrRefusedAndSaved() {
         open().use { scenario ->
