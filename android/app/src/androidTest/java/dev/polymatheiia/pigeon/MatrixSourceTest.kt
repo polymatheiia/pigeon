@@ -149,6 +149,17 @@ class MatrixSourceTest {
         assertFalse(lines[0].actions.reply)
     }
 
+    /** The slot's next login may be another user's: the lines name people of the last one. */
+    @Test fun aWipedSlotKeepsNoLinesAboutPeople() {
+        fake.timelines["!a"] = mutableListOf(matrixItem("\$1", at = 5))
+        fake.listener.identityChanged("!a", "@alice:test")
+        source.idle()
+        assertEquals(1, source.messages("!a", 0).count { it.notice == "key-changed" })
+        session.logOut()
+        session.finish(session.begin("http://server"))
+        assertEquals(0, source.messages("!a", 0).count { it.notice == "key-changed" })
+    }
+
     @Test fun withReadReceiptsOffOnlyTheOwnersDevicesLearnWhatWasRead() {
         val settings = AppSettings(context)
         MatrixAccounts.useForTests { _, _, _ -> fake }
