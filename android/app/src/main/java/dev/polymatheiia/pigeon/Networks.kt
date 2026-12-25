@@ -28,6 +28,10 @@ internal fun telegramSource(app: Context, slot: String, emit: (String) -> Unit):
     return source
 }
 
+/** What a notification that names nobody calls a network: an account's [label] may hold the owner's phone number. */
+fun quietNetworkLabel(network: String, label: String = networkLabel(network)): String =
+    if (Accounts.kindOf(network) != null) Accounts.quietLabel(network) else label
+
 /** What a network is called on screen, for the words that do not have the source at hand. */
 fun networkLabel(network: String): String = when {
     Accounts.kindOf(network) != null -> Accounts.label(network)

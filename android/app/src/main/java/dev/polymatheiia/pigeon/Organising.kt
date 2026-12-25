@@ -223,7 +223,7 @@ class OrganiseNotifier(private val context: Context) {
                         context, 0, ThreadActivity.intent(context, key, name).setData(chatUri(key)),
                         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                     ),
-                ), context.getString(R.string.notify_reminder), networkLabel(key.network))
+                ), context.getString(R.string.notify_reminder), quietNetworkLabel(key.network))
                 .build(),
         )
     }
@@ -256,7 +256,7 @@ class OrganiseNotifier(private val context: Context) {
             builder.addAction(action(message, "move", context.getString(R.string.notify_move)))
         }
         if (!quiet) builder.addAction(action(message, "delete", context.getString(R.string.delete_request)))
-        LockScreen.quiet(context, builder, context.getString(R.string.notify_a_scheduled_message_was_not), label)
+        LockScreen.quiet(context, builder, context.getString(R.string.notify_a_scheduled_message_was_not), quietNetworkLabel(message.key.network, label))
         manager.notify(scheduledTag(context, message.id), SCHEDULED_NOTIFICATION, builder.build())
     }
 
