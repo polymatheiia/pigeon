@@ -11,6 +11,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -24,8 +25,8 @@ class MatrixAccountsTest {
     private val fake = FakeMatrix()
 
     @Before fun fakeClient() {
-        MatrixAccounts.useForTests { _, _, _ -> fake }
         clean()
+        MatrixAccounts.useForTests { _, _, _ -> fake }
     }
 
     @After fun clean() {
@@ -46,22 +47,33 @@ class MatrixAccountsTest {
         source.close()
     }
 
+    /** Otherwise the next test would get this one's fake client, and the session that was made with it. */
+    @Test fun aResetEngineForgetsTheFakeClient() {
+        val mine = MatrixAccounts.gateway
+        val session = MatrixAccounts.session(context, "matrix2")
+        Engine.reset()
+        assertNotSame(mine, MatrixAccounts.gateway)
+        assertNotSame(session, MatrixAccounts.session(context, "matrix2"))
+    }
+
     @Test fun aRemovedAccountGivesItsSlotUp() {
+        useFake(FakeEngineApi())
+        MatrixAccounts.useForTests { _, _, _ -> fake }
         Accounts.mark(context, "matrix")
         val session = MatrixAccounts.session(context, "matrix")
         session.finish(session.begin("http://server"))
-        useFake(FakeEngineApi())
         Engine.logOut(context, "matrix")
         assertFalse(Accounts.isAdded(context, "matrix"))
         assertEquals("logout", fake.calls.first { it == "logout" })
     }
 
     @Test fun anAccountWhoseServerIsGoneCanBeRemoved() {
+        useFake(FakeEngineApi())
+        MatrixAccounts.useForTests { _, _, _ -> fake }
         Accounts.mark(context, "matrix")
         val first = MatrixAccounts.session(context, "matrix")
         first.finish(first.begin("http://server"))
         MatrixAccounts.useForTests { _, _, _ -> fake }
-        useFake(FakeEngineApi())
         fake.unreachable = 1000
         assertFalse("not confirmed", Engine.logOut(context, "matrix"))
         assertFalse(Accounts.isAdded(context, "matrix"))

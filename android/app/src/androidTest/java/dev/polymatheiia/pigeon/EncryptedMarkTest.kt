@@ -50,9 +50,9 @@ class EncryptedMarkTest {
     @Test
     fun aChatNotKnownToBeEncryptedSaysNothing() {
         val matrix = FakeMatrix()
-        MatrixAccounts.useForTests { _, _, _ -> matrix }
         try {
             useFake(fake)
+            MatrixAccounts.useForTests { _, _, _ -> matrix }
             matrix.roomsNow.add(matrixRoom("!a", "Bea").copy(encrypted = false, encryptionUnknown = true))
             val session = MatrixAccounts.session(context, "matrix")
             session.finish(session.begin("http://server"))

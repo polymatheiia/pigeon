@@ -22,8 +22,8 @@ class MatrixNotificationTest {
     @Before fun signIn() {
         manager.cancelAll()
         AppSettings(context).lockedNotificationText = true
-        MatrixAccounts.useForTests { _, _, _ -> matrix }
         useFake(FakeEngineApi())
+        MatrixAccounts.useForTests { _, _, _ -> matrix }
         matrix.roomsNow.add(matrixRoom("!a").copy(unread = true))
         matrix.timelines["!a"] = mutableListOf(matrixItem("\$1", "hello there"))
         val session = MatrixAccounts.session(context, "matrix")

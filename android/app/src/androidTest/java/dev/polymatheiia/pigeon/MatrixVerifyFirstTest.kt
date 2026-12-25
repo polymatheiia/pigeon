@@ -25,8 +25,8 @@ class MatrixVerifyFirstTest {
     private val matrix = FakeMatrix()
 
     @Before fun signIn() {
-        MatrixAccounts.useForTests { _, _, _ -> matrix }
         useFake(FakeEngineApi())
+        MatrixAccounts.useForTests { _, _, _ -> matrix }
         matrix.roomsNow.add(matrixRoom("!a"))
         matrix.timelines["!a"] = mutableListOf(matrixItem("\$1", "hello there"))
         val session = MatrixAccounts.session(context, "matrix")

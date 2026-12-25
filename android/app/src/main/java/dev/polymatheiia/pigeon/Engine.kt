@@ -233,6 +233,7 @@ object Engine {
         signalFactory = ::signalAccount
         SignalLink.reset()
         TelegramAccounts.reset()
+        MatrixAccounts.useForTests(null)
         Accounts.reset()
         listeners.clear()
     }

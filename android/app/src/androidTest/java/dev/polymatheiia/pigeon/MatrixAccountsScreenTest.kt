@@ -36,8 +36,8 @@ class MatrixAccountsScreenTest {
 
     @Before fun setUp() {
         wipe()
-        MatrixAccounts.useForTests { _, _, _ -> matrix }
         useFake(FakeEngineApi())
+        MatrixAccounts.useForTests { _, _, _ -> matrix }
     }
 
     @After fun tearDown() {
