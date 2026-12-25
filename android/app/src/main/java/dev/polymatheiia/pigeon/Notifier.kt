@@ -458,8 +458,8 @@ class Notifier(context: Context) {
     }
 
     /**
-     * The network was logged out of: nothing may show what its chats said. A person's notification goes too if it began
-     * with that network or an earlier process posted it: which networks its lines are from is not known.
+     * The network was logged out of: nothing may show what its chats said. A person's notification goes too if it has a
+     * line of that network, began with it, or an earlier process posted it: which networks its lines are from is not known.
      */
     fun forget(network: String) {
         Engine.read(context, { readSystem() }) { result ->
@@ -471,7 +471,8 @@ class Notifier(context: Context) {
             for (slot in shown) {
                 val its = when (slot) {
                     is Slot.Chat -> slot.key.network == network
-                    is Slot.Person -> replyTo[slot].let { it == null || it.network == network }
+                    is Slot.Person -> replyTo[slot].let { it == null || it.network == network } ||
+                        lines[slot]?.any { it.message.chat?.network == network } == true
                 }
                 if (its) drop(slot)
             }
