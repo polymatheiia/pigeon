@@ -50,14 +50,14 @@ func (e *Engine) noteKeyChange(ctx context.Context, key networkid.PortalKey, own
 	if err != nil || !found {
 		return err
 	}
-	last, err := e.st.Messages(ctx, chat.ID, at.UnixMilli()+1, "", 1)
-	if err != nil {
+	// Messages may have come in between two reports, so not only the last one counts.
+	// The same words: a key of the owner's own is another change than one of the other person.
+	body := keyChangeLine(chat.Name, own)
+	noted, err := e.st.HasNotice(ctx, chat.ID, store.NoticeKeyChanged, body, at.Add(-sameKeyChange).UnixMilli(), at.UnixMilli())
+	if err != nil || noted {
 		return err
 	}
-	if len(last) == 1 && last[0].Notice == store.NoticeKeyChanged && at.Sub(time.UnixMilli(last[0].TimestampMS)) < sameKeyChange {
-		return nil
-	}
-	line := store.Message{ID: newMessageID(), ChatID: chat.ID, Body: keyChangeLine(chat.Name, own),
+	line := store.Message{ID: newMessageID(), ChatID: chat.ID, Body: body,
 		TimestampMS: at.UnixMilli(), Notice: store.NoticeKeyChanged}
 	if _, err = e.st.UpsertMessage(ctx, line); err != nil {
 		return err

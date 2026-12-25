@@ -82,3 +82,18 @@ func TestAChangedKeyMakesNoChat(t *testing.T) {
 	net.ChangeKey("Eve", false, time.Now())
 	require.Equal(t, "Bob", onlyChat(t, e).Name)
 }
+
+// A second device may report the change only after a message has come in between.
+func TestOneChangeReportedAgainAfterAMessageIsOneLine(t *testing.T) {
+	e, net, _, chatID := withBob(t)
+	at := time.Now().Add(time.Minute)
+	net.ChangeKey("Bob", false, at)
+	net.DeliverAt("Bob", "m2", "bob", "new phone", at.Add(time.Second), false)
+	require.Eventually(t, func() bool { return len(messages(t, e, chatID)) == 3 }, 5*time.Second, 10*time.Millisecond)
+	net.ChangeKey("Bob", false, at.Add(2*time.Second))
+	require.Len(t, messages(t, e, chatID), 3)
+
+	// The key of one of the owner's own devices is another change, with its own line.
+	net.ChangeKey("Bob", true, at.Add(3*time.Second))
+	require.Len(t, messages(t, e, chatID), 4)
+}

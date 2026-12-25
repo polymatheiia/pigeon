@@ -617,6 +617,15 @@ func (s *Store) ReplaceFailed(ctx context.Context, oldID, newID string, timestam
 	return claimed && err == nil, err
 }
 
+// HasNotice reports whether the chat has this line of this kind, later than
+// afterMS and no later than untilMS.
+func (s *Store) HasNotice(ctx context.Context, chatID, notice, body string, afterMS, untilMS int64) (has bool, err error) {
+	err = s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM um_message
+		WHERE chat_id = $1 AND notice = $2 AND body = $3 AND timestamp_ms > $4 AND timestamp_ms <= $5)`,
+		chatID, notice, body, afterMS, untilMS).Scan(&has)
+	return
+}
+
 // Messages returns up to limit messages before the one with timestamp beforeMS
 // and ID beforeID, oldest first. Messages are ordered by time, then ID, so one
 // the network stamped like its neighbour is still reached. An empty beforeID
