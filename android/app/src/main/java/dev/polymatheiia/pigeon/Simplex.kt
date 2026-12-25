@@ -94,19 +94,25 @@ fun Engine.removeSimplex(context: Context, slot: String) {
 fun Engine.moveInSimplex(context: Context, move: SimplexMove) {
     val application = context.applicationContext
     api(application)
-    synchronized(this) {
-        val slot = move.slot
-        val there = others.firstOrNull { it.network == slot } as SimplexSource?
-        val empty = there?.session?.run { userID == 0L && state.phase == SxPhase.NEEDS_PROFILE }
-            ?: !File(Accounts.dir(application, slot), Simplex.DATABASE + "_chat.db").exists()
-        check(empty) { "There is a profile in this account already." }
+    val slot = move.slot
+    synchronized(slotLock(slot)) {
+        val there = synchronized(this) {
+            val found = others.firstOrNull { it.network == slot } as SimplexSource?
+            val empty = found?.session?.run { userID == 0L && state.phase == SxPhase.NEEDS_PROFILE }
+                ?: !File(Accounts.dir(application, slot), Simplex.DATABASE + "_chat.db").exists()
+            check(empty) { "There is a profile in this account already." }
+            others = others.filter { it.network != slot }
+            found
+        }
         val tor = there?.session?.tor == true
-        others = others.filter { it.network != slot }
+        // Waits for the core, so not under the Engine's lock.
         there?.close()
-        try {
-            move.install(tor)
-        } finally {
-            others = others + Simplex.source(application, slot, emit).also { inForeground(it) }
+        synchronized(this) {
+            try {
+                move.install(tor)
+            } finally {
+                others = others + Simplex.source(application, slot, emit).also { inForeground(it) }
+            }
         }
     }
 }
