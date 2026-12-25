@@ -44,6 +44,9 @@ func TestLogInAgainKeepsTheChatsAndEndsTheHalt(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "cookies", step.Type)
 	require.Equal(t, connects, net.Connects(), "the dead login was connected")
+	// The bridge for the login is still starting, in the background. An owner
+	// takes longer to log in than that does; this test does not.
+	<-e.Started()
 	requireHaltedWith(t, e, "logged-out")
 	requireRefusesEverything(t, e, chatID)
 
