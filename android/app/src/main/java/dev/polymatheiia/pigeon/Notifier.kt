@@ -314,6 +314,7 @@ class Notifier(context: Context) {
         // Android 15 and later hold a replied-to notification against cancel until it is updated.
         shown(key)?.let { post(tagOf(key), CHAT_NOTIFICATION, allowed(key, withLine(it, text, null))) }
         drop(key)
+        unsent.remove(key)
     }
 
     /** The reply went out, but the notification stays: something in it may be unseen. */
@@ -443,7 +444,6 @@ class Notifier(context: Context) {
         // Left behind, the next turn would let one post follow another too closely.
         if (waiting.isEmpty()) main.removeCallbacks(postNext)
         take(tagOf(key), CHAT_NOTIFICATION)
-        unsent.remove(key)
     }
 
     /** Cancels one chat's notification, and the summary if it was the last. */
