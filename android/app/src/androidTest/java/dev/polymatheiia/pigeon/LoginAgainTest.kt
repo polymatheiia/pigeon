@@ -61,7 +61,7 @@ class LoginAgainTest {
             tap("Log in to Messenger again")
             shows("From a computer")
             // A refresh of the stopped screen must not take the choice away.
-            fake.halt("logged-out")
+            fake.stateChanged()
             SystemClock.sleep(500)
             shows("From a computer")
             sendFromTheComputer()

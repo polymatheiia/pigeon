@@ -1,5 +1,6 @@
 package dev.polymatheiia.pigeon
 
+import dev.polymatheiia.pigeon.mobile.Mobile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -335,8 +336,13 @@ class FakeEngineApi : EngineApi {
         emit("chat", chatID)
     }
 
+    /** The engine says that its state changed, with no new warning. */
+    fun stateChanged() = emit("state", "")
+
+    /** A warning that comes while logging in again ends that login. */
     fun halt(code: String) {
         haltedCode = code
+        loggingInAgain = false
         emit("state", "")
     }
 
@@ -379,21 +385,32 @@ class FakeEngineApi : EngineApi {
     val loginConfirmations = java.util.concurrent.CopyOnWriteArrayList<String>()
     private var loggingInAgain = false
 
+    /** As the engine does: without a stop it is a plain login, and only a stop about the login lets one start. */
     override fun logInAgain(confirm: String, flowID: String): String {
-        check(haltedCode != "" && !reconnectable()) { "not stopped by the account" }
+        require(confirm == CHECKED_ACCOUNT) { "logging in again needs the confirmation" }
+        if (haltedCode == "") {
+            check(!isLoggedIn) { "already logged in" }
+        } else if (!loggingInAgain) {
+            check(!reconnectable()) { "stopped, tap Reconnect" }
+            check(Mobile.logInAgainNeeds(haltedCode) != "") { "stopped after an account warning" }
+        }
         loginConfirmations.add(confirm)
-        loggingInAgain = true
+        loggingInAgain = haltedCode != ""
         return startLogin(flowID)
     }
+
+    private fun loggedInAgain() {
+        if (loggingInAgain) haltedCode = ""
+        loggingInAgain = false
+    }
+
+    private fun stepType(step: String) = runCatching { JSONObject(step).optString("type") }.getOrDefault("")
 
     /** As the engine does, cookies that are taken end the stop that the login was for. */
     override fun submitCookies(payload: String, userAgent: String): String {
         loginAnswers.add(payload)
         loginAgent = userAgent
-        return nextStep().also {
-            if (loggingInAgain) haltedCode = ""
-            loggingInAgain = false
-        }
+        return nextStep().also { if (stepType(it) != "cookies") loggedInAgain() }
     }
 
     /** While set, a submitInput waits for it to open. */
@@ -417,7 +434,7 @@ class FakeEngineApi : EngineApi {
     override fun waitLogin(): String {
         synchronized(this) { loginWaits++ }
         whileWaiting()
-        return nextStep()
+        return nextStep().also { if (stepType(it) == "complete") loggedInAgain() }
     }
 
     /** Given up logins, and what the engine does about the wait that runs. */
@@ -644,7 +661,10 @@ class FakeEngineApi : EngineApi {
     val resumeConfirmations = java.util.concurrent.CopyOnWriteArrayList<String>()
 
     override fun resume(confirm: String) {
+        require(confirm == CHECKED_ACCOUNT) { "resume needs the confirmation" }
         resumeConfirmations.add(confirm)
+        if (haltedCode == "") return
+        reconnectable = false
         halt("")
     }
 
@@ -654,15 +674,30 @@ class FakeEngineApi : EngineApi {
     @Volatile var logOutEnds = true
     @Volatile var logOutError: String? = null
 
-    @Synchronized
+    /** The chats go with what was organised for them, and a stopped account is not asked to end the session. */
     override fun logOut(confirm: String): Boolean {
-        logOutError?.let { error(it) }
-        logOuts.add(confirm)
-        chats.clear()
-        stored.clear()
-        isLoggedIn = false
-        haltedCode = ""
-        return logOutEnds
+        require(confirm == LOG_OUT) { "logging out needs the confirmation" }
+        val ended = synchronized(this) {
+            logOutError?.let { error(it) }
+            logOuts.add(confirm)
+            val ended = logOutEnds && haltedCode == "" && isLoggedIn
+            val own = network.ifEmpty { "messenger" }
+            chats.clear()
+            stored.clear()
+            pinned.removeAll { it.first == own }
+            snoozes.keys.removeAll { it.first == own }
+            scheduledRows.removeAll { it.getString("network") == own }
+            persons.keys.removeAll { it.network == own }
+            dismissed.removeAll { pair -> pair.any { it.network == own } }
+            isLoggedIn = false
+            haltedCode = ""
+            reconnectable = false
+            loggingInAgain = false
+            waitingUntil = 0
+            ended
+        }
+        emit("state", "", status = "logged-out")
+        return ended
     }
 
     override fun waitingUntil() = waitingUntil

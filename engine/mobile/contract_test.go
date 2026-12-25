@@ -1,11 +1,14 @@
 package mobile
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"maunium.net/go/mautrix/bridgev2/status"
 
 	"pigeon/engine/fakenet"
 )
@@ -425,4 +428,151 @@ func TestContractRunDueSendsWhatIsDueAndOnlyThat(t *testing.T) {
 	payload, err := w.s.ScheduledMessages()
 	require.Equal(t, []string{"not yet"}, bodies(decode[[]object](t, payload, err)))
 	require.Equal(t, "due", w.page(chat, 0, "")[0]["body"])
+}
+
+const (
+	contractResume = "I checked the account"
+	contractLogOut = "log out and delete the chats here"
+)
+
+func (w *contractWorld) loggedOut() int {
+	n := 0
+	for _, p := range w.events.all() {
+		if e := decode[object](w.t, p, nil); e["type"] == "state" && e["status"] == "logged-out" {
+			n++
+		}
+	}
+	return n
+}
+
+// stop brings a warning about the login, as the network does.
+func (w *contractWorld) stop() {
+	w.t.Helper()
+	w.net.SetState(status.BridgeState{StateEvent: status.StateBadCredentials, Error: "meta-not-logged-in"})
+	require.Eventually(w.t, func() bool { return w.s.Halted() != "" }, 5*time.Second, 10*time.Millisecond)
+}
+
+// openStopped is an engine without a login, stopped for the code if one is given.
+func openStopped(t *testing.T, code string) *contractWorld {
+	t.Helper()
+	dir, net, events := t.TempDir(), fakenet.New(), &listener{}
+	if code != "" {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "halted"), []byte(code), 0o600))
+	}
+	s, err := open(dir, make([]byte, 32), make([]byte, 32), events, net)
+	require.NoError(t, err)
+	t.Cleanup(s.Close)
+	<-s.engine.Started()
+	require.Equal(t, code, s.Halted())
+	return &contractWorld{t: t, s: s, net: net, events: events, ids: map[string]string{}}
+}
+
+func (w *contractWorld) pinned() []string {
+	w.t.Helper()
+	payload, err := w.s.OrganiseState()
+	var out []string
+	for _, p := range decode[object](w.t, payload, err)["pinned"].([]any) {
+		out = append(out, p.(object)["network"].(string)+"/"+p.(object)["chatID"].(string))
+	}
+	return out
+}
+
+func TestContractLogOutNeedsItsConfirmationAndSaysSoOnce(t *testing.T) {
+	w := openStopped(t, "")
+	_, err := w.s.LogOut("yes")
+	require.Error(t, err)
+	require.Zero(t, w.loggedOut())
+
+	ended, err := w.s.LogOut(contractLogOut)
+	require.NoError(t, err)
+	require.False(t, ended, "there was no session to end")
+	require.Equal(t, 1, w.loggedOut())
+	in, err := w.s.LoggedIn()
+	require.NoError(t, err)
+	require.False(t, in)
+
+	suspended := openStopped(t, "suspended")
+	ended, err = suspended.s.LogOut(contractLogOut)
+	require.NoError(t, err)
+	require.False(t, ended)
+	require.Empty(t, suspended.s.Halted(), "a log out ends the stop")
+}
+
+func TestContractResumeNeedsItsConfirmationAndEndsTheStop(t *testing.T) {
+	w := openStopped(t, "checkpoint")
+	require.Error(t, w.s.Resume("yes"))
+	require.Equal(t, "checkpoint", w.s.Halted())
+	require.NoError(t, w.s.Resume(contractResume))
+	require.Empty(t, w.s.Halted())
+
+	<-w.s.engine.Started()
+	states := w.count("state")
+	require.Error(t, w.s.Resume("yes"), "also when not stopped")
+	require.NoError(t, w.s.Resume(contractResume))
+	require.Equal(t, states, w.count("state"), "nothing changed, nothing said")
+}
+
+func TestContractLogInAgainOnlyEndsAStopThatALoginCanEnd(t *testing.T) {
+	suspended := openStopped(t, "suspended")
+	_, err := suspended.s.LogInAgain("yes", "messenger")
+	require.Error(t, err)
+	_, err = suspended.s.LogInAgain(contractResume, "messenger")
+	require.Error(t, err)
+	require.Equal(t, "suspended", suspended.s.Halted())
+
+	for _, code := range []string{"logged-out", ""} {
+		w := openStopped(t, code)
+		_, err = w.s.LogInAgain("yes", "messenger")
+		require.Error(t, err, code)
+		payload, err := w.s.LogInAgain(contractResume, "messenger")
+		require.Equal(t, "cookies", decode[object](t, payload, err)["type"], code)
+		require.Equal(t, code, w.s.Halted(), "stopped until the login is accepted")
+	}
+}
+
+func TestContractLogOutAfterAStopAsksTheNetworkNothing(t *testing.T) {
+	w := newContract(t)
+	w.chat("anna", fakenet.ChatSpec{})
+	w.stop()
+	ended, err := w.s.LogOut(contractLogOut)
+	require.NoError(t, err)
+	require.False(t, ended)
+	require.Empty(t, w.s.Halted())
+	require.Equal(t, 1, w.loggedOut())
+}
+
+func TestContractLogOutTakesTheChatsAndWhatWasOrganisedForThem(t *testing.T) {
+	w := newContract(t)
+	chat := w.chat("anna", fakenet.ChatSpec{})
+	w.say("anna", "a", "hello", 1_000, false)
+	require.NoError(t, w.s.Pin("messenger", chat, true))
+	require.NoError(t, w.s.Pin("telegram", "t1", true))
+	require.NoError(t, w.s.Snooze("messenger", chat, time.Now().Add(time.Hour).UnixMilli()))
+	_, err := w.s.Schedule(chat, "later", time.Now().Add(time.Hour).UnixMilli())
+	require.NoError(t, err)
+
+	_, err = w.s.LogOut("yes")
+	require.Error(t, err)
+	require.Len(t, w.all(chat), 1)
+	require.Len(t, w.pinned(), 2)
+
+	ended, err := w.s.LogOut(contractLogOut)
+	require.NoError(t, err)
+	require.True(t, ended)
+	chats, err := w.s.Chats()
+	require.NoError(t, err)
+	require.Equal(t, "[]", chats)
+	require.Equal(t, []string{"telegram/t1"}, w.pinned())
+	payload, err := w.s.OrganiseState()
+	require.Empty(t, decode[object](t, payload, err)["snoozed"])
+	scheduled, err := w.s.ScheduledMessages()
+	require.NoError(t, err)
+	require.Equal(t, "[]", scheduled)
+}
+
+func TestContractLogInAgainRefusesARunningLogin(t *testing.T) {
+	w := newContract(t)
+	w.chat("anna", fakenet.ChatSpec{})
+	_, err := w.s.LogInAgain(contractResume, "messenger")
+	require.Error(t, err)
 }

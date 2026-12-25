@@ -126,6 +126,9 @@ interface ChatWorld {
     fun sent(): List<String>
     fun now(): Long
     fun advance(ms: Long)
+
+    /** Brings a warning about the login, as the network does. */
+    fun stop()
 }
 
 abstract class ChatContract {
@@ -343,6 +346,127 @@ abstract class ChatContract {
         assertEquals(listOf("not yet"), JSONArray(w.engine.scheduledMessages()).let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("body") } })
         assertEquals("due", w.page(chat).last().getString("body"))
     }
+
+    @Test
+    fun logOutAfterAStopAsksTheNetworkNothing() {
+        val w = world()
+        w.chat("anna")
+        w.stop()
+        assertFalse(w.engine.logOut(LOG_OUT))
+        assertEquals("", w.engine.halted())
+        assertEquals(1, w.events.count(::saysLoggedOut))
+    }
+
+    @Test
+    fun logOutTakesTheChatsAndWhatWasOrganisedForThem() {
+        val w = world()
+        val chat = w.chat("anna")
+        w.say(chat, "a", "hello", 1_000)
+        w.engine.pin("messenger", chat, true)
+        w.engine.pin("telegram", "t1", true)
+        w.engine.snooze("messenger", chat, w.now() + 3_600_000)
+        w.engine.schedule(chat, "later", w.now() + 3_600_000)
+        fun pinned() = JSONObject(w.engine.organiseState()).getJSONArray("pinned")
+            .let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("network") } }
+
+        assertThrows(Exception::class.java) { w.engine.logOut("yes") }
+        assertEquals(1, w.page(chat).size)
+        assertEquals(2, pinned().size)
+
+        assertTrue(w.engine.logOut(LOG_OUT))
+        assertEquals("[]", w.engine.chats())
+        assertEquals(listOf("telegram"), pinned())
+        assertEquals(0, JSONObject(w.engine.organiseState()).getJSONArray("snoozed").length())
+        assertEquals("[]", w.engine.scheduledMessages())
+    }
+
+    @Test
+    fun logInAgainRefusesARunningLogin() {
+        val w = world()
+        w.chat("anna")
+        assertThrows(Exception::class.java) { w.engine.logInAgain(CHECKED_ACCOUNT, "facebook") }
+    }
+}
+
+private fun saysLoggedOut(event: JSONObject) = event.getString("type") == "state" && event.getString("status") == "logged-out"
+
+/** The account's end and its stops, which need no login: the same scenarios run on the fake and on the real library. */
+abstract class AccountContract {
+    /** An engine without a login, stopped for [stopped] if one is given. */
+    abstract fun open(stopped: String, listener: (String) -> Unit): EngineApi
+
+    private val engines = mutableListOf<EngineApi>()
+    private val events = java.util.concurrent.CopyOnWriteArrayList<JSONObject>()
+
+    @After fun closeEngines() = engines.forEach { it.close() }
+
+    private fun engine(stopped: String = ""): EngineApi = open(stopped) { events += JSONObject(it) }
+        .also { engines += it; assertEquals(stopped, it.halted()) }
+
+    @Test
+    fun logOutNeedsItsConfirmationAndSaysSoOnce() {
+        val engine = engine()
+        assertThrows(Exception::class.java) { engine.logOut("yes") }
+        assertEquals(0, events.count(::saysLoggedOut))
+        assertFalse("there was no session to end", engine.logOut(LOG_OUT))
+        assertEquals(1, events.count(::saysLoggedOut))
+        assertFalse(engine.loggedIn())
+
+        val suspended = engine("suspended")
+        assertFalse(suspended.logOut(LOG_OUT))
+        assertEquals("a log out ends the stop", "", suspended.halted())
+    }
+
+    @Test
+    fun resumeNeedsItsConfirmationAndEndsTheStop() {
+        val engine = engine("checkpoint")
+        assertThrows(Exception::class.java) { engine.resume("yes") }
+        assertEquals("checkpoint", engine.halted())
+        engine.resume(CHECKED_ACCOUNT)
+        assertEquals("", engine.halted())
+
+        val states = events.count { it.getString("type") == "state" }
+        assertThrows("also when not stopped", Exception::class.java) { engine.resume("yes") }
+        engine.resume(CHECKED_ACCOUNT)
+        assertEquals("nothing changed, nothing said", states, events.count { it.getString("type") == "state" })
+    }
+
+    @Test
+    fun logInAgainOnlyEndsAStopThatALoginCanEnd() {
+        val suspended = engine("suspended")
+        assertThrows(Exception::class.java) { suspended.logInAgain("yes", "facebook") }
+        assertThrows(Exception::class.java) { suspended.logInAgain(CHECKED_ACCOUNT, "facebook") }
+        assertEquals("suspended", suspended.halted())
+
+        for (code in listOf("logged-out", "")) {
+            val engine = engine(code)
+            assertThrows(code, Exception::class.java) { engine.logInAgain("yes", "facebook") }
+            assertEquals(code, "cookies", JSONObject(engine.logInAgain(CHECKED_ACCOUNT, "facebook")).getString("type"))
+            assertEquals("stopped until the login is accepted", code, engine.halted())
+        }
+    }
+}
+
+class FakeAccountContractTest : AccountContract() {
+    override fun open(stopped: String, listener: (String) -> Unit): EngineApi = FakeEngineApi().also {
+        it.listener = listener
+        it.isLoggedIn = false
+        it.haltedCode = stopped
+        it.loginSteps.add { """{"type":"cookies"}""" }
+    }
+}
+
+class RealAccountContractTest : AccountContract() {
+    private val dirs = mutableListOf<File>()
+
+    override fun open(stopped: String, listener: (String) -> Unit): EngineApi {
+        val dir = File(context.cacheDir, "account-contract-" + System.nanoTime()).apply { mkdirs() }.also { dirs += it }
+        // As the engine records a stop.
+        if (stopped.isNotEmpty()) File(dir, "halted").writeText(stopped)
+        return openRealEngine(dir, ByteArray(32) { it.toByte() }, ByteArray(32) { it.toByte() }, listener)
+    }
+
+    @After fun clean() = dirs.forEach { it.deleteRecursively() }
 }
 
 class FakeChatContractTest : ChatContract() {
@@ -371,4 +495,6 @@ class FakeChatWorld : ChatWorld {
     override fun advance(ms: Long) {
         fake.nowMS += ms
     }
+
+    override fun stop() = fake.halt("meta-not-logged-in")
 }
