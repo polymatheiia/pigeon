@@ -28,7 +28,7 @@ class SimplexScreenTest {
 
     @Before
     fun add() {
-        wipeSimplex()
+        wipeAccounts(NetworkKind.SIMPLEX)
         Engine.reset()
         Engine.open = { _, listener -> FakeEngineApi().also { it.listener = listener } }
         Simplex.testCore = { core }
@@ -38,7 +38,7 @@ class SimplexScreenTest {
     @After
     fun remove() {
         Engine.reset()
-        wipeSimplex()
+        wipeAccounts(NetworkKind.SIMPLEX)
         Simplex.testCore = null
     }
 
@@ -126,13 +126,5 @@ class SimplexScreenTest {
             onView(withId(R.id.sx_address)).perform(scrollTo(), click())
             eventually { onView(withId(R.id.sx_qr)).perform(scrollTo()).check(matches(isDisplayed())) }
         }
-    }
-}
-
-/** What a SimpleX account of a test left on this device. */
-fun wipeSimplex() {
-    for (slot in Accounts.slots(NetworkKind.SIMPLEX)) {
-        Accounts.dir(context, slot).deleteRecursively()
-        java.io.File(context.filesDir, "$slot.key").delete()
     }
 }

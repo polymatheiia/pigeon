@@ -27,24 +27,13 @@ class AccountsTest {
 
     private val others = listOf("messenger2", "messenger3", "whatsapp1", "whatsapp5", "instagram", "instagram2")
 
-    private fun wipe() {
-        for (slot in NetworkKind.entries.flatMap(Accounts::slots)) {
-            Accounts.dir(context, slot).deleteRecursively()
-            File(context.filesDir, "$slot.gone").deleteRecursively()
-            File(context.filesDir, "$slot.key").delete()
-        }
-        Accounts.reset()
-    }
-
     @Before
     fun setUp() {
         Engine.reset()
-        wipe()
+        wipeAccounts()
         BackupSettings(context).clear()
-        Engine.open = { _, listener -> messenger.also { it.listener = listener } }
-        Engine.messengerFactory = { _, slot -> { emit -> EngineSource.messenger(fake(slot).also { it.listener = emit }, slot) } }
-        Engine.whatsAppFactory = { _, slot -> { emit -> whatsAppSource(slot, fake(slot).also { it.listener = emit }) } }
-        Engine.instagramFactory = { _, slot -> { emit -> instagramSource(fake(slot).also { it.listener = emit }, slot) } }
+        useAccounts(messenger)
+        useFactories(::fake)
     }
 
     @After
@@ -53,7 +42,7 @@ class AccountsTest {
         Backup.keyStore(context).delete()
         BackupSettings(context).clear()
         Engine.reset()
-        wipe()
+        wipeAccounts()
     }
 
     private fun networks() = Engine.inbox(messenger).sources.map { it.network }

@@ -48,12 +48,12 @@ class WhatsAppLoginTest {
     private val done = { step("complete") }
 
     @Before
-    fun fresh() = wipeWhatsApp()
+    fun fresh() = wipeAccounts(NetworkKind.WHATSAPP)
 
     @After
     fun clean() {
         Engine.reset()
-        wipeWhatsApp()
+        wipeAccounts(NetworkKind.WHATSAPP)
     }
 
     private fun open(slot: String = "whatsapp1"): ActivityScenario<WhatsAppLoginActivity> {
@@ -217,12 +217,7 @@ class WhatsAppLoginTest {
     fun addingASecondAccountWarnsAndTheButtonStaysWhileASlotIsFree() {
         val fakes = mapOf("whatsapp1" to wa1, "whatsapp2" to wa2)
         useWhatsApp(messenger)
-        Engine.whatsAppFactory = { _, slot ->
-            { emit ->
-                fakes.getValue(slot).also { it.listener = emit; it.network = slot }
-                whatsAppSource(slot, fakes.getValue(slot))
-            }
-        }
+        useFactories(fakes::getValue)
         launch<AccountsActivity>().use {
             eventually { onView(withId(R.id.add_whatsapp)).check(matches(withEffectiveVisibility(Visibility.VISIBLE))) }
             onView(withId(R.id.add_whatsapp)).perform(click())

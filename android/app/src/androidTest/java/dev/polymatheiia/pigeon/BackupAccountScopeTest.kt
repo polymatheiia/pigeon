@@ -16,14 +16,13 @@ class BackupAccountScopeTest {
 
     @Before
     fun setUp() {
-        wipeWhatsApp()
-        wipeInstagram()
+        wipeAccounts(NetworkKind.WHATSAPP)
+        wipeAccounts(NetworkKind.INSTAGRAM)
         settings.clear()
         Backup.keyStore(context).save(key)
         Backup.folderFactory = { _, _ -> SafFolder(MemoryDocuments()) }
-        useFake(messenger)
-        Engine.whatsAppFactory = { _, slot -> { emit -> whatsapp.also { it.listener = emit; it.network = slot }.let { whatsAppSource(slot, it) } } }
-        Engine.instagramFactory = { _, slot -> { emit -> instagram.also { it.listener = emit; it.network = slot }.let { instagramSource(it, slot) } } }
+        useAccounts(messenger)
+        useFactories { if (Accounts.kindOf(it) == NetworkKind.WHATSAPP) whatsapp else instagram }
     }
 
     @After
@@ -32,8 +31,8 @@ class BackupAccountScopeTest {
         Engine.reset()
         settings.clear()
         Backup.keyStore(context).delete()
-        wipeWhatsApp()
-        wipeInstagram()
+        wipeAccounts(NetworkKind.WHATSAPP)
+        wipeAccounts(NetworkKind.INSTAGRAM)
     }
 
     private fun restoredByKey(api: FakeEngineApi, scope: String) =

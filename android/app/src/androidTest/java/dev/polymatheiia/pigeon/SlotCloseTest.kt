@@ -21,7 +21,7 @@ class SlotCloseTest {
     @Before
     fun setUp() {
         Engine.reset()
-        wipeWhatsApp()
+        wipeAccounts(NetworkKind.WHATSAPP)
         useFake(FakeEngineApi())
         Engine.whatsAppFactory = { _, name ->
             { emit ->
@@ -41,7 +41,7 @@ class SlotCloseTest {
     fun tearDown() {
         release.countDown()
         Engine.reset()
-        wipeWhatsApp()
+        wipeAccounts(NetworkKind.WHATSAPP)
     }
 
     @Test

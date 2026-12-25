@@ -26,12 +26,12 @@ class WhatsAppSourceTest {
     }
 
     @Before
-    fun fresh() = wipeWhatsApp()
+    fun fresh() = wipeAccounts(NetworkKind.WHATSAPP)
 
     @After
     fun clean() {
         Engine.reset()
-        wipeWhatsApp()
+        wipeAccounts(NetworkKind.WHATSAPP)
     }
 
     private fun inbox(): Inbox {

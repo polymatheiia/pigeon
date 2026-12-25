@@ -30,13 +30,13 @@ class LoginLooksTest {
     @Before fun start() {
         AppSettings(context).clear()
         AppSettings(context).accent = 0xFF6D3FBF.toInt()
-        wipeWhatsApp()
+        wipeAccounts(NetworkKind.WHATSAPP)
     }
 
     @After fun stop() {
         AppSettings(context).clear()
         Engine.reset()
-        wipeWhatsApp()
+        wipeAccounts(NetworkKind.WHATSAPP)
     }
 
     private val night get() = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES

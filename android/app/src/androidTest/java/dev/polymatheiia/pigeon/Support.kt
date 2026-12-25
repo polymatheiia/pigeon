@@ -26,6 +26,44 @@ fun useFake(fake: FakeEngineApi, vararg others: FakeSource) {
     Engine.extraSources = others.map { other -> { emit -> other.also { it.emit = emit } } }
 }
 
+/** What the accounts of these kinds, or of every kind when none is named, left on this device: a fresh install again. */
+fun wipeAccounts(vararg kinds: NetworkKind) {
+    for (slot in kinds.ifEmpty { NetworkKind.entries.toTypedArray() }.flatMap(Accounts::slots)) {
+        Accounts.dir(context, slot).deleteRecursively()
+        java.io.File(context.filesDir, "$slot.gone").deleteRecursively()
+        java.io.File(context.filesDir, "$slot.key").delete()
+    }
+    Accounts.reset()
+}
+
+/**
+ * Puts fakes behind the screens, as on a phone: Messenger's as the session's own, and each of [accounts] marked as added
+ * and opened by its kind's factory.
+ */
+fun useAccounts(messenger: FakeEngineApi, vararg accounts: Pair<String, FakeEngineApi>) {
+    Engine.reset()
+    Engine.open = { _, listener -> messenger.also { it.listener = listener } }
+    accounts.forEach { (slot, _) -> Accounts.mark(context, slot) }
+    val fakes = accounts.toMap()
+    useFactories(fakes::getValue)
+}
+
+/** Every account with an engine is made on the fake of its slot, which tags its events with it as the engine does. */
+fun useFactories(fake: (String) -> FakeEngineApi) {
+    fun make(source: (String, FakeEngineApi) -> Source): (Context, String) -> (((String) -> Unit) -> Source) = { _, slot ->
+        { emit ->
+            val api = fake(slot)
+            api.listener = emit
+            api.network = slot
+            source(slot, api)
+        }
+    }
+    Engine.messengerFactory = make { slot, api -> EngineSource.messenger(api, slot) }
+    Engine.whatsAppFactory = make { slot, api -> whatsAppSource(slot, api) }
+    Engine.instagramFactory = make { slot, api -> instagramSource(api, slot) }
+    Engine.signalFactory = make { slot, api -> signalSource(api, slot) }
+}
+
 /**
  * A barrier instead of a sleep: returns when everything the engine's two work queues were given before this call has run
  * and its answers have been handled on the main thread. It does not wait for work on threads of its own (a share's copy,

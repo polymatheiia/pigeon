@@ -35,7 +35,7 @@ class MatrixAccountsScreenTest {
     private val matrix = FakeMatrix()
 
     @Before fun setUp() {
-        wipe()
+        wipeAccounts(NetworkKind.MATRIX)
         useFake(FakeEngineApi())
         MatrixAccounts.useForTests { _, _, _ -> matrix }
     }
@@ -44,14 +44,7 @@ class MatrixAccountsScreenTest {
         Engine.reset()
         AppSettings(context).clear()
         MatrixAccounts.useForTests(null)
-        wipe()
-    }
-
-    private fun wipe() {
-        for (slot in Accounts.slots(NetworkKind.MATRIX)) {
-            Accounts.dir(context, slot).deleteRecursively()
-            File(context.filesDir, "$slot.key").delete()
-        }
+        wipeAccounts(NetworkKind.MATRIX)
     }
 
     private fun signedIn() {

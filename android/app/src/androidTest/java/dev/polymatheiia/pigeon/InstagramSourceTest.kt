@@ -24,12 +24,12 @@ class InstagramSourceTest {
     }
 
     @Before
-    fun fresh() = wipeInstagram()
+    fun fresh() = wipeAccounts(NetworkKind.INSTAGRAM)
 
     @After
     fun clean() {
         Engine.reset()
-        wipeInstagram()
+        wipeAccounts(NetworkKind.INSTAGRAM)
     }
 
     private fun inbox(): Inbox {

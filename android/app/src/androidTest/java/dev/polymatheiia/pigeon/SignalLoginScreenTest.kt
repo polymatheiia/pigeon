@@ -42,7 +42,7 @@ class SignalLoginScreenTest {
         answers.put { error("the test is over") }
         Engine.reset()
         TestHooks.resetAll()
-        wipeSignal()
+        wipeAccounts(NetworkKind.SIGNAL)
     }
 
     private fun open() = ActivityScenario.launch(SignalLoginActivity::class.java)

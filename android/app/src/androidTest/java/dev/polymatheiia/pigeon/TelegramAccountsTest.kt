@@ -39,7 +39,7 @@ class TelegramAccountsTest {
     @Before
     fun clean() {
         Engine.reset()
-        wipe()
+        wipeAccounts(NetworkKind.TELEGRAM)
         useFake(engine)
         TelegramAccounts.factory = { _, slot -> { emit -> open(slot).also { it.emit = emit } } }
     }
@@ -50,15 +50,7 @@ class TelegramAccountsTest {
         TelegramAccounts.reset()
         sources.values.forEach { it.shutDown() }
         fakes.forEach { it.close() }
-        wipe()
-    }
-
-    private fun wipe() {
-        for (slot in slots) {
-            File(context.filesDir, slot).deleteRecursively()
-            File(context.filesDir, "$slot.gone").deleteRecursively()
-            File(context.filesDir, "$slot.key").delete()
-        }
+        wipeAccounts(NetworkKind.TELEGRAM)
     }
 
     private fun dir(slot: String) = Accounts.dir(context, slot)

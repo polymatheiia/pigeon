@@ -37,7 +37,7 @@ class AccountsScreenTest {
 
     @Before
     fun setUp() {
-        wipe()
+        wipeAccounts()
         useFake(messenger)
         Engine.whatsAppFactory = { _, slot ->
             { emit ->
@@ -54,14 +54,7 @@ class AccountsScreenTest {
         AccountSteps.add = add
         AccountSteps.remove = remove
         Engine.reset()
-        wipe()
-    }
-
-    private fun wipe() {
-        for (kind in NetworkKind.entries) for (slot in Accounts.slots(kind)) if (slot != Accounts.HOME) {
-            Accounts.dir(context, slot).deleteRecursively()
-            File(context.filesDir, "$slot.key").delete()
-        }
+        wipeAccounts()
     }
 
     /** Accounts beside those the fake engine makes: each marked as added and with a source of its own. */

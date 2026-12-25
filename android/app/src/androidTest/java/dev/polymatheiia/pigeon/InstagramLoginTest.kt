@@ -40,7 +40,7 @@ class InstagramLoginTest {
 
     @Before
     fun fresh() {
-        wipeInstagram()
+        wipeAccounts(NetworkKind.INSTAGRAM)
         LoginActivity.allowSender = ::isAdb
     }
 
@@ -48,7 +48,7 @@ class InstagramLoginTest {
     fun clean() {
         LoginActivity.allowSender = ::isAdb
         Engine.reset()
-        wipeInstagram()
+        wipeAccounts(NetworkKind.INSTAGRAM)
     }
 
     private fun cookieStep(url: String, done: String = "") = JSONObject()
@@ -349,8 +349,8 @@ class AddedSourceForegroundTest {
         override fun foreground(on: Boolean) { seen += source.network to on }
     }
 
-    @org.junit.Before fun start() { wipeInstagram(); useInstagram(messenger) }
-    @org.junit.After fun stop() { wipeInstagram(); Engine.reset() }
+    @org.junit.Before fun start() { wipeAccounts(NetworkKind.INSTAGRAM); useInstagram(messenger) }
+    @org.junit.After fun stop() { wipeAccounts(NetworkKind.INSTAGRAM); Engine.reset() }
 
     @Test
     fun anInstagramAccountAddedOnAShownScreenIsToldItIsInTheForeground() {
@@ -389,7 +389,7 @@ class AddedSourceForegroundTest {
             assertTrue(seen.toString(), "whatsapp1" to true in seen)
         } finally {
             Engine.unlisten(listener)
-            wipeWhatsApp()
+            wipeAccounts(NetworkKind.WHATSAPP)
         }
     }
 }

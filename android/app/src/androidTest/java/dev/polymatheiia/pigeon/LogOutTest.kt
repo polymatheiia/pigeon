@@ -30,22 +30,19 @@ class LogOutTest {
 
     @Before
     fun setUp() {
-        wipeWhatsApp()
+        wipeAccounts(NetworkKind.WHATSAPP)
         manager.cancelAll()
         Accounts.mark(context, slot)
         File(dir, "um.db").writeText("chats")
         key.writeText("key")
-        Engine.reset()
-        Engine.open = { _, listener -> messenger.also { it.listener = listener } }
-        Engine.whatsAppFactory = { _, name ->
-            { emit -> phone.let { it.listener = emit; it.network = name; whatsAppSource(name, it) } }
-        }
+        useAccounts(messenger)
+        useFactories { phone }
     }
 
     @After
     fun tearDown() {
         Engine.reset()
-        wipeWhatsApp()
+        wipeAccounts(NetworkKind.WHATSAPP)
         manager.cancelAll()
     }
 

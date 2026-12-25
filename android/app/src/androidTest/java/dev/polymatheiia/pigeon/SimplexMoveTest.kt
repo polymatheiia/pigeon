@@ -51,7 +51,7 @@ class SimplexMoveTest {
 
     @Before
     fun add() {
-        wipeSimplex()
+        wipeAccounts(NetworkKind.SIMPLEX)
         Engine.reset()
         Engine.open = { _, listener -> FakeEngineApi().also { it.listener = listener } }
         Simplex.testCore = { FakeSx(user = File(dir, "sx_chat.db").exists()).also { cores += it } }
@@ -63,7 +63,7 @@ class SimplexMoveTest {
     @After
     fun remove() {
         Engine.reset()
-        wipeSimplex()
+        wipeAccounts(NetworkKind.SIMPLEX)
         archive.delete()
         Simplex.testCore = null
         Simplex.testImport = null

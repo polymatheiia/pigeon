@@ -35,7 +35,7 @@ class SignalAccountsTest {
         Engine.setTempDir = setTempDir
         Engine.reset()
         TestHooks.resetAll()
-        wipeSignal()
+        wipeAccounts(NetworkKind.SIGNAL)
     }
 
     private fun open() = ActivityScenario.launch(AccountsActivity::class.java)

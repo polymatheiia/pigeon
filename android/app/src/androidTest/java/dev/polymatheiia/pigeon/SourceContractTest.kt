@@ -253,7 +253,7 @@ class EngineConfigTest {
         assertEquals(listOf("messenger", "Messenger", "not end-to-end encrypted", 100_000_000L, VoiceFormat.M4A),
             listOf(messenger.network, messenger.label, messenger.groupNotice, messenger.maxFileBytes, messenger.voice))
         // With two accounts, so that the labels tell them apart.
-        wipeWhatsApp()
+        wipeAccounts(NetworkKind.WHATSAPP)
         Accounts.mark(context, "whatsapp1")
         Accounts.mark(context, "whatsapp2")
         val whatsApp = whatsAppSource("whatsapp2", api)
@@ -265,7 +265,7 @@ class EngineConfigTest {
         val instagram = instagramSource(api)
         assertEquals(listOf("instagram", "Instagram", "not end-to-end encrypted", 25_000_000L, VoiceFormat.M4A),
             listOf(instagram.network, instagram.label, instagram.groupNotice, instagram.maxFileBytes, instagram.voice))
-        wipeWhatsApp()
+        wipeAccounts(NetworkKind.WHATSAPP)
     }
 }
 

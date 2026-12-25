@@ -150,7 +150,7 @@ class SimplexGroupsTest {
 
     @Test
     fun theThreadMenusOfferWhatTheChatHas() {
-        wipeSimplex()
+        wipeAccounts(NetworkKind.SIMPLEX)
         Engine.reset()
         Engine.open = { _, listener -> FakeEngineApi().also { it.listener = listener } }
         Simplex.testCore = { core }
@@ -176,7 +176,7 @@ class SimplexGroupsTest {
             }
         } finally {
             Engine.reset()
-            wipeSimplex()
+            wipeAccounts(NetworkKind.SIMPLEX)
             Simplex.testCore = null
         }
     }

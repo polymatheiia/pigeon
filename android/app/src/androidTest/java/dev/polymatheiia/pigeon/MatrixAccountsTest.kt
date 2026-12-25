@@ -31,10 +31,7 @@ class MatrixAccountsTest {
 
     @After fun clean() {
         Engine.reset()
-        for (slot in Accounts.slots(NetworkKind.MATRIX)) {
-            Accounts.dir(context, slot).deleteRecursively()
-            File(context.filesDir, "$slot.key").delete()
-        }
+        wipeAccounts(NetworkKind.MATRIX)
     }
 
     @Test fun fiveSlotsAndOnlyAddedOnesHaveASource() {
