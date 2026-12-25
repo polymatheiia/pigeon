@@ -9,13 +9,18 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"go.mau.fi/mautrix-meta/pkg/metaid"
 	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/networkid"
 )
 
 // ErrAlreadyLoggedIn means there is a login, and there is only ever one.
 var ErrAlreadyLoggedIn = errors.New("already logged in")
+
+// ErrLoginCancelled means CancelLogin ended the step.
+var ErrLoginCancelled = errors.New("the login was cancelled")
 
 // ErrLoginBusy means the previous login step has not finished.
 var ErrLoginBusy = errors.New("the previous login step is still running")
@@ -49,7 +54,8 @@ type Step struct {
 	// Set on user_input steps.
 	Fields []Field `json:"fields"`
 	// Set on display_and_wait steps: what to show, and the thing itself. Display
-	// is "code", the code to enter on the phone.
+	// is "code", the code to enter on the phone, or "qr", the text of a QR code to
+	// scan with it.
 	Display     string `json:"display"`
 	DisplayData string `json:"displayData"`
 }
@@ -61,6 +67,11 @@ type loginState struct {
 	br      *bridgev2.Bridge
 	process bridgev2.LoginProcess
 	step    Step
+	// linked is the account that a QR login has to link again, "" for any.
+	linked networkid.UserLoginID
+
+	stopMu sync.Mutex
+	stop   context.CancelCauseFunc // guarded by stopMu: ends the step that waits
 }
 
 var pinPattern = regexp.MustCompile(`^[0-9]{6}$`)
@@ -79,6 +90,9 @@ func (e *Engine) StartLogin(ctx context.Context, flowID string) (Step, error) {
 		return Step{}, ErrAlreadyLoggedIn
 	}
 	e.dropLogin()
+	if err = e.startQR(ctx, br); err != nil {
+		return Step{}, err
+	}
 	process, err := br.Network.CreateLogin(ctx, user, flowID)
 	if err != nil {
 		return Step{}, fmt.Errorf("create login: %w", err)
@@ -217,10 +231,62 @@ func (e *Engine) dropLogin() {
 	e.login.br, e.login.process, e.login.step = nil, nil, Step{}
 }
 
-// runLoginStep calls the network once. Any error it returns halts.
+// cancellable makes ctx one that CancelLogin ends, until the returned function
+// is called. The caller holds login.mu.
+func (e *Engine) cancellable(ctx context.Context) (context.Context, func()) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	e.login.stopMu.Lock()
+	defer e.login.stopMu.Unlock()
+	e.login.stop = cancel
+	return ctx, func() {
+		e.login.stopMu.Lock()
+		defer e.login.stopMu.Unlock()
+		e.login.stop = nil
+		cancel(nil)
+	}
+}
+
+// cancelledOr is ErrLoginCancelled for the error of a step that CancelLogin
+// ended, unless an account warning came with it.
+func cancelledOr(ctx context.Context, err error) error {
+	if context.Cause(ctx) == ErrLoginCancelled && !errors.Is(err, ErrHalted) {
+		return ErrLoginCancelled
+	}
+	return err
+}
+
+// CancelLogin gives up a QR login, also one that waits for its code or for the
+// scan, which would otherwise hold the login until that ends. Without a login it
+// does nothing. The other networks' steps cannot be given up: see loginFailed.
+func (e *Engine) CancelLogin() {
+	if !e.qrLogin() {
+		return
+	}
+	// A step that holds the login may not have said yet how to end it.
+	for !e.login.mu.TryLock() {
+		e.login.stopMu.Lock()
+		if e.login.stop != nil {
+			e.login.stop(ErrLoginCancelled)
+		}
+		e.login.stopMu.Unlock()
+		time.Sleep(10 * time.Millisecond)
+	}
+	defer e.login.mu.Unlock()
+	e.dropLogin()
+}
+
+// runLoginStep calls the network once. Any error it returns halts, except on a
+// QR login.
 func (e *Engine) runLoginStep(ctx context.Context, call func(context.Context) (*bridgev2.LoginStep, error)) (Step, error) {
+	ctx, done := e.cancellable(ctx)
+	defer done()
 	next, err := call(e.log.WithContext(ctx))
 	if err != nil {
+		// A QR code that cannot be had, offline say, says nothing about the
+		// account: only an account error halts, as while waiting for the scan.
+		if e.qrLogin() {
+			return Step{}, cancelledOr(ctx, e.loginFailed("Login failed", err))
+		}
 		e.dropLogin()
 		e.haltLogin(err)
 		// Which kind of halt it was.
@@ -230,6 +296,20 @@ func (e *Engine) runLoginStep(ctx context.Context, call func(context.Context) (*
 	return e.nextStep(next)
 }
 
+// loginFailed drops the login after an error that halts only if it is about the
+// account.
+func (e *Engine) loginFailed(message string, err error) error {
+	e.dropLogin()
+	e.log.Err(err).Msg(message)
+	e.haltIfAccountError(err)
+	// Which kind of halt it was, if it was one. The one that a login was to end
+	// is not news.
+	if _, halted := e.loginBridge(); halted != nil {
+		return fmt.Errorf("%w: %w", halted, err)
+	}
+	return err
+}
+
 // nextStep takes the network's answer to a login step.
 func (e *Engine) nextStep(next *bridgev2.LoginStep) (Step, error) {
 	// A warning that was only logged halts too.
@@ -237,7 +317,7 @@ func (e *Engine) nextStep(next *bridgev2.LoginStep) (Step, error) {
 		e.dropLogin()
 		return Step{}, err
 	}
-	step, err := convertStep(next)
+	step, err := e.convertStep(next)
 	if p := e.cfg.Profile; err == nil && p != nil && step.Type == string(bridgev2.LoginStepTypeCookies) && step.UserAgent == "" {
 		step.UserAgent = p.LoginUserAgent
 	}

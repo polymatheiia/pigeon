@@ -54,6 +54,10 @@ var logInAgain = map[string]string{
 	"wa-main-device-gone": needsLogin,
 	"wa-unknown-logout":   needsLogin,
 	"wa-not-logged-in":    needsLogin,
+
+	// Signal unlinked this phone.
+	"signal-logged-out":    needsLogin,
+	"signal-not-logged-in": needsLogin,
 }
 
 // LogInAgainNeeds says what LogInAgain needs after a recorded halt: "login",

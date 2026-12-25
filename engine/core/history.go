@@ -22,6 +22,11 @@ func (e *Engine) LoadOlder(ctx context.Context, chatID string) (atStart bool, er
 	if err != nil {
 		return false, err
 	}
+	// The network would answer that there is nothing, and the bridge would keep
+	// that answer for good.
+	if e.historyWaits() {
+		return false, ErrHistoryPending
+	}
 	br := portal.Bridge
 	login, err := defaultLogin(ctx, br)
 	if err != nil {

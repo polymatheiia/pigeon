@@ -88,6 +88,11 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|fontScale|locale|layoutDirection"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
+        <!-- Not exported, and not recreated for a turn of the phone: the code on screen stays. -->
+        <activity
+            android:name=".SignalLoginActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|fontScale|locale|layoutDirection"
+            android:exported="false" />
         <activity
             android:name=".TelegramLoginActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|fontScale|locale|layoutDirection"

@@ -125,6 +125,8 @@ type Engine struct {
 
 	pictures pictureFetcher
 	due      scheduler
+
+	stopping atomic.Bool // the bridge is being stopped
 }
 
 func bridgeConfig(historyDelaySeconds int, profile *Profile) *bridgeconfig.BridgeConfig {
@@ -137,6 +139,8 @@ func bridgeConfig(historyDelaySeconds int, profile *Profile) *bridgeconfig.Bridg
 		},
 		// Without this, direct chats get no name.
 		PrivateChatPortalMeta: true,
+		// Chats muted on the network are muted here: off unless asked for.
+		BridgeMute: true,
 		// Old history loads only through LoadOlder: no initial fetch (newBridge
 		// allows Messenger one message once its chats are listed), and with
 		// no batches allowed the queue itself fetches nothing. The queue stays
@@ -160,6 +164,9 @@ func bridgeConfig(historyDelaySeconds int, profile *Profile) *bridgeconfig.Bridg
 		cfg.Backfill = *profile.Backfill
 		cfg.Backfill.Queue.BatchDelay = historyDelaySeconds
 	}
+	// Without it Signal's connector adds its own line about a view-once message
+	// and has both gone in five minutes.
+	cfg.ViewLimitedMedia = profile != nil && profile.HideViewOnce
 	return cfg
 }
 
@@ -256,6 +263,7 @@ func Open(ctx context.Context, cfg Config) (_ *Engine, err error) {
 	if err := sealMedia(ctx, e.st, cfg.DataDir); err != nil {
 		log.Err(err).Msg("Failed to seal some files kept by an earlier version")
 	}
+	e.removeTempFiles()
 	if e.br, e.mx, err = e.newBridge(ctx); err != nil {
 		return nil, err
 	}
@@ -310,6 +318,7 @@ func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, *localmatrix.
 	matrix.MediaDir = filepath.Join(e.cfg.DataDir, mediaDir)
 	matrix.Files = e.st.Files()
 	matrix.SharePreviews = e.cfg.Profile != nil && e.cfg.Profile.SharePreviews
+	matrix.HideViewOnce = e.cfg.Profile != nil && e.cfg.Profile.HideViewOnce
 	matrix.UnsendLine = e.cfg.Profile == nil || !e.cfg.Profile.RemoveUnsent
 	br := bridgev2.NewBridge("um", e.db, e.log, bridgeConfig(e.cfg.HistoryDelaySeconds, e.cfg.Profile), matrix, e.cfg.Network, commands.NewProcessor)
 	if e.requestsByPolicy() {
@@ -328,6 +337,9 @@ func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, *localmatrix.
 	}
 	if network, ok := e.cfg.Network.(keyChangeNetwork); ok {
 		network.SetOnKeyChange(e.keyChanged)
+	}
+	if network, ok := e.cfg.Network.(HistoryNetwork); ok {
+		network.SetOnHistory(e.historyChanged)
 	}
 	// Otherwise stopping the bridge would close the database under the app.
 	br.ExternallyManagedDB = true

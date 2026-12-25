@@ -23,7 +23,7 @@ object Backgrounds {
 
     /** What sits on a background as text: it must stay readable on every offered colour. */
     private fun texts(p: Palette) =
-        listOf(p.onSurface, p.muted, p.accent, p.danger, p.networkMessenger, p.networkTelegram, p.networkInstagram, p.networkWhatsapp, p.networkMatrix)
+        listOf(p.onSurface, p.muted, p.accent, p.danger, p.networkMessenger, p.networkTelegram, p.networkInstagram, p.networkWhatsapp, p.networkMatrix, p.networkSignal)
 
     /** The colour of a choice for a theme, or null if no tint of it keeps this palette readable. */
     fun colour(index: Int, dark: Boolean, palette: Palette): Int? {

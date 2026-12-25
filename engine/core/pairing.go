@@ -61,22 +61,25 @@ func (e *Engine) WaitLogin(ctx context.Context) (Step, error) {
 	if !ok || e.login.br != br || e.login.step.Type != string(bridgev2.LoginStepTypeDisplayAndWait) {
 		return Step{}, errors.New("no code is expected now")
 	}
-	ctx, cancel := context.WithTimeout(e.log.WithContext(ctx), e.cfg.PairingWait)
+	ctx, ended := e.cancellable(e.log.WithContext(ctx))
+	defer ended()
+	ctx, cancel := context.WithTimeout(ctx, e.cfg.PairingWait)
 	defer cancel()
 	next, err := process.Wait(ctx)
 	if err != nil {
-		e.dropLogin()
-		e.log.Err(err).Msg("Waiting for the code failed")
-		e.haltIfAccountError(err)
-		// Which kind of halt it was, if it was one. The one that a login was to end
-		// is not news.
-		if _, halted := e.loginBridge(); halted != nil {
-			return Step{}, fmt.Errorf("%w: %w", halted, err)
+		err = e.loginFailed("Waiting for the code failed", err)
+		// The network's refusal of another account, without what was wrapped around it.
+		if errors.Is(err, ErrOtherAccount) && !errors.Is(err, ErrHalted) {
+			err = ErrOtherAccount
 		}
-		return Step{}, err
+		return Step{}, cancelledOr(ctx, err)
 	}
 	// The login is saved and connected.
 	if next.Type == bridgev2.LoginStepTypeComplete {
+		if err = e.refuseOtherScan(ctx, next); err != nil {
+			e.dropLogin()
+			return Step{}, err
+		}
 		if err = e.loggedInAgain(); err != nil {
 			e.dropLogin()
 			return Step{}, err

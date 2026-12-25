@@ -181,3 +181,23 @@ fun showTextInNotifications() {
 
 /** The address behind a notification's tag, which to anyone else says nothing. */
 fun addressOfTag(tag: String?): String = notificationAddress(context, tag)?.toString() ?: tag.orEmpty()
+
+/** Scrolls the screen so the view is in the middle: Espresso's own scrollTo gives up on a long page, as Settings is. */
+fun reveal() = object : androidx.test.espresso.ViewAction {
+    override fun getConstraints(): org.hamcrest.Matcher<android.view.View> = androidx.test.espresso.matcher.ViewMatchers.isDescendantOfA(
+        androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom(android.widget.ScrollView::class.java),
+    )
+    override fun getDescription() = "scroll into view"
+    override fun perform(ui: androidx.test.espresso.UiController, view: android.view.View) {
+        var top = 0
+        var node: android.view.View = view
+        while (node.parent !is android.widget.ScrollView) {
+            top += node.top
+            node = node.parent as android.view.View
+        }
+        top += node.top
+        val scroll = node.parent as android.widget.ScrollView
+        scroll.scrollTo(0, maxOf(0, top - scroll.height / 2))
+        ui.loopMainThreadUntilIdle()
+    }
+}

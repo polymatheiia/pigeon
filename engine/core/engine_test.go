@@ -321,3 +321,11 @@ func TestMarkReadOwedAcrossARestartIsTold(t *testing.T) {
 	require.NoError(t, e.MarkRead(ctx, chat))
 	require.Equal(t, []string{"m1"}, net.ReadReceipts(), "once")
 }
+
+// A network that would otherwise add its own line about a view-once message, and
+// a timer of minutes, is told that the engine handles them.
+func TestOnlyAProfileThatHidesViewOnceAsksForViewLimitedMedia(t *testing.T) {
+	require.True(t, bridgeConfig(5, &Profile{HideViewOnce: true}).ViewLimitedMedia)
+	require.False(t, bridgeConfig(5, &Profile{}).ViewLimitedMedia)
+	require.False(t, bridgeConfig(5, nil).ViewLimitedMedia)
+}

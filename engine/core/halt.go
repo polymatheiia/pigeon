@@ -330,7 +330,9 @@ func (e *Engine) start() error {
 	if e.takesMissed() && br.Config.Backfill.MaxInitialMessages == 0 {
 		listing.Go(func() { e.takeMissedOnceListed(ctx, br) })
 	}
+	e.stopping.Store(false)
 	e.stopBridge = sync.OnceFunc(func() {
+		e.stopping.Store(true)
 		cancel()
 		<-started
 		listing.Wait()

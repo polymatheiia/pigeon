@@ -46,6 +46,7 @@ object ChatRows {
         NetworkKind.WHATSAPP -> palette.networkWhatsapp
         NetworkKind.MATRIX -> palette.networkMatrix
         NetworkKind.SIMPLEX -> null
+        NetworkKind.SIGNAL -> palette.networkSignal
         null -> null
     }
 

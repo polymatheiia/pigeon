@@ -21,7 +21,9 @@ internal class NetworkColoursSection(
             refresh()
         }
         for (network in AppSettings.NETWORKS) {
-            val label = NetworkKind.entries.first { it.id == network }.label
+            val kind = NetworkKind.entries.first { it.id == network }
+            if (!kind.available) continue
+            val label = kind.label
             val mark = kit.text(column, "${LookChoices.MARKS[network]}  $label", R.style.TextAppearance_App_Heading)
             val hex = kit.field(
                 column, networkId(network, "hex"), kit.string(R.string.settings_colour_as_hex_like_1d668b, label),
@@ -71,6 +73,7 @@ internal class NetworkColoursSection(
                     "telegram" -> p.networkTelegram
                     "instagram" -> p.networkInstagram
                     "matrix" -> p.networkMatrix
+                    "signal" -> p.networkSignal
                     else -> p.networkWhatsapp
                 },
             )
@@ -82,22 +85,26 @@ internal class NetworkColoursSection(
         "hex:messenger" -> R.id.settings_net_hex_messenger
         "hex:telegram" -> R.id.settings_net_hex_telegram
         "hex:instagram" -> R.id.settings_net_hex_instagram
+        "hex:signal" -> R.id.settings_net_hex_signal
         "hex:whatsapp" -> R.id.settings_net_hex_whatsapp
         "hex:matrix" -> R.id.settings_net_hex_matrix
         "set:messenger" -> R.id.settings_net_set_messenger
         "set:telegram" -> R.id.settings_net_set_telegram
         "set:instagram" -> R.id.settings_net_set_instagram
+        "set:signal" -> R.id.settings_net_set_signal
         "set:whatsapp" -> R.id.settings_net_set_whatsapp
         "set:matrix" -> R.id.settings_net_set_matrix
         "reset:messenger" -> R.id.settings_net_reset_messenger
         "reset:telegram" -> R.id.settings_net_reset_telegram
         "reset:instagram" -> R.id.settings_net_reset_instagram
+        "reset:signal" -> R.id.settings_net_reset_signal
         "reset:whatsapp" -> R.id.settings_net_reset_whatsapp
         "reset:matrix" -> R.id.settings_net_reset_matrix
         "note:messenger" -> R.id.settings_net_note_messenger
         "note:telegram" -> R.id.settings_net_note_telegram
         "note:instagram" -> R.id.settings_net_note_instagram
         "note:matrix" -> R.id.settings_net_note_matrix
+        "note:signal" -> R.id.settings_net_note_signal
         else -> R.id.settings_net_note_whatsapp
     }
 }

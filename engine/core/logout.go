@@ -143,6 +143,7 @@ func (e *Engine) finishLogOut(ctx context.Context) error {
 			return fmt.Errorf("remove files: %w", err)
 		}
 	}
+	e.removeTempFiles()
 	e.receiptsMu.Lock()
 	e.owed, e.receipted = nil, nil
 	e.receiptsMu.Unlock()
