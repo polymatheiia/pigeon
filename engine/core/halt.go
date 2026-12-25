@@ -277,6 +277,9 @@ func (e *Engine) restart(temporary bool) error {
 	stop := e.stopBridge
 	e.mu.Unlock()
 	stop()
+	if err := e.finishLogOut(context.Background()); err != nil {
+		return err
+	}
 	br, matrix, err := e.newBridge(context.Background())
 	if err != nil {
 		return err

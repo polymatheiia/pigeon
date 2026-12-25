@@ -83,7 +83,10 @@ func (e *Engine) LogOut(ctx context.Context, confirm string) (ended bool, err er
 		ended = e.endSession(ctx, br)
 	}
 	stop()
-	// Removes the data: see finishLogOut.
+	// The data goes.
+	if err = e.finishLogOut(context.WithoutCancel(ctx)); err != nil {
+		return ended, err
+	}
 	fresh, matrix, err := e.newBridge(context.WithoutCancel(ctx))
 	if err != nil {
 		return ended, err
@@ -127,9 +130,15 @@ func (e *Engine) isLeaving() bool {
 }
 
 // finishLogOut removes the login, the chats and their files if a log out began
-// here. The caller has no bridge running. One that was cut short, by the end of
-// the process too, is finished by the next call.
-func (e *Engine) finishLogOut(ctx context.Context) error {
+// here. The caller has no bridge running, and calls this before it builds one:
+// one that was cut short, by the end of the process too, is finished by the next
+// call.
+func (e *Engine) finishLogOut(ctx context.Context) (err error) {
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("finish the log out: %w", err)
+		}
+	}()
 	note := filepath.Join(e.cfg.DataDir, leavingFile)
 	if _, err := os.Stat(note); errors.Is(err, fs.ErrNotExist) {
 		return nil

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 
+	"maunium.net/go/mautrix/bridgev2"
+
 	"pigeon/engine/localmatrix"
 )
 
@@ -77,7 +79,12 @@ func (e *Engine) RetryHistory() error {
 	stop := e.stopBridge
 	e.mu.Unlock()
 	stop()
-	br, matrix, err := e.newBridge(context.Background())
+	var br *bridgev2.Bridge
+	var matrix *localmatrix.Connector
+	err := e.finishLogOut(context.Background())
+	if err == nil {
+		br, matrix, err = e.newBridge(context.Background())
+	}
 	if err == nil {
 		e.mu.Lock()
 		e.br, e.mx = br, matrix

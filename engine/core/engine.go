@@ -267,6 +267,10 @@ func Open(ctx context.Context, cfg Config) (_ *Engine, err error) {
 		log.Err(err).Msg("Failed to seal some files kept by an earlier version")
 	}
 	e.removeTempFiles()
+	// Before there is a bridge, and before the halt is looked at: this ends it.
+	if err = e.finishLogOut(ctx); err != nil {
+		return nil, err
+	}
 	if e.br, e.mx, err = e.newBridge(ctx); err != nil {
 		return nil, err
 	}
@@ -311,11 +315,9 @@ func (e *Engine) matrix() *localmatrix.Connector {
 }
 
 // newBridge builds a bridge on the open database without starting it, and the
-// connector it answers through. The caller installs both together.
+// connector it answers through. The caller installs both together, and calls
+// finishLogOut first.
 func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, *localmatrix.Connector, error) {
-	if err := e.finishLogOut(ctx); err != nil {
-		return nil, nil, fmt.Errorf("finish the log out: %w", err)
-	}
 	matrix := localmatrix.New(e.st, owner, e.onEvent)
 	matrix.OnSendError = e.haltIfSendWarning
 	matrix.MediaDir = filepath.Join(e.cfg.DataDir, mediaDir)
