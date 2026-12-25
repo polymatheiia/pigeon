@@ -326,8 +326,11 @@ class Notifier(context: Context) {
         shown(key)?.let { publish(key, withLine(it, text, null)) }
     }
 
-    /** Says in the chat's notification that a reply did not go out, and keeps its text. */
-    fun replyFailed(key: Slot, text: String, why: String) {
+    /**
+     * Says in the chat's notification that a reply did not go out, and keeps its text. [network] is where it was to go,
+     * as the reply itself says: what this notifier remembers of a person's notification may be of a later one, or nothing.
+     */
+    fun replyFailed(key: Slot, text: String, why: String, network: String? = replyTo[key]?.network) {
         val line = "$why: $text"
         val now = System.currentTimeMillis()
         // So that the next message does not take it away.
@@ -346,7 +349,7 @@ class Notifier(context: Context) {
             .build()
         // As if from the chat: the collapsed notification shows only what came in.
         val failed = withLine(notification, line, person(name.toString()))
-        unsent.add(key, text, replyTo[key]?.network)
+        unsent.add(key, text, network)
         failed.extras.putBoolean(FAILED, true)
         if (made) (replyTo[key] ?: (key as? Slot.Chat)?.key)?.let { failed.extras.putCharSequence(NETWORKS, quietLabel(it.network)) }
         publish(key, failed)

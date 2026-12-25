@@ -2,6 +2,10 @@ package dev.polymatheiia.pigeon
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.RemoteInput
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -25,7 +29,7 @@ class NotificationAccountsTest {
         AppSettings(context).clear()
         useFake(fake, other)
         manager.cancelAll()
-        eventually { assertEquals(0, manager.activeNotifications.size) }
+        eventually { assertEquals(0, notices().size) }
         openEngine()
     }
 
@@ -47,7 +51,8 @@ class NotificationAccountsTest {
         }
     }
 
-    private fun notices() = manager.activeNotifications.filter { it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 }
+    // Not the service's own, which cannot be cancelled.
+    private fun notices() = manager.activeNotifications.filter { it.id in 2..6 && it.id != Notifier.SUMMARY && it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 }
 
     @Test
     fun aQuietNotificationNamesTheAccountByItsNumberInTheListNotByItsPhoneNumber() {
@@ -89,5 +94,26 @@ class NotificationAccountsTest {
             val network = one.notification.extras.getCharSequence(Notification.EXTRA_SUB_TEXT).toString()
             assertEquals("$title on $network", "Messenger", network)
         }
+    }
+
+    /** The person's notification is gone from this process's memory: where the reply was to go comes with the reply itself. */
+    @Test
+    fun aPersonsFailedReplyIsKeptForTheNetworkItWasToGoTo() {
+        val person = Slot.Person(71)
+        fake.sendFailure = "no line"
+        val intent = Intent(context, ReplyReceiver::class.java).setData(slotUri(person).buildUpon().appendQueryParameter("n", "messenger").appendQueryParameter("c", "c1").build())
+        RemoteInput.addResultsToIntent(
+            arrayOf(RemoteInput.Builder(Notifier.REPLY).build()), intent,
+            Bundle().apply { putCharSequence(Notifier.REPLY, "typed answer") },
+        )
+        context.sendBroadcast(intent)
+        val kept = context.getSharedPreferences("unsent-replies", Context.MODE_PRIVATE)
+        eventually { assertEquals(1, kept.all.size) }
+
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { Engine.notifier!!.forget("whatsapp2") }
+        engineIdle()
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+
+        assertEquals("typed answer", Notifier.unsentText(context, person)?.toString())
     }
 }
