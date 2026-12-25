@@ -32,6 +32,12 @@
     <item name="add_messenger" type="id" />
     <item name="add_telegram" type="id" />
     <item name="add_matrix" type="id" />
+    <item name="add_signal" type="id" />
+    <item name="signal_qr" type="id" />
+    <item name="settings_net_hex_signal" type="id" />
+    <item name="settings_net_set_signal" type="id" />
+    <item name="settings_net_reset_signal" type="id" />
+    <item name="settings_net_note_signal" type="id" />
     <item name="accounts_open" type="id" />
     <item name="allow_background" type="id" />
     <item name="settings_theme" type="id" />

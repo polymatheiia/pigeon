@@ -216,7 +216,7 @@ class AppSettings(private val prefs: SharedPreferences) {
         const val DEFAULT_RADIUS = 12
         const val MAX_RADIUS = 24
         const val DEFAULT_DIM = 40
-        val NETWORKS = listOf("messenger", "telegram", "instagram", "whatsapp", "matrix")
+        val NETWORKS = listOf("messenger", "telegram", "instagram", "whatsapp", "matrix", "signal")
 
         private const val NET = "net_"
         private val THEME = choice("theme", ThemeChoice.SYSTEM)

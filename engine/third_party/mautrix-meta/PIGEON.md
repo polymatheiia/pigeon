@@ -1,6 +1,6 @@
 # mautrix-meta, patched for Pigeon
 
-A copy of `go.mau.fi/mautrix-meta` v0.2611.1-0.20261211142633-da2e1c8ec0a3 (`pkg/`, `go.mod`, `go.sum` and the
+A copy of `go.mau.fi/mautrix-meta` v0.2612.0 (`pkg/`, `go.mod`, `go.sum` and the
 licences), under its own licence (AGPL-3.0, see `LICENSE` and `LICENSE.exceptions`), changed on 2026-12-23 and 2026-12-24.
 
 What is changed is `pigeon.patch`: the library reads how far each listed chat was read, but keeps it to itself.

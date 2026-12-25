@@ -25,6 +25,18 @@ interface EngineLogin {
     /** Waits for the code a display_and_wait step shows to be entered on the phone; returns the next step. */
     fun waitLogin(): String
 
+    /** Gives up a QR login, also one that waits for the scan, which then fails. Waits until that has ended. */
+    fun cancelLogin() {}
+
+    /**
+     * How the history that Signal's phone hands over after a login is going: "pending", "done", "failed", "none" (none
+     * will come), or "" with nothing to hand over. A change comes as a "history" event.
+     */
+    fun historyState(): String = ""
+
+    /** Waits for that history again after "failed". It connects anew. */
+    fun retryHistory() {}
+
     /** The account's phone number as "+digits", or "" when there is none. */
     fun accountName(): String
     fun loggedIn(): Boolean

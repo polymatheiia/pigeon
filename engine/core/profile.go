@@ -53,6 +53,10 @@ type Profile struct {
 	// IsAccountOf says that the answer to a login step belongs to the account that
 	// was logged in before. Nil: the account ID in Meta's cookies.
 	IsAccountOf func(login *database.UserLogin, values map[string]string) bool
+	// QRLogin says that the login shows a QR code to scan with the network's own
+	// app. Each start reaches the network and is limited as a pairing code is, and
+	// whose account was scanned is known only afterwards.
+	QRLogin bool
 	// CodeRequestStep is the ID of the user_input step whose answer asks the
 	// network for a pairing code. Such an answer is limited, and kept from
 	// reaching the network when it is too soon or too often. "": no step.
@@ -78,6 +82,11 @@ type Profile struct {
 	// SharePreviews makes a shared post or link a text of its caption and link,
 	// with no preview image to fetch.
 	SharePreviews bool
+	// TempFiles is the pattern of the names of the network's temporary files,
+	// which are removed at open and at log out. "": none.
+	TempFiles string
+	// HideViewOnce keeps only a line of a view-once message.
+	HideViewOnce bool
 	// RejectCall turns down the call that rings, whose line is the message with this network ID. Nil: the
 	// network's calls cannot be declined from here.
 	RejectCall func(ctx context.Context, login *bridgev2.UserLogin, messageID networkid.MessageID) error

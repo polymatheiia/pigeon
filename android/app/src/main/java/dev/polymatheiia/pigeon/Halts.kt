@@ -25,8 +25,12 @@ object Halts {
         "wa-logged-out", "wa-main-device-gone", "wa-unknown-logout", "wa-not-logged-in" ->
             "$label unlinked this phone. Link it again to continue. Nothing more is sent until then."
         "wa-temporary-ban" -> "$label is banned for a while. Nothing more is sent. Open WhatsApp to see for how long, then start again in Accounts."
-        "wa-client-outdated" -> "$label no longer accepts this version of Pigeon. Nothing more is sent. Update Pigeon, then start again in Accounts."
         MATRIX_UNREACHED -> "$label could not reach its server. Nothing arrives until it does. It tries again by itself, or tap Reconnect."
+        "signal-logged-out", "signal-not-logged-in" ->
+            "$label unlinked this phone. Link it again to continue. Nothing more is sent until then."
+        "signal-rate-limited" -> "$label is slowing this phone down. Nothing more is sent. Wait a while, then start again in Accounts."
+        "signal-connection-failed" -> "The connection to $label failed. Nothing is wrong with the account. Tap Reconnect."
+        "client-outdated", "wa-client-outdated" -> "$label no longer accepts this version of Pigeon. Nothing more is sent. Update Pigeon, then start again in Accounts."
         "Telegram ended the session" -> "Telegram ended this phone's session. Log in again to continue. Nothing more is sent until then."
         MatrixSession.SOFT -> "$label asks this phone to sign in again. Log in again to continue. Nothing more is sent until then."
         MatrixSession.HARD -> "$label ended this phone's login. Log in again to continue. Nothing more is sent until then."
@@ -46,6 +50,7 @@ object Halts {
         "wa-logged-out", "wa-main-device-gone", "wa-unknown-logout", "wa-not-logged-in", "wa-temporary-ban", "wa-client-outdated",
         MATRIX_UNREACHED, MatrixSession.SOFT, MatrixSession.HARD,
         SX_ANOTHER_CLIENT, SX_NEWER, SX_OPEN, SX_START,
+        "signal-logged-out", "signal-not-logged-in", "signal-rate-limited", "signal-connection-failed", "client-outdated",
     )
 
     /** The text of a failed call: a known failure in words, an unknown one as a generic sentence, the original on a second line. */
@@ -59,6 +64,9 @@ object Halts {
             "stopped after an account warning" in raw -> "This network stopped after an account warning. Check the account, then log in again."
             "stopped, tap Reconnect" in raw -> "The connection stopped. Tap Reconnect."
             "still connecting" in raw -> "Still connecting. Try again in a moment."
+            // Signal's history, asked for before the phone handed it over.
+            "still coming from your phone" in raw ->
+                return "Older messages are still coming from your phone. Try again later. If Accounts says they did not come, try again there."
             error is java.net.UnknownHostException || error is java.net.SocketTimeoutException ->
                 "No connection. Check the network and try again."
             else -> null

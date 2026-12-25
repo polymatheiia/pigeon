@@ -62,6 +62,16 @@ internal class AccountsList(
         } else {
             kit.text(list, item.stateText(screen).toString())
         }
+        item.historyText(screen)?.let { words ->
+            kit.text(list, words, R.style.TextAppearance_App_Secondary).accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        if (item.history == "failed") {
+            lateinit var button: Button
+            // It connects anew, which the engine may make wait: the button waits with it.
+            button = kit.button(list, kit.string(R.string.signal_history_retry)) {
+                ask(item.network, button) { (it as EngineSource).api.retryHistory() }
+            }
+        }
         if (item.noHistory) kit.text(list, kit.string(R.string.notice), R.style.TextAppearance_App_Secondary)
         item.step?.let { addStep(item, it) }
         if (item.kind == NetworkKind.MATRIX && item.opened && item.loggedIn && item.state.stopped == "") {
@@ -130,7 +140,10 @@ internal class AccountsList(
             result.onFailure(showError)
             if (result.getOrNull() == false) {
                 AlertDialog.Builder(screen)
-                    .setMessage(kit.string(R.string.log_out_not_confirmed, item.label))
+                    .setMessage(
+                        if (item.kind == NetworkKind.SIGNAL) kit.string(R.string.log_out_not_confirmed_signal)
+                        else kit.string(R.string.log_out_not_confirmed, item.label),
+                    )
                     .setPositiveButton(kit.string(R.string.action_ok), null)
                     .showThemed()
             }
@@ -150,6 +163,7 @@ internal class AccountsList(
             NetworkKind.TELEGRAM -> R.string.add_telegram to R.id.add_telegram
             NetworkKind.MATRIX -> R.string.add_matrix to R.id.add_matrix
             NetworkKind.SIMPLEX -> R.string.sx_add to R.id.sx_add
+            NetworkKind.SIGNAL -> R.string.add_signal to R.id.add_signal
         }
         lateinit var button: Button
         fun add() = run(button, { AccountSteps.add(screen.applicationContext, slot) }) { openLogin(slot) }

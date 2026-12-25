@@ -5,13 +5,18 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 /** The networks there are, whatever the number of accounts on each. */
-enum class NetworkKind(val id: String, val label: String) {
+enum class NetworkKind(val id: String, val label: String, val max: Int = Accounts.MAX) {
     MESSENGER("messenger", "Messenger"),
     WHATSAPP("whatsapp", "WhatsApp"),
     INSTAGRAM("instagram", "Instagram"),
     TELEGRAM("telegram", "Telegram"),
     MATRIX("matrix", "Matrix"),
     SIMPLEX("simplex", "SimpleX"),
+    SIGNAL("signal", "Signal", max = 1),
+    ;
+
+    /** False for Signal where the engine was built without it: nothing of it is shown. */
+    val available get() = this != SIGNAL || SignalBuild.present()
 }
 
 /**
@@ -27,7 +32,7 @@ object Accounts {
     private const val MARKER = "added"
 
     private val all: Map<NetworkKind, List<String>> = NetworkKind.entries.associateWith { kind ->
-        (1..MAX).map { n -> if (n == 1 && kind != NetworkKind.WHATSAPP) kind.id else kind.id + n }
+        (1..kind.max).map { n -> if (n == 1 && kind != NetworkKind.WHATSAPP) kind.id else kind.id + n }
     }
 
     private val kinds: Map<String, NetworkKind> = all.flatMap { (kind, slots) -> slots.map { it to kind } }.toMap()

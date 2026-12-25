@@ -420,6 +420,33 @@ class FakeEngineApi : EngineApi {
         return nextStep()
     }
 
+    /** Given up logins, and what the engine does about the wait that runs. */
+    @Volatile var loginCancels = 0
+        private set
+    var whenCancelled: () -> Unit = {}
+
+    override fun cancelLogin() {
+        loginCancels++
+        whenCancelled()
+    }
+
+    /** As Signal's engine says how the history from the phone goes. */
+    @Volatile var history = ""
+    @Volatile var historyRetries = 0
+        private set
+
+    override fun historyState() = history
+
+    override fun retryHistory() {
+        historyRetries++
+        historyChanged("pending")
+    }
+
+    fun historyChanged(state: String) {
+        history = state
+        emit("history", "", status = state)
+    }
+
     override fun accountName(): String { accountNameCalls++; return accountName }
 
     override fun loggedIn() = isLoggedIn

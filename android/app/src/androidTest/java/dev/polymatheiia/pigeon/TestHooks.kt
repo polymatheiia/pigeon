@@ -50,6 +50,7 @@ object TestHooks {
         if (ReceiverWork.giveUpMs != s.giveUpMs) dirty += "ReceiverWork.giveUpMs"
         if (Backup.waitMS != s.waitMS) dirty += "Backup.waitMS"
         Backup.waitMS = s.waitMS
+        if (SignalBuild.reset()) dirty += "SignalBuild"
         Backup.folderFactory = s.folderFactory
         Backup.clock = s.clock
         Backup.extras = s.extras

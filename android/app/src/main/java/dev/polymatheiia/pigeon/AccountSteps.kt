@@ -16,6 +16,7 @@ internal object AccountSteps {
         NetworkKind.TELEGRAM -> TelegramLoginActivity.intent(context, slot)
         NetworkKind.MATRIX -> MatrixLoginActivity.intent(context, slot)
         NetworkKind.SIMPLEX -> SimplexLoginActivity.intent(context, slot)
+        NetworkKind.SIGNAL -> SignalLoginActivity.intent(context)
         else -> LoginActivity.intent(context, slot)
     }
 }

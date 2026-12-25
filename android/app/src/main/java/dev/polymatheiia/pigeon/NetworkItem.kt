@@ -19,6 +19,8 @@ data class NetworkItem(
     val noHistory: Boolean = false,
     /** False for an added account whose engine did not open at the start: nothing of it runs. */
     val opened: Boolean = true,
+    /** How Signal's history from the phone is going, "" with nothing to say. See [EngineLogin.historyState]. */
+    val history: String = "",
 ) {
     /** Null while it runs and is logged in. */
     val step: NetworkStep? get() = if (!opened) null else when (WayOut.of(state, network)) {
@@ -34,7 +36,8 @@ data class NetworkItem(
     /** Null for a network that is no account. */
     val kind get() = Accounts.kindOf(network)
 
-    private val isWhatsApp get() = kind == NetworkKind.WHATSAPP
+    /** These link this phone to the one that has the account; the others are logged in to. */
+    private val links get() = kind == NetworkKind.WHATSAPP || kind == NetworkKind.SIGNAL
 
     /** The first Messenger and Telegram accounts are there in every build; any other is here because the owner added it. */
     private val addedByOwner get() = kind != null && network != Accounts.HOME && network != NetworkKind.TELEGRAM.id
@@ -51,10 +54,19 @@ data class NetworkItem(
         null -> ""
         NetworkStep.RECONNECT -> context.getString(R.string.reconnect_network, label)
         NetworkStep.START_AGAIN -> context.getString(R.string.start_again)
-        NetworkStep.LOG_IN -> context.getString(if (isWhatsApp) R.string.link_whatsapp else R.string.log_in_to, label)
-        NetworkStep.LOG_IN_AGAIN -> context.getString(if (isWhatsApp) R.string.link_whatsapp_again else R.string.log_in_to_again, label)
+        NetworkStep.LOG_IN -> context.getString(if (links) R.string.link_whatsapp else R.string.log_in_to, label)
+        NetworkStep.LOG_IN_AGAIN -> context.getString(if (links) R.string.link_whatsapp_again else R.string.log_in_to_again, label)
         NetworkStep.CONTINUE -> context.getString(R.string.continue_login_to, label)
     }
+
+    /** What is said of the history, or null. */
+    fun historyText(context: Context): String? = when (history) {
+        "pending" -> R.string.signal_history_pending
+        "done" -> R.string.signal_history_done
+        "failed" -> R.string.signal_history_failed
+        "none" -> R.string.signal_history_none
+        else -> null
+    }?.let(context::getString)
 
     /** How it is, in words; a stop says why. */
     fun stateText(context: Context): CharSequence = when {
@@ -87,7 +99,7 @@ internal fun networkItems(context: Context, inbox: Inbox, askHistory: Boolean = 
 /** Added accounts that have no source: what they get does not arrive, so the owner has to know, and can remove them. */
 private fun unopenedItems(context: Context, inbox: Inbox): List<NetworkItem> {
     val open = inbox.sources.map { it.network }.toSet() + Accounts.HOME + NetworkKind.TELEGRAM.id
-    return NetworkKind.entries.flatMap { Accounts.added(context, it) }.filter { it !in open }
+    return NetworkKind.entries.filter { it.available }.flatMap { Accounts.added(context, it) }.filter { it !in open }
         .map { NetworkItem(it, Accounts.label(it), SourceState(), loggedIn = false, opened = false) }
 }
 
@@ -104,6 +116,11 @@ private fun openItems(inbox: Inbox, askHistory: Boolean): List<NetworkItem> = in
     NetworkItem(
         source.network, source.label, state, loggedIn,
         unfinished = LoginProgress.pendingStepFor(source.network) != null,
+        history = if (Accounts.kindOf(source.network) == NetworkKind.SIGNAL && state.stopped == "" && loggedIn) {
+            runCatching { api!!.historyState() }.getOrDefault("")
+        } else {
+            ""
+        },
         // While a login step runs this is refused; the next load asks again.
         noHistory = askHistory && Accounts.kindOf(source.network) == NetworkKind.MESSENGER && state.stopped == "" && loggedIn &&
             !runCatching { api!!.historySetUp() }.getOrDefault(true),
@@ -124,9 +141,9 @@ data class NetworksState(
         fun load(context: Context, inbox: Inbox): NetworksState {
             val items = networkItems(context, inbox, askHistory = true)
             // Telegram's first account is there in every build that has Telegram at all.
-            // SimpleX is offered only where its core is.
+            // SimpleX is offered only where its core is, Signal only where the engine has it.
             val kinds = NetworkKind.entries.filter { kind ->
-                (kind != NetworkKind.TELEGRAM || items.any { it.kind == kind }) && (kind != NetworkKind.SIMPLEX || Simplex.available)
+                kind.available && (kind != NetworkKind.TELEGRAM || items.any { it.kind == kind }) && (kind != NetworkKind.SIMPLEX || Simplex.available)
             }
             return NetworksState(
                 items,
