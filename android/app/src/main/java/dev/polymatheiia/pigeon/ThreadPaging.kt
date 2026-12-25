@@ -20,8 +20,8 @@ internal class ThreadPaging(
     private val shown: () -> List<Message>,
     private val display: (List<Message>) -> Unit,
     private val halted: () -> String,
-    /** The network a shown message was fetched on. */
-    private val networkOf: (String) -> String,
+    /** Which message of which account a shown one is. */
+    private val refOf: (Message) -> MessageRef,
     private val showError: (Throwable?) -> Unit,
     /** Reload, with the whole shown range merged again. */
     private val reloadAll: () -> Unit,
@@ -31,7 +31,7 @@ internal class ThreadPaging(
     /** Whether there may be older messages: as of the last load, or the last time older ones were asked for. */
     private var mayHaveOlder = true
     private var syncPosted = false
-    private val touchedFiles = HashSet<String>()
+    private val touchedFiles = HashSet<MessageRef>()
 
     fun bind() {
         screen.findViewById<View>(R.id.load_older).setOnClickListener { loadOlder() }
@@ -45,8 +45,8 @@ internal class ThreadPaging(
         screen.findViewById<View>(R.id.load_older).visibility = if (mayHaveOlder && !loadingOlder && halted() == "") View.VISIBLE else View.GONE
     }
 
-    fun scrollTo(id: String) {
-        val index = shown().indexOfFirst { it.id == id }
+    fun scrollTo(message: Pair<ChatKey?, String>) {
+        val index = shown().indexOfFirst { it.inThread == message }
         if (index >= 0) Motion.scrollTo(list, index)
     }
 
@@ -77,12 +77,12 @@ internal class ThreadPaging(
 
     /** Files on screen count as used, so the cache evicts what nobody looks at first. Once per message per screen. */
     private fun touchSeenFiles(visible: List<Message>) {
-        val seen = visible.filter { it.media != null && media.path(it).isNotEmpty() && touchedFiles.add(it.id) }.map { it.id }
+        val seen = visible.filter { it.media != null && media.path(it).isNotEmpty() && touchedFiles.add(refOf(it)) }.map(refOf)
         if (seen.isEmpty()) return
         // Best effort: a failed touch only means a file may be evicted a little early.
         Engine.call(screen, { api ->
             val inbox = Engine.inbox(api)
-            seen.groupBy { networkOf(it) }.forEach { (network, ids) -> inbox.source(network).touch(ids) }
+            seen.groupBy { it.network }.forEach { (network, files) -> inbox.source(network).touch(files.map { it.id }) }
         }) { }
     }
 
@@ -124,8 +124,8 @@ internal class ThreadPaging(
     }
 
     private fun prepend(page: List<Message>) {
-        val known = shown().map { it.id }.toSet()
-        val added = page.filter { it.id !in known }
+        val known = shown().map { it.inThread }.toSet()
+        val added = page.filter { it.inThread !in known }
         if (added.isEmpty()) return
         val position = list.firstVisiblePosition
         val top = list.getChildAt(0)?.top ?: 0

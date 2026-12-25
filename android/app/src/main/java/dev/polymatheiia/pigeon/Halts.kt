@@ -30,6 +30,10 @@ object Halts {
         "Telegram ended the session" -> "Telegram ended this phone's session. Log in again to continue. Nothing more is sent until then."
         MatrixSession.SOFT -> "$label asks this phone to sign in again. Log in again to continue. Nothing more is sent until then."
         MatrixSession.HARD -> "$label ended this phone's login. Log in again to continue. Nothing more is sent until then."
+        SX_ANOTHER_CLIENT -> "$label is also running on another device, which took its connections. Stop it there, then start again in Accounts."
+        SX_NEWER -> "$label's database is from a newer version. Nothing was deleted. Update Pigeon."
+        SX_OPEN -> "$label's database could not be opened. Nothing was deleted."
+        SX_START -> "$label could not start. Start it again in Accounts."
         else -> "$label stopped. Nothing more is sent. See Accounts, or open Log for details."
     }
 
@@ -41,6 +45,7 @@ object Halts {
         "checkpoint", "challenge", "consent", "suspended", "logged-out", "rate-limited", "send-rejected", "Telegram ended the session",
         "wa-logged-out", "wa-main-device-gone", "wa-unknown-logout", "wa-not-logged-in", "wa-temporary-ban", "wa-client-outdated",
         MATRIX_UNREACHED, MatrixSession.SOFT, MatrixSession.HARD,
+        SX_ANOTHER_CLIENT, SX_NEWER, SX_OPEN, SX_START,
     )
 
     /** The text of a failed call: a known failure in words, an unknown one as a generic sentence, the original on a second line. */

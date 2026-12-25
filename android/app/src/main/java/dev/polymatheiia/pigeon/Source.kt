@@ -26,6 +26,9 @@ data class SourceEvent(
     val video: Boolean = false,
 )
 
+/** A file that is fetched only with the owner's yes. The message is the question put to them. */
+class NeedsApproval(question: String) : Exception(question)
+
 /** The Go engine names no network: its events are Messenger's. */
 fun parseEvent(json: String): SourceEvent = JSONObject(json).let {
     SourceEvent(
@@ -54,6 +57,9 @@ enum class VoiceFormat(val mime: String, val fileName: String) {
 
 /** One network, as the screens use it. Calls block; none belongs on the main thread. */
 interface Source {
+    /** The owner's yes to the question a fetch of this message's file threw as [NeedsApproval]. */
+    fun approve(messageID: String) {}
+
     val network: String
     val label: String
 

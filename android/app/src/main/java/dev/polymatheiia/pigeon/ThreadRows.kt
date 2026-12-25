@@ -81,6 +81,7 @@ object ThreadRows {
     fun delivery(status: String): Delivery = when (status) {
         "" -> Delivery("", DeliveryIcon.NONE)
         "sent" -> Delivery("sent", DeliveryIcon.SENT)
+        "delivered" -> Delivery("delivered", DeliveryIcon.SENT)
         "pending", "sending" -> Delivery("sending", DeliveryIcon.SENDING)
         "failed" -> Delivery("failed", DeliveryIcon.FAILED)
         "unknown" -> Delivery("unknown", DeliveryIcon.UNKNOWN)

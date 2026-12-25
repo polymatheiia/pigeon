@@ -38,13 +38,16 @@ private fun Engine.factoryOf(kind: NetworkKind) = when (kind) {
     NetworkKind.INSTAGRAM -> instagramFactory
     NetworkKind.TELEGRAM -> TelegramAccounts.factory
     NetworkKind.MATRIX -> matrixFactory
+    NetworkKind.SIMPLEX -> ::simplexAccount
 }
 
 /** A source for each account that was added, Telegram's apart. Nothing opens for a slot that was not. */
 internal fun Engine.accountSources(context: Context): List<((String) -> Unit) -> Source> =
-    NetworkKind.entries.filter { it != NetworkKind.TELEGRAM }.flatMap { kind ->
+    NetworkKind.entries.filter { it != NetworkKind.TELEGRAM && it != NetworkKind.SIMPLEX }.flatMap { kind ->
         Accounts.added(context, kind).filter { it != Accounts.HOME }.map { factoryOf(kind)(context, it) }
-    }
+    } +
+        // None where there is no core.
+        simplexSources(context)
 
 internal fun matrixAccount(context: Context, slot: String): ((String) -> Unit) -> Source = { emit ->
     MatrixAccounts.source(context, slot, emit)

@@ -76,7 +76,9 @@ class OneThreadTest {
         val scenario = launch<ChatListActivity>()
         shows("Anna")
         onView(withText("Anna")).perform(click())
-        eventually { onView(withId(R.id.target)).check(matches(withEffectiveVisibility(Visibility.VISIBLE))) }
+        // The line under the title comes with the first load. The reply chip is there before it, and a menu opened
+        // that early has none of the person's entries.
+        eventually { onView(withId(R.id.via)).check(matches(withEffectiveVisibility(Visibility.VISIBLE))) }
         return scenario
     }
 
@@ -378,7 +380,7 @@ class OneThreadTest {
         link()
         thread().use {
             onView(withId(R.id.more)).perform(click())
-            onView(withText("Choose name")).perform(click())
+            eventually { onView(withText("Choose name")).inRoot(isDialog()).perform(click()) }
             onView(withText("Typed name")).perform(click())
             onView(isAssignableFrom(EditText::class.java)).inRoot(isDialog()).perform(replaceText("Anna K"))
             onView(withText("Save")).perform(click())
@@ -459,6 +461,19 @@ class OneThreadTest {
             assertEquals(2, notification.extras.getParcelableArray(Notification.EXTRA_MESSAGES)!!.size)
             assertEquals("Fake, Messenger", notification.extras.getCharSequence(Notification.EXTRA_SUB_TEXT).toString())
         }
+    }
+
+    /** Two accounts number their messages alike: one line must not take the other's place. */
+    @Test
+    fun messagesNumberedAlikeOnTwoNetworksAreBothSaid() {
+        link()
+        openEngine()
+        manager.cancelAll()
+        eventually { assertEquals(0, posted().size) }
+        other.deliver("f1", "m2", "hello from Fake", 4000)
+        eventually { assertEquals(1, posted().size) }
+        fake.deliver("c1", "m2", "hello from Messenger", 5000)
+        eventually { assertEquals(2, posted().single().notification.extras.getParcelableArray(Notification.EXTRA_MESSAGES)!!.size) }
     }
 
     @Test

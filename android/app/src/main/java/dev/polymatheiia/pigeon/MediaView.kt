@@ -1,6 +1,7 @@
 package dev.polymatheiia.pigeon
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Context
@@ -59,7 +60,7 @@ fun safeFileName(name: String): String {
 }
 
 /** A wanted file. auto means that the screen wanted it: it is let go when its rows are. */
-internal class Job(val id: String, val network: String, val auto: Boolean, val by: Any) {
+internal class Job(val ref: MessageRef, val auto: Boolean, val by: Any) {
     var started = false
 }
 
@@ -74,16 +75,16 @@ internal class Job(val id: String, val network: String, val auto: Boolean, val b
  */
 internal object Fetches {
     internal var running = 0
-    internal val ending = mutableSetOf<String>()
-    internal val progress = mutableMapOf<String, Pair<Long, Long>>()
-    internal val jobs = LinkedHashMap<String, Job>()
+    internal val ending = mutableSetOf<MessageRef>()
+    internal val progress = mutableMapOf<MessageRef, Pair<Long, Long>>()
+    internal val jobs = LinkedHashMap<MessageRef, Job>()
 
     /** How many of the running fetches are ones that the screen asked for on its own. */
     internal var automatic = 0
 
     /** Files whose fetch failed, and files the owner stopped. Neither is asked for again but by the owner. */
-    internal val failed = mutableSetOf<String>()
-    internal val stopped = mutableSetOf<String>()
+    internal val failed = mutableSetOf<MessageRef>()
+    internal val stopped = mutableSetOf<MessageRef>()
 
     /** Calls that were started before a reset do not count after it. */
     internal var generation = 0
@@ -112,19 +113,20 @@ internal object Fetches {
  */
 internal class MediaRows(
     private val activity: Activity,
-    private val network: (String) -> String,
+    /** Which message of which account a row shows. */
+    val ref: (Message) -> MessageRef,
     private val showError: (Throwable?) -> Unit,
     private val refresh: () -> Unit,
     /** The failed message is another one now: it is not the one on screen any more. */
-    private val replaced: (String) -> Unit,
+    private val replaced: (MessageRef) -> Unit,
 ) {
     enum class State { IDLE, WAITING, FETCHING, FAILED, STOPPED }
 
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
-    private val retrying = mutableSetOf<String>()
-    private val paths = mutableMapOf<String, String>()
-    private val views = mutableMapOf<String, MediaView>()
+    private val retrying = mutableSetOf<MessageRef>()
+    private val paths = mutableMapOf<MessageRef, String>()
+    private val views = mutableMapOf<MessageRef, MediaView>()
     private val photos = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
@@ -135,7 +137,7 @@ internal class MediaRows(
     private val app = activity.applicationContext
 
     private var player: MediaPlayer? = null
-    var playing: String? = null
+    var playing: MessageRef? = null
         private set
     private var saving: Message? = null
 
@@ -156,51 +158,51 @@ internal class MediaRows(
         view.bind(message)
     }
 
-    fun attach(view: MediaView, old: String?, new: String) {
+    fun attach(view: MediaView, old: MessageRef?, new: MessageRef) {
         if (old != null && views[old] === view) views.remove(old)
         views[new] = view
     }
 
     /** Messages are shown on a row by their ID, so a message refreshed is drawn at once. */
-    fun redraw(id: String) {
-        views[id]?.render()
+    fun redraw(of: MessageRef) {
+        views[of]?.render()
     }
 
-    fun path(message: Message): String = paths[message.id] ?: message.media?.path.orEmpty()
+    fun path(message: Message): String = paths[ref(message)] ?: message.media?.path.orEmpty()
 
-    fun state(id: String): State = Fetches.jobs[id]?.let { if (it.started) State.FETCHING else State.WAITING }
-        ?: when (id) {
+    fun state(of: MessageRef): State = Fetches.jobs[of]?.let { if (it.started) State.FETCHING else State.WAITING }
+        ?: when (of) {
             in Fetches.failed -> State.FAILED
             in Fetches.stopped -> State.STOPPED
             else -> State.IDLE
         }
 
-    fun counted(id: String) = Fetches.progress[id]
+    fun counted(of: MessageRef) = Fetches.progress[of]
 
-    fun retrying(id: String) = id in retrying
+    fun retrying(of: MessageRef) = of in retrying
 
     /** What the rows on screen are: photos and voice are asked for, and what left the screen is let go. */
     fun sync(visible: List<Message>) {
-        val ids = visible.map { it.id }.toSet()
-        for (job in Fetches.jobs.values.filter { it.auto && it.by === token && it.id !in ids }) cancel(job.id, byOwner = false)
+        val ids = visible.map(ref).toSet()
+        for (job in Fetches.jobs.values.filter { it.auto && it.by === token && it.ref !in ids }) cancel(job.ref, byOwner = false)
         // Nothing plays that is not on screen.
         if (playing != null && playing !in ids) stopPlayback()
         for (message in visible) {
             val media = message.media ?: continue
-            if (automatic && media.kind in AUTOMATIC && path(message).isEmpty() && state(message.id) == State.IDLE) request(message.id, true)
+            if (automatic && media.kind in AUTOMATIC && path(message).isEmpty() && state(ref(message)) == State.IDLE) request(ref(message), true)
         }
         pump()
     }
 
     /** The owner asks for a file. */
-    fun download(id: String) = request(id, false)
+    fun download(of: MessageRef) = request(of, false)
 
-    private fun request(id: String, auto: Boolean) {
-        if (closed || id in Fetches.jobs) return
-        Fetches.failed.remove(id)
-        Fetches.stopped.remove(id)
-        Fetches.jobs[id] = Job(id, network(id), auto, token)
-        redraw(id)
+    private fun request(of: MessageRef, auto: Boolean) {
+        if (closed || of in Fetches.jobs) return
+        Fetches.failed.remove(of)
+        Fetches.stopped.remove(of)
+        Fetches.jobs[of] = Job(of, auto, token)
+        redraw(of)
         pump()
     }
 
@@ -209,7 +211,7 @@ internal class MediaRows(
             if (Fetches.running >= MAX_FETCHES) return
             // One that waits for the automatic place lets a tapped one behind it use the other.
             if (job.auto && Fetches.automatic >= MAX_AUTOMATIC) continue
-            if (!job.started && job.id !in Fetches.ending) start(job)
+            if (!job.started && job.ref !in Fetches.ending) start(job)
         }
     }
 
@@ -218,65 +220,83 @@ internal class MediaRows(
         Fetches.running++
         if (job.auto) Fetches.automatic++
         val generation = Fetches.generation
-        Engine.call(app, { Engine.inbox(it).source(job.network).fetch(job.id) }) { result ->
+        val of = job.ref
+        Engine.call(app, { Engine.inbox(it).source(of.network).fetch(of.id) }) { result ->
             if (generation != Fetches.generation) return@call
             Fetches.running--
             if (job.auto) Fetches.automatic--
-            Fetches.ending.remove(job.id)
+            Fetches.ending.remove(of)
             // The rows that are shown now: the ones that asked may be gone.
             val current = Fetches.rows
             // A job that was cancelled meanwhile is no longer the one of its message.
-            if (Fetches.jobs[job.id] === job) {
-                Fetches.jobs.remove(job.id)
-                Fetches.progress.remove(job.id)
+            if (Fetches.jobs[of] === job) {
+                Fetches.jobs.remove(of)
+                Fetches.progress.remove(of)
                 // Here and not in the rows: they may be gone, and the next ones must not ask again.
-                if (result.isFailure) Fetches.failed += job.id
-                current?.landed(job.id, result)
+                if (result.isFailure) Fetches.failed += of
+                current?.landed(job, result)
             }
             current?.pump()
         }
-        redraw(job.id)
+        redraw(of)
     }
 
-    private fun landed(id: String, result: Result<String>) {
-        result.onSuccess { paths[id] = it }
-        redraw(id)
+    private fun landed(job: Job, result: Result<String>) {
+        result.onSuccess { paths[job.ref] = it }
+        redraw(job.ref)
+        // Only the owner's own tap is answered with a question; what the screen wanted waits for one.
+        if (!job.auto) (result.exceptionOrNull() as? NeedsApproval)?.let { ask(job, it) }
+    }
+
+    private var question: AlertDialog? = null
+
+    private fun ask(job: Job, needed: NeedsApproval) {
+        if (closed || activity.isFinishing) return
+        question?.dismiss()
+        question = AlertDialog.Builder(activity)
+            .setMessage(needed.message)
+            .setNegativeButton(R.string.action_cancel, null)
+            .setPositiveButton(R.string.sx_file_download) { _, _ ->
+                Engine.call(app, { Engine.inbox(it).source(job.ref.network).approve(job.ref.id) }) { result ->
+                    if (!closed) result.fold({ download(job.ref) }, showError)
+                }
+            }
+            .showThemed()
     }
 
     /** The owner stops a download, or the screen no longer needs it. */
-    fun cancel(id: String, byOwner: Boolean) {
-        val job = Fetches.jobs.remove(id) ?: return
-        Fetches.progress.remove(id)
+    fun cancel(of: MessageRef, byOwner: Boolean) {
+        val job = Fetches.jobs.remove(of) ?: return
+        Fetches.progress.remove(of)
         if (job.started) {
-            Fetches.ending += id
-            Engine.call(app, { Engine.inbox(it).source(job.network).cancel(id) }) {}
+            Fetches.ending += of
+            Engine.call(app, { Engine.inbox(it).source(of.network).cancel(of.id) }) {}
         }
-        if (byOwner) Fetches.stopped += id
-        redraw(id)
+        if (byOwner) Fetches.stopped += of
+        redraw(of)
     }
 
     /** The engine reports done/total; total is 0 while it does not know. */
-    fun progress(id: String, status: String) {
-        if (id !in Fetches.jobs) return
+    fun progress(of: MessageRef, status: String) {
+        if (of !in Fetches.jobs) return
         val done = status.substringBefore('/').toLongOrNull() ?: return
         val total = status.substringAfter('/', "0").toLongOrNull() ?: 0
-        Fetches.progress[id] = done to total
-        redraw(id)
+        Fetches.progress[of] = done to total
+        redraw(of)
     }
 
     /** Sends a failed message again, once however often it is tapped. */
-    fun retry(id: String) {
-        if (closed || !retrying.add(id)) return
+    fun retry(of: MessageRef) {
+        if (closed || !retrying.add(of)) return
         showError(null)
-        redraw(id)
-        val owner = network(id)
-        Engine.call(app, { Engine.inbox(it).source(owner).retry(id) }) { result ->
-            retrying -= id
+        redraw(of)
+        Engine.call(app, { Engine.inbox(it).source(of.network).retry(of.id) }) { result ->
+            retrying -= of
             if (closed) return@call
             result.onFailure(showError)
             // The engine gives the resent message a new ID; one that kept its own is still the one on screen.
-            result.onSuccess { if (it != id) replaced(id) }
-            redraw(id)
+            result.onSuccess { if (it != of.id) replaced(of) }
+            redraw(of)
             refresh()
         }
     }
@@ -304,7 +324,7 @@ internal class MediaRows(
     fun togglePlay(message: Message) {
         val was = playing
         stopPlayback()
-        if (was == message.id) return
+        if (was == ref(message)) return
         val file = presentFile(message) ?: return
         val next = MediaPlayer()
         try {
@@ -326,8 +346,8 @@ internal class MediaRows(
             return
         }
         player = next
-        playing = message.id
-        redraw(message.id)
+        playing = ref(message)
+        redraw(ref(message))
     }
 
     fun stopPlayback() {
@@ -413,8 +433,9 @@ internal class MediaRows(
 
     /** What this screen asked for is let go: the next rows ask again for what they show. A tapped download goes on. */
     fun close() {
-        for (job in Fetches.jobs.values.filter { it.auto && it.by === token }) cancel(job.id, byOwner = false)
+        for (job in Fetches.jobs.values.filter { it.auto && it.by === token }) cancel(job.ref, byOwner = false)
         closed = true
+        question?.dismiss()
         if (Fetches.rows === this) Fetches.rows = null
         stopPlayback()
         io.shutdown()
@@ -450,8 +471,10 @@ internal class MediaView(row: View, private val rows: MediaRows) {
     fun bind(message: Message) {
         val old = this.message
         this.message = message
-        rows.attach(this, old?.id, message.id)
-        if (old?.id != message.id) {
+        val of = rows.ref(message)
+        val before = old?.let(rows.ref)
+        rows.attach(this, before, of)
+        if (before != of) {
             photo.setImageDrawable(null)
             requested = null
             broken = null
@@ -462,8 +485,9 @@ internal class MediaView(row: View, private val rows: MediaRows) {
     fun render() {
         val message = message ?: return
         retry.visibility = if (message.fromMe && message.status == "failed") View.VISIBLE else View.GONE
-        retry.isEnabled = !rows.retrying(message.id)
-        retry.setOnClickListener { rows.retry(message.id) }
+        val of = rows.ref(message)
+        retry.isEnabled = !rows.retrying(of)
+        retry.setOnClickListener { rows.retry(of) }
 
         val media = message.media
         group.visibility = if (media == null) View.GONE else View.VISIBLE
@@ -472,7 +496,7 @@ internal class MediaView(row: View, private val rows: MediaRows) {
         val context = group.context
         val path = rows.path(message)
         val present = path.isNotEmpty()
-        val state = rows.state(message.id)
+        val state = rows.state(of)
         val size = if (media.size > 0) Formatter.formatShortFileSize(context, media.size) else ""
 
         var label = if (media.kind == MediaKind.VOICE) "Voice message" else displayName(media.name)
@@ -485,7 +509,7 @@ internal class MediaView(row: View, private val rows: MediaRows) {
         if (present) {
             when (media.kind) {
                 MediaKind.VOICE, MediaKind.AUDIO -> {
-                    actionText = if (rows.playing == message.id) "Stop" else "Play"
+                    actionText = if (rows.playing == of) "Stop" else "Play"
                     onAction = { rows.togglePlay(message) }
                 }
                 MediaKind.PHOTO -> {}
@@ -498,30 +522,30 @@ internal class MediaView(row: View, private val rows: MediaRows) {
             when (state) {
                 MediaRows.State.FAILED -> {
                     note = "Unavailable. Tap to retry"
-                    onNote = { rows.download(message.id) }
+                    onNote = { rows.download(of) }
                 }
                 MediaRows.State.IDLE ->
                     if (media.kind !in MediaRows.AUTOMATIC || !rows.automatic) {
                         actionText = "Download"
-                        onAction = { rows.download(message.id) }
+                        onAction = { rows.download(of) }
                     }
                 MediaRows.State.STOPPED -> {
                     actionText = "Download"
-                    onAction = { rows.download(message.id) }
+                    onAction = { rows.download(of) }
                 }
                 MediaRows.State.WAITING, MediaRows.State.FETCHING -> {}
             }
         }
 
         val busy = !present && (state == MediaRows.State.WAITING || state == MediaRows.State.FETCHING)
-        val counted = rows.counted(message.id)?.takeIf { it.second > 0 }
+        val counted = rows.counted(of)?.takeIf { it.second > 0 }
         progress.visibility = if (busy) View.VISIBLE else View.GONE
         // The engine reports a total of 0 until it knows it, and for encrypted files until done.
         progress.isIndeterminate = counted == null
         counted?.let { progress.progress = (it.first * 100 / it.second).coerceIn(0, 100).toInt() }
         if (busy) note = counted?.let { "${progress.progress}%" } ?: "Downloading"
         cancel.visibility = if (busy) View.VISIBLE else View.GONE
-        cancel.setOnClickListener { rows.cancel(message.id, byOwner = true) }
+        cancel.setOnClickListener { rows.cancel(of, byOwner = true) }
 
         photo.visibility = View.GONE
         if (showPhoto) {
@@ -560,7 +584,7 @@ internal class MediaView(row: View, private val rows: MediaRows) {
                 photo.setImageBitmap(ready)
             } else {
                 rows.decode(path) { bitmap ->
-                    if (this.message?.id != message.id || requested != path) return@decode
+                    if (this.message?.let(rows.ref) != rows.ref(message) || requested != path) return@decode
                     if (bitmap == null) broken = path else photo.setImageBitmap(bitmap)
                     render()
                 }

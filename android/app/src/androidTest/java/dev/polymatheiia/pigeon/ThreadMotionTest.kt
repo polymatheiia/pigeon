@@ -120,7 +120,7 @@ class ThreadMotionTest {
                 val adapter = MessageAdapter(a, a.media, {}, {}, {})
                 val message = Message("mx", "Bob", "newcomer", "", 5000, false)
                 adapter.add(message)
-                adapter.fresh = setOf("mx")
+                adapter.fresh = setOf(message.inThread)
                 val row = adapter.getView(0, null, list)
                 assertEquals(0f, row.alpha, 0f)
                 // The refresh: the same message, the same row, no longer "fresh".
