@@ -74,6 +74,12 @@ class FakeMatrix(var login: MatrixSaved = MatrixSaved("access-1", "refresh-1", "
     }
     override fun toggleReaction(roomID: String, eventID: String, emoji: String) = call("toggle $eventID $emoji")
     override fun retry(roomID: String, id: String) = call("retry $roomID $id")
+    /** Whether what is taken back had not gone out yet. */
+    var abandons = true
+    override fun abandon(roomID: String, id: String): Boolean {
+        call("abandon $roomID $id")
+        return abandons
+    }
     override fun typing(roomID: String, on: Boolean) = call("typing $roomID $on")
     override fun redact(roomID: String, eventID: String) = call("redact $eventID")
     override fun markRead(roomID: String, private: Boolean) = call("read $roomID private=$private")

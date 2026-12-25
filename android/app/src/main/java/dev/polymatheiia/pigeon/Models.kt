@@ -31,6 +31,8 @@ data class Chat(
     val woken: Boolean = false,
     /** End-to-end encrypted: the network cannot read it. False also where the engine does not know. */
     val encrypted: Boolean = false,
+    /** Whether it is encrypted is not known yet, so nothing is said about it. Only Matrix has this. */
+    val encryptionUnknown: Boolean = false,
 ) {
     /** Put off: out of All and Unread, and silent. */
     val snoozed get() = snoozedUntilMS > 0 && !woken

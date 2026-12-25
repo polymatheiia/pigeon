@@ -46,6 +46,30 @@ class EncryptedMarkTest {
         open("g1", "Hikers").use { shows("Not end-to-end encrypted") }
     }
 
+    /** What is not known is not said to be plain. */
+    @Test
+    fun aChatNotKnownToBeEncryptedSaysNothing() {
+        val matrix = FakeMatrix()
+        MatrixAccounts.useForTests { _, _, _ -> matrix }
+        try {
+            useFake(fake)
+            matrix.roomsNow.add(matrixRoom("!a", "Bea").copy(encrypted = false, encryptionUnknown = true))
+            val session = MatrixAccounts.session(context, "matrix")
+            session.finish(session.begin("http://server"))
+            Engine.addAccount(context, "matrix")
+            ActivityScenario.launch<ThreadActivity>(ThreadActivity.intent(context, ChatKey("matrix", "!a"), "Bea")).use { screen ->
+                shows("via Matrix")
+                screen.onActivity {
+                    org.junit.Assert.assertEquals(android.view.View.GONE, it.findViewById<android.view.View>(R.id.secrecy).visibility)
+                }
+            }
+        } finally {
+            runCatching { Engine.logOut(context, "matrix") }
+            Engine.reset()
+            MatrixAccounts.useForTests(null)
+        }
+    }
+
     @Test
     fun aPersonOnTwoNetworksNamesTheEncryptedOne() {
         linked(messenger = false, second = true)

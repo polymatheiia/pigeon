@@ -262,6 +262,42 @@ class MatrixSourceTest {
         assertEquals("encryption failed", assertThrows(IllegalStateException::class.java) { source.send("!a", "yo") }.message)
     }
 
+    @Test fun aFileThatIsNotSentYetCanBeTakenBack() {
+        val file = MatrixFile(MediaKind.FILE, "a.txt", "text/plain", 1, "{}")
+        fake.timelines["!a"] = mutableListOf(
+            matrixItem("txn1", "", own = true, kind = MatrixKind.FILE).copy(status = "pending", file = file),
+            matrixItem("txn2", "", own = true, kind = MatrixKind.FILE).copy(status = "failed", file = file),
+        )
+        val both = source.messages("!a", 0)
+        assertTrue(both.all { it.actions.unsend && !it.actions.reply && !it.actions.react })
+        both.forEach { source.unsend(it.id) }
+        assertEquals(listOf("abandon !a txn1", "abandon !a txn2"), fake.calls.filter { "abandon" in it || "redact" in it })
+        // It went out while the owner was asked: nothing was taken back, and that is said.
+        fake.abandons = false
+        assertEquals(
+            context.getString(R.string.matrix_already_sent),
+            assertThrows(IllegalStateException::class.java) { source.unsend(both[0].id) }.message,
+        )
+    }
+
+    /** Read on another device before the SDK ever counted it: no room update comes to say so. */
+    @Test fun aRoomKeptUnreadByANotificationIsReadAgainByItself() {
+        source.close()
+        session = MatrixSession(context, dir) { fake }.also { it.resume() }
+        source = MatrixSource(session, "matrix", newsMS = 500)
+        fake.roomsNow.add(matrixRoom("!a"))
+        fake.timelines["!a"] = mutableListOf(matrixItem("\$1"))
+        fake.listener.notification("!a", "\$1")
+        source.idle()
+        assertTrue(source.chats().single().unread)
+        until { !source.chats().single().unread }
+    }
+
+    @Test fun aRoomWhoseEncryptionIsNotKnownSaysSo() {
+        fake.roomsNow.add(matrixRoom("!a").copy(encrypted = false, encryptionUnknown = true))
+        assertTrue(source.chats().single().encryptionUnknown)
+    }
+
     /** The process started again: a session over the same directory, which has to restore. */
     private fun restarted(pauseMS: Long): MatrixSource {
         source.close()

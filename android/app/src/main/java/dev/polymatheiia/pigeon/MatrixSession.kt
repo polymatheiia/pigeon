@@ -15,6 +15,8 @@ data class MatrixLogoutRisk(
     val onlyDevice: Boolean = false,
     val backup: Boolean = false,
     val uploaded: Boolean = false,
+    /** The server only asks to sign in again: that would keep everything. */
+    val signedOut: Boolean = false,
 ) {
     /** Some messages may not be readable again. */
     val lossy get() = !checked || (backup && !uploaded) || (!backup && onlyDevice)
@@ -25,6 +27,7 @@ data class MatrixLogoutRisk(
     /** What to say beside the question, if anything. */
     val loss: Int?
         get() = when {
+            signedOut -> R.string.matrix_log_out_signed_out
             !checked -> R.string.matrix_log_out_unchecked
             waitable -> R.string.matrix_log_out_not_uploaded
             !backup -> if (onlyDevice) R.string.matrix_log_out_only_device else R.string.matrix_log_out_backup_off
@@ -187,7 +190,7 @@ class MatrixSession(
      */
     fun logoutRisk(limitMS: Long): MatrixLogoutRisk {
         runCatching { resume() }
-        val made = gateway?.takeIf { loggedIn } ?: return MatrixLogoutRisk()
+        val made = gateway?.takeIf { loggedIn } ?: return MatrixLogoutRisk(signedOut = stoppedReason() == SOFT)
         val trust = runCatching { made.trust() }.getOrNull()
         if (trust == null || trust.recovery == MatrixTrust.Recovery.UNKNOWN) return MatrixLogoutRisk()
         val backup = trust.recovery == MatrixTrust.Recovery.ON

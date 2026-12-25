@@ -58,6 +58,9 @@ interface MatrixGateway : Closeable {
     /** Sends again what the send queue gave up on. [id] is the item's: it is not an event yet. */
     fun retry(roomID: String, id: String)
 
+    /** Takes back what is not sent yet, or was given up on. False when it was sent meanwhile. [id] as in [retry]. */
+    fun abandon(roomID: String, id: String): Boolean
+
     fun typing(roomID: String, on: Boolean)
     fun redact(roomID: String, eventID: String)
     fun markRead(roomID: String, private: Boolean)
@@ -152,6 +155,8 @@ data class MatrixRoom(
     val invite: Boolean,
     val encrypted: Boolean,
     val lastIncomingMS: Long = 0,
+    /** Whether it is encrypted is not known yet: [encrypted] is false then. */
+    val encryptionUnknown: Boolean = false,
 )
 
 enum class MatrixKind { TEXT, FILE, DELETED, UNDECRYPTABLE, CALL, OTHER }

@@ -21,8 +21,8 @@ import uniffi.matrix_sdk_crypto.CollectStrategy
 import uniffi.matrix_sdk_crypto.IdentityState
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
 
 /** The addresses the app registers itself with at a server that signs in through the browser. */
 object MatrixOAuth {
@@ -74,6 +74,19 @@ class RustMatrixGateway(
 
     /** Objects the SDK stops telling things once they are collected. */
     private val handles = ArrayList<Any>()
+
+    /** Holds [handle] until [close], or lets it go at once when that came first. */
+    private fun keep(handle: Any) {
+        val late = synchronized(handles) { closed.also { if (!it) handles.add(handle) } }
+        if (late) release(handle)
+    }
+
+    private fun release(handle: Any) {
+        runCatching {
+            (handle as? TaskHandle)?.cancel()
+            (handle as? AutoCloseable)?.close()
+        }
+    }
 
     private class Opened(val timeline: Timeline) {
         val items = ArrayList<TimelineItem>()
@@ -148,7 +161,7 @@ class RustMatrixGateway(
         client().setDelegate(object : ClientDelegate {
             override fun didReceiveAuthError(isSoftLogout: Boolean) = listener.signedOut(isSoftLogout)
             override fun onBackgroundTaskErrorReport(taskName: String, error: BackgroundTaskFailureReason) {}
-        })?.let(handles::add)
+        })?.let(::keep)
     }
 
     override fun saved(): MatrixSaved = saved(client().session())
@@ -188,11 +201,11 @@ class RustMatrixGateway(
             }
         })
         result.controller().setFilter(RoomListEntriesDynamicFilterKind.NonLeft)
-        handles.add(list)
-        handles.add(result)
+        keep(list)
+        keep(result)
         // The SDK stops a room's queue at a failure and leaves it to the app to start it again. Subscribing also
         // wakes what an earlier run left unsent.
-        handles.add(client.subscribeToSendQueueStatus(object : SendQueueRoomErrorListener {
+        keep(client.subscribeToSendQueueStatus(object : SendQueueRoomErrorListener {
             override fun onError(roomId: String, error: ClientException) = resendLater(client)
         }))
         service.start()
@@ -203,6 +216,8 @@ class RustMatrixGateway(
         if (resending?.isActive == true) return
         resending = scope.launch {
             delay(RESEND_MS)
+            // A failure from here on may be of a queue that is started below: it asks for another round.
+            synchronized(this@RustMatrixGateway) { resending = null }
             runCatching { client.enableAllSendQueues(true) }
         }
     }
@@ -229,16 +244,13 @@ class RustMatrixGateway(
     }
 
     override fun close() {
-        closed = true
+        val held = synchronized(handles) {
+            closed = true
+            handles.toList().also { handles.clear() }
+        }
         scope.coroutineContext.cancelChildren()
         // What the SDK still calls back to first, then what it runs, and the client last.
-        handles.forEach { handle ->
-            runCatching {
-                (handle as? TaskHandle)?.cancel()
-                (handle as? AutoCloseable)?.close()
-            }
-        }
-        handles.clear()
+        held.forEach(::release)
         runCatching { runBlocking { sync?.stop() } }
         runCatching { sync?.close() }
         sync = null
@@ -285,9 +297,10 @@ class RustMatrixGateway(
             info.isMarkedUnread || info.numUnreadMessages > 0u,
             info.cachedUserDefinedNotificationMode == RoomNotificationMode.MUTE,
             info.membership == Membership.INVITED,
-            // Not known yet is not encrypted: no lock is shown on what may be plain.
+            // Not known yet is not encrypted: no lock is shown on what may be plain, see encryptionUnknown.
             info.encryptionState != EncryptionState.NOT_ENCRYPTED && info.encryptionState != EncryptionState.UNKNOWN,
             incoming,
+            encryptionUnknown = info.encryptionState == EncryptionState.UNKNOWN,
         )
     }
 
@@ -307,14 +320,14 @@ class RustMatrixGateway(
             val room = room(roomID)
             runCatching { sync?.roomListService()?.setRoomSubscriptions(timelines.keys.toList() + roomID) }
             val opened = Opened(room.timeline())
-            handles.add(opened.timeline.addListener(object : TimelineListener {
+            keep(opened.timeline.addListener(object : TimelineListener {
                 override fun onUpdate(diff: List<TimelineDiff>) {
                     synchronized(opened.items) { diff.forEach { apply(opened.items, it) } }
                     listener.timelineChanged(roomID)
                 }
             }))
             if (room.latestEncryptionState() != EncryptionState.NOT_ENCRYPTED) {
-                handles.add(room.subscribeToIdentityStatusChanges(object : IdentityStatusChangeListener {
+                keep(room.subscribeToIdentityStatusChanges(object : IdentityStatusChangeListener {
                     override fun call(identityStatusChange: List<IdentityStatusChange>) {
                         for (change in identityStatusChange) {
                             if (change.changedTo == IdentityState.PIN_VIOLATION || change.changedTo == IdentityState.VERIFICATION_VIOLATION) {
@@ -324,8 +337,15 @@ class RustMatrixGateway(
                     }
                 }))
             }
+            timelines[roomID] = opened
+            // [close] may have gone through the open ones already.
+            if (closed) {
+                timelines.remove(roomID)
+                runCatching { opened.timeline.close() }
+                error("This login is closed")
+            }
             opened
-        }.also { timelines[roomID] = it }
+        }
     }
 
     private fun apply(items: MutableList<TimelineItem>, diff: TimelineDiff) {
@@ -479,6 +499,11 @@ class RustMatrixGateway(
         // A failure that could pass turns the room's queue off.
         room(roomID).enableSendQueue(true)
     }
+
+    override fun abandon(roomID: String, id: String): Boolean = runBlocking {
+        opened(roomID).timeline.abortSend(EventOrTransactionId.TransactionId(id), SendTarget.Event)
+    }
+
     override fun acceptIdentity(userID: String) = runBlocking {
         checkNotNull(client().encryption().userIdentity(userID, true)) { "Their identity cannot be read" }.use {
             // Someone verified before stays refused until that is withdrawn; anyone else only has to be pinned anew.
@@ -503,17 +528,20 @@ class RustMatrixGateway(
         val width = file.width.takeIf { it > 0 }?.toULong()
         val height = file.height.takeIf { it > 0 }?.toULong()
         val duration = file.durationMS.takeIf { it > 0 }?.let(java.time.Duration::ofMillis)
-        // One upload at a time (see [sending]), so the first new item of the room's queue is this one.
-        val queuedAs = AtomicReference<String?>()
-        val sentAs = AtomicReference<String?>()
+        // What the room's queue took meanwhile, and the events that became of it. Only one upload goes on at a time (see
+        // [sending]), but a reaction goes through the queue too: the one that shows as a file is this one.
+        val taken = CopyOnWriteArrayList<String>()
+        val sent = ConcurrentHashMap<String, String>()
+        val removed = ConcurrentHashMap.newKeySet<String>()
         val live = AtomicBoolean()
         // Subscribing tells of what waits already, before it returns: that is some earlier upload.
         val watched = client().subscribeToSendQueueUpdates(object : SendQueueRoomUpdateListener {
             override fun onUpdate(roomId: String, update: RoomSendQueueUpdate) {
                 if (roomId != roomID || !live.get()) return
                 when (update) {
-                    is RoomSendQueueUpdate.NewLocalEvent -> queuedAs.compareAndSet(null, update.transactionId)
-                    is RoomSendQueueUpdate.SentEvent -> if (update.transactionId == queuedAs.get()) sentAs.set(update.eventId)
+                    is RoomSendQueueUpdate.NewLocalEvent -> taken.addIfAbsent(update.transactionId)
+                    is RoomSendQueueUpdate.SentEvent -> sent[update.transactionId] = update.eventId
+                    is RoomSendQueueUpdate.CancelledLocalEvent -> removed.add(update.transactionId)
                     else -> {}
                 }
             }
@@ -529,18 +557,26 @@ class RustMatrixGateway(
             }.join()
             // From here the upload is the queue's: it goes on, over a restart too. Only what it gave up on for good is a
             // failure; to call anything else one would have the owner send the file a second time.
+            var id: String? = null
             var polls = 0
-            while (sentAs.get() == null && polls++ < SEND_POLLS) {
-                val id = queuedAs.get()
-                val status = id?.let { items(roomID).firstOrNull { item -> item.eventID == id }?.status }
-                if (status == "failed") {
-                    timeline.abortSend(EventOrTransactionId.TransactionId(id), SendTarget.Event)
-                    error("The file was not sent")
+            while (polls++ < SEND_POLLS) {
+                // Closed meanwhile, the client answers nothing more, and the queue goes on with the file at the next start.
+                val now = runCatching { items(roomID) }.getOrNull() ?: break
+                id = id ?: taken.firstOrNull { one -> now.any { it.file != null && (it.eventID == one || it.eventID == sent[one]) } }
+                if (id != null) {
+                    // The owner took it back: that is no failure.
+                    if (sent.containsKey(id) || id in removed) break
+                    if (now.firstOrNull { it.eventID == id }?.status == "failed") {
+                        timeline.abortSend(EventOrTransactionId.TransactionId(id), SendTarget.Event)
+                        error("The file was not sent")
+                    }
+                    if (runCatching { !room(roomID).isSendQueueEnabled() }.getOrDefault(true)) break
                 }
-                if (id != null && !room(roomID).isSendQueueEnabled()) break
                 delay(SEND_POLL_MS)
             }
-            return checkNotNull(sentAs.get() ?: queuedAs.get()) { "The file was not sent" }
+            // Never seen in the timeline: the queue's newest is the best guess.
+            val ours = checkNotNull(id ?: taken.lastOrNull()) { "The file was not sent" }
+            return sent[ours] ?: ours
         } finally {
             watched.cancel()
             watched.close()

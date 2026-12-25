@@ -218,6 +218,8 @@ class MatrixServerTest {
                 wait("the room after a restart") { restarted.rooms().firstOrNull { it.id == room } }
                 val secondID = restarted.sendFile(room, MatrixUpload(file.path, MediaKind.FILE, "text/plain", 0, 0, 0))
                 assertTrue("the earlier file was taken for this one", secondID != fileID)
+                assertTrue("not an event: $secondID", secondID.startsWith("$"))
+                wait("the second file") { restarted.items(room).firstOrNull { it.eventID == secondID && it.file != null } }
             } finally {
                 restarted.close()
             }
@@ -264,11 +266,18 @@ class MatrixServerTest {
                 val file = File(base, "late.txt").apply { writeText("late") }
                 val id = carol.gateway.sendFile(room, MatrixUpload(file.path, MediaKind.FILE, "text/plain", 0, 0, 0))
                 assertEquals("pending", carol.gateway.items(room).first { it.eventID == id }.status)
+                // One the owner takes back while it waits never goes.
+                val regretted = File(base, "regretted.txt").apply { writeText("no") }
+                val other = carol.gateway.sendFile(room, MatrixUpload(regretted.path, MediaKind.FILE, "text/plain", 0, 0, 0))
+                assertTrue("the first file was taken for this one", other != id)
+                assertTrue(carol.gateway.abandon(room, other))
+                wait("it gone from the thread") { Unit.takeIf { carol.gateway.items(room).none { it.eventID == other } } }
                 Thread.sleep(5000)
                 link.cut = false
                 wait("the file, with nothing done by hand") { dave.gateway.items(room).firstOrNull { it.file?.name == "late.txt" } }
                 Thread.sleep(3000)
                 assertEquals(1, dave.gateway.items(room).count { it.file?.name == "late.txt" })
+                assertEquals(0, dave.gateway.items(room).count { it.file?.name == "regretted.txt" })
             } finally {
                 carol.gateway.close()
                 dave.gateway.close()
