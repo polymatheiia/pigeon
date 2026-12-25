@@ -172,6 +172,15 @@ data class Message(
     val unverified: Boolean = false,
 )
 
+/**
+ * One message among all of the process. A message ID means something only on its own account: two accounts of one
+ * network number theirs alike, so whatever outlives a chat keeps both.
+ */
+data class MessageRef(val network: String, val id: String)
+
+/** One message among those of a thread: in a person's thread two chats may use one ID. */
+val Message.inThread: Pair<ChatKey?, String> get() = chat to id
+
 data class Cookie(val id: String, val name: String, val domain: String, val required: Boolean)
 
 data class Field(val id: String, val name: String, val options: List<String>)

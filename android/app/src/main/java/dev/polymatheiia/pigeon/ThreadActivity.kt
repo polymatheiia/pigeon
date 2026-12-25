@@ -47,8 +47,6 @@ class ThreadActivity : Screen<ThreadState>() {
     /** The messages of the chat, or of the person's chats, as they are paged and merged. */
     private lateinit var thread: ChatThread
 
-    /** Which network each shown message of a person's thread came in on, for what is asked of it. */
-    private val owners = mutableMapOf<String, String>()
 
     private var labels = emptyMap<String, String>()
 
@@ -56,7 +54,7 @@ class ThreadActivity : Screen<ThreadState>() {
     private var rowMembers = emptyList<Chat>()
     private lateinit var messages: MessageAdapter
     private val personMenu: ThreadPersonMenu by lazy {
-        ThreadPersonMenu(this, key, { intent.getStringExtra(NAME).orEmpty() }, person, { rowMembers }, { labels }, ::showError, ::refresh, ::finish, { callMenu.menuItems() })
+        ThreadPersonMenu(this, key, { intent.getStringExtra(NAME).orEmpty() }, person, { rowMembers }, { labels }, ::showError, ::refresh, ::finish, { callMenu.menuItems() + simplexMenu(this, rowMembers.ifEmpty { listOfNotNull(chat) }.map { it.key }, ::describe, ::showError) })
     }
     private val callMenu: ThreadCallMenu by lazy {
         ThreadCallMenu(this, person, { rowMembers.ifEmpty { listOfNotNull(chat) } }, { labels }, ::showError)
@@ -69,7 +67,7 @@ class ThreadActivity : Screen<ThreadState>() {
     }
     private val paging: ThreadPaging by lazy {
         ThreadPaging(
-            this, list, thread, media, { shown }, ::display, { halted }, { id -> owners[id] ?: key.network }, ::showError,
+            this, list, thread, media, { shown }, ::display, { halted }, ::refOf, ::showError,
             { rereadLoaded = true; refresh() },
         )
     }
@@ -82,8 +80,8 @@ class ThreadActivity : Screen<ThreadState>() {
 
     /** Replaced whole on the main thread, and read by the loads in the background. */
     @Volatile private var shown = emptyList<Message>()
-    private val replaced = mutableSetOf<String>()
-    private var markedRead: String? = null
+    private val replaced = HashSet<MessageRef>()
+    private var markedRead: Pair<ChatKey?, String>? = null
     private var resumed = false
 
     /** A message a search found, to open the thread at, until the list has been put there. */
@@ -120,7 +118,7 @@ class ThreadActivity : Screen<ThreadState>() {
         }
         findViewById<Button>(R.id.delete_request).setOnClickListener { confirmDelete() }
 
-        media = MediaRows(this, { id -> owners[id] ?: key.network }, ::showError, ::refresh, ::dropReplaced)
+        media = MediaRows(this, ::refOf, ::showError, ::refresh, ::dropReplaced)
         messages = MessageAdapter(this, media, ::openLink, { paging.scrollTo(it) }, { messageMenu.show(it) }, ::declineCall, ::askIdentity)
         list = findViewById(R.id.messages)
         threadLook = ThreadLook.of(this)
@@ -130,7 +128,7 @@ class ThreadActivity : Screen<ThreadState>() {
         paging.bind()
         attachments.bind(state)
         composer.bind(state)
-        findViewById<View>(R.id.more).setOnClickListener { personMenu.show() }
+        findViewById<View>(R.id.more).setOnClickListener { if (chat?.isGroup == true) showSimplexMenu(this, key, ::showError) else personMenu.show() }
         findViewById<View>(R.id.call).setOnClickListener { callMenu.press() }
         findViewById<View>(R.id.back).setOnClickListener { finish() }
         findViewById<View>(R.id.more).tooltipText = getString(R.string.more)
@@ -226,7 +224,8 @@ class ThreadActivity : Screen<ThreadState>() {
     /** Progress changes one row: it must not reload the thread. */
     override fun onEvent(event: JSONObject) {
         if (event.optString("type") == "progress") {
-            media.progress(event.optString("messageID"), event.optString("status"))
+            val of = MessageRef(event.optString("network").ifEmpty { Accounts.HOME }, event.optString("messageID"))
+            media.progress(of, event.optString("status"))
             return
         }
         // An unsend or an edit of a message in an older page: only a look at that range shows it.
@@ -338,7 +337,7 @@ class ThreadActivity : Screen<ThreadState>() {
         messages.group = chat?.isGroup == true
         data.row?.let { showPerson(it, data) }
         // Groups are not linked; a request is first accepted or deleted.
-        findViewById<View>(R.id.more).visibility = if (chat?.isGroup == false && chat?.request == false) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.more).visibility = if ((chat?.isGroup == false || Simplex.isSlot(key.network)) && chat?.request == false) View.VISIBLE else View.GONE
         // A call is to a person: not to a group, and not to a stranger whose request is not accepted.
         if (chat?.isGroup == false && chat?.request == false) callMenu.bind(findViewById(R.id.call)) else findViewById<View>(R.id.call).visibility = View.GONE
         findViewById<TextView>(R.id.via).apply {
@@ -355,11 +354,11 @@ class ThreadActivity : Screen<ThreadState>() {
         val wasAutomatic = media.automatic
         media.automatic = chat?.request != true
         // Keep the older pages already loaded in front of the newest one.
-        val newest = data.messages.map { it.id }.toSet()
+        val newest = data.messages.map { it.inThread }.toSet()
         val first = data.messages.firstOrNull()?.timestampMS ?: Long.MIN_VALUE
-        display(if (data.complete) data.messages else shown.filter { it.timestampMS <= first && it.id !in newest } + data.messages)
+        display(if (data.complete) data.messages else shown.filter { it.timestampMS <= first && it.inThread !in newest } + data.messages)
         if (focusID.isNotEmpty()) {
-            val index = shown.indexOfFirst { it.id == focusID }
+            val index = shown.indexOfFirst { it.id == focusID && (it.chat ?: key) == key }
             if (index >= 0) list.post { list.setSelection(index) }
             focusID = ""
             focusMS = 0
@@ -406,6 +405,15 @@ class ThreadActivity : Screen<ThreadState>() {
         composer.setTargets(targets, stops)
     }
 
+    /** Which of a person's chats is meant: its account, and its name where the account has more than one of them. */
+    private fun describe(of: ChatKey): String {
+        val account = labels[of.network] ?: networkLabel(of.network)
+        if (rowMembers.count { it.key.network == of.network } < 2) return account
+        return getString(R.string.sx_menu_of, account, rowMembers.firstOrNull { it.key == of }?.name.orEmpty())
+    }
+
+    private fun refOf(message: Message) = MessageRef(message.chat?.network ?: key.network, message.id)
+
     /** An action goes to the network of the message it is on. */
     private fun sourceOf(api: EngineApi, message: Message) =
         Engine.inbox(api).source(message.chat?.network ?: key.network)
@@ -428,8 +436,8 @@ class ThreadActivity : Screen<ThreadState>() {
     }
 
     /** A retried message has a new ID: the pages kept in front of the newest one must not keep the old. */
-    private fun dropReplaced(id: String) {
-        replaced += id
+    private fun dropReplaced(of: MessageRef) {
+        replaced += of
         display(shown)
     }
 
@@ -443,12 +451,11 @@ class ThreadActivity : Screen<ThreadState>() {
     }
 
     private fun display(all: List<Message>) {
-        val last = shown.lastOrNull()?.id
-        shown = all.filter { it.id !in replaced }
+        val last = shown.lastOrNull()?.inThread
+        shown = all.filter { refOf(it) !in replaced }
         // What came in after the newest message that was already here; the first showing and older pages are not "new".
-        val at = if (last == null) -1 else shown.indexOfFirst { it.id == last }
-        messages.fresh = if (at >= 0) shown.drop(at + 1).map { it.id }.toSet() else emptySet()
-        shown.forEach { message -> message.chat?.let { owners[message.id] = it.network } }
+        val at = if (last == null) -1 else shown.indexOfFirst { it.inThread == last }
+        messages.fresh = if (at >= 0) shown.drop(at + 1).map { it.inThread }.toSet() else emptySet()
         messages.setNotifyOnChange(false)
         messages.clear()
         messages.rows = ThreadRows.build(shown, System.currentTimeMillis())
@@ -460,7 +467,7 @@ class ThreadActivity : Screen<ThreadState>() {
         // A request stays unanswered until accepted: a receipt would tell its
         // sender that it was seen.
         if (!resumed || chat?.request != false) return
-        val incoming = shown.lastOrNull { !it.fromMe && it.notice == "" }?.id
+        val incoming = shown.lastOrNull { !it.fromMe && it.notice == "" }?.inThread
         if (incoming == null) {
             // Messenger can say that a chat is unread without giving its messages: only the mark says so then.
             if (chat?.unread != true && rowMembers.none { it.unread }) return

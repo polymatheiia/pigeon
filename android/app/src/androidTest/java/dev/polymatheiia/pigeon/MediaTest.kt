@@ -18,6 +18,8 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.ViewAssertion
 import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.assertion.ViewAssertions.doesNotExist
+import androidx.test.espresso.matcher.RootMatchers.isDialog
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.ViewMatchers.Visibility
 import androidx.test.espresso.matcher.ViewMatchers.hasDescendant
@@ -39,6 +41,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+
+private const val ASK = "Ask me first"
 
 class MediaTest {
     @get:Rule val permission = notifications()
@@ -150,6 +154,82 @@ class MediaTest {
             onView(withText("Unavailable. Tap to retry")).perform(click())
             eventually { assertEquals(2, source.fetched.size) }
             eventually { onView(withText("Unavailable. Tap to retry")).check(notShown) }
+        }
+    }
+
+    /** A file on a server that would see the phone's address is fetched only after the owner's yes to that. */
+    @Test
+    fun aFileThatNeedsApprovalIsAskedAboutOnlyOnATap() {
+        source.needsApproval += "p1"
+        deliver("p1", 1000, photo)
+        open().use {
+            shows("Unavailable. Tap to retry")
+            settles()
+            onView(withText(ASK)).check(doesNotExist())
+
+            onView(withText("Unavailable. Tap to retry")).perform(click())
+            eventually { onView(withText(ASK)).inRoot(isDialog()).check(matches(isDisplayed())) }
+            onView(withId(android.R.id.button2)).inRoot(isDialog()).perform(click())
+            settles()
+            assertEquals(emptyList<String>(), source.approved.toList())
+
+            onView(withText("Unavailable. Tap to retry")).perform(click())
+            eventually { onView(withText(ASK)).inRoot(isDialog()).check(matches(isDisplayed())) }
+            onView(withId(android.R.id.button1)).inRoot(isDialog()).perform(click())
+            eventually { assertEquals(listOf("p1"), source.approved.toList()) }
+            eventually { onView(withText("Unavailable. Tap to retry")).check(notShown) }
+        }
+    }
+
+    // Two accounts of one network number their messages alike: nothing may be told apart by the ID alone.
+
+    private val second = FakeSource("fake2", "Fake 2").apply { addChat("c1", "Carol Too") }
+
+    /** The person thread of the chat "c1" of both. */
+    private fun person(): ActivityScenario<ThreadActivity> {
+        useFake(engine, source, second)
+        for (of in listOf(source, second)) engine.networkChanged(of.network, "[${of.chats().single().toMemberJSON()}]")
+        engine.linkChats("fake", "c1", "fake2", "c1")
+        val row = parsePeopleRows(engine.people()).single { it.members.size > 1 }
+        return ActivityScenario.launch(ThreadActivity.personIntent(context, row))
+    }
+
+    @Test
+    fun aDownloadGoesToTheAccountOfTheRowAndItsFailureIsNotTheOthers() {
+        source.deliver("c1", "p1", "", 1000, notify = false, media = file.copy(name = "one.pdf"))
+        second.deliver("c1", "p1", "", 2000, notify = false, media = file.copy(name = "two.pdf"))
+        source.fetchError = "boom"
+        person().use {
+            eventually { onView(inRow("one.pdf", R.id.media_action)).perform(click()) }
+            eventually { onView(inRow("one.pdf", R.id.media_status)).check(matches(withText("Unavailable. Tap to retry"))) }
+            settles()
+            assertEquals(listOf("p1") to emptyList<String>(), source.fetched.toList() to second.fetched.toList())
+
+            onView(inRow("two.pdf", R.id.media_action)).check(matches(withText("Download"))).perform(click())
+            eventually { onView(inRow("two.pdf", R.id.media_action)).check(matches(withText("Open"))) }
+            assertEquals(listOf("p1") to listOf("p1"), source.fetched.toList() to second.fetched.toList())
+            onView(inRow("one.pdf", R.id.media_status)).check(matches(withText("Unavailable. Tap to retry")))
+        }
+    }
+
+    @Test
+    fun anOlderPageKeepsAMessageNumberedLikeOneOfTheOtherAccount() {
+        source.addStored("c1", "m1", "the old one", 10)
+        source.addStored("c1", "m2", "the middle one", 40)
+        second.addStored("c1", "m1", "the new one", 50)
+        source.pageLimit = 1
+        person().use { scenario ->
+            shows("the new one")
+            onView(withId(R.id.load_older)).perform(click())
+            eventually {
+                scenario.onActivity {
+                    val list = it.findViewById<ListView>(R.id.messages)
+                    assertEquals(
+                        listOf("the old one", "the middle one", "the new one"),
+                        (0 until list.count).map { at -> (list.getItemAtPosition(at) as Message).body },
+                    )
+                }
+            }
         }
     }
 
@@ -479,7 +559,7 @@ class MediaTest {
             eventually { onView(allOf(withId(R.id.media_action), isDisplayed())).check(matches(withText("Play"))) }
             onView(allOf(withId(R.id.media_action), isDisplayed())).perform(click())
             eventually { onView(allOf(withId(R.id.media_action), isDisplayed())).check(matches(withText("Stop"))) }
-            eventually { scenario.onActivity { assertEquals("v1", it.media.playing) } }
+            eventually { scenario.onActivity { assertEquals(MessageRef("fake", "v1"), it.media.playing) } }
 
             // Scrolled so that the voice row is out of the window, whatever the height of the screen and the font.
             scenario.onActivity { it.findViewById<ListView>(R.id.messages).setSelectionFromTop(60, 0) }

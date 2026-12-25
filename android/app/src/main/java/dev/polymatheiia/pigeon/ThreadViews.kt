@@ -287,13 +287,13 @@ internal object ThreadMotion {
     }
 
     /** Whether [view] is still moving in with the message [id]: a refresh that rebinds the same row must not cut it short. */
-    fun arriving(view: View, id: String): Boolean = view.getTag(R.id.arriving) == id
+    fun arriving(view: View, id: Any): Boolean = view.getTag(R.id.arriving) == id
 
     /**
      * A new row comes in: it fades in, and rises a little when it is someone else's message ([rise]); the owner's own
      * message is where they just typed it. With animations off a short fade (100 ms) is the only cue.
      */
-    fun arrive(view: View, reduced: Boolean, rise: Boolean = true, id: String? = null) {
+    fun arrive(view: View, reduced: Boolean, rise: Boolean = true, id: Any? = null) {
         rest(view)
         if (reduced) {
             view.alpha = CUE_FROM
@@ -321,7 +321,7 @@ internal class MessageAdapter(
     context: Context,
     private val media: MediaRows,
     private val open: (String) -> Unit,
-    private val goTo: (String) -> Unit = {},
+    private val goTo: (Pair<ChatKey?, String>) -> Unit = {},
     private val menu: (Message) -> Unit = {},
     /** Turns down the call of a message; the screen says what came of it. */
     private val decline: (Message) -> Unit = {},
@@ -345,7 +345,7 @@ internal class MessageAdapter(
     var look: ThreadLook = ThreadLook.of(context)
 
     /** Messages that arrived while the screen was open: each one moves in once, when its row is first drawn. */
-    var fresh = emptySet<String>()
+    var fresh = emptySet<Pair<ChatKey?, String>>()
 
     override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
         val view = (convertView ?: View.inflate(context, R.layout.message, null)) as LinearLayout
@@ -361,7 +361,7 @@ internal class MessageAdapter(
             val quote = message.replyTo.takeIf { !message.unsent }
             visibility = if (quote != null) View.VISIBLE else View.GONE
             text = quote?.let(MessageActions::quoteText).orEmpty()
-            setOnClickListener { quote?.takeIf { !it.unsent && !it.missing }?.let { goTo(it.messageID) } }
+            setOnClickListener { quote?.takeIf { !it.unsent && !it.missing }?.let { goTo(message.chat to it.messageID) } }
         }
         view.findViewById<TextView>(R.id.reactions).apply {
             val shown = if (message.unsent) emptyList() else message.reactions
@@ -401,10 +401,10 @@ internal class MessageAdapter(
         view.findViewById<View>(R.id.meta).visibility = if (message.notice == "") View.VISIBLE else View.GONE
         media.bind(view, message)
         Bubbles.style(view, item, look, labels)
-        if (message.id in fresh) {
-            fresh = fresh - message.id
-            ThreadMotion.arrive(view, Motion.reduced(context), rise = !message.fromMe, id = message.id)
-        } else if (!ThreadMotion.arriving(view, message.id)) {
+        if (message.inThread in fresh) {
+            fresh = fresh - message.inThread
+            ThreadMotion.arrive(view, Motion.reduced(context), rise = !message.fromMe, id = message.inThread)
+        } else if (!ThreadMotion.arriving(view, message.inThread)) {
             ThreadMotion.rest(view)
         }
         return view

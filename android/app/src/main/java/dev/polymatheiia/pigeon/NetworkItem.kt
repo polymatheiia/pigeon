@@ -28,8 +28,8 @@ data class NetworkItem(
         WayOut.NONE -> if (unfinished) NetworkStep.CONTINUE else if (!loggedIn) NetworkStep.LOG_IN else null
     }
 
-    /** There is a login, or what a stopped one left. */
-    val canLogOut get() = loggedIn || (state.stopped != "" && kind != NetworkKind.TELEGRAM)
+    /** There is a login, or what a stopped one left. A SimpleX profile has none: it is removed where it is set up. */
+    val canLogOut get() = kind != NetworkKind.SIMPLEX && (loggedIn || (state.stopped != "" && kind != NetworkKind.TELEGRAM))
 
     /** Null for a network that is no account. */
     val kind get() = Accounts.kindOf(network)
@@ -40,7 +40,10 @@ data class NetworkItem(
     private val addedByOwner get() = kind != null && network != Accounts.HOME && network != NetworkKind.TELEGRAM.id
 
     /** An account the owner added and never logged in to, or logged out of where that keeps it. */
-    val removable get() = addedByOwner && !canLogOut
+    val removable get() = addedByOwner && !canLogOut && !profileKept
+
+    /** A SimpleX profile exists nowhere else: one tap in a list does not remove it. */
+    private val profileKept get() = kind == NetworkKind.SIMPLEX && opened && (loggedIn || state.stopped != "")
 
     val needsOwner get() = !opened || state.stopped != "" || step == NetworkStep.CONTINUE || (step == NetworkStep.LOG_IN && addedByOwner)
 
@@ -95,6 +98,7 @@ private fun openItems(inbox: Inbox, askHistory: Boolean): List<NetworkItem> = in
         is TelegramSource -> source.session.auth.auth == TgAuth.READY
         // A kept login counts before it was gone on with: offering to sign in then would replace it.
         is MatrixSource -> source.session.kept && source.session.stoppedReason().isEmpty()
+        is SimplexSource -> source.session.state.phase != SxPhase.NEEDS_PROFILE
         else -> runCatching { api?.loggedIn() }.getOrNull() ?: true
     }
     NetworkItem(
@@ -120,7 +124,10 @@ data class NetworksState(
         fun load(context: Context, inbox: Inbox): NetworksState {
             val items = networkItems(context, inbox, askHistory = true)
             // Telegram's first account is there in every build that has Telegram at all.
-            val kinds = NetworkKind.entries.filter { kind -> kind != NetworkKind.TELEGRAM || items.any { it.kind == kind } }
+            // SimpleX is offered only where its core is.
+            val kinds = NetworkKind.entries.filter { kind ->
+                (kind != NetworkKind.TELEGRAM || items.any { it.kind == kind }) && (kind != NetworkKind.SIMPLEX || Simplex.available)
+            }
             return NetworksState(
                 items,
                 kinds.mapNotNull { kind -> Accounts.free(context, kind)?.let { kind to it } }.toMap(),

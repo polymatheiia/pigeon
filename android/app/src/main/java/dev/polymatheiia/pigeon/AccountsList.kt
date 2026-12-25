@@ -31,7 +31,8 @@ internal class AccountsList(
             if (items.isEmpty() && free == null) continue
             kit.heading(list, kind.label)
             items.forEach(::addAccount)
-            if (free != null) addAdder(kind, free, warn = kind in state.taken)
+            // SimpleX bans nobody, so one more profile has nothing to be warned of.
+            if (free != null) addAdder(kind, free, warn = kind in state.taken && kind != NetworkKind.SIMPLEX)
         }
         state.items.filter { it.kind == null }.forEach(::addAccount)
         space()
@@ -67,6 +68,10 @@ internal class AccountsList(
             kit.button(list, kit.string(R.string.matrix_verification_of, item.label)) {
                 screen.startActivity(MatrixVerifyActivity.intent(screen, item.network))
             }
+        }
+        // Its address, links and removal are on its own screen.
+        if (item.kind == NetworkKind.SIMPLEX && item.opened) {
+            kit.button(list, kit.string(R.string.sx_manage, item.label)) { openLogin(item.network) }
         }
         if (item.canLogOut) {
             lateinit var button: Button
@@ -144,6 +149,7 @@ internal class AccountsList(
             NetworkKind.INSTAGRAM -> R.string.add_instagram to R.id.add_instagram
             NetworkKind.TELEGRAM -> R.string.add_telegram to R.id.add_telegram
             NetworkKind.MATRIX -> R.string.add_matrix to R.id.add_matrix
+            NetworkKind.SIMPLEX -> R.string.sx_add to R.id.sx_add
         }
         lateinit var button: Button
         fun add() = run(button, { AccountSteps.add(screen.applicationContext, slot) }) { openLogin(slot) }
