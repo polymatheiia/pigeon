@@ -584,7 +584,16 @@ func (s *Store) Message(ctx context.Context, messageID string) (m Message, found
 // ID, so of several callers only one gets it.
 func (s *Store) ReplaceFailed(ctx context.Context, oldID, newID string, timestampMS int64) (claimed bool, err error) {
 	err = s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
+		// The timer points at the ID, which cannot change under it: it is taken off and put on the new one.
 		rows, err := s.db.Query(ctx, `
+			DELETE FROM um_timed WHERE message_id = (SELECT id FROM um_message WHERE id = $1 AND status = 'failed')
+			RETURNING expires_ms
+		`, oldID)
+		timers, err := dbutil.NewRowIterWithError(rows, dbutil.ScanSingleColumn[int64], err).AsList()
+		if err != nil {
+			return err
+		}
+		rows, err = s.db.Query(ctx, `
 			UPDATE um_message SET id = $2, status = 'pending', timestamp_ms = $3
 			WHERE id = $1 AND status = 'failed' RETURNING chat_id
 		`, oldID, newID, timestampMS)
@@ -593,6 +602,11 @@ func (s *Store) ReplaceFailed(ctx context.Context, oldID, newID string, timestam
 			return err
 		}
 		claimed = true
+		for _, expiresMS := range timers {
+			if err = s.SetTimed(ctx, newID, expiresMS); err != nil {
+				return err
+			}
+		}
 		_, err = s.db.Exec(ctx, "UPDATE um_media SET message_id = $2, used_ms = $3 WHERE message_id = $1",
 			oldID, newID, timestampMS)
 		if err != nil {

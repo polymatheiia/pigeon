@@ -37,3 +37,26 @@ func TestUpgradeFromVersion20HasNoTimedMessages(t *testing.T) {
 	s := openAt(t, path)
 	require.Equal(t, schema(t, open(t)), schema(t, s))
 }
+
+// A failed message that disappears can be sent again, and still disappears.
+func TestAReplacedSendKeepsItsTimer(t *testing.T) {
+	s := open(t)
+	insert(t, s, Message{ID: "f1", ChatID: "c1", Body: "retry me", Status: "failed", TimestampMS: 300, FromMe: true})
+	require.NoError(t, s.SetTimed(ctx, "f1", 500))
+
+	claimed, err := s.ReplaceFailed(ctx, "f1", "f2", 400)
+	require.NoError(t, err)
+	require.True(t, claimed)
+	gone, err := s.Expired(ctx, 500)
+	require.NoError(t, err)
+	require.Len(t, gone, 1)
+	require.Equal(t, "f2", gone[0].ID)
+
+	// One that is not failed is left alone, with its timer.
+	claimed, err = s.ReplaceFailed(ctx, "f2", "f3", 600)
+	require.NoError(t, err)
+	require.False(t, claimed)
+	gone, err = s.Expired(ctx, 500)
+	require.NoError(t, err)
+	require.Len(t, gone, 1)
+}
