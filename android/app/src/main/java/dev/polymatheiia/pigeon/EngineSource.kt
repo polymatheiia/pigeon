@@ -17,6 +17,7 @@ class EngineSource(
 ) : Source, Searchable, Schedulable {
     override val label: String get() = labelOf()
     override val engine: EngineNetwork get() = api
+    override fun loggedIn() = runCatching { api.loggedIn() }.getOrDefault(true)
 
     /** What can be done about a call that rings: the engine turns it down where the network lets it (the line's own ID is the call). */
     override val calls: CallControl = object : CallControl {

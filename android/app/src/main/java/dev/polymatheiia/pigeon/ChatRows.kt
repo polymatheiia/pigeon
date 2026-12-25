@@ -39,16 +39,7 @@ object ChatRows {
         }
     }
 
-    fun colourOf(network: String, palette: Palette): Int? = when (Accounts.kindOf(network)) {
-        NetworkKind.MESSENGER -> palette.networkMessenger
-        NetworkKind.TELEGRAM -> palette.networkTelegram
-        NetworkKind.INSTAGRAM -> palette.networkInstagram
-        NetworkKind.WHATSAPP -> palette.networkWhatsapp
-        NetworkKind.MATRIX -> palette.networkMatrix
-        NetworkKind.SIMPLEX -> palette.networkSimplex
-        NetworkKind.SIGNAL -> palette.networkSignal
-        null -> null
-    }
+    fun colourOf(network: String, palette: Palette): Int? = Accounts.kindOf(network)?.colour?.invoke(palette)
 
     /** What a search result is, in words: a chat or a message, a group, from you. */
     fun hitBadges(hit: SearchHit): List<Badge> = buildList {

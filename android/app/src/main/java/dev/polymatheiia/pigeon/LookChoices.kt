@@ -13,8 +13,8 @@ sealed interface NetworkCheck {
 }
 
 object LookChoices {
-    /** Every network keeps a text mark, so a colour is never the only sign of which network a chat is on. */
-    val MARKS = mapOf("messenger" to "M", "telegram" to "T", "instagram" to "I", "whatsapp" to "W", "matrix" to "X", "simplex" to "P", "signal" to "S")
+    /** Each network's mark, by its kind's id. */
+    val MARKS = NetworkKind.entries.associate { it.id to it.mark }
 
     fun checkAccent(accent: Int): AccentCheck {
         val light = PaletteGenerator.generate(accent, dark = false)

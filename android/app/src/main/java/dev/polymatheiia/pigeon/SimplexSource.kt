@@ -126,6 +126,8 @@ class SimplexSource(
     override fun canStartChat() = session.state.phase == SxPhase.READY
     override fun reconnect() = session.startAgain()
     override fun startAgain() = session.startAgain()
+    override fun loggedIn() = session.state.phase != SxPhase.NEEDS_PROFILE
+
     override fun close() = session.close()
 
     // Events, on the session's thread.

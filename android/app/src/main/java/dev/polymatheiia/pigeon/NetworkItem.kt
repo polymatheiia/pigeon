@@ -31,16 +31,15 @@ data class NetworkItem(
     }
 
     /** There is a login, or what a stopped one left. A SimpleX profile has none: it is removed where it is set up. */
-    val canLogOut get() = kind != NetworkKind.SIMPLEX && (loggedIn || (state.stopped != "" && kind != NetworkKind.TELEGRAM))
+    val canLogOut get() = kind?.logsOut != false && (loggedIn || (state.stopped != "" && kind != NetworkKind.TELEGRAM))
 
     /** Null for a network that is no account. */
     val kind get() = Accounts.kindOf(network)
 
-    /** These link this phone to the one that has the account; the others are logged in to. */
-    private val links get() = kind == NetworkKind.WHATSAPP || kind == NetworkKind.SIGNAL
+    private val links get() = kind?.links == true
 
     /** The first Messenger and Telegram accounts are there in every build; any other is here because the owner added it. */
-    private val addedByOwner get() = kind != null && network != Accounts.HOME && network != NetworkKind.TELEGRAM.id
+    private val addedByOwner get() = kind != null && !Accounts.builtIn(network)
 
     /** An account the owner added and never logged in to, or logged out of where that keeps it. */
     val removable get() = addedByOwner && !canLogOut && !profileKept
@@ -98,21 +97,15 @@ internal fun networkItems(context: Context, inbox: Inbox, askHistory: Boolean = 
 
 /** Added accounts that have no source: what they get does not arrive, so the owner has to know, and can remove them. */
 private fun unopenedItems(context: Context, inbox: Inbox): List<NetworkItem> {
-    val open = inbox.sources.map { it.network }.toSet() + Accounts.HOME + NetworkKind.TELEGRAM.id
-    return NetworkKind.entries.filter { it.available }.flatMap { Accounts.added(context, it) }.filter { it !in open }
+    val open = inbox.sources.map { it.network }.toSet()
+    return NetworkKind.entries.filter { it.available }.flatMap { Accounts.added(context, it) }.filter { !Accounts.builtIn(it) && it !in open }
         .map { NetworkItem(it, Accounts.label(it), SourceState(), loggedIn = false, opened = false) }
 }
 
 private fun openItems(inbox: Inbox, askHistory: Boolean): List<NetworkItem> = inbox.sources.map { source ->
     val state = runCatching { source.state() }.getOrDefault(SourceState())
-    val api = (source as? EngineSource)?.api
-    val loggedIn = when (source) {
-        is TelegramSource -> source.session.auth.auth == TgAuth.READY
-        // A kept login counts before it was gone on with: offering to sign in then would replace it.
-        is MatrixSource -> source.session.kept && source.session.stoppedReason().isEmpty()
-        is SimplexSource -> source.session.state.phase != SxPhase.NEEDS_PROFILE
-        else -> runCatching { api?.loggedIn() }.getOrNull() ?: true
-    }
+    val api = source.engine
+    val loggedIn = source.loggedIn()
     NetworkItem(
         source.network, source.label, state, loggedIn,
         unfinished = LoginProgress.pendingStepFor(source.network) != null,

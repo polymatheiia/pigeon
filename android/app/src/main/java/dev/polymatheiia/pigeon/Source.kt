@@ -66,6 +66,9 @@ interface Source {
     /** The engine behind this network, for what only an engine does (linking, backup); null for a source that has none. */
     val engine: EngineNetwork? get() = null
 
+    /** There is a login. True where it cannot be told. */
+    fun loggedIn(): Boolean = true
+
     /** What this network lets the app do about a call that rings; null for a network whose calls are not seen here. */
     val calls: CallControl? get() = null
 

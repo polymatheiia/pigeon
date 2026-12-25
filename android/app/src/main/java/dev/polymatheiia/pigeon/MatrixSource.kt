@@ -383,6 +383,9 @@ class MatrixSource(
     /** The owner's tap: the answer, good or bad, is theirs to see. */
     override fun reconnect() = connector.attempt()
 
+    /** A kept login counts before it was gone on with: offering to sign in then would replace it. */
+    override fun loggedIn() = session.kept && session.stoppedReason().isEmpty()
+
     override fun close() {
         session.unlisten(heard)
         connector.close()

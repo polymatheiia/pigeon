@@ -37,7 +37,7 @@ fun Engine.logOut(context: Context, network: String): Boolean {
  * removed all the same.
  */
 fun Engine.removeAccount(context: Context, slot: String) {
-    require(Accounts.kindOf(slot) != null && slot != Accounts.HOME && slot != NetworkKind.TELEGRAM.id) {
+    require(Accounts.kindOf(slot) != null && !Accounts.builtIn(slot)) {
         "This account is always there."
     }
     if (slot in TelegramAccounts.extra) return removeTelegram(context, slot)

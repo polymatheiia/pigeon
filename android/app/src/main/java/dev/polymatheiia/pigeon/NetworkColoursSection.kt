@@ -67,17 +67,7 @@ internal class NetworkColoursSection(
         val p = kit.palette
         val enabled = settings.networkColours
         for ((network, row) in rows) {
-            row.mark.setTextColor(
-                when (network) {
-                    "messenger" -> p.networkMessenger
-                    "telegram" -> p.networkTelegram
-                    "instagram" -> p.networkInstagram
-                    "matrix" -> p.networkMatrix
-                    "signal" -> p.networkSignal
-                    "simplex" -> p.networkSimplex
-                    else -> p.networkWhatsapp
-                },
-            )
+            row.mark.setTextColor(NetworkKind.entries.first { it.id == network }.colour(p))
             row.buttons.forEach { it.isEnabled = enabled }
         }
     }

@@ -31,8 +31,7 @@ internal class AccountsList(
             if (items.isEmpty() && free == null) continue
             kit.heading(list, kind.label)
             items.forEach(::addAccount)
-            // SimpleX bans nobody, so one more profile has nothing to be warned of.
-            if (free != null) addAdder(kind, free, warn = kind in state.taken && kind != NetworkKind.SIMPLEX)
+            if (free != null) addAdder(kind, free, warn = kind in state.taken && kind.warnsOfMore)
         }
         state.items.filter { it.kind == null }.forEach(::addAccount)
         space()

@@ -4,15 +4,30 @@ import android.content.Context
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
-/** The networks there are, whatever the number of accounts on each. */
-enum class NetworkKind(val id: String, val label: String, val max: Int = Accounts.MAX) {
-    MESSENGER("messenger", "Messenger"),
-    WHATSAPP("whatsapp", "WhatsApp"),
-    INSTAGRAM("instagram", "Instagram"),
-    TELEGRAM("telegram", "Telegram"),
-    MATRIX("matrix", "Matrix"),
-    SIMPLEX("simplex", "SimpleX"),
-    SIGNAL("signal", "Signal", max = 1),
+/** The networks there are, whatever the number of accounts on each, and what is so of each of them. */
+enum class NetworkKind(
+    val id: String,
+    val label: String,
+    /** Stands for the network in a row, so that a colour is never the only sign of which one a chat is on. */
+    val mark: String,
+    val colour: (Palette) -> Int,
+    val max: Int = Accounts.MAX,
+    /** Its accounts have a scope of their own in a backup. */
+    val backedUp: Boolean = true,
+    /** There is a login to end; a SimpleX profile has none. */
+    val logsOut: Boolean = true,
+    /** These link this phone to the one that has the account; the others are logged in to. */
+    val links: Boolean = false,
+    /** One more account is warned of: the network may ban for it. */
+    val warnsOfMore: Boolean = true,
+) {
+    MESSENGER("messenger", "Messenger", "M", { it.networkMessenger }),
+    WHATSAPP("whatsapp", "WhatsApp", "W", { it.networkWhatsapp }, links = true),
+    INSTAGRAM("instagram", "Instagram", "I", { it.networkInstagram }),
+    TELEGRAM("telegram", "Telegram", "T", { it.networkTelegram }, backedUp = false),
+    MATRIX("matrix", "Matrix", "X", { it.networkMatrix }, backedUp = false),
+    SIMPLEX("simplex", "SimpleX", "P", { it.networkSimplex }, backedUp = false, logsOut = false, warnsOfMore = false),
+    SIGNAL("signal", "Signal", "S", { it.networkSignal }, max = 1, links = true),
     ;
 
     /** False for Signal where the engine was built without it: nothing of it is shown. */
@@ -46,7 +61,7 @@ object Accounts {
     fun number(slot: String): Int = slots(requireNotNull(kindOf(slot)) { "unknown account" }).indexOf(slot) + 1
 
     /** Those every build has room for from the start, with no marker. */
-    private fun builtIn(slot: String) = slot == HOME || slot == NetworkKind.TELEGRAM.id
+    fun builtIn(slot: String) = slot == HOME || slot == NetworkKind.TELEGRAM.id
 
     fun dir(context: Context, slot: String) = File(context.filesDir, slot)
 

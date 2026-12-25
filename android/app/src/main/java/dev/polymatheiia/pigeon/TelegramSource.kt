@@ -232,6 +232,8 @@ class TelegramSource(
         }
     }
 
+    override fun loggedIn() = session.auth.auth == TgAuth.READY
+
     /** Stops its threads and listening; the session is the owner's. */
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
