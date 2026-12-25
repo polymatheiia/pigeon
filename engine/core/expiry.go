@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"pigeon/engine/localmatrix"
@@ -28,23 +29,25 @@ func (e *Engine) expireMessages(ctx context.Context) {
 	}
 }
 
+// expireNow deletes what has run out. What fails does not keep the rest: the
+// errors are returned together.
 func (e *Engine) expireNow(ctx context.Context) error {
-	if err := e.st.TakeTimers(ctx); err != nil {
-		return err
-	}
+	// The timers that are noted already run out although no more could be taken.
+	errs := []error{e.st.TakeTimers(ctx)}
 	gone, err := e.st.Expired(ctx, time.Now().UnixMilli())
 	if err != nil {
-		return err
+		return errors.Join(append(errs, err)...)
 	}
 	for _, m := range gone {
 		paths, err := e.st.DeleteMessage(ctx, m.ID)
 		if err != nil {
-			return err
+			errs = append(errs, err)
+			continue
 		}
 		if err = store.RemoveFiles(paths); err != nil {
 			e.log.Err(err).Msg("Failed to remove the file of a message whose time has run out")
 		}
 		e.sink(localmatrix.Event{Type: "message", ChatID: m.ChatID, MessageID: m.ID})
 	}
-	return nil
+	return errors.Join(errs...)
 }
