@@ -61,7 +61,7 @@ private fun Engine.drop(application: Context, session: EngineApi, network: Strin
 }
 
 /** What the app itself holds of an account that is gone or logged out; the screens are told. */
-private fun Engine.forgetAccount(network: String) {
+internal fun Engine.forgetAccount(network: String) {
     Accounts.forget(network)
     LoginProgress.forget(network)
     onMain {

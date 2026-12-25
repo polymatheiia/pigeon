@@ -8,6 +8,7 @@ import dev.polymatheiia.pigeon.FakeTd.Companion.ok
 import dev.polymatheiia.pigeon.FakeTd.Companion.photoContent
 import dev.polymatheiia.pigeon.FakeTd.Companion.privateType
 import dev.polymatheiia.pigeon.FakeTd.Companion.user
+import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -274,13 +275,24 @@ class TelegramAccountsTest {
         Engine.extraSources = listOf { emit -> open("telegram").also { it.emit = emit } }
         Engine.addTelegram(context, "telegram2")
         val first = ready(sources.getValue("telegram"))
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val typed = Slot.Chat(ChatKey("telegram", "1"))
+        instrumentation.runOnMainSync { Drafts.failed(typed, Drafts.Draft("unsent", null, null, null)) }
+        Engine.inbox(engine).chats()
         first.session.logOut()
-        eventually { assertTrue(first.session.isClosed) }
-        settle(tds.getValue("telegram"), first)
+        eventually { assertEquals(listOf("telegram"), engine.forgotten) }
         engineIdle()
         assertEquals(listOf("telegram", "telegram2"), others())
-        assertTrue(engine.forgotten.isEmpty())
         assertTrue(dir("telegram").exists())
+        // A read afterwards tells the engine of none of the old chats.
+        assertEquals(emptyList<Chat>(), Engine.inbox(engine).chats().first.filter { it.key.network == "telegram" })
+        val givenBack = mutableListOf<String>()
+        instrumentation.runOnMainSync {
+            Drafts.attach(typed, object : Drafts.Screen {
+                override fun giveBack(draft: Drafts.Draft) { givenBack += draft.text }
+            })
+        }
+        assertEquals(emptyList<String>(), givenBack)
     }
 
     @Test
