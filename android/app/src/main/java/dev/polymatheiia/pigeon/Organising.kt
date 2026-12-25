@@ -12,6 +12,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import java.text.SimpleDateFormat
@@ -194,6 +195,22 @@ private fun scheduledTag(context: Context, id: String) =
 class OrganiseNotifier(private val context: Context) {
     companion object {
         internal val IDS = setOf(REMINDER_NOTIFICATION, SCHEDULED_NOTIFICATION)
+
+        private const val NETWORK = "network"
+
+        /**
+         * True if a shown notification is a reminder or a scheduled message's notice of [network]. A notice that an
+         * earlier version posted does not say whose it is, and counts too. A call, which has a reminder's number, does not.
+         */
+        internal fun isOf(context: Context, shown: Notifier.Active, network: String): Boolean {
+            if (shown.id !in IDS) return false
+            val address = notificationAddress(context, shown.tag) ?: return false
+            return when (address.authority) {
+                "chat" -> chatKey(address)?.network == network
+                "scheduled" -> shown.notification.extras.getString(NETWORK).let { it == null || it == network }
+                else -> false
+            }
+        }
     }
 
     private val manager = context.getSystemService(NotificationManager::class.java)
@@ -257,6 +274,8 @@ class OrganiseNotifier(private val context: Context) {
         }
         if (!quiet) builder.addAction(action(message, "delete", context.getString(R.string.delete_request)))
         LockScreen.quiet(context, builder, context.getString(R.string.notify_a_scheduled_message_was_not), quietNetworkLabel(message.key.network, label))
+        // Its address does not say the network, which a log out has to know.
+        builder.addExtras(Bundle().apply { putString(NETWORK, message.key.network) })
         manager.notify(scheduledTag(context, message.id), SCHEDULED_NOTIFICATION, builder.build())
     }
 

@@ -70,4 +70,24 @@ class NotificationAccountsTest {
             assertEquals("${one.id}: $said", true, said.contains("WhatsApp 2"))
         }
     }
+
+    @Test
+    fun loggingOutTakesItsRemindersAndScheduledMessageNoticesAndLeavesTheOthers() {
+        val due = OrganiseNotifier(context)
+        val mine = ChatKey("messenger", "c1")
+        due.reminder(theirs, "Zofia Example")
+        due.waiting(scheduled(theirs, "s1"), "Zofia Example", "WhatsApp 2")
+        due.reminder(mine, "Bob Example")
+        due.waiting(scheduled(mine, "s2"), "Bob Example", "Messenger")
+        eventually { assertEquals(4, notices().size) }
+
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { Engine.notifier!!.forget("whatsapp2") }
+
+        eventually { assertEquals(2, notices().size) }
+        for (one in notices()) {
+            val title = one.notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString()
+            val network = one.notification.extras.getCharSequence(Notification.EXTRA_SUB_TEXT).toString()
+            assertEquals("$title on $network", "Messenger", network)
+        }
+    }
 }

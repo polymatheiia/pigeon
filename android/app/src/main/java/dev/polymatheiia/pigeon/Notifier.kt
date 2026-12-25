@@ -468,6 +468,7 @@ class Notifier(context: Context) {
             result.onSuccess(::adopt)
             take(network, STATE_NOTIFICATION)
             unsent.forget(network)
+            for (one in active.filter { OrganiseNotifier.isOf(context, it, network) }) take(one.tag, one.id)
             val shown = active.filter { it.id == CHAT_NOTIFICATION }.mapNotNull { slotOfTag(it.tag) }.toSet() + lines.keys + waiting.keys
             for (slot in shown) {
                 val its = when (slot) {
