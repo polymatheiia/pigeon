@@ -10,6 +10,7 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix"
 	"go.mau.fi/mautrix-meta/pkg/messagix/dgw"
 	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
+	"go.mau.fi/mautrix-meta/pkg/metaid"
 	"go.mau.fi/whatsmeow"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/bridgeconfig"
@@ -31,6 +32,12 @@ type Profile struct {
 	// TakeMissed gets the messages that came while the engine was off, as
 	// Messenger always does.
 	TakeMissed bool
+	// ChatsListed says that a login has listed all its chats, which TakeMissed
+	// waits for. Nil: what Messenger's login notes.
+	ChatsListed func(*database.UserLogin) bool
+	// LogInAgain are the halts only this network has that a new login ends, by
+	// code, with what LogInAgainNeeds returns for each.
+	LogInAgain map[string]string
 	// AccountErrors replaces the list of errors after which nothing more is sent.
 	AccountErrors []AccountError
 	// RejectedSend says that an error is a refusal of a message, which can be the
@@ -108,6 +115,12 @@ func MessengerProfile(source string) *Profile {
 // messenger is the profile of the session's own Messenger account, the one an
 // engine opened without a profile has.
 func messenger() *Profile { return &Profile{TakeMissed: true} }
+
+// chatsListed is Messenger's: the login has had both its backfills.
+func chatsListed(login *database.UserLogin) bool {
+	meta, ok := login.Metadata.(*metaid.UserLoginMetadata)
+	return ok && meta.BackfillCompleted && meta.E2EEBackfillCompleted
+}
 
 // AccountError is an error after which nothing more may be sent, with the reason
 // to record.

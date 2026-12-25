@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -22,18 +23,19 @@ var ErrOtherAccount = errors.New("this is another account: log in with the one y
 
 // What has to happen before a login can end a halt.
 const (
-	needsLogin = "login" // only the login
+	NeedsLogin = "login" // only the login
 	needsCheck = "check" // the owner looks at the account first
 )
 
-// logInAgain are the recorded halts that a new login can end. A suspension, a
-// slowdown or a refused message is not about the login.
+// logInAgain are the recorded halts that a new login can end, on any network:
+// what only one network says is in its Profile. A suspension, a slowdown or a
+// refused message is not about the login.
 var logInAgain = map[string]string{
-	"logged-out":                                needsLogin,
-	string(connector.MetaCookieRemoved):         needsLogin,
-	string(connector.MetaRedirectedToLoginPage): needsLogin,
-	string(connector.MetaNotLoggedIn):           needsLogin,
-	loginerrors.TokenInvalidated.ErrCode:        needsLogin,
+	"logged-out":                                NeedsLogin,
+	string(connector.MetaCookieRemoved):         NeedsLogin,
+	string(connector.MetaRedirectedToLoginPage): NeedsLogin,
+	string(connector.MetaNotLoggedIn):           NeedsLogin,
+	loginerrors.TokenInvalidated.ErrCode:        NeedsLogin,
 
 	"checkpoint":                           needsCheck,
 	"challenge":                            needsCheck,
@@ -48,22 +50,18 @@ var logInAgain = map[string]string{
 	"login-failed":                      needsCheck,
 	loginerrors.Unknown.ErrCode:         needsCheck,
 	loginerrors.InboxLoadFailed.ErrCode: needsCheck,
-
-	// WhatsApp unlinked this phone: its connector's codes.
-	"wa-logged-out":       needsLogin,
-	"wa-main-device-gone": needsLogin,
-	"wa-unknown-logout":   needsLogin,
-	"wa-not-logged-in":    needsLogin,
-
-	// Signal unlinked this phone.
-	"signal-logged-out":    needsLogin,
-	"signal-not-logged-in": needsLogin,
 }
 
 // LogInAgainNeeds says what LogInAgain needs after a recorded halt: "login",
 // "check" if the owner has to look at the account first, or "" if a login does
-// not end it.
+// not end it. It knows the codes of every network only; see
+// Profile.LogInAgainNeeds.
 func LogInAgainNeeds(code string) string { return logInAgain[code] }
+
+// LogInAgainNeeds is LogInAgainNeeds with the network's own codes.
+func (p *Profile) LogInAgainNeeds(code string) string {
+	return cmp.Or(LogInAgainNeeds(code), p.LogInAgain[code])
+}
 
 // LogInAgain begins a login that ends a recorded halt, and keeps the stored
 // chats. The old login is not connected. Until the network accepts the cookies
@@ -92,7 +90,7 @@ func (e *Engine) openForLogin() error {
 		return nil
 	case temporary:
 		return ErrStopped
-	case LogInAgainNeeds(code) == "":
+	case e.cfg.Profile.LogInAgainNeeds(code) == "":
 		return ErrHalted
 	}
 	stop()

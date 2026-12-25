@@ -4,6 +4,7 @@ package mobile
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,7 @@ import (
 	"pigeon/engine/localmatrix"
 	"pigeon/engine/sealed"
 	"pigeon/engine/store"
+	"pigeon/engine/whatsapp"
 )
 
 // The codes that lead the engine's errors the app tells apart (see core.CodeSendRate). The app matches these, not words.
@@ -159,8 +161,16 @@ func (s *Session) LogInAgain(confirm, flowID string) (string, error) {
 // "login", "check" if the owner has to look at the account first, or "" if a
 // login does not end it.
 func LogInAgainNeeds(code string) string {
-	return core.LogInAgainNeeds(code)
+	need := core.LogInAgainNeeds(code)
+	for _, network := range ownLogInCodes {
+		need = cmp.Or(need, network.LogInAgainNeeds(code))
+	}
+	return need
 }
+
+// ownLogInCodes are the profiles of the networks in this build that have login
+// codes of their own.
+var ownLogInCodes = []*core.Profile{whatsapp.Profile(WhatsApp1)}
 
 // SubmitCookies takes the cookies as a JSON object and the user agent of the
 // web login, and returns the next step.

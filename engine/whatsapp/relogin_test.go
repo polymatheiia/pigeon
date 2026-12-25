@@ -9,6 +9,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2/status"
 
 	"pigeon/engine/core"
+	"pigeon/engine/whatsapp"
 )
 
 const (
@@ -49,7 +50,7 @@ func TestLinkingAgainKeepsTheChatsAndEndsTheHalt(t *testing.T) {
 		connector.WALoggedOut, connector.WAMainDeviceGone, connector.WAUnknownLogout, connector.WANotLoggedIn,
 	} {
 		t.Run(string(code), func(t *testing.T) {
-			require.Equal(t, "login", core.LogInAgainNeeds(string(code)))
+			require.Equal(t, "login", whatsapp.Profile("whatsapp1").LogInAgainNeeds(string(code)))
 			l, chatID := unlinked(t, string(code))
 			connects := l.net.Connects()
 

@@ -16,7 +16,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/rs/zerolog"
-	"go.mau.fi/mautrix-meta/pkg/metaid"
 	"go.mau.fi/util/dbutil"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/bridgeconfig"
@@ -355,7 +354,7 @@ func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, *localmatrix.
 		return nil, nil, err
 	}
 	if e.cfg.Profile.TakeMissed {
-		if listed, err := chatsListed(ctx, br); err != nil {
+		if listed, err := e.chatsListed(ctx, br); err != nil {
 			return nil, nil, err
 		} else if listed {
 			takeMissed(br)
@@ -392,7 +391,7 @@ func (e *Engine) takeMissedOnceListed(ctx context.Context, br *bridgev2.Bridge) 
 			return
 		case <-ticker.C:
 		}
-		if listed, err := chatsListed(ctx, br); err != nil {
+		if listed, err := e.chatsListed(ctx, br); err != nil {
 			if ctx.Err() == nil {
 				e.log.Err(err).Msg("Failed to check whether the chats are listed")
 			}
@@ -405,14 +404,17 @@ func (e *Engine) takeMissedOnceListed(ctx context.Context, br *bridgev2.Bridge) 
 
 // chatsListed says that a login is stored and that every stored login has
 // listed all its chats, so that the ones still to appear come one by one.
-func chatsListed(ctx context.Context, br *bridgev2.Bridge) (bool, error) {
+func (e *Engine) chatsListed(ctx context.Context, br *bridgev2.Bridge) (bool, error) {
 	logins, err := br.DB.UserLogin.GetAllForUser(ctx, owner)
 	if err != nil {
 		return false, fmt.Errorf("read logins: %w", err)
 	}
+	listed := chatsListed
+	if e.cfg.Profile.ChatsListed != nil {
+		listed = e.cfg.Profile.ChatsListed
+	}
 	for _, login := range logins {
-		meta, ok := login.Metadata.(*metaid.UserLoginMetadata)
-		if !ok || !meta.BackfillCompleted || !meta.E2EEBackfillCompleted {
+		if !listed(login) {
 			return false, nil
 		}
 	}
