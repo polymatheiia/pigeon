@@ -4,8 +4,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 /** A send that failed because this login is not verified: the screen that shows it leads to where that is done. */
@@ -23,6 +23,8 @@ class MatrixSource(
     /** Whether others see that the owner is typing. */
     private val showsTyping: () -> Boolean = { false },
     firstPauseMS: Long = 5_000,
+    /** How long a notification keeps its room unread while the SDK has not said so itself. */
+    private val newsMS: Long = 60_000,
 ) : Source {
     private val context = session.context
 
@@ -35,7 +37,8 @@ class MatrixSource(
     /** Where this source's events go (see [parseEvent]); set by whoever owns the source. */
     @Volatile var emit: (String) -> Unit = {}
 
-    private val worker = Executors.newSingleThreadExecutor { task -> Thread(task, "matrix-$network").apply { isDaemon = true } }
+    private val worker = ScheduledThreadPoolExecutor(1) { task -> Thread(task, "matrix-$network").apply { isDaemon = true } }
+        .apply { executeExistingDelayedTasksAfterShutdownPolicy = false }
     @Volatile private var shown: List<Chat>? = null
 
     /** The rooms whose first message has been loaded: there is nothing older. */
@@ -108,7 +111,7 @@ class MatrixSource(
         // A login that the server ended has no client: its chats stay as they were.
         if (session.gateway == null && session.stoppedReason().isNotEmpty()) return shown.orEmpty()
         val listed = session.gateway?.rooms().orEmpty()
-        news.values.removeIf { System.currentTimeMillis() - it > NEWS_MS }
+        news.values.removeIf { System.currentTimeMillis() - it >= newsMS }
         val unlisted = news.keys.filter { id -> listed.none { it.id == id } }.mapNotNull { session.gateway?.roomNow(it) }
         val rooms = (unlisted + listed).map { room ->
             // Once the SDK counts it itself, its count is what goes.
@@ -120,6 +123,7 @@ class MatrixSource(
                 ChatKey(network, room.id), room.name, room.preview, room.lastActivityMS,
                 isGroup = !room.isDirect, unread = room.unread, muted = room.muted, request = room.invite,
                 lastIncomingMS = room.lastIncomingMS, encrypted = room.encrypted,
+                encryptionUnknown = room.encryptionUnknown,
             )
         }
         val before = shown.orEmpty().associateBy { it.key.id }
@@ -135,7 +139,11 @@ class MatrixSource(
         val item = gateway().peek(roomID, eventID)
         val room = gateway().roomNow(roomID)
         val quiet = item?.own == true || room?.muted == true || room?.invite == true
-        if (!quiet) news[roomID] = System.currentTimeMillis()
+        if (!quiet) {
+            news[roomID] = System.currentTimeMillis()
+            // Read elsewhere before the SDK counted it, the room gets no update that would end this.
+            worker.schedule({ runCatching { refresh() } }, newsMS + 100, TimeUnit.MILLISECONDS)
+        }
         refresh()
         announce("message", roomID, id(roomID, eventID), notify = !quiet)
     }
@@ -177,7 +185,8 @@ class MatrixSource(
                 react = answerable && sent,
                 reply = answerable && sent,
                 edit = item.kind == MatrixKind.TEXT && item.own && sent,
-                unsend = answerable && item.own && sent,
+                // One not sent yet is taken out of the queue instead.
+                unsend = answerable && item.own,
             ),
         )
     }
@@ -260,7 +269,10 @@ class MatrixSource(
 
     override fun unsend(messageID: String) {
         val (room, event) = parts(messageID)
-        gateway().redact(room, event)
+        // A file that is not sent yet goes by its place in the queue: the server has nothing to redact.
+        val waiting = gateway().items(room).firstOrNull { it.eventID == event }?.let { it.status != "sent" } == true
+        if (waiting) check(gateway().abandon(room, event)) { context.getString(R.string.matrix_already_sent) }
+        else gateway().redact(room, event)
     }
 
     override fun react(messageID: String, emoji: String) = reaction(messageID, emoji, wanted = true)
@@ -414,8 +426,6 @@ class MatrixSource(
     }
 
     private companion object {
-        /** How long a notification keeps its room unread while the SDK has not said so itself. */
-        const val NEWS_MS = 60_000L
         const val PAGE = 50
         const val MAX_MEDIA_BYTES = 1L shl 30
     }

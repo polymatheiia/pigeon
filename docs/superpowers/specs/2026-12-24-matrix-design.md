@@ -60,7 +60,7 @@ off, wait for upload, revoke, delete the slot directory and key.
 **Errors and stops.** Token revoked, account deactivated, locked or suspended: write `ended`, stop sync, never log in again by itself. Soft logout:
 keep the store, ask to sign in again. Rate limit: follow the server's wait. Offline: SDK backoff, shown as not connected. No sliding sync on the
 server: refuse at login, in words. Cannot decrypt: a line "Waiting for the key", retried. Send failure: the message shows failed with retry; a
-changed identity of a contact blocks sending until the owner accepts it. No tokens, keys or text in logs (SDK log level forced down).
+changed identity of a contact the owner had verified blocks sending until the owner accepts it; anyone else's only shows a line. No tokens, keys or text in logs (SDK log level forced down).
 
 **What the owner sees.** "Add Matrix account" in Accounts; server field; sign-in; "Verify this login" with emoji or recovery key; chats among the
 others with a Matrix colour; a shield line on unverified senders; per account: Verification, Key backup, Log out. Switches in Settings, default in brackets:

@@ -190,6 +190,20 @@ class MatrixAccountsScreenTest {
         }
     }
 
+    /** The server is there: it is the login that is over, and signing in again keeps the keys. */
+    @Test fun aLogOutAfterASoftLogoutSaysToSignInFirst() {
+        signedIn()
+        open().use {
+            connected()
+            matrix.listener.signedOut(true)
+            // The list is loaded again after this, and a tap on the old one would be lost.
+            shows(Halts.banner(MatrixSession.SOFT, "Matrix").toString())
+            tap("Log out of Matrix")
+            warns(R.string.matrix_log_out_signed_out)
+            answer(context.getString(R.string.action_cancel))
+        }
+    }
+
     @Test fun aLoginTheServerEndedAsksToSignInAgain() {
         signedIn()
         open().use {

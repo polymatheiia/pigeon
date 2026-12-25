@@ -259,6 +259,8 @@
     <string name="thread_unsend">Unsend</string>
     <string name="thread_it_is_removed_for_everyone">It is removed for everyone.</string>
     <string name="thread_everyone_sees_that_you_unsent">Everyone sees that you unsent it.</string>
+    <string name="thread_remove">Remove</string>
+    <string name="thread_remove_unsent_message">Remove this message? It has not been sent yet.</string>
     <string name="thread_unsend_this_message">Unsend this message? %1$s</string>
     <string name="thread_loading_older_messages">Loading older messages…</string>
     <string name="thread_beginning_of_history">Beginning of history</string>

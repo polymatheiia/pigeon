@@ -59,6 +59,8 @@
     <string name="matrix_log_out_not_uploaded">Not all keys reached the key backup in time. The encrypted messages they belong to may never be readable again.</string>
     <string name="matrix_log_out_recovery_needed">The keys of your messages are in the key backup. This is your only verified device: you need your recovery key to read old messages again.</string>
     <string name="matrix_log_out_unchecked">The key backup could not be checked, because the server cannot be reached. Messages whose keys are only on this phone cannot be read again.</string>
+    <string name="matrix_log_out_signed_out">The server asks you to sign in again, so the key backup cannot be checked. Messages whose keys are only on this phone cannot be read again. To keep them, cancel and sign in first.</string>
+    <string name="matrix_already_sent">It was sent in the meantime. It can be unsent now.</string>
     <string name="matrix_log_out_anyway">Log out anyway</string>
     <string name="matrix_log_out_wait">Wait longer</string>
     <string name="matrix_other_user">This account belongs to %1$s. Sign in as that user, or log out of this account first and add the other one.</string>
