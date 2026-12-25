@@ -31,6 +31,7 @@
     <item name="add_instagram" type="id" />
     <item name="add_messenger" type="id" />
     <item name="add_telegram" type="id" />
+    <item name="add_matrix" type="id" />
     <item name="accounts_open" type="id" />
     <item name="allow_background" type="id" />
     <item name="settings_theme" type="id" />
@@ -64,6 +65,10 @@
     <item name="settings_net_set_telegram" type="id" />
     <item name="settings_net_reset_telegram" type="id" />
     <item name="settings_net_note_telegram" type="id" />
+    <item name="settings_net_hex_matrix" type="id" />
+    <item name="settings_net_set_matrix" type="id" />
+    <item name="settings_net_reset_matrix" type="id" />
+    <item name="settings_net_note_matrix" type="id" />
     <item name="settings_net_hex_instagram" type="id" />
     <item name="settings_net_set_instagram" type="id" />
     <item name="settings_net_reset_instagram" type="id" />
@@ -94,4 +99,27 @@
     <item name="arriving" type="id" />
     <item name="call_options" type="id" />
     <item name="call_remember" type="id" />
+    <item type="id" name="matrix_status" />
+    <item type="id" name="matrix_server" />
+    <item type="id" name="matrix_continue" />
+    <item type="id" name="matrix_create" />
+    <item type="id" name="matrix_open_element" />
+    <item type="id" name="matrix_user" />
+    <item type="id" name="matrix_password" />
+    <item type="id" name="matrix_sign_in" />
+    <item type="id" name="matrix_oauth" />
+    <item type="id" name="matrix_verify_other" />
+    <item type="id" name="matrix_recovery" />
+    <item type="id" name="matrix_use_recovery" />
+    <item type="id" name="matrix_backup" />
+    <item type="id" name="matrix_done" />
+    <item type="id" name="matrix_new_key" />
+    <item type="id" name="matrix_accept" />
+    <item type="id" name="matrix_emojis" />
+    <item type="id" name="matrix_match" />
+    <item type="id" name="matrix_no_match" />
+    <item name="matrix_close" type="id" />
+    <item name="settings_matrix_receipts" type="id" />
+    <item name="settings_matrix_typing" type="id" />
+    <item name="settings_matrix_only_verified" type="id" />
 </resources>

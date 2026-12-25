@@ -84,3 +84,22 @@ internal class LockScreenSection(private val kit: SettingsKit, private val setti
             .isEnabled = settings.lockedNotificationText
     }
 }
+
+/** What a Matrix account tells others, and whom it gives the keys of its messages. */
+internal class MatrixSection(private val kit: SettingsKit, private val settings: AppSettings) : SettingsSection {
+    override fun build(column: LinearLayout) {
+        kit.heading(column, kit.string(R.string.settings_matrix))
+        kit.switch(column, R.id.settings_matrix_receipts, kit.string(R.string.settings_matrix_receipts), settings.matrixReadReceipts) {
+            settings.matrixReadReceipts = it
+        }
+        kit.switch(column, R.id.settings_matrix_typing, kit.string(R.string.settings_matrix_typing), settings.matrixTyping) {
+            settings.matrixTyping = it
+        }
+        kit.text(column, kit.string(R.string.settings_matrix_only_verified_about), R.style.TextAppearance_App_Secondary)
+        kit.switch(column, R.id.settings_matrix_only_verified, kit.string(R.string.settings_matrix_only_verified), settings.matrixOnlyVerified) {
+            settings.matrixOnlyVerified = it
+            // The clients take it only as they are built. Closing one waits for the SDK.
+            Engine.call(kit.screen, { api -> Engine.inbox(api).sources.filterIsInstance<MatrixSource>().forEach { source -> source.restart() } }) {}
+        }
+    }
+}

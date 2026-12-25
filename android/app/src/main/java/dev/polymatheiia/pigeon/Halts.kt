@@ -9,6 +9,9 @@ import android.text.style.RelativeSizeSpan
  * the engine's own word for it on a smaller second line, for whoever has to look it up.
  */
 object Halts {
+    /** A Matrix account whose kept login could not be gone on with. */
+    const val MATRIX_UNREACHED = "matrix-unreached"
+
     /** What a network that stopped with [code] means, and the step the owner can take. */
     fun headline(code: String, label: String): String = when (code) {
         "checkpoint", "challenge" ->
@@ -23,7 +26,10 @@ object Halts {
             "$label unlinked this phone. Link it again to continue. Nothing more is sent until then."
         "wa-temporary-ban" -> "$label is banned for a while. Nothing more is sent. Open WhatsApp to see for how long, then start again in Accounts."
         "wa-client-outdated" -> "$label no longer accepts this version of Pigeon. Nothing more is sent. Update Pigeon, then start again in Accounts."
+        MATRIX_UNREACHED -> "$label could not reach its server. Nothing arrives until it does. It tries again by itself, or tap Reconnect."
         "Telegram ended the session" -> "Telegram ended this phone's session. Log in again to continue. Nothing more is sent until then."
+        MatrixSession.SOFT -> "$label asks this phone to sign in again. Log in again to continue. Nothing more is sent until then."
+        MatrixSession.HARD -> "$label ended this phone's login. Log in again to continue. Nothing more is sent until then."
         else -> "$label stopped. Nothing more is sent. See Accounts, or open Log for details."
     }
 
@@ -34,6 +40,7 @@ object Halts {
     private val EXPLAINED = setOf(
         "checkpoint", "challenge", "consent", "suspended", "logged-out", "rate-limited", "send-rejected", "Telegram ended the session",
         "wa-logged-out", "wa-main-device-gone", "wa-unknown-logout", "wa-not-logged-in", "wa-temporary-ban", "wa-client-outdated",
+        MATRIX_UNREACHED, MatrixSession.SOFT, MatrixSession.HARD,
     )
 
     /** The text of a failed call: a known failure in words, an unknown one as a generic sentence, the original on a second line. */

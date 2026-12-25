@@ -31,6 +31,8 @@ class ThreadState(
     val stops: Map<String, String> = emptyMap(),
     /** Whether there may be messages older than what the screen then shows. */
     val mayHaveOlder: Boolean = true,
+    /** Some chat of the person's is not known to be encrypted or not. */
+    val secrecyUnknown: Boolean = false,
 )
 
 class ThreadActivity : Screen<ThreadState>() {
@@ -119,7 +121,7 @@ class ThreadActivity : Screen<ThreadState>() {
         findViewById<Button>(R.id.delete_request).setOnClickListener { confirmDelete() }
 
         media = MediaRows(this, { id -> owners[id] ?: key.network }, ::showError, ::refresh, ::dropReplaced)
-        messages = MessageAdapter(this, media, ::openLink, { paging.scrollTo(it) }, { messageMenu.show(it) }, ::declineCall)
+        messages = MessageAdapter(this, media, ::openLink, { paging.scrollTo(it) }, { messageMenu.show(it) }, ::declineCall, ::askIdentity)
         list = findViewById(R.id.messages)
         threadLook = ThreadLook.of(this)
         messages.look = threadLook
@@ -242,6 +244,19 @@ class ThreadActivity : Screen<ThreadState>() {
         }) { result -> result.onFailure(::showError) }
     }
 
+    private fun askIdentity(message: Message) {
+        val network = message.chat?.network ?: key.network
+        if (Accounts.kindOf(network) != NetworkKind.MATRIX) return
+        android.app.AlertDialog.Builder(this)
+            .setMessage(R.string.matrix_accept_identity_ask)
+            .setNegativeButton(R.string.action_cancel, null)
+            .setPositiveButton(R.string.matrix_accept_identity) { _, _ ->
+                showError(null)
+                Engine.call(this, { api -> sourceOf(api, message).acceptIdentity(message.id) }) { result -> result.onFailure(::showError) }
+            }
+            .showThemed()
+    }
+
     private fun source(api: EngineApi) = Engine.inbox(api).source(key.network)
 
     /**
@@ -276,8 +291,15 @@ class ThreadActivity : Screen<ThreadState>() {
             }
         }
         val stops = chats.map { it.network }.distinct().associateWith { runCatching { inbox.source(it).state().stopped }.getOrDefault("") }
-        return ThreadState(row.primary, labels[row.primary.key.network].orEmpty(), all, complete, voiceOf, "", row, targets, labels, stops, thread.mayHaveOlder(inbox, shown + all))
+        return ThreadState(row.primary, labels[row.primary.key.network].orEmpty(), all, complete, voiceOf, "", row, targets, labels, stops, thread.mayHaveOlder(inbox, shown + all), secrecyUnknown(inbox, row))
     }
+
+    /** The engine's rows do not carry this, so the chats' own source is asked. */
+    private fun secrecyUnknown(inbox: Inbox, row: PersonRow): Boolean =
+        row.shown.filter { Accounts.kindOf(it.key.network) == NetworkKind.MATRIX }.groupBy { it.key.network }.any { (network, chats) ->
+            val keys = chats.map { it.key }
+            runCatching { inbox.chatsOf(network) }.getOrDefault(emptyList()).any { it.encryptionUnknown && it.key in keys }
+        }
 
     private var stops = emptyMap<String, String>()
 
@@ -324,8 +346,9 @@ class ThreadActivity : Screen<ThreadState>() {
             visibility = View.VISIBLE
         }
         findViewById<TextView>(R.id.secrecy).apply {
-            text = secrecyOf(data.row?.shown ?: listOfNotNull(chat), data.labels)
-            visibility = View.VISIBLE
+            val unknown = data.secrecyUnknown || (data.row == null && chat?.encryptionUnknown == true)
+            text = if (unknown) "" else secrecyOf(data.row?.shown ?: listOfNotNull(chat), data.labels)
+            visibility = if (unknown) View.GONE else View.VISIBLE
         }
         deleteNote = data.deleteNote.ifEmpty { getString(R.string.thread_it_is_deleted_on_too, data.label) }
         // A message request is not opened for its photos: they wait for a tap, until it is accepted.

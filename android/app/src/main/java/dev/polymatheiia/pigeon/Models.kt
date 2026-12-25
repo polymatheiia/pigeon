@@ -31,6 +31,8 @@ data class Chat(
     val woken: Boolean = false,
     /** End-to-end encrypted: the network cannot read it. False also where the engine does not know. */
     val encrypted: Boolean = false,
+    /** Whether it is encrypted is not known yet, so nothing is said about it. Only Matrix has this. */
+    val encryptionUnknown: Boolean = false,
 ) {
     /** Put off: out of All and Unread, and silent. */
     val snoozed get() = snoozedUntilMS > 0 && !woken
@@ -166,6 +168,8 @@ data class Message(
     val call: CallEntry? = null,
     /** Set on a line the app itself put in the thread, such as "key-changed": nobody wrote it and nothing answers it. */
     val notice: String = "",
+    /** The network cannot vouch for the device that sent it. */
+    val unverified: Boolean = false,
 )
 
 data class Cookie(val id: String, val name: String, val domain: String, val required: Boolean)

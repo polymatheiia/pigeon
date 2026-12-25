@@ -36,6 +36,7 @@ class PaletteGeneratorTest {
             text += Triple("messenger", p.networkMessenger, s)
             text += Triple("instagram", p.networkInstagram, s)
             text += Triple("whatsapp", p.networkWhatsapp, s)
+            text += Triple("matrix", p.networkMatrix, s)
         }
         text += Triple("onAccent", p.onAccent, p.accent)
         text += Triple("onAccentContainer", p.onAccentContainer, p.accentContainer)

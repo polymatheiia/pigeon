@@ -53,6 +53,9 @@ object Engine {
     /** Makes the source of an Instagram account. Tests put fakes here. */
     var instagramFactory: (Context, String) -> (((String) -> Unit) -> Source) = ::instagramAccount
 
+    /** Makes the source of a Matrix account. Tests put fakes here. */
+    var matrixFactory: (Context, String) -> (((String) -> Unit) -> Source) = ::matrixAccount
+
     /** The chat whose thread is being looked at. */
     var onScreen: ChatKey? = null
 
@@ -215,6 +218,7 @@ object Engine {
         messengerFactory = ::messengerAccount
         whatsAppFactory = ::whatsAppAccount
         instagramFactory = ::instagramAccount
+        matrixFactory = ::matrixAccount
         TelegramAccounts.reset()
         Accounts.reset()
         listeners.clear()

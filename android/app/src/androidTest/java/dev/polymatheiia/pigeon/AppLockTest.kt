@@ -89,15 +89,17 @@ class AppLockTest {
             Intent(context, FolderEditorActivity::class.java), ThreadActivity.intent(context, ChatKey("fake", "f1"), "Carol Example"),
             LoginActivity.intent(context, "messenger"), WhatsAppLoginActivity.intent(context, "whatsapp1"),
             Intent(context, TelegramLoginActivity::class.java), Intent(context, LogActivity::class.java),
+            MatrixLoginActivity.intent(context, "matrix"), MatrixVerifyActivity.intent(context, "matrix"),
             Intent(context, SuggestionsActivity::class.java), LinkActivity.intent(context, ChatKey("fake", "f1"), "Carol Example"),
             Intent(context, BackupActivity::class.java), Intent(context, ScheduledActivity::class.java),
             Intent(context, NewChatActivity::class.java),
             Intent(context, ShareActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "hello"),
         )
-        // A new screen has to be put in this list.
+        // A new screen has to be put in this list. The redirect shows nothing: it hands the address on and is gone.
         val declared = context.packageManager.getPackageInfo(context.packageName, android.content.pm.PackageManager.GET_ACTIVITIES)
             .activities!!.map { it.name }.filter { it.startsWith("dev.polymatheiia.pigeon.") }.toSet()
-        assertEquals(declared, screens.map { it.component!!.className }.toSet() + RingActivity::class.java.name)
+        assertEquals(declared, screens.map { it.component!!.className }.toSet() + RingActivity::class.java.name +
+            MatrixRedirectActivity::class.java.name)
         for (intent in screens) {
             AppLock.lock()
             ActivityScenario.launch<Activity>(intent).use {

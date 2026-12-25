@@ -97,8 +97,13 @@ abstract class Screen<T> : ThemedActivity() {
 
     protected fun showError(error: Throwable?) {
         findViewById<TextView?>(R.id.error)?.run {
-            text = error?.let(Halts::error) ?: ""
+            val verify = error as? MatrixUnverified
+            text = verify?.message ?: error?.let(Halts::error) ?: ""
             visibility = if (error == null) View.GONE else View.VISIBLE
+            // A text that can be selected takes the first tap for itself.
+            setTextIsSelectable(verify == null)
+            setOnClickListener(verify?.let { View.OnClickListener { _ -> startActivity(MatrixVerifyActivity.intent(context, verify.slot)) } })
+            isClickable = verify != null
         }
     }
 }

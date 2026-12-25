@@ -37,6 +37,7 @@ private fun Engine.factoryOf(kind: NetworkKind) = when (kind) {
     NetworkKind.WHATSAPP -> whatsAppFactory
     NetworkKind.INSTAGRAM -> instagramFactory
     NetworkKind.TELEGRAM -> TelegramAccounts.factory
+    NetworkKind.MATRIX -> matrixFactory
 }
 
 /** A source for each account that was added, Telegram's apart. Nothing opens for a slot that was not. */
@@ -44,6 +45,10 @@ internal fun Engine.accountSources(context: Context): List<((String) -> Unit) ->
     NetworkKind.entries.filter { it != NetworkKind.TELEGRAM }.flatMap { kind ->
         Accounts.added(context, kind).filter { it != Accounts.HOME }.map { factoryOf(kind)(context, it) }
     }
+
+internal fun matrixAccount(context: Context, slot: String): ((String) -> Unit) -> Source = { emit ->
+    MatrixAccounts.source(context, slot, emit)
+}
 
 internal fun messengerAccount(context: Context, slot: String): ((String) -> Unit) -> Source = { emit ->
     EngineSource.messenger(openAccountEngine(context, slot, emit, Mobile::openMessenger), slot)
