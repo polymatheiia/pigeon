@@ -8,6 +8,7 @@ import dev.polymatheiia.pigeon.FakeTd.Companion.ok
 import dev.polymatheiia.pigeon.FakeTd.Companion.photoContent
 import dev.polymatheiia.pigeon.FakeTd.Companion.privateType
 import dev.polymatheiia.pigeon.FakeTd.Companion.user
+import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -274,13 +275,43 @@ class TelegramAccountsTest {
         Engine.extraSources = listOf { emit -> open("telegram").also { it.emit = emit } }
         Engine.addTelegram(context, "telegram2")
         val first = ready(sources.getValue("telegram"))
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val typed = Slot.Chat(ChatKey("telegram", "1"))
+        instrumentation.runOnMainSync { Drafts.failed(typed, Drafts.Draft("unsent", null, null, null)) }
+        Engine.inbox(engine).chats()
         first.session.logOut()
-        eventually { assertTrue(first.session.isClosed) }
-        settle(tds.getValue("telegram"), first)
+        eventually { assertEquals(listOf("telegram"), engine.forgotten) }
         engineIdle()
         assertEquals(listOf("telegram", "telegram2"), others())
-        assertTrue(engine.forgotten.isEmpty())
         assertTrue(dir("telegram").exists())
+        // A read afterwards tells the engine of none of the old chats.
+        assertEquals(emptyList<Chat>(), Engine.inbox(engine).chats().first.filter { it.key.network == "telegram" })
+        val givenBack = mutableListOf<String>()
+        instrumentation.runOnMainSync {
+            Drafts.attach(typed, object : Drafts.Screen {
+                override fun giveBack(draft: Drafts.Draft) { givenBack += draft.text }
+            })
+        }
+        assertEquals(emptyList<String>(), givenBack)
+    }
+
+    /** The app stopped before Telegram said the log out was done: its session never ends, it asks for a number. */
+    @Test
+    fun aFirstAccountsLogOutThatEndsAtALaterStartKeepsNothing() {
+        dir("telegram").mkdirs()
+        val left = listOf("leaving", "accepted", "wrote", "outbox/photo.jpg").map { File(dir("telegram"), it) }
+        for (file in left) file.apply { parentFile!!.mkdirs() }.writeText("1\n")
+        Engine.extraSources = listOf { emit ->
+            val td = fake()
+            open("telegram", td) { session ->
+                td.update(authState("authorizationStateWaitPhoneNumber"))
+                eventually { assertTrue(session.auth.gone) }
+            }.also { it.emit = emit }
+        }
+        Engine.api(context)
+        eventually { assertEquals(listOf("telegram"), engine.forgotten) }
+        assertEquals(emptyList<File>(), left.drop(1).filter { it.exists() })
+        assertEquals(listOf("telegram"), others())
     }
 
     @Test

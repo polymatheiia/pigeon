@@ -11,6 +11,7 @@ import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.espresso.matcher.ViewMatchers.isEnabled
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.espresso.matcher.ViewMatchers.withText
+import androidx.test.platform.app.InstrumentationRegistry
 import org.hamcrest.Matchers.not
 import org.json.JSONObject
 import org.junit.After
@@ -22,6 +23,9 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -176,6 +180,50 @@ class SimplexMoveTest {
         assertFalse(started())
         session.confirmMove()
         eventually { assertTrue(started()) }
+    }
+
+    /** The empty account's core is closed before the files are put in place, and that can take seconds. */
+    @Test
+    fun aSlowCloseOfTheEmptyAccountHoldsNothingElse() {
+        openEngine()
+        val empty = session()
+        empty.idle()
+        val move = move()
+        move.read()
+        move.unlock(THEIRS)
+        val closing = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val before = empty.closing
+        empty.closing = {
+            closing.countDown()
+            release.await(20, TimeUnit.SECONDS)
+            before()
+        }
+        val api = Engine.api(context)
+        val moving = thread { Engine.moveInSimplex(context, move) }
+        assertTrue(closing.await(5, TimeUnit.SECONDS))
+        val again: Thread
+        try {
+            val read = thread { Engine.inbox(api) }
+            read.join(3000)
+            assertFalse("waited for the close", read.isAlive)
+            // Adding it meanwhile would open the files that are about to be replaced.
+            again = thread { Engine.addAccount(context, slot) }
+            again.join(1000)
+            assertTrue(again.isAlive)
+        } finally {
+            release.countDown()
+        }
+        moving.join(10_000)
+        again.join(5000)
+        assertFalse(moving.isAlive || again.isAlive)
+        assertEquals("theirs", File(dir, "sx_chat.db").readText())
+        assertEquals(1, Engine.others.count { it.network == slot })
+        // What the new account told is dealt with before the next test: handled later, it would open its session.
+        val session = session()
+        session.idle()
+        assertEquals(SxPhase.MOVED, session.state.phase)
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
     }
 
     private fun session(): SimplexSession {

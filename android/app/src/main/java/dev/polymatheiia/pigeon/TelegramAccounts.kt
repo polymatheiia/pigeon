@@ -78,17 +78,27 @@ fun Engine.removeTelegram(context: Context, slot: String) {
 }
 
 /**
- * The log out of [source]'s account has finished: one added since the first is removed, the first stays, logged out.
- * Called on the session's thread, so the work goes to another.
+ * The log out of [source]'s account has finished: one added since the first is removed, the first stays, logged out,
+ * with nothing of that account. Called on the session's thread, so the work goes to another.
  */
 internal fun Engine.removeLoggedOut(context: Context, source: TelegramSource) {
-    if (source.network !in TelegramAccounts.extra) return
     calls.execute {
         runCatching {
             api(context)
-            dropTelegram(context, source.network, only = source)
+            if (source.network in TelegramAccounts.extra) dropTelegram(context, source.network, only = source)
+            else forgetFirstTelegram(context, source)
         }
     }
+}
+
+private fun Engine.forgetFirstTelegram(context: Context, source: TelegramSource) {
+    // Another account has logged in since: what there is now is its own.
+    if (source.session.auth.auth == TgAuth.READY) return
+    // Before the network is forgotten: a read of the old chats would tell the engine of them again.
+    source.forgetLogin()
+    snapshot.changed(source.network)
+    api(context).forgetNetwork(source.network)
+    forgetAccount(source.network)
 }
 
 /** With [only], nothing happens unless that is still the slot's source: it was not removed, or added anew, since. */

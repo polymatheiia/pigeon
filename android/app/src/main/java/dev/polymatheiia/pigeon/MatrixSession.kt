@@ -233,7 +233,8 @@ class MatrixSession(
     }
 
     private fun wipe() {
-        for (name in listOf("session" + Vault.SUFFIX, "ended", "data", "cache", "media", "plain")) File(dir, name).deleteRecursively()
+        val names = listOf("session" + Vault.SUFFIX, "ended", "notices" + Vault.SUFFIX, "data", "cache", "media", "plain")
+        for (name in names) File(dir, name).deleteRecursively()
     }
 
     private fun read(): MatrixSaved {
