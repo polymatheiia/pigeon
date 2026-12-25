@@ -96,6 +96,21 @@ class NotificationAccountsTest {
         }
     }
 
+    @Test
+    fun aStopNoticeShownWhenTheTextIsTurnedOffDropsThePhoneNumber() {
+        AppSettings(context).lockedNotificationText = true
+        twoAccounts()
+        other.currentState = SourceState(stopped = "network", reconnectable = true)
+        fun said() = notices().map { it.notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString() }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { Engine.notifier!!.checkStops() }
+        eventually { assertEquals(listOf(true), said().map { "600" in it }) }
+
+        AppSettings(context).lockedNotificationText = false
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { Engine.notifier!!.quieten() }
+
+        eventually { assertEquals(listOf(false), said().map { "600" in it }) }
+    }
+
     /** The person's notification is gone from this process's memory: where the reply was to go comes with the reply itself. */
     @Test
     fun aPersonsFailedReplyIsKeptForTheNetworkItWasToGoTo() {

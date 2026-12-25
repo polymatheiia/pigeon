@@ -423,6 +423,8 @@ class Notifier(context: Context) {
         ringing.forEach(calls::quieten)
         // A reminder or a scheduled message is said once and not again: it is in the app.
         for (one in timers) take(one.tag, one.id)
+        // A stopped connection's notice may name an account by its phone number: it is said again without it.
+        checkStops()
     }
 
     private fun flush() {
