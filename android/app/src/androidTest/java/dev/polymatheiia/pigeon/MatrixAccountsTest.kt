@@ -93,6 +93,8 @@ class MatrixAccountsTest {
         session.finish(session.begin("http://server"))
         File(Accounts.dir(context, "matrix"), "data").apply { mkdirs() }.resolve("kept").writeText("keys")
         fake.listener.signedOut(true)
+        // The old login is closed on another thread. One fake serves both logins here, so a late close would take the new one.
+        eventually { assertTrue(session.gateway == null) }
         fake.calls.clear()
         return session
     }
