@@ -9,7 +9,7 @@ import (
 // (Profile.TempFiles). Only while no bridge runs, which may be writing one.
 func (e *Engine) removeTempFiles() {
 	p := e.cfg.Profile
-	if p == nil || p.TempFiles == "" {
+	if p.TempFiles == "" {
 		return
 	}
 	// The second is where they went before the app named a directory.

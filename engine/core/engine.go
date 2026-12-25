@@ -54,7 +54,8 @@ type Config struct {
 	// ConnectWindow is the time in which at most three connects happen. Zero
 	// means an hour.
 	ConnectWindow time.Duration
-	// Profile is what differs between networks. Nil is Messenger.
+	// Profile is what differs between networks. Nil is Messenger: Open puts
+	// that in its place.
 	Profile *Profile
 	// PairingWait is how long a pairing code can be entered on the phone. Zero
 	// means five minutes.
@@ -159,13 +160,13 @@ func bridgeConfig(historyDelaySeconds int, profile *Profile) *bridgeconfig.Bridg
 	}
 	// A network that hands over history gets its own settings: the queue's delay
 	// is still the engine's.
-	if profile != nil && profile.Backfill != nil {
+	if profile.Backfill != nil {
 		cfg.Backfill = *profile.Backfill
 		cfg.Backfill.Queue.BatchDelay = historyDelaySeconds
 	}
 	// Without it Signal's connector adds its own line about a view-once message
 	// and has both gone in five minutes.
-	cfg.ViewLimitedMedia = profile != nil && profile.HideViewOnce
+	cfg.ViewLimitedMedia = profile.HideViewOnce
 	return cfg
 }
 
@@ -183,6 +184,9 @@ func Open(ctx context.Context, cfg Config) (_ *Engine, err error) {
 	}
 	if cfg.PairingWait == 0 {
 		cfg.PairingWait = pairingWait
+	}
+	if cfg.Profile == nil {
+		cfg.Profile = messenger()
 	}
 	now := cfg.Now
 	if now == nil {
@@ -217,7 +221,7 @@ func Open(ctx context.Context, cfg Config) (_ *Engine, err error) {
 	if e.haltCode, err = readHalt(cfg.DataDir); err != nil {
 		return nil, err
 	}
-	log, closeLog := openLog(cfg.DataDir, e.haltIfAccountLog, cfg.Profile != nil && cfg.Profile.SharedProcess)
+	log, closeLog := openLog(cfg.DataDir, e.haltIfAccountLog, cfg.Profile.SharedProcess)
 	e.log = log
 	if e.db, err = store.OpenDB(filepath.Join(cfg.DataDir, "um.db"), cfg.Key); err != nil {
 		closeLog()
@@ -316,9 +320,9 @@ func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, *localmatrix.
 	matrix.OnSendError = e.haltIfSendWarning
 	matrix.MediaDir = filepath.Join(e.cfg.DataDir, mediaDir)
 	matrix.Files = e.st.Files()
-	matrix.SharePreviews = e.cfg.Profile != nil && e.cfg.Profile.SharePreviews
-	matrix.HideViewOnce = e.cfg.Profile != nil && e.cfg.Profile.HideViewOnce
-	matrix.UnsendLine = e.cfg.Profile == nil || !e.cfg.Profile.RemoveUnsent
+	matrix.SharePreviews = e.cfg.Profile.SharePreviews
+	matrix.HideViewOnce = e.cfg.Profile.HideViewOnce
+	matrix.UnsendLine = !e.cfg.Profile.RemoveUnsent
 	br := bridgev2.NewBridge("um", e.db, e.log, bridgeConfig(e.cfg.HistoryDelaySeconds, e.cfg.Profile), matrix, e.cfg.Network, commands.NewProcessor)
 	if e.requestsByPolicy() {
 		matrix.RequestPolicy = e.cfg.Profile.Requests(br)
@@ -348,7 +352,7 @@ func (e *Engine) newBridge(ctx context.Context) (*bridgev2.Bridge, *localmatrix.
 	if err := e.adoptRequests(ctx); err != nil {
 		return nil, nil, err
 	}
-	if e.takesMissed() {
+	if e.cfg.Profile.TakeMissed {
 		if listed, err := chatsListed(ctx, br); err != nil {
 			return nil, nil, err
 		} else if listed {

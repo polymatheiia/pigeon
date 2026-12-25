@@ -327,7 +327,7 @@ func (e *Engine) start() error {
 	started := make(chan struct{})
 	e.started = started
 	var listing sync.WaitGroup
-	if e.takesMissed() && br.Config.Backfill.MaxInitialMessages == 0 {
+	if e.cfg.Profile.TakeMissed && br.Config.Backfill.MaxInitialMessages == 0 {
 		listing.Go(func() { e.takeMissedOnceListed(ctx, br) })
 	}
 	e.stopping.Store(false)

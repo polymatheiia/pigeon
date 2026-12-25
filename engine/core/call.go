@@ -39,7 +39,7 @@ func (e *Engine) DeclineCall(ctx context.Context, messageID string) error {
 		return ErrCallOver
 	}
 	p := e.cfg.Profile
-	if p == nil || p.RejectCall == nil {
+	if p.RejectCall == nil {
 		return ErrNoDecline
 	}
 	br, err := e.bridge()

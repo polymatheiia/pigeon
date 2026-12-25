@@ -156,7 +156,7 @@ func (e *Engine) checkSameAccount(ctx context.Context, br *bridgev2.Bridge, valu
 	}
 	// None: the login that failed was the first.
 	isAccount := isAccountOf
-	if p := e.cfg.Profile; p != nil && p.IsAccountOf != nil {
+	if p := e.cfg.Profile; p.IsAccountOf != nil {
 		isAccount = p.IsAccountOf
 	}
 	if login := user.GetDefaultLogin(); login != nil && !isAccount(login.UserLogin, values) {

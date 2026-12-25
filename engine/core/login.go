@@ -154,14 +154,14 @@ func (e *Engine) SubmitInput(ctx context.Context, input map[string]string) (Step
 		return Step{}, errors.New("no input is expected now")
 	}
 	check := checkInput
-	if p := e.cfg.Profile; p != nil && p.CheckInput != nil {
+	if p := e.cfg.Profile; p.CheckInput != nil {
 		check = p.CheckInput
 	}
 	if input, err = check(e.login.step, input); err != nil {
 		return Step{}, err
 	}
 	// After the check, so that a mistake spends nothing, and before the network.
-	if p := e.cfg.Profile; p != nil && p.CodeRequestStep != "" && e.login.step.ID == p.CodeRequestStep {
+	if p := e.cfg.Profile; p.CodeRequestStep != "" && e.login.step.ID == p.CodeRequestStep {
 		if err = e.checkSameAccount(ctx, br, input); err != nil {
 			return Step{}, err
 		}
@@ -318,7 +318,7 @@ func (e *Engine) nextStep(next *bridgev2.LoginStep) (Step, error) {
 		return Step{}, err
 	}
 	step, err := e.convertStep(next)
-	if p := e.cfg.Profile; err == nil && p != nil && step.Type == string(bridgev2.LoginStepTypeCookies) && step.UserAgent == "" {
+	if p := e.cfg.Profile; err == nil && step.Type == string(bridgev2.LoginStepTypeCookies) && step.UserAgent == "" {
 		step.UserAgent = p.LoginUserAgent
 	}
 	if err != nil || step.Type == string(bridgev2.LoginStepTypeComplete) {

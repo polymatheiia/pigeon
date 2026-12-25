@@ -20,8 +20,8 @@ import (
 	"pigeon/engine/localmatrix"
 )
 
-// Profile is what differs between networks. A nil Profile is Messenger's
-// behaviour, and so is any field left nil or empty.
+// Profile is what differs between networks. A field left nil or empty means
+// Messenger's behaviour.
 type Profile struct {
 	// Source tags every event: Event.Network. "" leaves events untagged.
 	Source string
@@ -29,7 +29,7 @@ type Profile struct {
 	// not take over the process-wide logger and level.
 	SharedProcess bool
 	// TakeMissed gets the messages that came while the engine was off, as
-	// Messenger (the nil profile) always does.
+	// Messenger always does.
 	TakeMissed bool
 	// AccountErrors replaces the list of errors after which nothing more is sent.
 	AccountErrors []AccountError
@@ -105,10 +105,9 @@ func MessengerProfile(source string) *Profile {
 	return &Profile{Source: source, SharedProcess: true, TakeMissed: true}
 }
 
-func (e *Engine) takesMissed() bool {
-	p := e.cfg.Profile
-	return p == nil || p.TakeMissed
-}
+// messenger is the profile of the session's own Messenger account, the one an
+// engine opened without a profile has.
+func messenger() *Profile { return &Profile{TakeMissed: true} }
 
 // AccountError is an error after which nothing more may be sent, with the reason
 // to record.
@@ -133,7 +132,7 @@ var accountErrors = []AccountError{
 }
 
 func (e *Engine) accountErrors() []AccountError {
-	if p := e.cfg.Profile; p != nil && p.AccountErrors != nil {
+	if p := e.cfg.Profile; p.AccountErrors != nil {
 		return p.AccountErrors
 	}
 	return accountErrors
@@ -145,7 +144,7 @@ func rejectedSend(err error) bool {
 }
 
 func (e *Engine) rejectedSend(err error) bool {
-	if p := e.cfg.Profile; p != nil && p.RejectedSend != nil {
+	if p := e.cfg.Profile; p.RejectedSend != nil {
 		return p.RejectedSend(err)
 	}
 	return rejectedSend(err)
@@ -168,7 +167,7 @@ func stateHalt(evt localmatrix.Event) (code string, record, halt bool) {
 }
 
 func (e *Engine) stateHalt(evt localmatrix.Event) (code string, record, halt bool) {
-	if p := e.cfg.Profile; p != nil && p.StateHalt != nil {
+	if p := e.cfg.Profile; p.StateHalt != nil {
 		return p.StateHalt(evt)
 	}
 	return stateHalt(evt)
@@ -196,7 +195,7 @@ func isTransportFailure(goError string) bool {
 
 // stamped wraps a sink so that every event carries the profile's source.
 func (p *Profile) stamped(sink func(localmatrix.Event)) func(localmatrix.Event) {
-	if p == nil || p.Source == "" {
+	if p.Source == "" {
 		return sink
 	}
 	return func(evt localmatrix.Event) {
@@ -207,7 +206,7 @@ func (p *Profile) stamped(sink func(localmatrix.Event)) func(localmatrix.Event) 
 
 // neverLeft says that creating a group failed before anything was sent.
 func (e *Engine) neverLeft(err error) bool {
-	if p := e.cfg.Profile; p != nil && p.NeverLeft != nil {
+	if p := e.cfg.Profile; p.NeverLeft != nil {
 		return p.NeverLeft(err)
 	}
 	return errors.Is(err, dgw.ErrSocketNotOpen) || errors.Is(err, messagix.ErrClientIsNil)

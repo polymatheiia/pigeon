@@ -26,7 +26,7 @@ var ErrNotRequest = errors.New("only a message request can be deleted here")
 // profile's policy decides which chats are one, and they are accepted and
 // deleted here, with nothing sent.
 func (e *Engine) requestsByPolicy() bool {
-	return e.cfg.Profile != nil && e.cfg.Profile.Requests != nil
+	return e.cfg.Profile.Requests != nil
 }
 
 // AcceptRequest accepts a message request. An accepted chat is left alone.
@@ -188,7 +188,7 @@ func (e *Engine) encrypted(ctx context.Context) (map[string]bool, error) {
 	}
 	encrypted := make(map[string]bool, len(chats))
 	for _, c := range chats {
-		if e.cfg.Profile != nil && e.cfg.Profile.Encrypted != nil {
+		if e.cfg.Profile.Encrypted != nil {
 			encrypted[c.id] = e.cfg.Profile.Encrypted(networkid.PortalID(c.portal))
 		} else {
 			encrypted[c.id] = c.kind.IsWhatsApp()
