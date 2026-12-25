@@ -11,6 +11,7 @@ import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.espresso.matcher.ViewMatchers.isEnabled
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.espresso.matcher.ViewMatchers.withText
+import androidx.test.platform.app.InstrumentationRegistry
 import org.hamcrest.Matchers.not
 import org.json.JSONObject
 import org.junit.After
@@ -218,6 +219,11 @@ class SimplexMoveTest {
         assertFalse(moving.isAlive || again.isAlive)
         assertEquals("theirs", File(dir, "sx_chat.db").readText())
         assertEquals(1, Engine.others.count { it.network == slot })
+        // What the new account told is dealt with before the next test: handled later, it would open its session.
+        val session = session()
+        session.idle()
+        assertEquals(SxPhase.MOVED, session.state.phase)
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
     }
 
     private fun session(): SimplexSession {
