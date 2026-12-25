@@ -200,6 +200,20 @@ class MatrixSourceTest {
         }
     }
 
+    @Test fun aTryAskedForAsTheConnectorClosesIsNotAFailure() {
+        repeat(1000) { attempt ->
+            val connector = MatrixConnector(session, {})
+            val start = CountDownLatch(1)
+            var failed: Throwable? = null
+            val asking = thread { start.await(); runCatching { connector.now() }.onFailure { failed = it } }
+            val closing = thread { start.await(); connector.close() }
+            start.countDown()
+            asking.join()
+            closing.join()
+            failed?.let { throw AssertionError("at try $attempt", it) }
+        }
+    }
+
     @Test fun withReadReceiptsOffOnlyTheOwnersDevicesLearnWhatWasRead() {
         val settings = AppSettings(context)
         MatrixAccounts.useForTests { _, _, _ -> fake }

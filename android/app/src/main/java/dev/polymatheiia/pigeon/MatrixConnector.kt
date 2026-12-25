@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -32,15 +33,19 @@ class MatrixConnector(
     /** Tries now, off the caller's thread. Calls that come while one waits to run are one. */
     fun now() {
         if (worker.isShutdown || !queued.compareAndSet(false, true)) return
-        worker.execute {
-            queued.set(false)
-            next?.cancel(false)
-            try {
-                attempt()
-            } catch (e: Exception) {
-                next = worker.schedule(::now, pause, TimeUnit.MILLISECONDS)
-                pause = minOf(pause * 2, longestPauseMS)
+        try {
+            worker.execute {
+                queued.set(false)
+                next?.cancel(false)
+                try {
+                    attempt()
+                } catch (e: Exception) {
+                    next = worker.schedule(::now, pause, TimeUnit.MILLISECONDS)
+                    pause = minOf(pause * 2, longestPauseMS)
+                }
             }
+        } catch (e: RejectedExecutionException) {
+            // Closed since the check above.
         }
     }
 
