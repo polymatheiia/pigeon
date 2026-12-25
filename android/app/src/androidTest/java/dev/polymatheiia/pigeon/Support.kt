@@ -58,10 +58,10 @@ fun useFactories(fake: (String) -> FakeEngineApi) {
             source(slot, api)
         }
     }
-    Engine.messengerFactory = make { slot, api -> EngineSource.messenger(api, slot) }
-    Engine.whatsAppFactory = make { slot, api -> whatsAppSource(slot, api) }
-    Engine.instagramFactory = make { slot, api -> instagramSource(api, slot) }
-    Engine.signalFactory = make { slot, api -> signalSource(api, slot) }
+    Engine.factories[NetworkKind.MESSENGER] = make { slot, api -> EngineSource.messenger(api, slot) }
+    Engine.factories[NetworkKind.WHATSAPP] = make { slot, api -> whatsAppSource(slot, api) }
+    Engine.factories[NetworkKind.INSTAGRAM] = make { slot, api -> instagramSource(api, slot) }
+    Engine.factories[NetworkKind.SIGNAL] = make { slot, api -> signalSource(api, slot) }
 }
 
 /**

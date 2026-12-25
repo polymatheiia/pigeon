@@ -39,7 +39,7 @@ class AccountsScreenTest {
     fun setUp() {
         wipeAccounts()
         useFake(messenger)
-        Engine.whatsAppFactory = { _, slot ->
+        Engine.factories[NetworkKind.WHATSAPP] = { _, slot ->
             { emit ->
                 val phone = phones.getValue(slot)
                 phone.listener = emit
@@ -63,8 +63,8 @@ class AccountsScreenTest {
         slots.forEach { Accounts.mark(context, it) }
         // Made where a start makes them: as extra sources they would stand beside the real engines of the same slots.
         val make: (Context, String) -> ((String) -> Unit) -> Source = { _, slot -> { emit -> sources.single { it.network == slot }.also { it.emit = emit } } }
-        Engine.messengerFactory = make
-        Engine.instagramFactory = make
+        Engine.factories[NetworkKind.MESSENGER] = make
+        Engine.factories[NetworkKind.INSTAGRAM] = make
         return sources
     }
 
@@ -185,7 +185,7 @@ class AccountsScreenTest {
     @Test
     fun theChatListShowsAnAccountThatDidNotOpenAsDanger() {
         Accounts.mark(context, "instagram")
-        Engine.instagramFactory = { _, _ -> { error("damaged") } }
+        Engine.factories[NetworkKind.INSTAGRAM] = { _, _ -> { error("damaged") } }
         launch<ChatListActivity>().use { scenario ->
             shows(context.getString(R.string.networks_one_stopped, "Instagram"))
             scenario.onActivity {
@@ -198,7 +198,7 @@ class AccountsScreenTest {
     @Test
     fun anAccountWhoseEngineDoesNotOpenIsShownAndRemovedOnlyAfterAsking() {
         Accounts.mark(context, "instagram")
-        Engine.instagramFactory = { _, _ -> { error("damaged") } }
+        Engine.factories[NetworkKind.INSTAGRAM] = { _, _ -> { error("damaged") } }
         val removed = mutableListOf<String>()
         AccountSteps.remove = { _, slot -> removed += slot }
         open().use {

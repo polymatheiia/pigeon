@@ -23,7 +23,7 @@ class SlotCloseTest {
         Engine.reset()
         wipeAccounts(NetworkKind.WHATSAPP)
         useFake(FakeEngineApi())
-        Engine.whatsAppFactory = { _, name ->
+        Engine.factories[NetworkKind.WHATSAPP] = { _, name ->
             { emit ->
                 val source = whatsAppSource(name, FakeEngineApi().also { it.listener = emit; it.network = name })
                 if (opened.incrementAndGet() > 1) source

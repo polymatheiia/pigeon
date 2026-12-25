@@ -143,7 +143,7 @@ class SignalAccountsTest {
         // An account a build with Signal made stays on the phone.
         SignalBuild.present = { false }
         var asked = 0
-        Engine.signalFactory = { _, _ -> asked++; error("there is no Signal to open") }
+        Engine.factories[NetworkKind.SIGNAL] = { _, _ -> asked++; error("there is no Signal to open") }
         open().use {
             see("Add a WhatsApp account")
             onView(withText("Signal")).check(doesNotExist())

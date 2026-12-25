@@ -138,7 +138,7 @@ class InstagramSourceTest {
     fun addingOpensTheEngineNow() {
         Engine.reset()
         Engine.open = { _, listener -> messenger.also { it.listener = listener } }
-        Engine.instagramFactory = { _, _ ->
+        Engine.factories[NetworkKind.INSTAGRAM] = { _, _ ->
             { emit ->
                 instagram.listener = emit
                 instagram.network = "instagram"

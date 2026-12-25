@@ -52,8 +52,8 @@ class AccountsTest {
     @Test
     fun everyAddedAccountOpensAtStartAndOneThatFailsLeavesTheRest() {
         others.forEach { Accounts.mark(context, it) }
-        val make = Engine.whatsAppFactory
-        Engine.whatsAppFactory = { c, slot -> if (slot == "whatsapp1") { _ -> error("no engine") } else make(c, slot) }
+        val make = Engine.factories[NetworkKind.WHATSAPP]!!
+        Engine.factories[NetworkKind.WHATSAPP] = { c, slot -> if (slot == "whatsapp1") { _ -> error("no engine") } else make(c, slot) }
         openEngine()
 
         assertEquals((listOf("messenger") + others - "whatsapp1").toSet(), networks().toSet())

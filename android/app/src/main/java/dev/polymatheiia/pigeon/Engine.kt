@@ -14,6 +14,7 @@ import android.os.Looper
 import dev.polymatheiia.pigeon.mobile.Listener
 import dev.polymatheiia.pigeon.mobile.Mobile
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
@@ -44,19 +45,8 @@ object Engine {
     /** The networks this build has of its own. Tests put none here, or a build with the api keys would reach Telegram. */
     var builtIn: (Context) -> List<((String) -> Unit) -> Source> = ::builtInSources
 
-    /** Makes the source of a Messenger account beside the session's own. Tests put fakes here. */
-    var messengerFactory: (Context, String) -> (((String) -> Unit) -> Source) = ::messengerAccount
-
-    /** Makes the source of a WhatsApp account. Tests put fakes here. */
-    var whatsAppFactory: (Context, String) -> (((String) -> Unit) -> Source) = ::whatsAppAccount
-
-    /** Makes the source of an Instagram account. Tests put fakes here. */
-    var instagramFactory: (Context, String) -> (((String) -> Unit) -> Source) = ::instagramAccount
-
-    /** Makes the source of a Matrix account. Tests put fakes here. */
-    var matrixFactory: (Context, String) -> (((String) -> Unit) -> Source) = ::matrixAccount
-    /** Makes the source of the Signal account. Tests put fakes here. */
-    var signalFactory: (Context, String) -> (((String) -> Unit) -> Source) = ::signalAccount
+    /** How an added account's source is made where it is not [standardFactory]: tests put fakes here. */
+    internal val factories = ConcurrentHashMap<NetworkKind, Factory>()
 
     /**
      * Names the engine's directory for temporary files, the app's cache: once, before any engine opens. Tests put
@@ -226,13 +216,8 @@ object Engine {
         onScreenPerson = emptySet()
         snapshot.reset()
         LoginProgress.reset()
-        messengerFactory = ::messengerAccount
-        whatsAppFactory = ::whatsAppAccount
-        instagramFactory = ::instagramAccount
-        matrixFactory = ::matrixAccount
-        signalFactory = ::signalAccount
+        factories.clear()
         SignalLink.reset()
-        TelegramAccounts.reset()
         MatrixAccounts.useForTests(null)
         Accounts.reset()
         listeners.clear()

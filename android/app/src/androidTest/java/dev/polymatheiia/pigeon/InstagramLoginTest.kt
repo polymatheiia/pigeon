@@ -257,7 +257,7 @@ class InstagramLoginTest {
     fun addInstagramAddsTheAccountAndOpensItsLogin() {
         Engine.reset()
         Engine.open = { _, listener -> messenger.also { it.listener = listener } }
-        Engine.instagramFactory = { _, _ ->
+        Engine.factories[NetworkKind.INSTAGRAM] = { _, _ ->
             { emit ->
                 instagram.listener = emit
                 instagram.network = "instagram"
@@ -355,7 +355,7 @@ class AddedSourceForegroundTest {
     @Test
     fun anInstagramAccountAddedOnAShownScreenIsToldItIsInTheForeground() {
         val instagram = FakeEngineApi()
-        Engine.instagramFactory = { _, _ ->
+        Engine.factories[NetworkKind.INSTAGRAM] = { _, _ ->
             { emit ->
                 instagram.listener = emit
                 instagram.network = "instagram"
@@ -375,7 +375,7 @@ class AddedSourceForegroundTest {
     @Test
     fun aWhatsAppAccountAddedOnAShownScreenIsToldToo() {
         val whatsapp = FakeEngineApi()
-        Engine.whatsAppFactory = { _, slot ->
+        Engine.factories[NetworkKind.WHATSAPP] = { _, slot ->
             { emit ->
                 whatsapp.listener = emit
                 whatsapp.network = slot

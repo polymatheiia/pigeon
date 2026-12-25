@@ -41,13 +41,12 @@ class TelegramAccountsTest {
         Engine.reset()
         wipeAccounts(NetworkKind.TELEGRAM)
         useFake(engine)
-        TelegramAccounts.factory = { _, slot -> { emit -> open(slot).also { it.emit = emit } } }
+        Engine.factories[NetworkKind.TELEGRAM] = { _, slot -> { emit -> open(slot).also { it.emit = emit } } }
     }
 
     @After
     fun close() {
         Engine.reset()
-        TelegramAccounts.reset()
         sources.values.forEach { it.shutDown() }
         fakes.forEach { it.close() }
         wipeAccounts(NetworkKind.TELEGRAM)
@@ -171,7 +170,7 @@ class TelegramAccountsTest {
     fun anAccountThatIsGoneBeforeItsSourceIsMadeIsRemoved() {
         Accounts.mark(context, "telegram2")
         File(dir("telegram2"), "leaving").writeText("")
-        TelegramAccounts.factory = { _, slot ->
+        Engine.factories[NetworkKind.TELEGRAM] = { _, slot ->
             { emit ->
                 val td = fake()
                 open(slot, td) { session ->
@@ -198,7 +197,7 @@ class TelegramAccountsTest {
             }
         }
         var opened = 0
-        TelegramAccounts.factory = { _, slot ->
+        Engine.factories[NetworkKind.TELEGRAM] = { _, slot ->
             { emit -> (if (opened++ == 0) open(slot, td, slow) else open(slot)).also { it.emit = emit } }
         }
         Engine.addTelegram(context, "telegram2")

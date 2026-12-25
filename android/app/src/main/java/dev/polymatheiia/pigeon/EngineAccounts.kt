@@ -10,50 +10,62 @@ import java.util.concurrent.ConcurrentHashMap
 private val slotLocks = ConcurrentHashMap<String, Any>()
 
 /**
- * Whoever opens or removes a slot's account holds its lock. Taken before the Engine's lock, never after. Telegram's
- * added accounts have [TelegramAccounts.locks].
+ * Whoever opens or removes a slot's account holds its lock. Taken before the Engine's lock, never after.
  */
 internal fun slotLock(slot: String): Any = slotLocks.getOrPut(slot) { Any() }
 
 // The accounts beside the session's own: their engines, adding one while the app runs, and the wait for a WhatsApp code.
 
-/** Adds the account of a slot, of any kind, and opens its engine now, as a start would. The session's own is always there. */
+/** Adds the account of a slot, of any kind, and opens its source now, as a start would. The session's own is always there. */
 fun Engine.addAccount(context: Context, slot: String) {
-    // It takes the slot's lock before the Engine's.
-    if (slot in TelegramAccounts.extra) return addTelegram(context, slot)
+    val kind = requireNotNull(Accounts.kindOf(slot)) { "unknown account" }
+    check(kind.available) { "This build of Pigeon has no ${kind.label}." }
+    val application = context.applicationContext
+    // The session first: a failure to open it stays.
+    api(application)
+    if (slot == Accounts.HOME) return
+    // A Telegram account added since the first is marked once it is open: a build without Telegram adds nothing. Any
+    // other is marked first, and one whose engine does not open stays, unopened.
+    val markFirst = slot !in TelegramAccounts.extra
     // A removal of the slot that is under way finishes first.
     synchronized(slotLock(slot)) {
         synchronized(this) {
-            val kind = requireNotNull(Accounts.kindOf(slot)) { "unknown account" }
-            check(kind.available) { "This build of Pigeon has no ${kind.label}." }
-            val application = context.applicationContext
-            // The session first: a failure to open it stays.
-            api(application)
-            if (slot == Accounts.HOME) return
-            Accounts.mark(application, slot)
+            if (markFirst) Accounts.mark(application, slot)
             // The first Telegram account is one of the build's own, made with the session.
-            if (slot != NetworkKind.TELEGRAM.id && others.none { it.network == slot }) {
-                val make = factoryOf(kind)(application, slot)
-                others = others + make(emit).also { inForeground(it); restoreOwed(application, it) }
+            if (!Accounts.builtIn(slot) && others.none { it.network == slot }) {
+                if (!markFirst && !Accounts.isAdded(application, slot)) LoggedOut.discard(application, slot)
+                val source = factoryOf(kind)(application, slot)(emit)
+                if (!markFirst) Accounts.mark(application, slot)
+                others = others + source.also { inForeground(it); restoreOwed(application, it) }
             }
         }
     }
+    if (!markFirst) announce(slot)
 }
+
+/** Tells the screens that an account's state or chats changed. */
+internal fun Engine.announce(network: String) =
+    emit(org.json.JSONObject().put("type", "state").put("network", network).put("chatID", "").toString())
 
 fun Engine.addWhatsApp(context: Context, slot: String) = addAccount(context, slot)
 
 /** Adds the first Instagram account. */
 fun Engine.addInstagram(context: Context) = addAccount(context, NetworkKind.INSTAGRAM.id)
 
-private fun Engine.factoryOf(kind: NetworkKind) = when (kind) {
-    NetworkKind.MESSENGER -> messengerFactory
-    NetworkKind.WHATSAPP -> whatsAppFactory
-    NetworkKind.INSTAGRAM -> instagramFactory
-    NetworkKind.TELEGRAM -> TelegramAccounts.factory
-    NetworkKind.MATRIX -> matrixFactory
+/** How the source of an account is made, from the function it reports changes to. */
+internal typealias Factory = (Context, String) -> (((String) -> Unit) -> Source)
+
+internal fun standardFactory(kind: NetworkKind): Factory = when (kind) {
+    NetworkKind.MESSENGER -> ::messengerAccount
+    NetworkKind.WHATSAPP -> ::whatsAppAccount
+    NetworkKind.INSTAGRAM -> ::instagramAccount
+    NetworkKind.TELEGRAM -> { context, slot -> { emit -> telegramSource(context, slot, emit) } }
+    NetworkKind.MATRIX -> ::matrixAccount
     NetworkKind.SIMPLEX -> ::simplexAccount
-    NetworkKind.SIGNAL -> signalFactory
+    NetworkKind.SIGNAL -> ::signalAccount
 }
+
+internal fun Engine.factoryOf(kind: NetworkKind): Factory = factories[kind] ?: standardFactory(kind)
 
 /** A source for each account that was added, Telegram's apart. Nothing opens for a slot that was not. */
 internal fun Engine.accountSources(context: Context): List<((String) -> Unit) -> Source> =
@@ -126,6 +138,6 @@ fun Engine.waitWhatsApp(context: Context, slot: String, done: (Result<Step>) -> 
         // The code is spent, entered or not.
         LoginProgress.endWaiting(slot)
         done(result)
-        emit(org.json.JSONObject().put("type", "state").put("network", slot).put("chatID", "").toString())
+        announce(slot)
     }
 }
