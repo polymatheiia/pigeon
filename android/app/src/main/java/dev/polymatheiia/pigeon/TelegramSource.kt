@@ -85,7 +85,7 @@ class TelegramSource(
     }
 
     /** Every session uses the same directory. */
-    private val kept = TelegramKept(context, File(first.dir, MEDIA))
+    private val kept = SealedMedia(context, File(first.dir, MEDIA))
 
     private val files = TelegramFiles(object : TelegramFilesHost {
         override val session get() = this@TelegramSource.session
@@ -537,7 +537,7 @@ class TelegramSource(
         val copy = File(folder, safeName(name.ifEmpty { original.name.removeSuffix(Vault.SUFFIX) }))
         try {
             folder.mkdirs()
-            Vault.open(context, original).stream().use { input -> copy.outputStream().use { output -> input.copyTo(output) } }
+            Vault.plainCopy(context, original, copy)
             if (copy.length() == 0L) throw java.io.IOException()
         } catch (e: java.io.IOException) {
             folder.deleteRecursively()

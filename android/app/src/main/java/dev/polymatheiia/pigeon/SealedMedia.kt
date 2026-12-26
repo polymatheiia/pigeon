@@ -11,7 +11,7 @@ import java.security.MessageDigest
  * file it is, both hashed: the directory does not say which chats there are. It reads and writes files: not for the main
  * thread, except [find].
  */
-internal class TelegramKept(private val context: Context, private val dir: File) {
+internal class SealedMedia(private val context: Context, private val dir: File) {
     /** One file is sealed once, however many ask for it at the same time. */
     private val locks = Array(8) { Any() }
 

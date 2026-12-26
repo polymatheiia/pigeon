@@ -23,7 +23,7 @@ internal interface TelegramFilesHost {
     fun help(task: () -> Unit)
 
     /** The sealed files of the current session's directory. */
-    val kept: TelegramKept
+    val kept: SealedMedia
 
     /** Where Messenger keeps its media: what Telegram's share of the cache is measured against. */
     val mediaDir: File
@@ -35,7 +35,7 @@ internal interface TelegramFilesHost {
 /**
  * Downloading the file of a message on Telegram: one download for however many fetches wait for it, its progress, a stall
  * or a refusal as "Unavailable", cancelling, and keeping the cache within its size. What has arrived is sealed
- * ([TelegramKept]) and TDLib's plain copy deleted. State is guarded by the host's lock.
+ * ([SealedMedia]) and TDLib's plain copy deleted. State is guarded by the host's lock.
  */
 internal class TelegramFiles(private val host: TelegramFilesHost) {
     private val downloads = HashMap<Int, Download>()

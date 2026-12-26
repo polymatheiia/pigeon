@@ -65,6 +65,11 @@ object Vault {
         }
     }
 
+    /** A plain copy of a file, sealed or not, for what a network's library has to read. The caller removes it. */
+    fun plainCopy(context: Context, from: File, to: File) {
+        open(context, from).stream().use { input -> to.outputStream().use { input.copyTo(it) } }
+    }
+
     /** The picture in the file, made smaller by the step that [sample] gives for its size; null if it is not one. */
     fun decode(context: Context, path: String, sample: (BitmapFactory.Options) -> Int): Bitmap? = try {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

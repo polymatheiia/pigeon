@@ -31,14 +31,14 @@ internal interface SimplexFilesHost {
 
 /**
  * The files of messages. The core keeps them encrypted in its own folder, each with a key in its database. To be
- * shown a file is decrypted and sealed with the [Vault] ([TelegramKept] does the sealing and the trimming), and the
+ * shown a file is decrypted and sealed with the [Vault] ([SealedMedia] does the sealing and the trimming), and the
  * plain copy deleted at once. To be sent it is copied, encrypted by the core into its folder and then forgotten.
  */
 internal class SimplexFiles(context: Context, private val host: SimplexFilesHost) {
     private val context = context.applicationContext
     private val session get() = host.session
     private val files get() = File(session.dir, SimplexSession.FILES)
-    private val kept = TelegramKept(this.context, File(session.dir, MEDIA))
+    private val kept = SealedMedia(this.context, File(session.dir, MEDIA))
 
     /** One file being received, and whoever waits for it. */
     private class Receiving(val messageID: String) {
@@ -237,7 +237,7 @@ internal class SimplexFiles(context: Context, private val host: SimplexFilesHost
             require(length > 0) { "The file is empty" }
             require(length <= maxBytes) { "The file is too large for SimpleX" }
             plain = temporary(safeName(name.ifEmpty { original.name.removeSuffix(Vault.SUFFIX) }))
-            Vault.open(context, original).stream().use { input -> plain.outputStream().use { input.copyTo(it) } }
+            Vault.plainCopy(context, original, plain)
         } catch (e: IOException) {
             throw IllegalArgumentException("The file cannot be read")
         }

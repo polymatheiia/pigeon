@@ -51,7 +51,7 @@ class MatrixSource(
      */
     private val news = ConcurrentHashMap<String, Long>()
 
-    private val kept = TelegramKept(context, File(session.dir, "media"))
+    private val kept = SealedMedia(context, File(session.dir, "media"))
     private val notices = File(session.dir, "notices" + Vault.SUFFIX)
 
     private val heard = object : MatrixListener {
