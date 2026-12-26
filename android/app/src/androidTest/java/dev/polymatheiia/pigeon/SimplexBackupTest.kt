@@ -625,6 +625,20 @@ class SimplexBackupTest {
     }
 
     @Test
+    fun oneBackupIsNotRestoredIntoTwoAccountsAtOnce() {
+        profile()
+        ready()
+        assertNull(backUp())
+        lose()
+        val first = SimplexMove(context, slot)
+        first.restore(SafFolder(docs), PASS, slot)
+        // Arrived and not yet in its account.
+        val error = runCatching { SimplexMove(context, "simplex2").restore(SafFolder(docs), PASS, slot) }.exceptionOrNull()
+        assertEquals(SxMoveFault.HERE, (error as SxMoveError?)?.fault)
+        first.discard()
+    }
+
+    @Test
     fun theBackupScreenSaysThatTheFolderCanTakeOverTheIdentity() {
         ActivityScenario.launch<BackupActivity>(BackupActivity.intent(context)).use {
             onView(withId(R.id.backup_simplex_warning)).perform(scrollTo()).check(matches(isDisplayed()))

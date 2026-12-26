@@ -134,10 +134,7 @@ class SimplexMove(context: Context, val slot: String, private val space: (File) 
             val staged = File(temporary, "restored")
             unpack(restoredFiles = File(staged, "files")) { archive ->
                 val got = Mobile.restoreBlobs(folder, passphrase, scope, staged.path, File(temporary, "stage").path)
-                // The same profile twice on one phone would be two copies of it running.
-                if (Accounts.slots(NetworkKind.SIMPLEX).any { it != slot && SimplexBackup.id(Accounts.dir(app, it)) == got.owner }) {
-                    throw SxMoveError(SxMoveFault.HERE)
-                }
+                claim(got.owner, scope)
                 val secret = got.secret()
                 theirs = String(secret, Charsets.UTF_8)
                 secret.fill(0)
@@ -146,6 +143,7 @@ class SimplexMove(context: Context, val slot: String, private val space: (File) 
                 oldTor = got.tor
                 if (!File(staged, "archive.zip").renameTo(archive)) throw IOException("could not move the archive")
             }
+            // Again, after the import: it is what goes with the profile into its account.
             SimplexBackup.identify(dir, owner, scope)
             missing += lost
             // The backup's own key does not open it: the backup is damaged, and asking again would not help.
@@ -155,6 +153,19 @@ class SimplexMove(context: Context, val slot: String, private val space: (File) 
                 throw SxMoveError(if (e.fault == SxMoveFault.WRONG_PASSPHRASE) SxMoveFault.DAMAGED else e.fault)
             }
         }
+    }
+
+    /**
+     * The same profile twice on one phone would be two copies of it running. An account that has it is one that holds it
+     * or is being given it; the check and this account's own mark are one step, so of two restores at once one is refused.
+     */
+    private fun claim(owner: String, scope: String) = synchronized(SimplexMove) {
+        val taken = Accounts.slots(NetworkKind.SIMPLEX).any {
+            // Incoming first: one that is put in place between the two reads is then seen in its account.
+            it != slot && (SimplexBackup.id(File(app.filesDir, it + INCOMING)) == owner || SimplexBackup.id(Accounts.dir(app, it)) == owner)
+        }
+        if (taken) throw SxMoveError(SxMoveFault.HERE)
+        SimplexBackup.identify(dir, owner, scope)
     }
 
     /** Has [fill] put the export in the incoming folder, and the core unpack it. */
