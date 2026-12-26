@@ -1,5 +1,7 @@
 package dev.polymatheiia.pigeon
 
+import android.os.Looper
+import android.os.Handler
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -142,11 +144,34 @@ class SimplexSession(
             send("/set file paths " + paths(File(dir, FILES), File(dir, TEMPORARY), File(dir, "assets")))
             send("/_start main=on")
         } catch (e: Exception) {
-            drop()
-            change(SxState(SxPhase.STARTING))
-            boot()
+            reopen()
+            retry(0)
         }
     }
+
+    private fun reopen() {
+        drop()
+        change(SxState(SxPhase.STARTING))
+        boot()
+    }
+
+    /**
+     * The chat was running until a backup stopped it, so a failure to start it again is not left for the owner to find:
+     * it is tried anew a few times. A core that must not be run, or has newer data than this app, is left alone.
+     */
+    private fun retry(tried: Int) {
+        val delay = retryDelaysMS.getOrNull(tried) ?: return
+        if (!failedToStart()) return
+        Handler(Looper.getMainLooper()).postDelayed({
+            post {
+                if (!failedToStart()) return@post
+                reopen()
+                retry(tried + 1)
+            }
+        }, delay)
+    }
+
+    private fun failedToStart() = state.phase == SxPhase.STOPPED && (state.stopped == SX_START || state.stopped == SX_OPEN)
 
     private fun paths(files: File, temporary: File, assets: File) =
         JSONObject().put("appFilesFolder", files.path).put("appTempFolder", temporary.path).put("appAssetsFolder", assets.path)

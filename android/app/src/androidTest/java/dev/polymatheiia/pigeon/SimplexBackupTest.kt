@@ -601,6 +601,19 @@ class SimplexBackupTest {
     }
 
     @Test
+    fun aChatThatDidNotStartAgainAfterARunIsTriedAnew() {
+        profile()
+        BackupSettings(context).keepDisappearing = true
+        val session = ready()
+        SimplexSession.retryDelaysMS = List(40) { 250L }
+        world.beforeExport = { world.fail = "/_start main=on" }
+        backUp()
+        eventually { assertEquals(SxPhase.STOPPED, session.state.phase) }
+        world.fail = null
+        eventually { assertEquals(SxPhase.READY, session.state.phase) }
+    }
+
+    @Test
     fun theBackupScreenSaysThatTheFolderCanTakeOverTheIdentity() {
         ActivityScenario.launch<BackupActivity>(BackupActivity.intent(context)).use {
             onView(withId(R.id.backup_simplex_warning)).perform(scrollTo()).check(matches(isDisplayed()))
