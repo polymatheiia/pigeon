@@ -512,4 +512,7 @@
     <string name="sx_restore_read">You can read the history now. Nothing is sent or received yet. What arrived or was sent after the last backup is not here, and some contacts may have to be connected again.</string>
     <string name="sx_restore_warning">If the old phone still runs this profile and you start it here, messages are lost and the chats can break on both.</string>
     <string name="sx_restore_lost">The old phone is lost or wiped. SimpleX will not run on it again.</string>
+    <string name="sx_restore_tor_on">The old phone used Tor, so the switch below is on. Keep Orbot running.</string>
+    <string name="sx_restore_tor_off">The old phone did not use Tor.</string>
+    <string name="sx_restore_tor_unknown">The backup does not say whether the old phone used Tor. If it did, turn Tor on below before you start.</string>
 </resources>

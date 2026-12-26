@@ -118,7 +118,9 @@ As built (2026-12-26): the manifest of a scope is written last and names the pro
 is refused, not written over; a restored profile keeps writing to the scope it came from. Restore asks the passphrase again.
 Before `main=off` (the copy that is cleaned, and a restored profile) the core is pointed at a proxy that is not there. With the
 toggle off the run is refused for a database with several profiles, replies that quote a disappearing message are left out too,
-and only files the remaining messages refer to are stored. Messages are read with `/_get items` (all chats and group threads;
+and only files the remaining messages refer to are stored. The backup says whether the account used Tor; the restored screen shows it and has the switch, applied before `main=on`. A profile
+turned down on purpose (another profile's backup, several profiles) does not count as a failed run.
+Messages are read with `/_get items` (all chats and group threads;
 `Library/Commands.hs` and `Store/Messages.hs` at v7.1.10, not in the fixtures). Not tried on the real core: any of these commands in this order.
 
 ## Merged threads, errors, what the user sees

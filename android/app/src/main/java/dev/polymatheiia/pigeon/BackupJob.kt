@@ -177,12 +177,14 @@ object Backup {
         var finished = note.get()
         // SimpleX profiles keep their own databases, and have no engine: after the engines, on this thread. An engine
         // that failed does not keep them from being backed up; a stop or a run still going does.
+        var refusal: String? = null
         if (done.count == 0L) {
             if (finished != STOPPED) {
                 blobs = true
                 try {
                     val own = SimplexBackup.all(app, profiles, folder, key, settings.keepDisappearing) { stopRequested }
-                    finished = finished ?: own
+                    finished = finished ?: own.failure
+                    refusal = own.refusal
                 } finally {
                     blobs = false
                 }
@@ -190,8 +192,10 @@ object Backup {
             // Only once no engine holds it.
             key.fill(0)
         }
+        // A profile that is turned down does not make the backup of the rest a failed one, which would raise the notice
+        // that nothing was saved. Its words stay on the Backup screen, and a run asked for by hand says them.
         if (finished == null) settings.succeeded(clock()) else settings.failed(finished)
-        finished
+        if (finished == null) refusal?.also(settings::failed) else finished
     }
 
     /** What went wrong, without what the error said: its text may name files. */

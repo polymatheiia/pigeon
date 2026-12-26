@@ -20,8 +20,11 @@ enum class SxMoveFault { WRONG_PASSPHRASE, DAMAGED, NO_SPACE, NEWER, LINK, DOWNL
 
 class SxMoveError(val fault: SxMoveFault) : Exception()
 
-/** What the file held, shown before the owner says that the old app is done with. */
-data class SxArrived(val name: String, val chats: Int, val others: List<String>, val missing: Int)
+/**
+ * What the file held, shown before the owner says that the old app is done with. [tor] is only of a restored backup:
+ * "on" or "off" for how the old phone reached the servers, "" when the backup does not say.
+ */
+data class SxArrived(val name: String, val chats: Int, val others: List<String>, val missing: Int, val tor: String = "")
 
 /**
  * A profile on its way from the old app, as its export or by the link of its "Migrate to another device", into [slot]. It is put together in `<slot>.incoming/` under a key of
@@ -43,6 +46,7 @@ class SimplexMove(context: Context, val slot: String, private val space: (File) 
 
     /** Set once the profile here came from the backup, not from the old app: it waits to be started another way. */
     private var fromBackup = false
+    private var oldTor = ""
 
     /** The owner gave up: a download that is waited for ends. */
     @Volatile private var stopped = false
@@ -139,6 +143,7 @@ class SimplexMove(context: Context, val slot: String, private val space: (File) 
                 secret.fill(0)
                 owner = got.owner
                 lost = got.missing.toInt()
+                oldTor = got.tor
                 if (!File(staged, "archive.zip").renameTo(archive)) throw IOException("could not move the archive")
             }
             SimplexBackup.identify(dir, owner, scope)
@@ -224,10 +229,12 @@ class SimplexMove(context: Context, val slot: String, private val space: (File) 
         val what = checkNotNull(arrived) { "Nothing has arrived." }
         File(dir, "added").createNewFile()
         File(dir, "conditions").writeText("accepted")
-        if (tor) File(dir, "tor").createNewFile()
+        // What the old phone did holds too: the owner sees it, and can change it, before anything connects.
+        if (tor || oldTor == "on") File(dir, "tor").createNewFile()
         // Last: from here [sweep] finishes what is begun, and the account does not start by itself.
         val words = JSONObject().put("name", what.name).put("chats", what.chats).put("others", JSONArray(what.others))
             .put("missing", what.missing)
+        if (fromBackup && oldTor.isNotEmpty()) words.put("tor", oldTor)
         File(dir, if (fromBackup) RESTORED else MOVED).writeText(words.toString())
         place(app, slot)
         arrived = null
@@ -330,6 +337,7 @@ class SimplexMove(context: Context, val slot: String, private val space: (File) 
             val others = words.optJSONArray("others") ?: JSONArray()
             return SxArrived(
                 words.optString("name"), words.optInt("chats"), List(others.length(), others::getString), words.optInt("missing"),
+                words.optString("tor"),
             )
         }
 

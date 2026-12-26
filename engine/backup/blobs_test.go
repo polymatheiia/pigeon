@@ -217,7 +217,9 @@ func TestDamagedAndMissingBlobs(t *testing.T) {
 	keys, err := KeysFromMaster(e.master)
 	must(t, err)
 	r := &runner{keys: keys, scope: "simplex"}
-	piece := func(content string) string { return filepath.Join(e.dir, r.name(logicalBlob(digestOf([]byte(content))))) }
+	piece := func(content string) string {
+		return filepath.Join(e.dir, r.name(logicalBlob(digestOf([]byte(content)))))
+	}
 
 	// A file that is gone is counted and the rest comes back.
 	must(t, os.Remove(piece("ONE")))
@@ -263,5 +265,19 @@ func TestAMessageRestoreIgnoresTheBlobs(t *testing.T) {
 	must(t, err)
 	if res.Messages != 1 || len(res.Damaged) != 0 || len(res.Missing) != 0 {
 		t.Fatalf("got %+v", res)
+	}
+}
+
+func TestWhetherTorWasOnComesBackAndUnknownStaysUnknown(t *testing.T) {
+	e := newBlobEnv(t)
+	for _, want := range []string{"on", "off", ""} {
+		set := e.set("p1", "A1")
+		set.Tor = want
+		must(t, e.put(DirFolder{e.dir}, "simplex", set))
+		g, err := e.get("simplex")
+		must(t, err)
+		if g.set.Tor != want {
+			t.Fatalf("tor %q came back as %q", want, g.set.Tor)
+		}
 	}
 }

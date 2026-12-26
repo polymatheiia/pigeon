@@ -41,6 +41,7 @@ type BlobSet struct {
 	Title        string
 	Disappearing bool
 	Secret       []byte
+	Tor          string // "on" or "off" for how the owner reached the servers, "" when not said
 	Archive      string // path
 	Files        []Blob
 }
@@ -50,6 +51,7 @@ type BlobInfo struct {
 	Owner        string `json:"owner"`
 	Title        string `json:"title"`
 	Disappearing bool   `json:"disappearing"`
+	Tor          string `json:"tor,omitempty"`
 	DoneMS       int64  `json:"doneMS"`
 }
 
@@ -213,7 +215,7 @@ func PutBlobs(ctx context.Context, f Folder, master []byte, scope, tmpRoot strin
 		if found && old.Owner != set.Owner {
 			return ErrBlobsOwner
 		}
-		next := manifest{BlobInfo: BlobInfo{Owner: set.Owner, Title: set.Title, Disappearing: set.Disappearing}, Secret: set.Secret}
+		next := manifest{BlobInfo: BlobInfo{Owner: set.Owner, Title: set.Title, Disappearing: set.Disappearing, Tor: set.Tor}, Secret: set.Secret}
 		if next.Archive, err = hashFile(set.Archive); err != nil {
 			return err
 		}
@@ -386,7 +388,7 @@ func GetBlobs(ctx context.Context, f Folder, passphrase, scope, destDir, tmpRoot
 		if err = r.getBlob(m.Archive, archive); err != nil {
 			return err
 		}
-		set = BlobSet{Owner: m.Owner, Title: m.Title, Disappearing: m.Disappearing, Secret: m.Secret, Archive: archive}
+		set = BlobSet{Owner: m.Owner, Title: m.Title, Disappearing: m.Disappearing, Tor: m.Tor, Secret: m.Secret, Archive: archive}
 		for _, b := range m.Files {
 			if err = ctx.Err(); err != nil {
 				return err

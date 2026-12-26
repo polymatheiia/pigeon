@@ -7,6 +7,7 @@ import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.action.ViewActions.replaceText
 import androidx.test.espresso.action.ViewActions.scrollTo
 import androidx.test.espresso.assertion.ViewAssertions.matches
+import androidx.test.espresso.matcher.ViewMatchers.isChecked
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.espresso.matcher.ViewMatchers.isEnabled
 import androidx.test.espresso.matcher.ViewMatchers.withId
@@ -270,7 +271,7 @@ class SimplexBackupTest {
         assertNull(backUp())
         assertEquals(before, docs.files.values.map { it.toList() }.toSet())
 
-        again.confirmRestore()
+        again.confirmRestore(false)
         eventually { assertEquals(SxPhase.READY, again.state.phase) }
         again.idle()
         assertTrue(world.cores.first().closed)
@@ -417,6 +418,92 @@ class SimplexBackupTest {
             onView(withId(R.id.sx_move_start)).perform(scrollTo(), click())
             eventually { assertEquals(1, sent("/_start main=on").size) }
         }
+    }
+
+    /** The restored screen of a profile whose account had Tor [on] when it was backed up. */
+    private fun restoredWithTor(on: Boolean) {
+        profile()
+        if (on) File(dir, "tor").createNewFile()
+        ready()
+        assertNull(backUp())
+        lose()
+        openEngine()
+        restore()
+        val session = session()
+        eventually { assertEquals(SxPhase.RESTORED, session.state.phase) }
+    }
+
+    private fun restoredScreen(check: () -> Unit) =
+        ActivityScenario.launch<SimplexLoginActivity>(SimplexLoginActivity.intent(context, slot)).use {
+            eventually { onView(withId(R.id.sx_restore_lost)).perform(scrollTo()).check(matches(isDisplayed())) }
+            check()
+        }
+
+    private fun shown(id: Int) = onView(withText(id)).perform(scrollTo()).check(matches(isDisplayed()))
+
+    private fun startIt() {
+        onView(withId(R.id.sx_restore_lost)).perform(scrollTo(), click())
+        onView(withId(R.id.sx_move_start)).perform(scrollTo(), click())
+        eventually { assertEquals(1, sent("/_start main=on").size) }
+    }
+
+    /** What the started core was last told of its proxy, before it was started. */
+    private fun startedThroughTor(): Boolean {
+        val core = world.cores.last { "/_start main=on" in it.commands }
+        val before = core.commands.take(core.commands.indexOf("/_start main=on"))
+        return "\"socksProxy\":\":9050\"" in before.last { it.startsWith("/_network {") }
+    }
+
+    @Test
+    fun aProfileThatUsedTorStartsThroughTor() {
+        restoredWithTor(true)
+        restoredScreen {
+            onView(withId(R.id.sx_tor)).perform(scrollTo()).check(matches(isChecked()))
+            shown(R.string.sx_restore_tor_on)
+            startIt()
+        }
+        assertTrue(startedThroughTor())
+    }
+
+    @Test
+    fun torIsChosenOnTheRestoredScreenBeforeAnythingStarts() {
+        restoredWithTor(false)
+        restoredScreen {
+            onView(withId(R.id.sx_tor)).perform(scrollTo()).check(matches(not(isChecked())))
+            shown(R.string.sx_restore_tor_off)
+            onView(withId(R.id.sx_tor)).perform(scrollTo(), click())
+            assertTrue(sent("/_start main=on").isEmpty())
+            startIt()
+        }
+        assertTrue(startedThroughTor())
+    }
+
+    @Test
+    fun aBackupThatDoesNotSayAboutTorIsSaidSo() {
+        restoredWithTor(false)
+        val marker = File(dir, SimplexMove.RESTORED)
+        marker.writeText(JSONObject(marker.readText()).apply { remove("tor") }.toString())
+        restoredScreen { shown(R.string.sx_restore_tor_unknown) }
+    }
+
+    @Test
+    fun aRefusedProfileDoesNotCountAsAFailedBackupOfTheRest() {
+        profile(users = 2)
+        ready()
+        val before = System.currentTimeMillis()
+        assertTrue(backUp()!!.contains("several profiles"))
+        val settings = BackupSettings(context)
+        assertTrue("the other networks were saved", settings.lastOkMS >= before)
+        assertTrue(settings.lastFailure.contains("several profiles"))
+    }
+
+    @Test
+    fun aSimplexFailureThatIsNoRefusalStillCounts() {
+        profile()
+        ready()
+        world.fail = "/_db export"
+        assertTrue(backUp() != null)
+        assertEquals(0L, BackupSettings(context).lastOkMS)
     }
 
     @Test

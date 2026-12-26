@@ -279,6 +279,18 @@ class SimplexLoginActivity : ThemedActivity() {
         if (arrived.others.isNotEmpty()) kit.text(column, getString(R.string.sx_move_others, arrived.others.joinToString(", ")))
         if (arrived.missing > 0) kit.text(column, getString(R.string.sx_move_missing, arrived.missing))
         kit.text(column, getString(R.string.sx_restore_read), R.style.TextAppearance_App_Secondary)
+        // Before anything connects: the old phone's way to the servers, as far as the backup says.
+        kit.text(
+            column,
+            getString(
+                when (arrived.tor) {
+                    "on" -> R.string.sx_restore_tor_on
+                    "off" -> R.string.sx_restore_tor_off
+                    else -> R.string.sx_restore_tor_unknown
+                },
+            ),
+        )
+        torSwitch(session)
         column.addView(TextView(this, null, 0, R.style.App_Banner_Danger).apply { text = getString(R.string.sx_restore_warning) })
         val lost = look.paint(CheckBox(this), Look.Kind.CONTROL).apply {
             id = R.id.sx_restore_lost
@@ -289,7 +301,7 @@ class SimplexLoginActivity : ThemedActivity() {
         lateinit var start: Button
         start = kit.button(column, getString(R.string.sx_move_start), R.id.sx_move_start, kind = Look.Kind.FILLED) {
             start.isEnabled = false
-            session.confirmRestore()
+            session.confirmRestore(column.findViewById<Switch>(R.id.sx_tor).isChecked)
         }
         start.isEnabled = false
         lost.setOnCheckedChangeListener { _, on -> start.isEnabled = on }

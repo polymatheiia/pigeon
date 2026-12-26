@@ -48,12 +48,13 @@ type blobsSpec struct {
 	Owner        string        `json:"owner"`
 	Title        string        `json:"title"`
 	Disappearing bool          `json:"disappearing"`
+	Tor          string        `json:"tor"`
 	Archive      string        `json:"archive"`
 	Files        []backup.Blob `json:"files"`
 }
 
 // BackupBlobs makes what setJSON names, with secret, what the scope holds. setJSON is an object with owner, title,
-// disappearing, archive (a path) and files (each a name and a path). secret is only ever written sealed.
+// disappearing, tor ("on", "off" or ""), archive (a path) and files (each a name and a path). secret is only ever written sealed.
 func BackupBlobs(folder BackupFolder, key []byte, scope, tmpDir, setJSON string, secret []byte) error {
 	var spec blobsSpec
 	if err := json.Unmarshal([]byte(setJSON), &spec); err != nil {
@@ -63,7 +64,7 @@ func BackupBlobs(folder BackupFolder, key []byte, scope, tmpDir, setJSON string,
 	defer done()
 	_, err := backup.PutBlobs(ctx, folder, key, scope, tmpDir, backup.BlobSet{
 		Owner: spec.Owner, Title: spec.Title, Disappearing: spec.Disappearing, Archive: spec.Archive, Files: spec.Files,
-		Secret: secret,
+		Secret: secret, Tor: spec.Tor,
 	})
 	return err
 }
@@ -83,7 +84,8 @@ func BlobsInfo(folder BackupFolder, passphrase, scope, tmpDir string) (string, e
 type RestoredBlobs struct {
 	Owner   string
 	Title   string
-	Missing int // files that were gone or damaged
+	Missing int    // files that were gone or damaged
+	Tor     string // as it was backed up: "on", "off" or "" for not said
 	secret  []byte
 }
 
@@ -99,5 +101,5 @@ func RestoreBlobs(folder BackupFolder, passphrase, scope, destDir, tmpDir string
 	if err != nil {
 		return nil, err
 	}
-	return &RestoredBlobs{Owner: set.Owner, Title: set.Title, Missing: missing, secret: set.Secret}, nil
+	return &RestoredBlobs{Owner: set.Owner, Title: set.Title, Tor: set.Tor, Missing: missing, secret: set.Secret}, nil
 }

@@ -19,7 +19,7 @@ func TestBlobsThroughTheBinding(t *testing.T) {
 	src, tmp := filepath.Join(t.TempDir(), "a.zip"), t.TempDir()
 	require.NoError(t, os.WriteFile(src, []byte("ARCHIVE"), 0o600))
 	spec := func(owner string) string {
-		return `{"owner":"` + owner + `","title":"Ann","archive":` + strconv.Quote(src) + `,"files":[]}`
+		return `{"owner":"` + owner + `","title":"Ann","tor":"on","archive":` + strconv.Quote(src) + `,"files":[]}`
 	}
 	require.NoError(t, BackupBlobs(f, key, "simplex", tmp, spec("p1"), []byte("dbkey")))
 	require.ErrorContains(t, BackupBlobs(f, key, "simplex", tmp, spec("p2"), []byte("x")), BackupOtherProfile)
@@ -37,6 +37,7 @@ func TestBlobsThroughTheBinding(t *testing.T) {
 	got, err := RestoreBlobs(f, "a long passphrase", "simplex", dest, tmp)
 	require.NoError(t, err)
 	require.Equal(t, "p1", got.Owner)
+	require.Equal(t, "on", got.Tor)
 	require.Equal(t, []byte("dbkey"), got.Secret())
 	raw, err := os.ReadFile(filepath.Join(dest, "archive.zip"))
 	require.NoError(t, err)

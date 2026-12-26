@@ -12,7 +12,7 @@ private const val SCRUB_PAGE = 500
 private const val STARTING_WAIT_MS = 60_000L
 
 /** A backup of a profile that was refused, in words that name nothing. */
-class SxBackupError(message: String) : Exception(message)
+class SxBackupError(message: String, val refusal: Boolean = false) : Exception(message)
 
 /**
  * A SimpleX profile in the backup folder, under the name of the account that first backed it up: the core's export of
@@ -42,28 +42,39 @@ object SimplexBackup {
 
     /**
      * Backs up every account that is running. One that waits for the owner, or has no profile, is left as the folder
-     * has it: nothing of it is written. Returns null when all finished, else why one did not.
+     * has it: nothing of it is written.
      */
     fun all(
         context: Context, sources: List<SimplexSource>, folder: BackupFolder, key: ByteArray, keep: Boolean,
         stopped: () -> Boolean,
-    ): String? {
+    ): Result {
         var failure: String? = null
+        var refusal: String? = null
         for (source in sources) {
-            if (stopped()) return Backup.STOPPED
+            if (stopped()) return Result(Backup.STOPPED)
             val session = source.session
             val end = System.currentTimeMillis() + STARTING_WAIT_MS
             while (session.state.phase == SxPhase.STARTING && System.currentTimeMillis() < end && !stopped()) Thread.sleep(100)
             val problem = when (session.state.phase) {
-                SxPhase.READY -> runCatching { one(context, session, folder, key, keep, stopped) }.exceptionOrNull()?.let(::words)
+                SxPhase.READY -> runCatching { one(context, session, folder, key, keep, stopped) }.exceptionOrNull()?.let {
+                    if (refused(it)) refusal = refusal ?: words(it)
+                    words(it).takeUnless { _ -> refused(it) }
+                }
                 SxPhase.STARTING, SxPhase.STOPPED -> "SimpleX was not running"
                 SxPhase.NEEDS_PROFILE, SxPhase.MOVED, SxPhase.RESTORED -> null
             }
-            if (stopped()) return Backup.STOPPED
+            if (stopped()) return Result(Backup.STOPPED)
             failure = failure ?: problem
         }
-        return failure
+        return Result(failure, refusal)
     }
+
+    /** Why a run did not finish, and why a profile was turned down although nothing went wrong; null for neither. */
+    data class Result(val failure: String? = null, val refusal: String? = null)
+
+    /** Left out on purpose, so that it stays out at every run until the owner changes something. */
+    private fun refused(e: Throwable) =
+        (e is SxBackupError && e.refusal) || e.message?.startsWith(Mobile.BackupOtherProfile) == true
 
     /** What went wrong, without what the error said, unless the words are ours: the core's may name a chat. */
     private fun words(e: Throwable): String = when {
@@ -97,6 +108,7 @@ object SimplexBackup {
             val scope = File(session.dir, SCOPE).takeIf { it.isFile }?.readText() ?: session.slot
             identify(session.dir, profile, scope)
             val set = JSONObject().put("owner", profile).put("title", session.state.name).put("disappearing", keep)
+                .put("tor", if (session.tor) "on" else "off")
                 .put("archive", archive.path)
                 .put("files", JSONArray(files.map { JSONObject().put("name", it.name).put("path", it.path) }))
             val sealed = secret.toByteArray(Charsets.UTF_8)
@@ -148,7 +160,7 @@ object SimplexBackup {
             sx.send("/_start main=off")
             // A command acts on the profile that is shown, and no other has been seen to be reachable.
             if (sx.send("/users").getJSONArray("users").length() != 1) {
-                throw SxBackupError("SimpleX: with several profiles, disappearing messages cannot be left out")
+                throw SxBackupError("SimpleX: with several profiles, disappearing messages cannot be left out", refusal = true)
             }
             val user = sx.send("/u").getJSONObject("user").getLong("userId")
             // Every message of the profile, newest page first: of all chats at once, and of the threads inside a group,

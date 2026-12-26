@@ -81,10 +81,11 @@ class SimplexSession(
 
     /**
      * The owner says that the phone the backup was made on is lost or wiped. The core that only read is closed and one
-     * is started as on any other start.
+     * is started as on any other start. [useTor] is what the screen showed when the owner said so.
      */
-    fun confirmRestore() = post {
+    fun confirmRestore(useTor: Boolean) = post {
         if (state.phase != SxPhase.RESTORED) return@post
+        setTor(useTor)
         resync.createNewFile()
         check(File(dir, SimplexMove.RESTORED).delete())
         drop()
