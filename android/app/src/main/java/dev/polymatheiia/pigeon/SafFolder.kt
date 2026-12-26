@@ -23,41 +23,60 @@ interface Documents {
 }
 
 private const val PART = ".part"
+private const val OLD = ".old"
 
 /**
- * The backup folder over [Documents]. A file is written under "name.part" and given its name when whole, so a cut
- * run leaves either the old file or a part that no listing shows. Between removing the old file and the rename there
- * is a moment when neither is under the name; the next run then writes that piece afresh from the store.
+ * The backup folder over [Documents]. A file is written under "name.part" and given its name when whole. The file it
+ * replaces is first moved to "name.old" and deleted only after that, so there is no moment without a whole copy: a run
+ * that is cut short between the two leaves the old one, which is listed and read as "name" until the next put.
  */
 class SafFolder(private val documents: Documents) : BackupFolder {
-    override fun list(): String = documents.children().keys.filter { !it.endsWith(PART) }.joinToString("\n")
+    override fun list(): String =
+        documents.children().keys.filter { !it.endsWith(PART) }.map { it.removeSuffix(OLD) }.distinct().joinToString("\n")
 
     override fun get(name: String, dst: String) {
-        val id = documents.children()[name] ?: throw FileNotFoundException("no such backup file")
+        val children = documents.children()
+        val id = children[name] ?: children[name + OLD] ?: throw FileNotFoundException("no such backup file")
         documents.input(id).use { input -> File(dst).outputStream().use { input.copyTo(it) } }
     }
 
     override fun put(name: String, src: String) {
-        require(name.isNotEmpty() && '/' !in name && !name.endsWith(PART)) { "bad file name" }
+        require(name.isNotEmpty() && '/' !in name && !name.endsWith(PART) && !name.endsWith(OLD)) { "bad file name" }
         // One listing for the whole put: a listing is a query to the provider, and nothing else writes here meanwhile.
         val before = documents.children()
         before[name + PART]?.let { documents.delete(it) }
         val part = documents.create(name + PART)
+        var aside = before[name + OLD]
         try {
             documents.output(part).use { out ->
                 File(src).inputStream().use { it.copyTo(out) }
                 out.flush()
             }
-            before[name]?.let { documents.delete(it) }
-            documents.rename(part, name)
+            val current = before[name]
+            if (current != null) {
+                // The name holds a whole file, so what an earlier cut run set aside is not needed.
+                aside?.let { documents.delete(it) }
+                aside = documents.rename(current, name + OLD)
+            }
+            try {
+                documents.rename(part, name)
+            } catch (e: Exception) {
+                if (current != null) aside?.let { runCatching { documents.rename(it, name) } }
+                throw e
+            }
         } catch (e: Exception) {
             runCatching { documents.delete(part) }
             throw e
         }
+        // The new file is in place: a copy that cannot be deleted now goes with the next put.
+        aside?.let { runCatching { documents.delete(it) } }
     }
 
     override fun delete(name: String) {
-        documents.children()[name]?.let { documents.delete(it) }
+        val children = documents.children()
+        // The old copy first, so that a cut run does not leave it to stand for a file that was deleted.
+        children[name + OLD]?.let { documents.delete(it) }
+        children[name]?.let { documents.delete(it) }
     }
 }
 

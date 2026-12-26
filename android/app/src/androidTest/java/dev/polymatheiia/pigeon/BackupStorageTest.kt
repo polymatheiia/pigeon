@@ -42,13 +42,58 @@ class MemoryDocuments : Documents {
         files.remove(id)
         names.remove(id)
     }
+    /** Fails, or kills the run at, a rename to this name. */
+    var failRenameTo: String? = null
+    var dieAtRenameTo: String? = null
+
     override fun rename(id: String, name: String): String {
+        if (name == failRenameTo && names[id]!!.endsWith(".part")) throw java.io.IOException("no rename")
+        if (name == dieAtRenameTo && names[id]!!.endsWith(".part")) throw Killed()
         names[id] = name
         return id
     }
 }
 
+/** A process that ended: nothing that handles a failure runs for it. */
+class Killed : Error()
+
 class BackupStorageTest {
+    private fun read(folder: SafFolder, name: String): String {
+        val out = File.createTempFile("dst", null, context.cacheDir)
+        folder.get(name, out.path)
+        return out.readText()
+    }
+
+    @Test
+    fun aRenameThatFailsKeepsTheLastGoodFile() {
+        val docs = MemoryDocuments()
+        val folder = SafFolder(docs)
+        folder.put("a.um", local("old").path)
+        docs.failRenameTo = "a.um"
+        assertTrue(runCatching { folder.put("a.um", local("new").path) }.isFailure)
+        assertEquals("a.um", folder.list())
+        assertEquals("old", read(folder, "a.um"))
+    }
+
+    @Test
+    fun aRunKilledWhileReplacingAFileLeavesItReadableAndTheNextPutTidies() {
+        val docs = MemoryDocuments()
+        val folder = SafFolder(docs)
+        folder.put("a.um", local("old").path)
+        docs.dieAtRenameTo = "a.um"
+        assertTrue(runCatching { folder.put("a.um", local("new").path) }.exceptionOrNull() is Killed)
+        docs.dieAtRenameTo = null
+        assertEquals("a.um", folder.list())
+        assertEquals("old", read(folder, "a.um"))
+        folder.put("a.um", local("newer").path)
+        assertEquals("newer", read(folder, "a.um"))
+        assertEquals(1, docs.names.size)
+        docs.dieAtRenameTo = "a.um"
+        runCatching { folder.put("a.um", local("x").path) }
+        folder.delete("a.um")
+        assertEquals("", folder.list())
+    }
+
     private fun local(content: String) = File.createTempFile("src", null, context.cacheDir).apply { writeText(content) }
 
     @Test
