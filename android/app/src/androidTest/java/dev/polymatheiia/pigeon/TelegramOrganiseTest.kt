@@ -167,7 +167,7 @@ class TelegramOrganiseTest {
             { w.source.cancelScheduled("1:70") },
             { w.source.sendScheduledNow("1:70") },
         )
-        for (attempt in tries) assertThrows(Exception::class.java) { attempt() }
+        for (attempt in tries) assertTrue(assertThrows(Exception::class.java) { attempt() }.message.orEmpty().startsWith("Telegram stopped"))
         for (call in listOf("editMessageText", "editMessageSchedulingState", "deleteMessages")) {
             assertTrue("$call was asked of a stopped network", w.td.requests(call).isEmpty())
         }
