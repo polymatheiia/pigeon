@@ -7,6 +7,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 private const val SCRUB_PAGE = 500
 private const val STARTING_WAIT_MS = 60_000L
@@ -21,6 +22,29 @@ class SxBackupError(message: String, val refusal: Boolean = false) : Exception(m
  */
 object SimplexBackup {
     private fun work(context: Context, slot: String) = File(context.filesDir, "$slot.backup")
+
+    /** A run holds an account's lane while it reads it, and so does its removal. */
+    private val lanes = ConcurrentHashMap<String, Any>()
+    private val leaving = ConcurrentHashMap.newKeySet<String>()
+
+    /** The account whose set is going into the folder, "" for none. */
+    @Volatile private var uploading = ""
+
+    private fun lane(slot: String) = lanes.getOrPut(slot) { Any() }
+
+    /**
+     * Runs [work], which takes the account of [slot] off the phone, once no run is at it: a run that is, is told to stop,
+     * so that the folder is not given a set that is missing what was just deleted. Blocks, and not on the main thread.
+     */
+    fun <T> removing(slot: String, work: () -> T): T {
+        leaving.add(slot)
+        return try {
+            if (uploading == slot) Mobile.cancelBlobs()
+            synchronized(lane(slot), work)
+        } finally {
+            leaving.remove(slot)
+        }
+    }
 
     /** Deletes what a run that was cut short left. */
     fun sweep(context: Context) = Accounts.slots(NetworkKind.SIMPLEX).forEach { clear(context, it) }
@@ -114,39 +138,53 @@ object SimplexBackup {
 
     private fun one(context: Context, session: SimplexSession, folder: BackupFolder, key: ByteArray, keep: Boolean, stopped: () -> Boolean) {
         val app = context.applicationContext
-        val work = work(app, session.slot)
-        work.deleteRecursively()
-        try {
-            check(work.mkdirs()) { "no room to work in" }
-            val live = File(work, "live.zip")
-            session.export(live, work)
-            if (stopped()) return
-            // The key the slot's database, and so the export, is under.
-            val secret = Simplex.key(app, session.slot)
-            var archive = live
-            var files = File(session.dir, SimplexSession.FILES).listFiles()?.filter { it.isFile }.orEmpty()
-            if (!keep) {
-                archive = File(work, "scrubbed.zip")
-                val referred = scrub(app, work, live, archive, secret, stopped)
-                if (!live.delete()) throw SxBackupError("SimpleX: a working copy could not be deleted")
-                files = files.filter { it.name in referred }
-            }
-            if (stopped()) return
-            val profile = id(session.dir).ifEmpty { UUID.randomUUID().toString() }
-            val scope = scope(session)
-            identify(session.dir, profile, scope)
-            val set = JSONObject().put("owner", profile).put("title", session.state.name).put("disappearing", keep)
-                .put("tor", if (session.tor) "on" else "off")
-                .put("archive", archive.path)
-                .put("files", JSONArray(files.map { JSONObject().put("name", it.name).put("path", it.path) }))
-            val sealed = secret.toByteArray(Charsets.UTF_8)
-            try {
-                Mobile.backupBlobs(folder, key, scope, File(work, "stage").path, set.toString(), sealed)
-            } finally {
-                sealed.fill(0)
-            }
-        } finally {
+        val slot = session.slot
+        synchronized(lane(slot)) {
+            val ended = { stopped() || slot in leaving }
+            // Removed since it was listed: nothing of it is read, and no key is made for it.
+            if (ended() || !File(session.dir, Simplex.DATABASE + "_chat.db").exists()) return
+            val work = work(app, slot)
             work.deleteRecursively()
+            try {
+                check(work.mkdirs()) { "no room to work in" }
+                // Whose it is, and under which key, before anything can change it.
+                val secret = Simplex.key(app, slot)
+                val profile = id(session.dir).ifEmpty { UUID.randomUUID().toString() }
+                val scope = scope(session)
+                val title = session.state.name
+                val tor = session.tor
+                val live = File(work, "live.zip")
+                session.export(live, work)
+                if (ended()) return
+                var archive = live
+                var files = File(session.dir, SimplexSession.FILES).listFiles()?.filter { it.isFile }.orEmpty()
+                if (!keep) {
+                    archive = File(work, "scrubbed.zip")
+                    val referred = scrub(app, work, live, archive, secret, ended)
+                    if (!live.delete()) throw SxBackupError("SimpleX: a working copy could not be deleted")
+                    files = files.filter { it.name in referred }
+                }
+                if (ended()) return
+                identify(session.dir, profile, scope)
+                val set = JSONObject().put("owner", profile).put("title", title).put("disappearing", keep)
+                    .put("tor", if (tor) "on" else "off")
+                    .put("archive", archive.path)
+                    .put("files", JSONArray(files.map { JSONObject().put("name", it.name).put("path", it.path) }))
+                val sealed = secret.toByteArray(Charsets.UTF_8)
+                try {
+                    uploading = slot
+                    if (ended()) return
+                    Mobile.backupBlobs(folder, key, scope, File(work, "stage").path, set.toString(), sealed)
+                } catch (e: Exception) {
+                    // Cut off by the removal of the account, which is not a failure of the backup.
+                    if (slot !in leaving) throw e
+                } finally {
+                    uploading = ""
+                    sealed.fill(0)
+                }
+            } finally {
+                work.deleteRecursively()
+            }
         }
     }
 

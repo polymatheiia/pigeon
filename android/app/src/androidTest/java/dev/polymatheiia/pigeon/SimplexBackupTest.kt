@@ -553,6 +553,34 @@ class SimplexBackupTest {
     }
 
     @Test
+    fun removingTheAccountDuringARunLeavesTheBackupAndNoKey() {
+        profile()
+        BackupSettings(context).keepDisappearing = true
+        ready()
+        assertNull(backUp())
+        val before = docs.files.values.map { it.toList() }.toSet()
+        // After the export is written, as the chat is started again.
+        val inExport = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        world.beforeStart = {
+            world.beforeStart = null
+            inExport.countDown()
+            release.await(30, TimeUnit.SECONDS)
+        }
+        val run = Thread { Backup.runNow(context) }.apply { start() }
+        assertTrue(inExport.await(20, TimeUnit.SECONDS))
+        val removal = Thread { Engine.removeSimplex(context, slot) }.apply { start() }
+        removal.join(8_000)
+        release.countDown()
+        run.join(30_000)
+        removal.join(30_000)
+        assertFalse(run.isAlive || removal.isAlive)
+        assertEquals(before, docs.files.values.map { it.toList() }.toSet())
+        assertFalse("a key was made anew", File(context.filesDir, "$slot.key").exists())
+        assertFalse(work.exists())
+    }
+
+    @Test
     fun theBackupScreenSaysThatTheFolderCanTakeOverTheIdentity() {
         ActivityScenario.launch<BackupActivity>(BackupActivity.intent(context)).use {
             onView(withId(R.id.backup_simplex_warning)).perform(scrollTo()).check(matches(isDisplayed()))

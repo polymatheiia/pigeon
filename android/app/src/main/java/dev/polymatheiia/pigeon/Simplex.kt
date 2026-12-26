@@ -85,7 +85,6 @@ fun simplexSources(context: Context): List<((SourceEvent) -> Unit) -> Source> =
 fun Engine.removeSimplex(context: Context, slot: String) {
     require(Simplex.isSlot(slot)) { "unknown account" }
     removeAccount(context, slot)
-    SimplexBackup.clear(context, slot)
 }
 
 /**

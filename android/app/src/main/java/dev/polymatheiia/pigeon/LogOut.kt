@@ -41,8 +41,16 @@ fun Engine.removeAccount(context: Context, slot: String) {
     val session = api(application)
     val telegram = others.firstOrNull { it.network == slot } as? TelegramSource
     if (telegram != null && telegram.session.auth.auth == TgAuth.READY) return telegram.session.logOut()
-    drop(application, session, slot)
-    forgetAccount(slot)
+    val remove = {
+        drop(application, session, slot)
+        forgetAccount(slot)
+    }
+    // A backup of a SimpleX profile reads its files: it is stopped and waited for first.
+    if (!Simplex.isSlot(slot)) return remove()
+    SimplexBackup.removing(slot) {
+        remove()
+        SimplexBackup.clear(application, slot)
+    }
 }
 
 /**
