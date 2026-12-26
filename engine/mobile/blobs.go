@@ -80,6 +80,17 @@ func BlobsInfo(folder BackupFolder, passphrase, scope, tmpDir string) (string, e
 	return toJSON(info, nil)
 }
 
+// BlobsInfoWithKey is BlobsInfo with the backup's key in place of the passphrase.
+func BlobsInfoWithKey(folder BackupFolder, key []byte, scope, tmpDir string) (string, error) {
+	_, done := blobsContext()
+	defer done()
+	info, found, err := backup.BlobsInfoWithKey(folder, key, scope, tmpDir)
+	if err != nil || !found {
+		return "", err
+	}
+	return toJSON(info, nil)
+}
+
 // RestoredBlobs is what RestoreBlobs brought, besides the files.
 type RestoredBlobs struct {
 	Owner   string

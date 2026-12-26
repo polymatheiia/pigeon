@@ -185,6 +185,7 @@ object Backup {
                     val own = SimplexBackup.all(app, profiles, folder, key, settings.keepDisappearing) { stopRequested }
                     finished = finished ?: own.failure
                     refusal = own.refusal
+                    if (own.failure != STOPPED) settings.timedHeld = own.held.orEmpty()
                 } finally {
                     blobs = false
                 }

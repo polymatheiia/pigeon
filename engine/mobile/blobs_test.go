@@ -33,6 +33,13 @@ func TestBlobsThroughTheBinding(t *testing.T) {
 	_, err = BlobsInfo(f, "wrong", "simplex", tmp)
 	require.ErrorContains(t, err, BackupWrongPassphrase)
 
+	// The key a run uses also says what the scope holds.
+	info, err = BlobsInfoWithKey(f, key, "simplex", tmp)
+	require.NoError(t, err)
+	require.Contains(t, info, `"owner":"p1"`)
+	_, err = BlobsInfoWithKey(f, make([]byte, 32), "simplex", tmp)
+	require.ErrorContains(t, err, BackupWrongPassphrase)
+
 	dest := t.TempDir()
 	got, err := RestoreBlobs(f, "a long passphrase", "simplex", dest, tmp)
 	require.NoError(t, err)

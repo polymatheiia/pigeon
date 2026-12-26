@@ -302,9 +302,21 @@ func withPassphrase(passphrase string) func(raw []byte) (*Keys, error) {
 }
 
 // BlobsInfo says whether the scope holds a complete set, and whose.
-func BlobsInfo(f Folder, passphrase, scope, tmpRoot string) (info BlobInfo, found bool, err error) {
+func BlobsInfo(f Folder, passphrase, scope, tmpRoot string) (BlobInfo, bool, error) {
+	return blobsInfo(f, withPassphrase(passphrase), scope, tmpRoot)
+}
+
+// BlobsInfoWithKey is BlobsInfo for a run, which holds the key.
+func BlobsInfoWithKey(f Folder, master []byte, scope, tmpRoot string) (BlobInfo, bool, error) {
+	return blobsInfo(f, func(raw []byte) (*Keys, error) {
+		_, keys, err := OpenHeaderWithMaster(raw, master)
+		return keys, err
+	}, scope, tmpRoot)
+}
+
+func blobsInfo(f Folder, open func(raw []byte) (*Keys, error), scope, tmpRoot string) (info BlobInfo, found bool, err error) {
 	err = withStaging(tmpRoot, "info-", func(tmp string) error {
-		r, err := openBlobs(f, withPassphrase(passphrase), scope, tmp)
+		r, err := openBlobs(f, open, scope, tmp)
 		if err != nil {
 			return err
 		}

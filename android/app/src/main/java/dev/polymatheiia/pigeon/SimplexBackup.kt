@@ -50,27 +50,55 @@ object SimplexBackup {
     ): Result {
         var failure: String? = null
         var refusal: String? = null
+        var held: String? = null
         for (source in sources) {
             if (stopped()) return Result(Backup.STOPPED)
             val session = source.session
             val end = System.currentTimeMillis() + STARTING_WAIT_MS
             while (session.state.phase == SxPhase.STARTING && System.currentTimeMillis() < end && !stopped()) Thread.sleep(100)
+            var saved = false
+            var why = "it is not running"
             val problem = when (session.state.phase) {
-                SxPhase.READY -> runCatching { one(context, session, folder, key, keep, stopped) }.exceptionOrNull()?.let {
-                    if (refused(it)) refusal = refusal ?: words(it)
-                    words(it).takeUnless { _ -> refused(it) }
+                SxPhase.READY -> try {
+                    one(context, session, folder, key, keep, stopped)
+                    saved = true
+                    null
+                } catch (e: Exception) {
+                    why = words(e)
+                    if (refused(e)) refusal = refusal ?: why
+                    why.takeUnless { refused(e) }
                 }
                 SxPhase.STARTING, SxPhase.STOPPED -> "SimpleX was not running"
                 SxPhase.NEEDS_PROFILE, SxPhase.MOVED, SxPhase.RESTORED -> null
             }
             if (stopped()) return Result(Backup.STOPPED)
             failure = failure ?: problem
+            // Its older backup is all there is, so it stays; that it holds what is to be left out is said.
+            if (!keep && !saved && holdsTimed(context, session, folder, key)) held = held ?: why
         }
-        return Result(failure, refusal)
+        return Result(failure, refusal, held)
     }
 
     /** Why a run did not finish, and why a profile was turned down although nothing went wrong; null for neither. */
-    data class Result(val failure: String? = null, val refusal: String? = null)
+    data class Result(val failure: String? = null, val refusal: String? = null, val held: String? = null)
+
+    /** Whether the folder has, for this account's own profile, a backup made with disappearing messages in it. */
+    private fun holdsTimed(context: Context, session: SimplexSession, folder: BackupFolder, key: ByteArray): Boolean {
+        val profile = id(session.dir)
+        if (profile.isEmpty()) return false
+        val staging = File(context.cacheDir, "sx-held")
+        return try {
+            val said = Mobile.blobsInfoWithKey(folder, key, scope(session), staging.path)
+            said.isNotEmpty() && JSONObject(said).let { it.optString("owner") == profile && it.optBoolean("disappearing") }
+        } catch (e: Exception) {
+            // The folder cannot be read: what it was last seen to hold stands.
+            BackupSettings(context).timedHeld.isNotEmpty()
+        } finally {
+            staging.deleteRecursively()
+        }
+    }
+
+    private fun scope(session: SimplexSession): String = File(session.dir, SCOPE).takeIf { it.isFile }?.readText() ?: session.slot
 
     /** Left out on purpose, so that it stays out at every run until the owner changes something. */
     private fun refused(e: Throwable) =
@@ -105,7 +133,7 @@ object SimplexBackup {
             }
             if (stopped()) return
             val profile = id(session.dir).ifEmpty { UUID.randomUUID().toString() }
-            val scope = File(session.dir, SCOPE).takeIf { it.isFile }?.readText() ?: session.slot
+            val scope = scope(session)
             identify(session.dir, profile, scope)
             val set = JSONObject().put("owner", profile).put("title", session.state.name).put("disappearing", keep)
                 .put("tor", if (session.tor) "on" else "off")

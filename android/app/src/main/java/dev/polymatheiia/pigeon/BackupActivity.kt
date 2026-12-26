@@ -72,6 +72,7 @@ class BackupActivity : ThemedActivity() {
     private lateinit var settings: BackupSettings
 
     private lateinit var status: TextView
+    private lateinit var held: TextView
     private lateinit var folderView: TextView
     private lateinit var pass: EditText
     private lateinit var pass2: EditText
@@ -158,7 +159,12 @@ class BackupActivity : ThemedActivity() {
             }
             group.addView(now)
             val kit = SettingsKit(this)
-            kit.switch(group, R.id.backup_disappearing, getString(R.string.backup_keep_disappearing), settings.keepDisappearing) { settings.keepDisappearing = it }
+            kit.switch(group, R.id.backup_disappearing, getString(R.string.backup_keep_disappearing), settings.keepDisappearing) {
+                settings.keepDisappearing = it
+                show()
+            }
+            held = TextView(this, null, 0, R.style.App_Banner_Danger).apply { id = R.id.backup_timed_warning }
+            group.addView(held)
             kit.text(group, getString(R.string.backup_keep_disappearing_note), R.style.TextAppearance_App_Secondary)
             group.addView(look.button(Look.Kind.TEXT).apply {
                 id = R.id.backup_stop
@@ -235,6 +241,9 @@ class BackupActivity : ThemedActivity() {
                 getString(R.string.backup_last_backup_finished_the_last, format(settings.lastOkMS), settings.lastFailure)
             else -> getString(R.string.backup_last_backup_finished, format(settings.lastOkMS))
         }
+        val why = settings.timedHeld
+        held.visibility = if (why.isEmpty() || settings.keepDisappearing) View.GONE else View.VISIBLE
+        held.text = getString(R.string.backup_simplex_holds_timed, why)
         val enabled = !BackupWork.busy
         setup.isEnabled = enabled
         restore.isEnabled = enabled

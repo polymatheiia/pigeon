@@ -515,4 +515,5 @@
     <string name="sx_restore_tor_on">The old phone used Tor, so the switch below is on. Keep Orbot running.</string>
     <string name="sx_restore_tor_off">The old phone did not use Tor.</string>
     <string name="sx_restore_tor_unknown">The backup does not say whether the old phone used Tor. If it did, turn Tor on below before you start.</string>
+    <string name="backup_simplex_holds_timed">The SimpleX backup in the folder still holds disappearing messages, because a copy without them could not be made: %1$s. It was not deleted, as it may be the only one. They leave it at the first run that can make such a copy.</string>
 </resources>

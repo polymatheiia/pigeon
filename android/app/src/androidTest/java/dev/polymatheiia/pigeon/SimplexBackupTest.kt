@@ -530,6 +530,29 @@ class SimplexBackupTest {
     }
 
     @Test
+    fun aFolderThatStillHoldsDisappearingMessagesIsSaidSo() {
+        profile()
+        val settings = BackupSettings(context)
+        settings.keepDisappearing = true
+        ready()
+        assertNull(backUp())
+        assertEquals("", settings.timedHeld)
+        val before = docs.files.values.map { it.toList() }.toSet()
+        val database = File(dir, Simplex.DATABASE + "_chat.db")
+        database.writeText(JSONObject(database.readText()).put("users", 2).toString())
+        settings.keepDisappearing = false
+        assertTrue(backUp()!!.contains("several profiles"))
+        assertTrue(settings.timedHeld.isNotEmpty())
+        assertEquals("the only backup stays", before, docs.files.values.map { it.toList() }.toSet())
+        ActivityScenario.launch<BackupActivity>(BackupActivity.intent(context)).use {
+            onView(withId(R.id.backup_timed_warning)).perform(scrollTo()).check(matches(isDisplayed()))
+        }
+        database.writeText(JSONObject(database.readText()).put("users", 1).toString())
+        assertNull(backUp())
+        assertEquals("", settings.timedHeld)
+    }
+
+    @Test
     fun theBackupScreenSaysThatTheFolderCanTakeOverTheIdentity() {
         ActivityScenario.launch<BackupActivity>(BackupActivity.intent(context)).use {
             onView(withId(R.id.backup_simplex_warning)).perform(scrollTo()).check(matches(isDisplayed()))
