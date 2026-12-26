@@ -26,7 +26,8 @@ Telegram messages or media, two phones sharing one backup folder **(call)**.
 
 ## Anti-goals
 
-- A login, session key or database key in the backup.
+- A login, session key or database key in the backup. One exception, approved by the owner: a SimpleX profile and the key to
+  its database, sealed with the backup key (`2026-12-24-simplex-design.md`, "Backup").
 - Restoring or backing up causes a message to be sent.
 - A new or empty install damages the existing backup.
 - Unsent or replaced text still in the backup after the next run.
