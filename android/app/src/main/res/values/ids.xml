@@ -159,4 +159,10 @@
     <item name="sx_move_cancel" type="id" />
     <item name="sx_move_stopped" type="id" />
     <item name="sx_move_start" type="id" />
+    <item name="backup_simplex_warning" type="id" />
+    <item name="sx_restore_pass" type="id" />
+    <item name="sx_restore_find" type="id" />
+    <item name="sx_restore_empty" type="id" />
+    <item name="sx_restore_go" type="id" />
+    <item name="sx_restore_lost" type="id" />
 </resources>

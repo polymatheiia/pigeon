@@ -102,6 +102,8 @@ class BackupActivity : ThemedActivity() {
         }
         text(getString(R.string.backup_open), appearance = R.style.TextAppearance_App_Title).isAccessibilityHeading = true
         status = text("", R.id.backup_status)
+        // Above both forms: it holds before the backup is set up and after.
+        if (Simplex.available) text(getString(R.string.backup_simplex_warning), R.id.backup_simplex_warning, R.style.TextAppearance_App_Secondary)
 
         setupGroup = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also { group ->
             column.addView(group)

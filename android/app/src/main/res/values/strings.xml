@@ -184,7 +184,7 @@
     <string name="settings_preview_light">Preview in the light theme: this is how an outgoing message looks.</string>
 
     <!-- Backup screen and job -->
-    <string name="backup_backups_are_encrypted_with_a">Backups are encrypted with a passphrase. A lost passphrase cannot be recovered, and neither can the backup. Logins are never part of a backup, and neither is Telegram: its chats stay on Telegram\'s servers.</string>
+    <string name="backup_backups_are_encrypted_with_a">Backups are encrypted with a passphrase. A lost passphrase cannot be recovered, and neither can the backup. Logins are never part of a backup, except SimpleX, which has no login but its profile (see below). Neither is Telegram: its chats stay on Telegram\'s servers.</string>
         <string name="backup_choose_folder">Choose folder</string>
     <string name="backup_passphrase">Passphrase</string>
     <string name="backup_passphrase_again">Passphrase again</string>
@@ -498,4 +498,18 @@
     <string name="sx_move_stop_old">Stop using this profile on the old device before you go on. If both run, messages are lost and the old one can stop working.</string>
     <string name="sx_move_stopped">In the old app I chose delete (or uninstalled it) and will not start it again.</string>
     <string name="sx_move_start">Start using it here</string>
+    <string name="backup_simplex_warning">SimpleX: the backup holds each SimpleX profile and the key to its database. Whoever has this folder and its passphrase can take over your SimpleX identity. A profile you remove from this phone stays in the folder.</string>
+    <string name="sx_restore_heading">Restore from the backup</string>
+    <string name="sx_restore_needs_folder">To bring a SimpleX profile back, first choose the backup folder in Settings, Backup.</string>
+    <string name="sx_restore_note">Only for a phone that replaces a lost or wiped one. Enter the passphrase of the backup.</string>
+    <string name="sx_restore_find">Look in the backup</string>
+    <string name="sx_restore_none">The backup folder holds no SimpleX profile.</string>
+    <string name="sx_restore_this">Restore %1$s, as of %2$s</string>
+    <string name="sx_restore_wrong">That passphrase does not open the backup folder.</string>
+    <string name="sx_restore_failed">The backup folder could not be read.</string>
+    <string name="sx_restore_here">This profile is on this phone already.</string>
+    <string name="sx_restore_arrived">Restored %1$s. Chats: %2$d.</string>
+    <string name="sx_restore_read">You can read the history now. Nothing is sent or received yet. What arrived or was sent after the last backup is not here, and some contacts may have to be connected again.</string>
+    <string name="sx_restore_warning">If the old phone still runs this profile and you start it here, messages are lost and the chats can break on both.</string>
+    <string name="sx_restore_lost">The old phone is lost or wiped. SimpleX will not run on it again.</string>
 </resources>

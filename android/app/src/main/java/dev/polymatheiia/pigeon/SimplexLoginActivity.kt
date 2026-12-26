@@ -21,6 +21,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
+import dev.polymatheiia.pigeon.mobile.Mobile
+import org.json.JSONObject
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
@@ -109,6 +111,7 @@ class SimplexLoginActivity : ThemedActivity() {
             state.phase == SxPhase.STARTING -> kit.text(column, getString(R.string.sx_starting)).id = R.id.sx_status
             state.phase == SxPhase.NEEDS_PROFILE -> newProfile(session, state)
             state.phase == SxPhase.MOVED -> moved(session)
+            state.phase == SxPhase.RESTORED -> restored(session)
             state.phase == SxPhase.READY -> ready(session, state)
             else -> stopped(session, state)
         }
@@ -173,12 +176,14 @@ class SimplexLoginActivity : ThemedActivity() {
         val fetch = kit.button(column, getString(R.string.sx_move_download), R.id.sx_move_download) {
             download(session, link.text.toString())
         }
+        val mayRestore = restoreSection()
         moveBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(moveBox)
         fun mayCreate() {
             create.isEnabled = moving == null && accept.isChecked && name.text.isNotBlank()
             pick.isEnabled = moving == null && accept.isChecked
             fetch.isEnabled = pick.isEnabled && link.text.isNotBlank()
+            mayRestore?.invoke(pick.isEnabled)
             // A download goes on the way it began: the switch is not to say Tor while it goes without.
             column.findViewById<View>(R.id.sx_tor)?.isEnabled = moving == null
         }
@@ -187,6 +192,107 @@ class SimplexLoginActivity : ThemedActivity() {
         name.addTextChangedListener(changed(::mayCreate))
         link.addTextChangedListener(changed(::mayCreate))
         mayCreate()
+    }
+
+    /**
+     * Bringing a profile back from the backup, with the passphrase typed again: it gives away the identity. Returns
+     * what enables it, or null when this phone has no backup folder.
+     */
+    private fun restoreSection(): ((Boolean) -> Unit)? {
+        kit.heading(column, getString(R.string.sx_restore_heading))
+        val folder = BackupSettings(this).folder
+        if (folder == null) {
+            kit.text(column, getString(R.string.sx_restore_needs_folder), R.style.TextAppearance_App_Secondary)
+            return null
+        }
+        kit.text(column, getString(R.string.sx_restore_note), R.style.TextAppearance_App_Secondary)
+        val pass = kit.field(column, R.id.sx_restore_pass, getString(R.string.backup_passphrase), "")
+        pass.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        pass.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        val found = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        lateinit var find: Button
+        find = kit.button(column, getString(R.string.sx_restore_find), R.id.sx_restore_find) {
+            find.isEnabled = false
+            showError("")
+            found.removeAllViews()
+            val app = applicationContext
+            val passphrase = pass.text.toString()
+            Engine.call(app, { backups(app, Uri.parse(folder), passphrase) }) { result ->
+                if (isDestroyed) return@call
+                find.isEnabled = true
+                result.fold({ list ->
+                    if (list.isEmpty()) kit.text(found, getString(R.string.sx_restore_none)).id = R.id.sx_restore_empty
+                    for ((scope, title, at) in list) {
+                        val words = getString(
+                            R.string.sx_restore_this, title,
+                            Times.dayClock(at, java.util.TimeZone.getDefault(), java.util.Locale.getDefault(), Times.hour24(this), year = true),
+                        )
+                        kit.button(found, words, R.id.sx_restore_go, kind = Look.Kind.FILLED) {
+                            pass.text.clear()
+                            found.removeAllViews()
+                            restore(Uri.parse(folder), passphrase, scope)
+                        }
+                    }
+                }, {
+                    val wrong = it.message?.startsWith(BackupWrongPassphrase) == true
+                    showError(getString(if (wrong) R.string.sx_restore_wrong else R.string.sx_restore_failed))
+                })
+            }
+        }
+        column.addView(found)
+        return { may: Boolean -> find.isEnabled = may && pass.text.isNotEmpty() }.also {
+            pass.addTextChangedListener(changed { mayMove() })
+        }
+    }
+
+    /** The profiles the folder holds: the scope, the name and when. Blocks. */
+    private fun backups(app: Context, folder: Uri, passphrase: String): List<Triple<String, String, Long>> {
+        val handle = Backup.folderFactory(app, folder)
+        val staging = java.io.File(app.cacheDir, "sx-backups")
+        return try {
+            Accounts.slots(NetworkKind.SIMPLEX).mapNotNull { scope ->
+                val said = Mobile.blobsInfo(handle, passphrase, scope, staging.path)
+                if (said.isEmpty()) return@mapNotNull null
+                val info = JSONObject(said)
+                Triple(scope, info.optString("title"), info.optLong("doneMS"))
+            }
+        } finally {
+            staging.deleteRecursively()
+        }
+    }
+
+    private fun restore(folder: Uri, passphrase: String, scope: String) {
+        val app = applicationContext
+        val taken = begin() ?: return
+        moveStep(taken) {
+            taken.move.restore(Backup.folderFactory(app, folder), passphrase, scope)
+            Engine.moveInSimplex(app, taken.move)
+            taken.installed = true
+        }
+    }
+
+    /** A profile that was brought back and can be read. It is not started until the owner says the old phone is gone. */
+    private fun restored(session: SimplexSession) {
+        moving = null
+        val arrived = session.restored ?: return
+        kit.text(column, getString(R.string.sx_restore_arrived, arrived.name, arrived.chats)).id = R.id.sx_status
+        if (arrived.others.isNotEmpty()) kit.text(column, getString(R.string.sx_move_others, arrived.others.joinToString(", ")))
+        if (arrived.missing > 0) kit.text(column, getString(R.string.sx_move_missing, arrived.missing))
+        kit.text(column, getString(R.string.sx_restore_read), R.style.TextAppearance_App_Secondary)
+        column.addView(TextView(this, null, 0, R.style.App_Banner_Danger).apply { text = getString(R.string.sx_restore_warning) })
+        val lost = look.paint(CheckBox(this), Look.Kind.CONTROL).apply {
+            id = R.id.sx_restore_lost
+            text = getString(R.string.sx_restore_lost)
+            minHeight = kit.px(R.dimen.touch_min)
+        }
+        column.addView(lost)
+        lateinit var start: Button
+        start = kit.button(column, getString(R.string.sx_move_start), R.id.sx_move_start, kind = Look.Kind.FILLED) {
+            start.isEnabled = false
+            session.confirmRestore()
+        }
+        start.isEnabled = false
+        lost.setOnCheckedChangeListener { _, on -> start.isEnabled = on }
     }
 
     @Deprecated("Deprecated in Java")
@@ -284,6 +390,8 @@ class SimplexLoginActivity : ThemedActivity() {
                     SxMoveFault.LINK -> R.string.sx_move_bad_link
                     SxMoveFault.DOWNLOAD -> R.string.sx_move_download_failed
                     SxMoveFault.FAILED -> R.string.sx_move_failed
+                    SxMoveFault.BACKUP_PASSPHRASE -> R.string.sx_restore_wrong
+                    SxMoveFault.HERE -> R.string.sx_restore_here
                 },
             )
         }
