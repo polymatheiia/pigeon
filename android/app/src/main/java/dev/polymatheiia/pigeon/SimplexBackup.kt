@@ -6,6 +6,8 @@ import dev.polymatheiia.pigeon.mobile.Mobile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -46,6 +48,16 @@ object SimplexBackup {
         }
     }
 
+    /** Whole or not at all: half a number would pass for another profile's. */
+    private fun write(file: File, text: String) {
+        val temp = File(file.path + ".tmp")
+        temp.outputStream().use {
+            it.write(text.toByteArray())
+            it.fd.sync()
+        }
+        Files.move(temp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)
+    }
+
     /** Deletes what a run that was cut short left. */
     fun sweep(context: Context) = Accounts.slots(NetworkKind.SIMPLEX).forEach { clear(context, it) }
 
@@ -57,8 +69,8 @@ object SimplexBackup {
     fun id(dir: File): String = File(dir, ID).takeIf { it.isFile }?.readText().orEmpty()
 
     fun identify(dir: File, id: String, scope: String) {
-        File(dir, ID).writeText(id)
-        File(dir, SCOPE).writeText(scope)
+        write(File(dir, ID), id)
+        write(File(dir, SCOPE), scope)
     }
 
     private const val ID = "backup-id"

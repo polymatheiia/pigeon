@@ -614,6 +614,17 @@ class SimplexBackupTest {
     }
 
     @Test
+    fun theProfilesNumberIsNeverHalfWritten() {
+        dir.mkdirs()
+        SimplexBackup.identify(dir, "first", slot)
+        File(dir, "backup-id").inputStream().use { old ->
+            SimplexBackup.identify(dir, "second", slot)
+            assertEquals("the file was written in place", "first", old.readBytes().decodeToString())
+        }
+        assertEquals("second", SimplexBackup.id(dir))
+    }
+
+    @Test
     fun theBackupScreenSaysThatTheFolderCanTakeOverTheIdentity() {
         ActivityScenario.launch<BackupActivity>(BackupActivity.intent(context)).use {
             onView(withId(R.id.backup_simplex_warning)).perform(scrollTo()).check(matches(isDisplayed()))
