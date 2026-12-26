@@ -1,0 +1,103 @@
+package mobile
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sync"
+
+	"pigeon/engine/backup"
+)
+
+// The blob calls need no session: what they back up (a SimpleX profile) has no engine of its own.
+
+// BackupOtherProfile starts the message of the error for a scope that holds another profile's backup.
+const BackupOtherProfile = "the folder holds the backup of another profile"
+
+var (
+	blobsMu     sync.Mutex // one blob call at a time
+	blobsStopMu sync.Mutex
+	blobsStop   context.CancelFunc
+)
+
+func blobsContext() (context.Context, func()) {
+	blobsMu.Lock()
+	ctx, cancel := context.WithCancel(context.Background())
+	blobsStopMu.Lock()
+	blobsStop = cancel
+	blobsStopMu.Unlock()
+	return ctx, func() {
+		blobsStopMu.Lock()
+		blobsStop = nil
+		blobsStopMu.Unlock()
+		cancel()
+		blobsMu.Unlock()
+	}
+}
+
+// CancelBlobs stops the blob call that is running, between two files.
+func CancelBlobs() {
+	blobsStopMu.Lock()
+	defer blobsStopMu.Unlock()
+	if blobsStop != nil {
+		blobsStop()
+	}
+}
+
+type blobsSpec struct {
+	Owner        string        `json:"owner"`
+	Title        string        `json:"title"`
+	Disappearing bool          `json:"disappearing"`
+	Archive      string        `json:"archive"`
+	Files        []backup.Blob `json:"files"`
+}
+
+// BackupBlobs makes what setJSON names, with secret, what the scope holds. setJSON is an object with owner, title,
+// disappearing, archive (a path) and files (each a name and a path). secret is only ever written sealed.
+func BackupBlobs(folder BackupFolder, key []byte, scope, tmpDir, setJSON string, secret []byte) error {
+	var spec blobsSpec
+	if err := json.Unmarshal([]byte(setJSON), &spec); err != nil {
+		return errors.New("the blob set is not a JSON object")
+	}
+	ctx, done := blobsContext()
+	defer done()
+	_, err := backup.PutBlobs(ctx, folder, key, scope, tmpDir, backup.BlobSet{
+		Owner: spec.Owner, Title: spec.Title, Disappearing: spec.Disappearing, Archive: spec.Archive, Files: spec.Files,
+		Secret: secret,
+	})
+	return err
+}
+
+// BlobsInfo returns, as JSON, whose backup the scope holds, or "" for none.
+func BlobsInfo(folder BackupFolder, passphrase, scope, tmpDir string) (string, error) {
+	_, done := blobsContext()
+	defer done()
+	info, found, err := backup.BlobsInfo(folder, passphrase, scope, tmpDir)
+	if err != nil || !found {
+		return "", err
+	}
+	return toJSON(info, nil)
+}
+
+// RestoredBlobs is what RestoreBlobs brought, besides the files.
+type RestoredBlobs struct {
+	Owner   string
+	Title   string
+	Missing int // files that were gone or damaged
+	secret  []byte
+}
+
+// Secret is what was sealed with the set.
+func (r *RestoredBlobs) Secret() []byte { return r.secret }
+
+// RestoreBlobs writes the scope's set into destDir: the archive as destDir/archive.zip, the files under
+// destDir/files.
+func RestoreBlobs(folder BackupFolder, passphrase, scope, destDir, tmpDir string) (*RestoredBlobs, error) {
+	ctx, done := blobsContext()
+	defer done()
+	set, missing, err := backup.GetBlobs(ctx, folder, passphrase, scope, destDir, tmpDir)
+	if err != nil {
+		return nil, err
+	}
+	return &RestoredBlobs{Owner: set.Owner, Title: set.Title, Missing: missing, secret: set.Secret}, nil
+}
