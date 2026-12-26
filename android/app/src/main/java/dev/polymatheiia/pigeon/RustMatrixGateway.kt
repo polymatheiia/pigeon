@@ -12,7 +12,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
-import org.json.JSONObject
 import org.matrix.rustcomponents.sdk.*
 import uniffi.matrix_sdk.BackupDownloadStrategy
 import uniffi.matrix_sdk_base.EncryptionState

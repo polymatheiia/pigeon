@@ -93,7 +93,7 @@ class InstagramSourceTest {
     fun eventsAreRoutedByNetwork() {
         inbox()
         val seen = CopyOnWriteArrayList<SourceEvent>()
-        val listener: (String) -> Unit = { seen.add(parseEvent(it)) }
+        val listener: (SourceEvent) -> Unit = { seen.add(it) }
         Engine.listen(listener)
 
         instagram.deliver("c1", "i2", "again", 4000)
@@ -140,7 +140,7 @@ class InstagramSourceTest {
         Engine.open = { _, listener -> messenger.also { it.listener = listener } }
         Engine.factories[NetworkKind.INSTAGRAM] = { _, _ ->
             { emit ->
-                instagram.listener = emit
+                instagram.listener = engineListener(emit)
                 instagram.network = "instagram"
                 instagramSource(instagram)
             }

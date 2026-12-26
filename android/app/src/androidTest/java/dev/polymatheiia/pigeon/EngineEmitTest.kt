@@ -27,9 +27,9 @@ class EngineEmitTest {
 
     @Test
     fun aPayloadThatIsNotAnEventAndAListenerThatThrowsLeaveTheOthersWorking() {
-        val seen = CopyOnWriteArrayList<String>()
-        val bad: (String) -> Unit = { org.json.JSONObject(it).getString("type"); error("a screen that fails") }
-        val good: (String) -> Unit = { seen.add(it) }
+        val seen = CopyOnWriteArrayList<SourceEvent>()
+        val bad: (SourceEvent) -> Unit = { error("a screen that fails") }
+        val good: (SourceEvent) -> Unit = { seen.add(it) }
         onMain { Engine.listen(bad); Engine.listen(good) }
         try {
             fake.listener("this is not json")

@@ -110,7 +110,7 @@ class WhatsAppSourceTest {
     fun eventsAreRoutedByNetwork() {
         inbox()
         val seen = CopyOnWriteArrayList<SourceEvent>()
-        val listener: (String) -> Unit = { seen.add(parseEvent(it)) }
+        val listener: (SourceEvent) -> Unit = { seen.add(it) }
         Engine.listen(listener)
 
         two.deliver("c1", "b2", "again", 4000)

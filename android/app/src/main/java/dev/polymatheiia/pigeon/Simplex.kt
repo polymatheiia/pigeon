@@ -20,7 +20,7 @@ object Simplex {
     fun isSlot(network: String) = Accounts.kindOf(network) == NetworkKind.SIMPLEX
 
     /** The source of a slot, its session started. */
-    fun source(context: Context, slot: String, emit: (String) -> Unit): SimplexSource {
+    fun source(context: Context, slot: String, emit: (SourceEvent) -> Unit): SimplexSource {
         val app = context.applicationContext
         val dir = Accounts.dir(app, slot)
         val session = SimplexSession(slot, dir, { testCore?.invoke(slot) ?: NativeSx.open(File(dir, DATABASE).path, key(app, slot)) }, emit)
@@ -72,10 +72,10 @@ object Simplex {
 }
 
 /** The account of a slot, started. */
-internal fun simplexAccount(context: Context, slot: String): ((String) -> Unit) -> Source = { emit -> Simplex.source(context, slot, emit) }
+internal fun simplexAccount(context: Context, slot: String): ((SourceEvent) -> Unit) -> Source = { emit -> Simplex.source(context, slot, emit) }
 
 /** A source for each added account; none where there is no core. */
-fun simplexSources(context: Context): List<((String) -> Unit) -> Source> =
+fun simplexSources(context: Context): List<((SourceEvent) -> Unit) -> Source> =
     if (!Simplex.available) emptyList() else Accounts.added(context, NetworkKind.SIMPLEX).map { simplexAccount(context, it) }
 
 /**

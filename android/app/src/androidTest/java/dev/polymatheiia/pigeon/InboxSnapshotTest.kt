@@ -1,7 +1,6 @@
 package dev.polymatheiia.pigeon
 
 import org.json.JSONArray
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -97,7 +96,7 @@ class InboxSnapshotTest {
         Engine.inbox(fake).chats()
         assertEquals(before.first + 1 to before.second + 1, a.chatsCalls.get() to b.chatsCalls.get())
 
-        a.emit(JSONObject().put("type", "chat").put("network", "alpha").put("chatID", "a1").toString())
+        a.emit(SourceEvent("chat", ChatKey("alpha", "a1")))
         eventually {
             Engine.inbox(fake).chats()
             assertEquals(before.first + 2 to before.second + 1, a.chatsCalls.get() to b.chatsCalls.get())
@@ -111,7 +110,7 @@ class InboxSnapshotTest {
         openEngine()
         Engine.inbox(fake).chats()
         val calls = a.chatsCalls.get()
-        a.emit(JSONObject().put("type", "progress").put("network", "alpha").put("chatID", "a1").toString())
+        a.emit(SourceEvent("progress", ChatKey("alpha", "a1")))
         // The snapshot is told in the emitting call, so nothing is left to wait for.
         Engine.inbox(fake).chats()
         assertEquals("progress is not a change to the chats", calls, a.chatsCalls.get())

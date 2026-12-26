@@ -32,7 +32,7 @@ import java.util.concurrent.TimeUnit
 class TelegramMediaTest {
     private val dir = File(context.cacheDir, "telegram-media-test")
     private val key = ByteArray(32) { (it * 3 + 9).toByte() }
-    private val events = CopyOnWriteArrayList<String>()
+    private val events = CopyOnWriteArrayList<SourceEvent>()
     private val sessions = mutableListOf<TelegramSession>()
     private val sources = mutableListOf<TelegramSource>()
     private val fakes = mutableListOf<FakeTd>()
@@ -102,7 +102,7 @@ class TelegramMediaTest {
         td.history[1] = messages.sortedByDescending { it.getLong("id") }
     }
 
-    private fun progress() = events.map(::parseEvent).filter { it.type == "progress" }
+    private fun progress() = events.filter { it.type == "progress" }
 
     @Test
     fun photoVideoVoiceAudioFileKinds() {

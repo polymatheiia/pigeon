@@ -1,7 +1,6 @@
 package dev.polymatheiia.pigeon
 
 import android.util.Base64
-import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -15,7 +14,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 class TelegramAuthTest {
     private val dir = File(context.cacheDir, "telegram-auth-test")
     private val key = ByteArray(32) { (it * 7 + 1).toByte() }
-    private val events = CopyOnWriteArrayList<String>()
+    private val events = CopyOnWriteArrayList<SourceEvent>()
     private val opened = mutableListOf<TelegramSession>()
     private val fakes = mutableListOf<FakeTd>()
 
@@ -349,7 +348,7 @@ class TelegramAuthTest {
         assertEquals("", s.stoppedReason())
         assertEquals("", s.auth.endedReason)
         assertEquals(1, phones(td).size)
-        assertTrue(events.none { it.contains("\"ended\"") })
+        assertTrue(events.none { it.status == "ended" })
     }
 
     @Test
@@ -377,7 +376,7 @@ class TelegramAuthTest {
         again.reach(TgAuth.READY)
         assertEquals("", again.stoppedReason())
         assertFalse(File(dir, "ended").exists())
-        assertEquals(listOf("ended", "ready"), events.map { JSONObject(it).getString("status") })
+        assertEquals(listOf("ended", "ready"), events.map { it.status })
     }
 
     @Test
@@ -388,13 +387,7 @@ class TelegramAuthTest {
         td.update(FakeTd.authState("authorizationStateLoggingOut"))
         td.update(FakeTd.authState("authorizationStateClosed"))
         eventually { assertEquals(1, events.size) }
-        val e = JSONObject(events[0])
-        assertEquals("state", e.getString("type"))
-        assertEquals("telegram", e.getString("network"))
-        assertEquals("", e.getString("chatID"))
-        assertEquals("", e.getString("messageID"))
-        assertFalse(e.getBoolean("notify"))
-        assertEquals("ended", e.getString("status"))
+        assertEquals(SourceEvent("state", ChatKey("telegram", ""), status = "ended"), events[0])
     }
 
     @Test
@@ -470,7 +463,7 @@ class TelegramAuthTest {
 
         assertTrue(events.isNotEmpty())
         val secrets = listOf(phone, phone.drop(1), code, password, "not-the-one")
-        val texts = events.toList() + fields.flatMap { listOf(it.hint, it.error, it.endedReason) } + s.auth.toString()
+        val texts = events.map { it.toString() } + fields.flatMap { listOf(it.hint, it.error, it.endedReason) } + s.auth.toString()
         for (secret in secrets) for (text in texts) assertFalse("$secret in $text", text.contains(secret))
         assertTrue(File(dir, "ended").readText().let { text -> secrets.none { text.contains(it) } })
     }

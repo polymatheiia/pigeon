@@ -25,7 +25,7 @@ class SlotCloseTest {
         useFake(FakeEngineApi())
         Engine.factories[NetworkKind.WHATSAPP] = { _, name ->
             { emit ->
-                val source = whatsAppSource(name, FakeEngineApi().also { it.listener = emit; it.network = name })
+                val source = whatsAppSource(name, FakeEngineApi().also { it.listener = engineListener(emit); it.network = name })
                 if (opened.incrementAndGet() > 1) source
                 else object : Source by source {
                     override fun close() {

@@ -12,7 +12,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 /** How an account starts, makes its profile and stops. */
 class SimplexSessionTest {
     private val dir = File(context.cacheDir, "simplex-session-test")
-    private val events = CopyOnWriteArrayList<String>()
+    private val events = CopyOnWriteArrayList<SourceEvent>()
     private val sessions = mutableListOf<SimplexSession>()
 
     @Before
@@ -141,7 +141,7 @@ class SimplexSessionTest {
         again.startAgain()
         again.idle()
         assertEquals(SxPhase.READY, again.state.phase)
-        assertTrue(events.any { JSONObject(it).getString("status") == "ready" })
+        assertTrue(events.any { it.status == "ready" })
     }
 
     @Test

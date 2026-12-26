@@ -39,9 +39,9 @@ class SimplexSourceTest {
                 stranger to null, card to null,
             )
         }
-        session = SimplexSession("simplex", dir, { core }, { events += parseEvent(it) })
+        session = SimplexSession("simplex", dir, { core }, { events += it })
         source = SimplexSource(session, context) { id, group -> links += id to group }
-        source.emit = { events += parseEvent(it) }
+        source.emit = { events += it }
         session.start()
         session.idle()
     }

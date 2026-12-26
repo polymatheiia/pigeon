@@ -5,7 +5,6 @@ import android.os.Build
 import android.view.View
 import android.view.WindowInsets
 import android.widget.TextView
-import org.json.JSONObject
 
 /**
  * A screen that shows engine state: it reloads when the engine says something
@@ -16,7 +15,7 @@ abstract class Screen<T> : ThemedActivity() {
     protected var halted = ""
         private set
 
-    private val listener: (String) -> Unit = { onEvent(JSONObject(it)) }
+    private val listener: (SourceEvent) -> Unit = { onEvent(it) }
 
     /** The network whose stop this screen shows and obeys. */
     protected open val network: String get() = Accounts.HOME
@@ -30,8 +29,8 @@ abstract class Screen<T> : ThemedActivity() {
     protected abstract fun show(data: T)
 
     /** A download's progress changes nothing a screen loads; only the thread, which shows it, takes it. */
-    protected open fun onEvent(event: JSONObject) {
-        if (event.optString("type") != "progress") refresh()
+    protected open fun onEvent(event: SourceEvent) {
+        if (event.type != "progress") refresh()
     }
 
     protected fun content(view: View) {

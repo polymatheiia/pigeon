@@ -32,7 +32,7 @@ class MatrixSourceTest {
         val made = session.begin("http://server")
         session.finish(made)
         source = MatrixSource(session, "matrix")
-        source.emit = { synchronized(events) { events.add(parseEvent(it)) } }
+        source.emit = { synchronized(events) { events.add(it) } }
     }
 
     @After fun clean() {
@@ -369,7 +369,7 @@ class MatrixSourceTest {
         fake.calls.clear()
         session = MatrixSession(context, dir) { fake }
         source = MatrixSource(session, "matrix", firstPauseMS = pauseMS)
-        source.emit = { synchronized(events) { events.add(parseEvent(it)) } }
+        source.emit = { synchronized(events) { events.add(it) } }
         return source
     }
 

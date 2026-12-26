@@ -178,20 +178,20 @@ class TelegramNotificationTest {
     @Test
     fun editsAndDeletionsAreSilentEventsForTheThread() {
         start()
-        val events = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val events = java.util.concurrent.CopyOnWriteArrayList<SourceEvent>()
         Engine.listen { events += it }
         td.update(obj("updateMessageContent", "chat_id" to 1, "message_id" to 11, "new_content" to FakeTd.textContent("edited")))
         td.update(obj("updateDeleteMessages", "chat_id" to 1, "message_ids" to listOf(12, 13), "is_permanent" to true, "from_cache" to false))
         td.update(obj("updateDeleteMessages", "chat_id" to 1, "message_ids" to listOf(14), "is_permanent" to false, "from_cache" to false))
         td.update(obj("updateConnectionState", "state" to obj("connectionStateConnecting")))
         eventually {
-            val seen = events.map(::parseEvent).filter { it.type == "message" }
+            val seen = events.filter { it.type == "message" }
             assertEquals(listOf("1:11", "1:12", "1:13"), seen.map { it.messageID })
             assertTrue(seen.none { it.notify })
             assertEquals(listOf("telegram"), seen.map { it.key.network }.distinct())
         }
         // Nothing carries a text.
-        assertTrue(events.none { it.contains("edited") })
+        assertTrue(events.none { it.toString().contains("edited") })
     }
 
     @Test
@@ -355,8 +355,8 @@ class TelegramNotificationTest {
     @Test
     fun movingBetweenScreensDoesNotFlipOnline() {
         start()
-        val first: (String) -> Unit = {}
-        val second: (String) -> Unit = {}
+        val first: (SourceEvent) -> Unit = {}
+        val second: (SourceEvent) -> Unit = {}
         Engine.listen(first)
         eventually { assertEquals(listOf(true), online()) }
         Engine.unlisten(first)

@@ -203,7 +203,7 @@ abstract class SourceContract {
 class FakeSourceContractTest : SourceContract() {
     override fun world(): SourceWorld = object : SourceWorld {
         private val log = java.util.concurrent.CopyOnWriteArrayList<SourceEvent>()
-        val fake = FakeSource("fake", "Fake").also { it.emit = { json -> log += parseEvent(json) } }
+        val fake = FakeSource("fake", "Fake").also { it.emit = { event -> log += event } }
         override val source: Source get() = fake
         override val events: List<SourceEvent> get() = log
         override val pageSize get() = 2

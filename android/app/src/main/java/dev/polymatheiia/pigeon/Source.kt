@@ -16,9 +16,9 @@ data class SourceState(val stopped: String = "", val reconnectable: Boolean = fa
 data class SourceEvent(
     val type: String,
     val key: ChatKey,
-    val messageID: String,
-    val notify: Boolean,
-    val status: String,
+    val messageID: String = "",
+    val notify: Boolean = false,
+    val status: String = "",
     /** In a "reaction" event: the emoji and who reacted. */
     val emoji: String = "",
     val name: String = "",
@@ -28,6 +28,11 @@ data class SourceEvent(
 
 /** A file that is fetched only with the owner's yes. The message is the question put to them. */
 class NeedsApproval(question: String) : Exception(question)
+
+/** An engine's listener: what it says is read once, here. A payload that is not an event is dropped. */
+fun engineListener(emit: (SourceEvent) -> Unit): (String) -> Unit = { payload ->
+    runCatching { parseEvent(payload) }.getOrNull()?.let(emit)
+}
 
 /** The Go engine names no network: its events are Messenger's. */
 fun parseEvent(json: String): SourceEvent = JSONObject(json).let {

@@ -11,7 +11,7 @@ internal object TelegramAccounts {
 }
 
 /** The added accounts, for a start of the app. What a removal that was cut short left of the others goes here. */
-internal fun telegramExtraSources(context: Context): List<((String) -> Unit) -> Source> {
+internal fun telegramExtraSources(context: Context): List<((SourceEvent) -> Unit) -> Source> {
     for (slot in TelegramAccounts.extra) {
         if (!Accounts.isAdded(context, slot)) runCatching { LoggedOut.discard(context, slot) }
     }

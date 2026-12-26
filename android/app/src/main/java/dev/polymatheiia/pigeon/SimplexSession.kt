@@ -37,7 +37,7 @@ class SimplexSession(
     val slot: String,
     val dir: File,
     private val open: () -> SxTransport,
-    private val emit: (String) -> Unit,
+    private val emit: (SourceEvent) -> Unit,
 ) {
     private val worker = Executors.newSingleThreadExecutor { task -> Thread(task, "simplex-$slot").apply { isDaemon = true } }
     private val listeners = CopyOnWriteArrayList<(SxState) -> Unit>()
@@ -329,9 +329,7 @@ class SimplexSession(
         state = next
         for (l in listeners) runCatching { l(next) }
         if (next.stopped != before.stopped || next.phase != before.phase) {
-            val event = JSONObject().put("type", "state").put("network", slot).put("chatID", "").put("messageID", "")
-                .put("notify", false).put("status", next.phase.name.lowercase())
-            runCatching { emit(event.toString()) }
+            runCatching { emit(SourceEvent("state", ChatKey(slot, ""), status = next.phase.name.lowercase())) }
         }
     }
 

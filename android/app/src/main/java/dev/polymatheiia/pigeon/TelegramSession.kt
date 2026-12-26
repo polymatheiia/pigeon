@@ -38,7 +38,7 @@ class TelegramSession(
     open: () -> TdTransport,
     private val apiId: Int,
     private val apiHash: String,
-    private val emit: (String) -> Unit,
+    private val emit: (SourceEvent) -> Unit,
 ) {
     /** The slot of the account: its directory is named after it, see [Accounts]. */
     val network: String = dir.name.takeIf { Accounts.kindOf(it) == NetworkKind.TELEGRAM } ?: NetworkKind.TELEGRAM.id
@@ -340,15 +340,9 @@ class TelegramSession(
     }
 
     private fun emitState() {
-        val event = JSONObject()
-            .put("type", "state")
-            .put("network", network)
-            .put("chatID", "")
-            .put("messageID", "")
-            .put("notify", false)
-            .put("status", auth.auth.name.lowercase())
+        val event = SourceEvent("state", ChatKey(network, ""), status = auth.auth.name.lowercase())
         try {
-            emit(event.toString())
+            emit(event)
         } catch (e: Exception) {
             // The source's own failure.
         }

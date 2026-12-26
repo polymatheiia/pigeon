@@ -29,7 +29,7 @@ import kotlin.concurrent.thread
 /** Two and more Telegram accounts in one app, each with its own scripted TDLib. */
 class TelegramAccountsTest {
     private val key = ByteArray(32) { (it * 7 + 1).toByte() }
-    private val events = CopyOnWriteArrayList<String>()
+    private val events = CopyOnWriteArrayList<SourceEvent>()
     private val fakes = CopyOnWriteArrayList<FakeTd>()
     private val sources = ConcurrentHashMap<String, TelegramSource>()
     private val engine = FakeEngineApi()
@@ -106,9 +106,9 @@ class TelegramAccountsTest {
 
         events.clear()
         tds.getValue("telegram2").update(obj("updateNewMessage", "message" to message(1, 9, "only here", from = 1)))
-        eventually { assertTrue(events.map(::parseEvent).any { it.type == "message" }) }
+        eventually { assertTrue(events.any { it.type == "message" }) }
         settle(tds.getValue("telegram2"), second)
-        assertEquals(setOf("telegram2"), events.map(::parseEvent).map { it.key.network }.toSet())
+        assertEquals(setOf("telegram2"), events.map { it.key.network }.toSet())
     }
 
     @Test

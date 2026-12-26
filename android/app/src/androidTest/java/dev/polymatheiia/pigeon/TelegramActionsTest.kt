@@ -24,7 +24,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 class TelegramActionsTest {
     private val dir = File(context.cacheDir, "telegram-actions-test")
     private val key = ByteArray(32) { (it * 5 + 3).toByte() }
-    private val events = CopyOnWriteArrayList<String>()
+    private val events = CopyOnWriteArrayList<SourceEvent>()
     private val sessions = mutableListOf<TelegramSession>()
     private val sources = mutableListOf<TelegramSource>()
     private val fakes = mutableListOf<FakeTd>()
@@ -72,7 +72,7 @@ class TelegramActionsTest {
 
     private fun World.page(chat: Long = 1) = source.messages(chat.toString(), 0)
 
-    private fun events(type: String) = events.map(::parseEvent).filter { it.type == type }
+    private fun events(type: String) = events.filter { it.type == type }
 
     @Test
     fun theFactsOfAMessageComeFromTelegram() {

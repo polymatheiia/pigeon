@@ -31,7 +31,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 class TelegramSourceTest {
     private val dir = File(context.cacheDir, "telegram-source-test")
     private val key = ByteArray(32) { (it * 5 + 3).toByte() }
-    private val events = CopyOnWriteArrayList<String>()
+    private val events = CopyOnWriteArrayList<SourceEvent>()
     private val links = CopyOnWriteArrayList<Pair<String, Boolean>>()
     private val sessions = mutableListOf<TelegramSession>()
     private val sources = mutableListOf<TelegramSource>()
@@ -91,7 +91,7 @@ class TelegramSourceTest {
 
     private fun World.listed(count: Int) = eventually { assertEquals(count, source.chats().count { !it.archived }) }
 
-    private fun chatEvents(id: String) = events.map(::parseEvent).filter { it.type == "chat" && it.key.id == id }
+    private fun chatEvents(id: String) = events.filter { it.type == "chat" && it.key.id == id }
 
     @Test
     fun listsPeopleGroupsAndSavedMessages() {
@@ -587,8 +587,8 @@ class TelegramSourceTest {
         w.td.update(authState("authorizationStateClosed"))
         eventually { assertEquals("Telegram ended the session", w.source.state().stopped) }
         assertFalse(w.source.state().reconnectable)
-        eventually { assertEquals(1, events.count { parseEvent(it).type == "state" }) }
-        assertTrue(events.map(::parseEvent).first { it.type == "state" }.key.network == "telegram")
+        eventually { assertEquals(1, events.count { it.type == "state" }) }
+        assertTrue(events.first { it.type == "state" }.key.network == "telegram")
         // What was known stays readable.
         assertEquals(1, w.source.chats().size)
     }
@@ -605,7 +605,7 @@ class TelegramSourceTest {
         }
         settle(w.td, w.source)
         assertEquals(4, w.td.requests("loadChats").size)
-        assertEquals(250, events.map(::parseEvent).filter { it.type == "chat" }.map { it.key.id }.toSet().size)
+        assertEquals(250, events.filter { it.type == "chat" }.map { it.key.id }.toSet().size)
     }
 
     @Test

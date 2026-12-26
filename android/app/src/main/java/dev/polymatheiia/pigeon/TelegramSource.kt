@@ -44,8 +44,8 @@ class TelegramSource(
     override val requestDeleteNote = "It is deleted from this phone only. The sender is not told."
     override val maxFileBytes = 2_000_000_000L
 
-    /** Where this source's events go (see [parseEvent]); set by whoever owns the source. */
-    @Volatile var emit: (String) -> Unit = {}
+    /** Where this source's events go; set by whoever owns the source. */
+    @Volatile var emit: (SourceEvent) -> Unit = {}
 
     // Everything below up to `shown` is guarded by lock.
     private val lock = Any()
@@ -1002,17 +1002,7 @@ class TelegramSource(
         name: String = "",
         video: Boolean = false,
     ) {
-        val event = JSONObject()
-            .put("video", video)
-            .put("emoji", emoji)
-            .put("name", name)
-            .put("type", type)
-            .put("network", network)
-            .put("chatID", chatID)
-            .put("messageID", messageID)
-            .put("notify", notify)
-            .put("status", status)
-        emit(event.toString())
+        emit(SourceEvent(type, ChatKey(network, chatID), messageID, notify, status, emoji, name, video))
     }
 
     private fun help(task: () -> Unit) {

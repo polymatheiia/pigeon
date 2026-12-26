@@ -5,7 +5,6 @@ import android.content.Intent
 import android.os.Bundle
 import android.widget.Button
 import android.widget.TextView
-import org.json.JSONObject
 
 /**
  * The screen of an incoming call, also over the lock screen: who is calling, and one action, Decline. It closes by
@@ -18,9 +17,8 @@ class RingActivity : ThemedActivity() {
     private lateinit var network: String
     private lateinit var callID: String
     private var video = false
-    private val listener: (String) -> Unit = { payload ->
-        val event = runCatching { JSONObject(payload) }.getOrNull()
-        if (event != null && event.optString("type") == "call" && event.optString("status") == "ended" && event.optString("messageID") == callID) finish()
+    private val listener: (SourceEvent) -> Unit = { event ->
+        if (event.type == "call" && event.status == "ended" && event.messageID == callID) finish()
     }
 
     override fun onCreate(state: Bundle?) {

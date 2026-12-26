@@ -23,8 +23,8 @@ class SimplexSource(
     override val groupNotice = ""
     override val maxFileBytes = 1L shl 30
 
-    /** Where this source's events go (see [parseEvent]). */
-    @Volatile var emit: (String) -> Unit = {}
+    /** Where this source's events go. */
+    @Volatile var emit: (SourceEvent) -> Unit = {}
 
     private val words = SxWords(
         context.getString(R.string.sx_unsupported),
@@ -297,9 +297,7 @@ class SimplexSource(
         emoji: String = "",
         name: String = "",
     ) {
-        val event = JSONObject().put("type", type).put("network", network).put("chatID", chatID).put("messageID", messageID)
-            .put("notify", notify).put("status", status).put("emoji", emoji).put("name", name)
-        runCatching { emit(event.toString()) }
+        runCatching { emit(SourceEvent(type, ChatKey(network, chatID), messageID, notify, status, emoji, name)) }
     }
 
     // What the screens ask.

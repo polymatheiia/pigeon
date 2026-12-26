@@ -8,14 +8,14 @@ import java.io.File
  * unless the build has the owner's Telegram api_id and TDLib: without them there is no Telegram source, and the
  * login button is not shown.
  */
-fun builtInSources(context: Context): List<((String) -> Unit) -> Source> {
+fun builtInSources(context: Context): List<((SourceEvent) -> Unit) -> Source> {
     if (!Telegram.configured || !TdJson.available()) return emptyList()
     val app = context.applicationContext
     // The first account only: those added since come from telegramExtraSources.
     return listOf { emit -> telegramSource(app, NetworkKind.TELEGRAM.id, emit) }
 }
 
-internal fun telegramSource(app: Context, slot: String, emit: (String) -> Unit): TelegramSource {
+internal fun telegramSource(app: Context, slot: String, emit: (SourceEvent) -> Unit): TelegramSource {
     check(Telegram.configured) { "Telegram is not set up in this app" }
     val dir = Accounts.dir(app, slot)
     dir.mkdirs()

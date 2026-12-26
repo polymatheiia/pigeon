@@ -50,10 +50,10 @@ fun useAccounts(messenger: FakeEngineApi, vararg accounts: Pair<String, FakeEngi
 
 /** Every account with an engine is made on the fake of its slot, which tags its events with it as the engine does. */
 fun useFactories(fake: (String) -> FakeEngineApi) {
-    fun make(source: (String, FakeEngineApi) -> Source): (Context, String) -> (((String) -> Unit) -> Source) = { _, slot ->
+    fun make(source: (String, FakeEngineApi) -> Source): (Context, String) -> (((SourceEvent) -> Unit) -> Source) = { _, slot ->
         { emit ->
             val api = fake(slot)
-            api.listener = emit
+            api.listener = engineListener(emit)
             api.network = slot
             source(slot, api)
         }

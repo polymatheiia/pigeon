@@ -29,7 +29,7 @@ class SimplexFilesTest {
         core.on("/_get chats") { SxFixtures.chats(bob to null) }
         session = SimplexSession("simplex", dir, { core }, {})
         source = SimplexSource(session, context)
-        source.emit = { events += parseEvent(it) }
+        source.emit = { events += it }
         session.start()
         session.idle()
     }

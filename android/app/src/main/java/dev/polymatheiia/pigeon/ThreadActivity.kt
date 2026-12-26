@@ -10,7 +10,6 @@ import android.view.View
 import android.widget.Button
 import android.widget.ListView
 import android.widget.TextView
-import org.json.JSONObject
 
 /** What a thread screen shows: [chat] is null once it is gone. [complete] means [messages] reaches back over everything the screen has loaded, so nothing older is kept. */
 class ThreadState(
@@ -222,14 +221,13 @@ class ThreadActivity : Screen<ThreadState>() {
     }
 
     /** Progress changes one row: it must not reload the thread. */
-    override fun onEvent(event: JSONObject) {
-        if (event.optString("type") == "progress") {
-            val of = MessageRef(event.optString("network").ifEmpty { Accounts.HOME }, event.optString("messageID"))
-            media.progress(of, event.optString("status"))
+    override fun onEvent(event: SourceEvent) {
+        if (event.type == "progress") {
+            media.progress(MessageRef(event.key.network, event.messageID), event.status)
             return
         }
         // An unsend or an edit of a message in an older page: only a look at that range shows it.
-        val id = event.optString("messageID")
+        val id = event.messageID
         if (id.isNotEmpty() && shown.any { it.id == id }) rereadLoaded = true
         super.onEvent(event)
     }

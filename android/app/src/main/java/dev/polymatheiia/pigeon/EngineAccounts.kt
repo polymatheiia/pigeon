@@ -45,7 +45,7 @@ fun Engine.addAccount(context: Context, slot: String) {
 
 /** Tells the screens that an account's state or chats changed. */
 internal fun Engine.announce(network: String) =
-    emit(org.json.JSONObject().put("type", "state").put("network", network).put("chatID", "").toString())
+    emit(SourceEvent("state", ChatKey(network, "")))
 
 fun Engine.addWhatsApp(context: Context, slot: String) = addAccount(context, slot)
 
@@ -53,7 +53,7 @@ fun Engine.addWhatsApp(context: Context, slot: String) = addAccount(context, slo
 fun Engine.addInstagram(context: Context) = addAccount(context, NetworkKind.INSTAGRAM.id)
 
 /** How the source of an account is made, from the function it reports changes to. */
-internal typealias Factory = (Context, String) -> (((String) -> Unit) -> Source)
+internal typealias Factory = (Context, String) -> (((SourceEvent) -> Unit) -> Source)
 
 internal fun standardFactory(kind: NetworkKind): Factory = when (kind) {
     NetworkKind.MESSENGER -> ::messengerAccount
@@ -68,30 +68,30 @@ internal fun standardFactory(kind: NetworkKind): Factory = when (kind) {
 internal fun Engine.factoryOf(kind: NetworkKind): Factory = factories[kind] ?: standardFactory(kind)
 
 /** A source for each account that was added, Telegram's apart. Nothing opens for a slot that was not. */
-internal fun Engine.accountSources(context: Context): List<((String) -> Unit) -> Source> =
+internal fun Engine.accountSources(context: Context): List<((SourceEvent) -> Unit) -> Source> =
     NetworkKind.entries.filter { it != NetworkKind.TELEGRAM && it != NetworkKind.SIMPLEX && it.available }.flatMap { kind ->
         Accounts.added(context, kind).filter { it != Accounts.HOME }.map { factoryOf(kind)(context, it) }
     } +
         // None where there is no core.
         simplexSources(context)
 
-internal fun matrixAccount(context: Context, slot: String): ((String) -> Unit) -> Source = { emit ->
+internal fun matrixAccount(context: Context, slot: String): ((SourceEvent) -> Unit) -> Source = { emit ->
     MatrixAccounts.source(context, slot, emit)
 }
 
-internal fun messengerAccount(context: Context, slot: String): ((String) -> Unit) -> Source = { emit ->
+internal fun messengerAccount(context: Context, slot: String): ((SourceEvent) -> Unit) -> Source = { emit ->
     EngineSource.messenger(openAccountEngine(context, slot, emit, Mobile::openMessenger), slot)
 }
 
-internal fun whatsAppAccount(context: Context, slot: String): ((String) -> Unit) -> Source = { emit ->
+internal fun whatsAppAccount(context: Context, slot: String): ((SourceEvent) -> Unit) -> Source = { emit ->
     whatsAppSource(slot, openAccountEngine(context, slot, emit, Mobile::openWhatsApp))
 }
 
-internal fun instagramAccount(context: Context, slot: String): ((String) -> Unit) -> Source = { emit ->
+internal fun instagramAccount(context: Context, slot: String): ((SourceEvent) -> Unit) -> Source = { emit ->
     instagramSource(openAccountEngine(context, slot, emit, Mobile::openInstagram), slot)
 }
 
-internal fun signalAccount(context: Context, slot: String): ((String) -> Unit) -> Source = { emit ->
+internal fun signalAccount(context: Context, slot: String): ((SourceEvent) -> Unit) -> Source = { emit ->
     signalSource(openAccountEngine(context, slot, emit, SignalBuild::open), slot)
 }
 
@@ -99,14 +99,15 @@ internal fun signalAccount(context: Context, slot: String): ((String) -> Unit) -
 private fun openAccountEngine(
     context: Context,
     slot: String,
-    listener: (String) -> Unit,
+    emit: (SourceEvent) -> Unit,
     open: (String, ByteArray, ByteArray, String, Listener) -> Session,
 ): EngineApi {
     val dir = Accounts.dir(context, slot).apply { mkdirs() }
     val key = DatabaseKey.load(File(context.filesDir, "$slot.key"), File(dir, "um.db"))
     val fileKey = Vault.key(context)
+    val heard = engineListener(emit)
     try {
-        return RealEngine(open(dir.absolutePath, key, fileKey, slot, Listener { listener(it) }))
+        return RealEngine(open(dir.absolutePath, key, fileKey, slot, Listener { heard(it) }))
     } finally {
         key.fill(0)
         fileKey.fill(0)
@@ -122,7 +123,7 @@ internal fun Engine.restoreOwed(application: Context, source: Source) {
     if (source.network !in BackupSettings(application).owed) return
     calls.execute {
         if (runCatching { Backup.restoreOwed(application, source.network, engine) }.getOrDefault(false)) {
-            emit(org.json.JSONObject().put("type", "state").put("network", source.network).put("chatID", "").toString())
+            announce(source.network)
         }
     }
 }

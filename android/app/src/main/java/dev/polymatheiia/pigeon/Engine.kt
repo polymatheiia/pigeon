@@ -40,10 +40,10 @@ object Engine {
     var open: (Context, (String) -> Unit) -> EngineApi = ::openFromStorage
 
     /** Networks beside Messenger, each made from the function it reports changes to. */
-    var extraSources: List<((String) -> Unit) -> Source> = emptyList()
+    var extraSources: List<((SourceEvent) -> Unit) -> Source> = emptyList()
 
     /** The networks this build has of its own. Tests put none here, or a build with the api keys would reach Telegram. */
-    var builtIn: (Context) -> List<((String) -> Unit) -> Source> = ::builtInSources
+    var builtIn: (Context) -> List<((SourceEvent) -> Unit) -> Source> = ::builtInSources
 
     /** How an added account's source is made where it is not [standardFactory]: tests put fakes here. */
     internal val factories = ConcurrentHashMap<NetworkKind, Factory>()
@@ -69,22 +69,18 @@ object Engine {
     var notifier: Notifier? = null
         private set
     private var session: Result<EngineApi>? = null
-    private val listeners = CopyOnWriteArraySet<(String) -> Unit>()
+    private val listeners = CopyOnWriteArraySet<(SourceEvent) -> Unit>()
     private val main = Handler(Looper.getMainLooper())
     /** Each network's chats, kept until an event of that network says they changed. */
     val snapshot = Snapshot()
 
-    internal val emit: (String) -> Unit = { payload ->
-        // Once, here: a payload that is not an event is dropped, and no screen or listener sees it.
-        val event = runCatching { parseEvent(payload) }.getOrNull()
-        if (event != null) {
-            // Before anything that reads: whoever looks after the event must see it. Progress changes no chat.
-            if (event.type != "progress") runCatching { snapshot.changed(event.key.network) }
-            main.post {
-                // Screen or no screen; one that fails does not stop the rest.
-                runCatching { notifier?.onEvent(event) }
-                listeners.forEach { listener -> runCatching { listener(payload) } }
-            }
+    internal val emit: (SourceEvent) -> Unit = { event ->
+        // Before anything that reads: whoever looks after the event must see it. Progress changes no chat.
+        if (event.type != "progress") runCatching { snapshot.changed(event.key.network) }
+        main.post {
+            // Screen or no screen; one that fails does not stop the rest.
+            runCatching { notifier?.onEvent(event) }
+            listeners.forEach { listener -> runCatching { listener(event) } }
         }
     }
 
@@ -97,14 +93,14 @@ object Engine {
 
     fun dataDir(context: Context) = File(context.filesDir, "engine")
 
-    fun listen(listener: (String) -> Unit): Boolean {
+    fun listen(listener: (SourceEvent) -> Unit): Boolean {
         main.removeCallbacks(leave)
         val added = listeners.add(listener)
         setForeground(true)
         return added
     }
 
-    fun unlisten(listener: (String) -> Unit): Boolean {
+    fun unlisten(listener: (SourceEvent) -> Unit): Boolean {
         val removed = listeners.remove(listener)
         // Moving from one screen to the next stops one listener a moment before the other starts.
         if (listeners.isEmpty()) main.postDelayed(leave, LEAVE_DELAY_MS)
@@ -144,7 +140,7 @@ object Engine {
             Accounts.refresh(context.applicationContext)
             // Without it the engine makes one of its own, so a failure does not stop the app.
             runCatching { setTempDir(context.applicationContext.cacheDir.absolutePath) }
-            open(context.applicationContext, emit).also {
+            open(context.applicationContext, engineListener(emit)).also {
                 val made = (extraSources + builtIn(context.applicationContext)).map { make -> make(emit) } +
                     // An account whose engine does not open leaves the others running.
                     (accountSources(context.applicationContext) + telegramExtraSources(context.applicationContext))

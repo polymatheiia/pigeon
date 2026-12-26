@@ -259,7 +259,7 @@ class InstagramLoginTest {
         Engine.open = { _, listener -> messenger.also { it.listener = listener } }
         Engine.factories[NetworkKind.INSTAGRAM] = { _, _ ->
             { emit ->
-                instagram.listener = emit
+                instagram.listener = engineListener(emit)
                 instagram.network = "instagram"
                 instagramSource(instagram)
             }
@@ -357,12 +357,12 @@ class AddedSourceForegroundTest {
         val instagram = FakeEngineApi()
         Engine.factories[NetworkKind.INSTAGRAM] = { _, _ ->
             { emit ->
-                instagram.listener = emit
+                instagram.listener = engineListener(emit)
                 instagram.network = "instagram"
                 watching(instagramSource(instagram))
             }
         }
-        val listener: (String) -> Unit = {}
+        val listener: (SourceEvent) -> Unit = {}
         Engine.listen(listener)
         try {
             Engine.addInstagram(context)
@@ -377,12 +377,12 @@ class AddedSourceForegroundTest {
         val whatsapp = FakeEngineApi()
         Engine.factories[NetworkKind.WHATSAPP] = { _, slot ->
             { emit ->
-                whatsapp.listener = emit
+                whatsapp.listener = engineListener(emit)
                 whatsapp.network = slot
                 watching(whatsAppSource(slot, whatsapp))
             }
         }
-        val listener: (String) -> Unit = {}
+        val listener: (SourceEvent) -> Unit = {}
         Engine.listen(listener)
         try {
             Engine.addWhatsApp(context, "whatsapp1")

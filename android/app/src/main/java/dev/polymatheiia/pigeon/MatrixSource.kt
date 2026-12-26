@@ -34,8 +34,8 @@ class MatrixSource(
     override val requestDeleteNote: String get() = context.getString(R.string.matrix_request_delete_note)
     override val maxFileBytes = 100_000_000L
 
-    /** Where this source's events go (see [parseEvent]); set by whoever owns the source. */
-    @Volatile var emit: (String) -> Unit = {}
+    /** Where this source's events go; set by whoever owns the source. */
+    @Volatile var emit: (SourceEvent) -> Unit = {}
 
     private val worker = ScheduledThreadPoolExecutor(1) { task -> Thread(task, "matrix-$network").apply { isDaemon = true } }
         .apply { executeExistingDelayedTasksAfterShutdownPolicy = false }
@@ -99,10 +99,7 @@ class MatrixSource(
     }
 
     private fun announce(type: String, chatID: String, messageID: String, notify: Boolean = false) {
-        emit(
-            JSONObject().put("type", type).put("network", network).put("chatID", chatID)
-                .put("messageID", messageID).put("notify", notify).put("status", "").toString(),
-        )
+        emit(SourceEvent(type, ChatKey(network, chatID), messageID, notify))
     }
 
     private fun gateway(): MatrixGateway =

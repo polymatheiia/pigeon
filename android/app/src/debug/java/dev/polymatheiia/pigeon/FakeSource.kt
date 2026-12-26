@@ -1,6 +1,5 @@
 package dev.polymatheiia.pigeon
 
-import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -10,7 +9,7 @@ class FakeSource(override val network: String = "fake", override val label: Stri
     override val searches get() = this
     override val schedules get() = this
 
-    var emit: (String) -> Unit = {}
+    var emit: (SourceEvent) -> Unit = {}
 
     var chatsError: String? = null
     var sendError: String? = null
@@ -194,10 +193,7 @@ class FakeSource(override val network: String = "fake", override val label: Stri
     /** Someone else reacting, as the network's source reports it. */
     fun deliverReaction(chatID: String, messageID: String, emoji: String, name: String = "Carol", notify: Boolean = true) {
         replaceMessage(messageID) { it.copy(reactions = it.reactions + Reaction(emoji, 1, false, listOf(name))) }
-        emit(
-            JSONObject().put("type", "reaction").put("network", network).put("chatID", chatID).put("messageID", messageID)
-                .put("notify", notify).put("emoji", emoji).put("name", name).toString(),
-        )
+        emit(SourceEvent("reaction", ChatKey(network, chatID), messageID, notify, emoji = emoji, name = name))
     }
 
     private fun add(chatID: String, message: Message) {
@@ -220,10 +216,7 @@ class FakeSource(override val network: String = "fake", override val label: Stri
         messageID: String = "",
         notify: Boolean = false,
         status: String = "",
-    ) = emit(
-        JSONObject().put("type", type).put("network", network).put("chatID", chatID)
-            .put("messageID", messageID).put("notify", notify).put("status", status).toString(),
-    )
+    ) = emit(SourceEvent(type, ChatKey(network, chatID), messageID, notify, status))
 
     /** How many times chats() was asked. */
     val chatsCalls = java.util.concurrent.atomic.AtomicInteger()
