@@ -79,8 +79,8 @@ fun simplexSources(context: Context): List<((SourceEvent) -> Unit) -> Source> =
     if (!Simplex.available) emptyList() else Accounts.added(context, NetworkKind.SIMPLEX).map { simplexAccount(context, it) }
 
 /**
- * Removes the profile and everything of it from this phone. SimpleX keeps no copy anywhere, so it cannot be had back;
- * contacts are not told.
+ * Removes the profile and everything of it from this phone. SimpleX keeps no copy anywhere: only what a backup folder
+ * already holds of it stays. Contacts are not told.
  */
 fun Engine.removeSimplex(context: Context, slot: String) {
     require(Simplex.isSlot(slot)) { "unknown account" }

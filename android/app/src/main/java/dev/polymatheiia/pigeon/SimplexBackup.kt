@@ -8,7 +8,7 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
-private const val SCRUB_PAGE = 100
+private const val SCRUB_PAGE = 500
 private const val STARTING_WAIT_MS = 60_000L
 
 /** A backup of a profile that was refused, in words that name nothing. */
@@ -151,41 +151,38 @@ object SimplexBackup {
                 throw SxBackupError("SimpleX: with several profiles, disappearing messages cannot be left out")
             }
             val user = sx.send("/u").getJSONObject("user").getLong("userId")
-            fun chats(): List<String> {
-                val filters = JSONObject().put("type", "filters").put("favorite", false).put("unread", false)
-                val list = sx.send("/_get chats $user pcc=on $filters").getJSONArray("chats")
-                return (0 until list.length()).mapNotNull { ref(list.getJSONObject(it).getJSONObject("chatInfo")) }
-            }
-            fun items(chat: String, each: (JSONObject) -> Unit) {
-                var before = Long.MAX_VALUE
+            // Every message of the profile, newest page first: of all chats at once, and of the threads inside a group,
+            // which reading a group's chat leaves out. The order is by time, so the next page is asked from the first
+            // entry, whatever its number.
+            fun items(each: (JSONObject, JSONObject) -> Unit) {
+                val asked = HashSet<Long>()
+                var from = ""
                 while (true) {
                     if (stopped()) throw SxBackupError(Backup.STOPPED)
-                    val from = if (before == Long.MAX_VALUE) "" else "before=$before "
-                    val page = sx.send("/_get chat $chat ${from}count=$SCRUB_PAGE").getJSONObject("chat").getJSONArray("chatItems")
+                    val page = sx.send("/_get items ${from}count=$SCRUB_PAGE").getJSONArray("chatItems")
                     if (page.length() == 0) return
-                    val read = (0 until page.length()).map(page::getJSONObject)
-                    read.forEach(each)
-                    val oldest = read.minOf { sxItemID(it) }
-                    if (oldest <= 0 || oldest >= before) throw SxBackupError("SimpleX: the messages could not all be read")
-                    before = oldest
+                    for (i in 0 until page.length()) {
+                        val entry = page.getJSONObject(i)
+                        each(entry.getJSONObject("chatInfo"), entry.getJSONObject("chatItem"))
+                    }
+                    val oldest = sxItemID(page.getJSONObject(0).getJSONObject("chatItem"))
+                    if (oldest <= 0 || !asked.add(oldest)) throw SxBackupError("SimpleX: the messages could not all be read")
+                    from = "before=$oldest "
                 }
             }
-            for (chat in chats()) {
-                val timed = HashSet<Long>()
-                val quoting = HashMap<Long, Long>()
-                items(chat) { item ->
-                    if (timed(item)) timed += sxItemID(item)
-                    item.optJSONObject("quotedItem")?.optLong("itemId")?.takeIf { it > 0 }?.let { quoting[sxItemID(item)] = it }
-                }
-                for (id in timed + quoting.filterValues { it in timed }.keys) sx.send("/_delete item $chat $id internal")
+            val gone = HashMap<Long, JSONObject>()
+            val quoting = HashMap<Long, Pair<Long, JSONObject>>()
+            items { chat, item ->
+                if (timed(item)) gone[sxItemID(item)] = chat
+                item.optJSONObject("quotedItem")?.optLong("itemId")?.takeIf { it > 0 }?.let { quoting[sxItemID(item)] = it to chat }
             }
+            quoting.filterValues { it.first in gone }.forEach { (id, quote) -> gone[id] = quote.second }
+            for ((id, chat) in gone) sx.send("/_delete item ${ref(chat)} $id internal")
             val referred = HashSet<String>()
             // Read again: what the core says is left, not what was asked of it.
-            for (chat in chats()) {
-                items(chat) { item ->
-                    if (timed(item)) throw SxBackupError("SimpleX: a disappearing message could not be left out")
-                    item.optJSONObject("file")?.optJSONObject("fileSource")?.optString("filePath")?.let { referred += it }
-                }
+            items { _, item ->
+                if (timed(item)) throw SxBackupError("SimpleX: a disappearing message could not be left out")
+                item.optJSONObject("file")?.optJSONObject("fileSource")?.optString("filePath")?.let { referred += it }
             }
             sx.send("/_stop")
             val asked = JSONObject().put("archivePath", scrubbed.path).put("disableCompression", false)
@@ -201,11 +198,9 @@ object SimplexBackup {
     private fun timed(item: JSONObject) = item.optJSONObject("meta")?.has("itemTimed") == true &&
         item.optJSONObject("meta")?.isNull("itemTimed") == false
 
-    /** The chat as a command names it, null for what holds no messages. A kind that is not known stops the run. */
-    private fun ref(info: JSONObject): String? = when (info.optString("type")) {
-        "direct", "group" -> sxChatID(info) ?: throw SxBackupError("SimpleX: a chat could not be read")
+    /** The chat of a message as a command names it. */
+    private fun ref(info: JSONObject): String = when (info.optString("type")) {
         "local" -> "*" + info.getJSONObject("noteFolder").getLong("noteFolderId")
-        "contactRequest", "contactConnection" -> null
-        else -> throw SxBackupError("SimpleX: there is a kind of chat that this version cannot look through")
+        else -> sxChatID(info) ?: throw SxBackupError("SimpleX: a chat could not be read")
     }
 }

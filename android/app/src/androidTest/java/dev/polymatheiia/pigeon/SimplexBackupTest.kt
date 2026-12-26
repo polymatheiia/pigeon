@@ -88,6 +88,7 @@ class SimplexBackupTest {
         dir.mkdirs()
         filesFolder.mkdirs()
         File(filesFolder, "kept.bin").writeText("KEPT-FILE")
+        File(filesFolder, "note.bin").writeText("NOTE-FILE")
         File(filesFolder, "gone.bin").writeText("GONE-FILE")
         File(filesFolder, "orphan.bin").writeText("ORPHAN-FILE")
         File(dir, "conditions").writeText("done")
@@ -101,13 +102,20 @@ class SimplexBackupTest {
                 message(2, "VANISHING", file = "gone.bin", timed = "2030-01-01T00:00:00Z"),
                 message(3, "reply to it", quotes = 2),
                 message(4, "OVER", timed = "2020-01-01T00:00:00Z"),
+                // Came late, as a group's history does: the newest number and the oldest time.
+                message(9, "LATE", timed = "2030-01-01T00:00:00Z", at = "2026-01-01T00:00:00Z"),
+                // A note to self, with its file.
+                message(5, "a note", file = "note.bin").put("chat", local()),
             ),
         )
         File(dir, Simplex.DATABASE + "_agent.db").writeText("agent")
     }
 
-    private fun message(id: Long, text: String, file: String? = null, timed: String? = null, quotes: Long? = null): JSONObject {
-        val item = SxFixtures.item(id, text)
+    private fun message(
+        id: Long, text: String, file: String? = null, timed: String? = null, quotes: Long? = null,
+        at: String = "2026-12-24T10:20:35Z",
+    ): JSONObject {
+        val item = SxFixtures.item(id, text, at = at)
         if (timed != null) item.getJSONObject("meta").put("itemTimed", JSONObject().put("ttl", 3600).put("deleteAt", timed))
         if (file != null) {
             item.put(
@@ -118,6 +126,11 @@ class SimplexBackupTest {
         }
         if (quotes != null) item.put("quotedItem", JSONObject().put("itemId", quotes).put("content", JSONObject().put("type", "text").put("text", "VANISHING")))
         return item
+    }
+
+    /** The chat of the notes, as a real core lists it. */
+    private fun local(): JSONObject = SxFixtures.result("apiChats").getJSONArray("chats").let { list ->
+        (0 until list.length()).map { list.getJSONObject(it).getJSONObject("chatInfo") }.first { it.getString("type") == "local" }
     }
 
     private fun session(): SimplexSession {
@@ -201,10 +214,10 @@ class SimplexBackupTest {
         lose()
         openEngine()
         restore()
-        assertEquals(setOf("kept.bin"), filesFolder.list()!!.toSet())
+        assertEquals(setOf("kept.bin", "note.bin"), filesFolder.list()!!.toSet())
         val database = restoredDatabase()
         assertTrue("stays" in database)
-        for (word in listOf("VANISHING", "OVER", "reply to it")) assertFalse("restored: $word", word in database)
+        for (word in listOf("VANISHING", "OVER", "LATE", "reply to it")) assertFalse("restored: $word", word in database)
         assertNothingStaged()
     }
 
@@ -218,10 +231,10 @@ class SimplexBackupTest {
         lose()
         openEngine()
         restore()
-        assertEquals(setOf("kept.bin", "gone.bin", "orphan.bin"), filesFolder.list()!!.toSet())
+        assertEquals(setOf("kept.bin", "note.bin", "gone.bin", "orphan.bin"), filesFolder.list()!!.toSet())
         val session = session()
         eventually { assertEquals(SxPhase.RESTORED, session.state.phase) }
-        eventually { assertEquals(listOf("stays", "VANISHING", "reply to it"), texts()) }
+        eventually { assertEquals(listOf("stays", "VANISHING", "reply to it", "LATE", "a note"), texts()) }
     }
 
     @Test
@@ -235,7 +248,7 @@ class SimplexBackupTest {
         val session = session()
         eventually { assertEquals(SxPhase.RESTORED, session.state.phase) }
         session.idle()
-        eventually { assertEquals(listOf("stays"), texts()) }
+        eventually { assertEquals(listOf("stays", "a note"), texts()) }
         assertTrue(sent("/_start main=on").isEmpty())
         val core = world.cores.last { core -> "/_start main=off" in core.commands }
         assertTrue(core.commands.indexOfFirst { "\"socksProxy\":\":1\"" in it } in 0 until core.commands.indexOf("/_start main=off"))
@@ -344,7 +357,7 @@ class SimplexBackupTest {
         val session = ready()
         assertNull(backUp())
         val before = docs.files.values.map { it.toList() }.toSet()
-        for (step in listOf("/_db export", "/_db import", "/_start main=off", "/_get chat ", "/_delete item")) {
+        for (step in listOf("/_db export", "/_db import", "/_start main=off", "/_get items", "/_delete item")) {
             world.fail = step
             assertTrue(step, backUp() != null)
             assertEquals(step, before, docs.files.values.map { it.toList() }.toSet())
@@ -479,15 +492,26 @@ class SxWorld {
         on("/_get chat @") { command ->
             needsStart()
             val before = Regex("before=(\\d+)").find(command)?.groupValues?.get(1)?.toLong() ?: Long.MAX_VALUE
-            // The copy is cleaned two at a time, so that a caller that does not page misses some.
-            val size = if ("count=100" in command) 2 else 50
-            val page = items().filter { it.getJSONObject("meta").getLong("itemId") < before }.takeLast(size)
+            val page = items().filter { it.getJSONObject("meta").getLong("itemId") < before }.takeLast(50)
             SxFixtures.page(SxFixtures.direct(2, "Bea"), *page.toTypedArray())
+        }
+        // As the real one reads them: of every chat, ordered by time and then number, a page ending before an item.
+        // Two at a time, so that a caller that does not page misses some.
+        on("/_get items") { command ->
+            needsStart()
+            val order = compareBy<JSONObject>({ it.getJSONObject("meta").getString("itemTs") }, { it.getJSONObject("meta").getLong("itemId") })
+            val all = items().sortedWith(order)
+            val before = Regex("before=(\\d+)").find(command)?.groupValues?.get(1)?.toLong()
+            val older = if (before == null) all else all.take(all.indexOfFirst { it.getJSONObject("meta").getLong("itemId") == before })
+            val page = older.takeLast(2).map {
+                JSONObject().put("chatInfo", it.optJSONObject("chat") ?: SxFixtures.direct(2, "Bea")).put("chatItem", it)
+            }
+            JSONObject().put("type", "chatItems").put("chatItems", JSONArray(page))
         }
         on("/_delete item") { command ->
             needsStart()
             val (chat, id, mode) = command.removePrefix("/_delete item ").split(" ")
-            check(chat == "@2" && mode == "internal")
+            check((chat == "@2" || chat == "*1") && mode == "internal")
             if (!keepsDeleted) {
                 val state = read()
                 state.put("items", JSONArray(items().filter { it.getJSONObject("meta").getLong("itemId") != id.toLong() }))

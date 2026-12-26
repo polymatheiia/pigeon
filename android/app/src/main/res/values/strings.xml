@@ -184,7 +184,7 @@
     <string name="settings_preview_light">Preview in the light theme: this is how an outgoing message looks.</string>
 
     <!-- Backup screen and job -->
-    <string name="backup_backups_are_encrypted_with_a">Backups are encrypted with a passphrase. A lost passphrase cannot be recovered, and neither can the backup. Logins are never part of a backup, except SimpleX, which has no login but its profile (see below). Neither is Telegram: its chats stay on Telegram\'s servers.</string>
+    <string name="backup_backups_are_encrypted_with_a">Backups are encrypted with a passphrase. A lost passphrase cannot be recovered, and neither can the backup. Logins are never part of a backup, except that SimpleX has no login: its profile and the key to it are part of the backup. Neither is Telegram: its chats stay on Telegram\'s servers.</string>
         <string name="backup_choose_folder">Choose folder</string>
     <string name="backup_passphrase">Passphrase</string>
     <string name="backup_passphrase_again">Passphrase again</string>
@@ -443,7 +443,7 @@
     <string name="sx_share">Share link</string>
     <string name="sx_tor">Use Tor (Orbot must be running)</string>
     <string name="sx_remove">Remove this profile</string>
-    <string name="sx_remove_ask">Remove this SimpleX profile and everything in it from this phone? Its contacts, groups and messages cannot be had back: SimpleX keeps no copy of them anywhere. Your contacts are not told.</string>
+    <string name="sx_remove_ask">Remove this SimpleX profile and everything in it from this phone? Its contacts, groups and messages cannot be had back: SimpleX keeps no copy of them anywhere; only what a Pigeon backup folder already holds stays there. Your contacts are not told.</string>
     <string name="sx_licences">The SimpleX core is free software by SimpleX Chat under AGPL-3.0, with OpenSSL (Apache-2.0), SQLCipher (BSD), GMP (LGPL) and the GHC runtime.</string>
     <string name="sx_file_unapproved">This file is on a server you have not approved. Downloading it shows that server your IP address.</string>
     <string name="sx_file_download">Download</string>
