@@ -3,6 +3,8 @@ package dev.polymatheiia.pigeon
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
@@ -101,6 +103,7 @@ class SimplexSession(
      * only, and started again whatever happens. Blocks.
      */
     fun export(archive: File, work: File) {
+        val givenUp = AtomicBoolean()
         val task = worker.submit {
             check(!closed && state.phase == SxPhase.READY) { "SimpleX is not running." }
             val none = File(work, "none")
@@ -115,11 +118,18 @@ class SimplexSession(
                 val answer = send("/_db export $asked")
                 check((answer.optJSONArray("archiveErrors")?.length() ?: 0) == 0 && archive.isFile) { "The export is not whole." }
             } finally {
+                // Nobody will take what an export that was given up on left.
+                if (givenUp.get()) work.deleteRecursively()
                 resume()
             }
         }
         try {
-            task.get()
+            task.get(exportWaitMS, TimeUnit.MILLISECONDS)
+        } catch (e: TimeoutException) {
+            givenUp.set(true)
+            // One that has not started yet never does.
+            task.cancel(false)
+            throw SxBackupError("SimpleX did not finish the export in time.")
         } catch (e: java.util.concurrent.ExecutionException) {
             throw e.cause ?: e
         }

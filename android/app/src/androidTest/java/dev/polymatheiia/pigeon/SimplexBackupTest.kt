@@ -581,6 +581,26 @@ class SimplexBackupTest {
     }
 
     @Test
+    fun aRunDoesNotWaitForEverForTheExport() {
+        profile()
+        BackupSettings(context).keepDisappearing = true
+        val session = ready()
+        val release = CountDownLatch(1)
+        world.beforeExport = { release.await(60, TimeUnit.SECONDS) }
+        SimplexSession.exportWaitMS = 500
+        var said: String? = null
+        val run = Thread { said = Backup.runNow(context) }.apply { start() }
+        run.join(15_000)
+        val ended = !run.isAlive
+        release.countDown()
+        run.join(30_000)
+        assertTrue("still waiting", ended)
+        assertTrue(said != null)
+        session.idle()
+        assertEquals(SxPhase.READY, session.state.phase)
+    }
+
+    @Test
     fun theBackupScreenSaysThatTheFolderCanTakeOverTheIdentity() {
         ActivityScenario.launch<BackupActivity>(BackupActivity.intent(context)).use {
             onView(withId(R.id.backup_simplex_warning)).perform(scrollTo()).check(matches(isDisplayed()))
