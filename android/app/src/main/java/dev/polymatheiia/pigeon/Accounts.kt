@@ -20,13 +20,23 @@ enum class NetworkKind(
     val links: Boolean = false,
     /** One more account is warned of: the network may ban for it. */
     val warnsOfMore: Boolean = true,
+    /** What is shared there is text with a link to the post, which its thread opens. */
+    val sharesPosts: Boolean = false,
+    /** Unsending takes a message away for everyone without a word; elsewhere the others see that it was unsent. */
+    val unsendsSilently: Boolean = false,
+    /** Its chats are told that the owner is typing, where their switch says so. */
+    val tellsTyping: Boolean = false,
+    /** A member's identity can change and is then asked about, and whether a chat is encrypted may not be known yet. */
+    val hasIdentities: Boolean = false,
+    /** A group there has a menu of its own. */
+    val hasGroupMenu: Boolean = false,
 ) {
     MESSENGER("messenger", "Messenger", "M", { it.networkMessenger }),
     WHATSAPP("whatsapp", "WhatsApp", "W", { it.networkWhatsapp }, links = true),
-    INSTAGRAM("instagram", "Instagram", "I", { it.networkInstagram }),
-    TELEGRAM("telegram", "Telegram", "T", { it.networkTelegram }, backedUp = false),
-    MATRIX("matrix", "Matrix", "X", { it.networkMatrix }, backedUp = false),
-    SIMPLEX("simplex", "SimpleX", "P", { it.networkSimplex }, backedUp = false, logsOut = false, warnsOfMore = false),
+    INSTAGRAM("instagram", "Instagram", "I", { it.networkInstagram }, sharesPosts = true, unsendsSilently = true),
+    TELEGRAM("telegram", "Telegram", "T", { it.networkTelegram }, backedUp = false, unsendsSilently = true),
+    MATRIX("matrix", "Matrix", "X", { it.networkMatrix }, backedUp = false, tellsTyping = true, hasIdentities = true),
+    SIMPLEX("simplex", "SimpleX", "P", { it.networkSimplex }, backedUp = false, logsOut = false, warnsOfMore = false, hasGroupMenu = true),
     SIGNAL("signal", "Signal", "S", { it.networkSignal }, max = 1, links = true),
     ;
 

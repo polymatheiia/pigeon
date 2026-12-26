@@ -243,7 +243,7 @@ class ThreadActivity : Screen<ThreadState>() {
 
     private fun askIdentity(message: Message) {
         val network = message.chat?.network ?: key.network
-        if (Accounts.kindOf(network) != NetworkKind.MATRIX) return
+        if (Accounts.kindOf(network)?.hasIdentities != true) return
         android.app.AlertDialog.Builder(this)
             .setMessage(R.string.matrix_accept_identity_ask)
             .setNegativeButton(R.string.action_cancel, null)
@@ -293,7 +293,7 @@ class ThreadActivity : Screen<ThreadState>() {
 
     /** The engine's rows do not carry this, so the chats' own source is asked. */
     private fun secrecyUnknown(inbox: Inbox, row: PersonRow): Boolean =
-        row.shown.filter { Accounts.kindOf(it.key.network) == NetworkKind.MATRIX }.groupBy { it.key.network }.any { (network, chats) ->
+        row.shown.filter { Accounts.kindOf(it.key.network)?.hasIdentities == true }.groupBy { it.key.network }.any { (network, chats) ->
             val keys = chats.map { it.key }
             runCatching { inbox.chatsOf(network) }.getOrDefault(emptyList()).any { it.encryptionUnknown && it.key in keys }
         }
@@ -311,17 +311,17 @@ class ThreadActivity : Screen<ThreadState>() {
         if (inbox.organise().snoozed[key]?.second == true) runCatching { inbox.unsnooze(key) }
         val chat = inbox.chatsOf(key.network).firstOrNull { it.key == key }
         val newest = thread.newest(inbox).messages
-        if (focusID.isNotEmpty() && focusMS > 0) {
-            // Page back until the found message is covered, so that nothing is skipped between it and the newest.
-            val all = thread.through(inbox, newest, focusMS)
-            return ThreadState(chat, source.label, all, complete = true, voice = source.voice, deleteNote = source.requestDeleteNote, mayHaveOlder = thread.mayHaveOlder(inbox, shown + all))
-        }
-        if (!rereadLoaded) return ThreadState(chat, source.label, newest, voice = source.voice, deleteNote = source.requestDeleteNote, mayHaveOlder = thread.mayHaveOlder(inbox, shown + newest))
+        fun state(messages: List<Message>, complete: Boolean = false) = ThreadState(
+            chat, source.label, messages, complete, voice = source.voice, deleteNote = source.requestDeleteNote,
+            mayHaveOlder = thread.mayHaveOlder(inbox, shown + messages),
+        )
+        // Page back until the found message is covered, so that nothing is skipped between it and the newest.
+        if (focusID.isNotEmpty() && focusMS > 0) return state(thread.through(inbox, newest, focusMS), complete = true)
+        if (!rereadLoaded) return state(newest)
         rereadLoaded = false
         // Page back until the oldest message the screen shows is covered.
-        val oldest = shown.firstOrNull()?.timestampMS ?: return ThreadState(chat, source.label, newest, voice = source.voice, deleteNote = source.requestDeleteNote, mayHaveOlder = thread.mayHaveOlder(inbox, shown + newest))
-        val all = thread.through(inbox, newest, oldest)
-        return ThreadState(chat, source.label, all, complete = true, voice = source.voice, deleteNote = source.requestDeleteNote, mayHaveOlder = thread.mayHaveOlder(inbox, shown + all))
+        val oldest = shown.firstOrNull()?.timestampMS ?: return state(newest)
+        return state(thread.through(inbox, newest, oldest), complete = true)
     }
 
     @Volatile private var rereadLoaded = false
@@ -330,12 +330,12 @@ class ThreadActivity : Screen<ThreadState>() {
         chat = data.chat ?: return finish()
         label = data.label
         voice = data.voice
-        messages.shares = Accounts.kindOf(key.network) == NetworkKind.INSTAGRAM
+        messages.shares = Accounts.kindOf(key.network)?.sharesPosts == true
         // In a chat with one person every message is theirs or the owner's: the name is in the title bar.
         messages.group = chat?.isGroup == true
         data.row?.let { showPerson(it, data) }
         // Groups are not linked; a request is first accepted or deleted.
-        findViewById<View>(R.id.more).visibility = if ((chat?.isGroup == false || Simplex.isSlot(key.network)) && chat?.request == false) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.more).visibility = if ((chat?.isGroup == false || Accounts.kindOf(key.network)?.hasGroupMenu == true) && chat?.request == false) View.VISIBLE else View.GONE
         // A call is to a person: not to a group, and not to a stranger whose request is not accepted.
         if (chat?.isGroup == false && chat?.request == false) callMenu.bind(findViewById(R.id.call)) else findViewById<View>(R.id.call).visibility = View.GONE
         findViewById<TextView>(R.id.via).apply {

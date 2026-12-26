@@ -121,7 +121,7 @@ internal class ThreadComposer(
      */
     private fun tellTyping(on: Boolean) {
         val to = target ?: key
-        if (Accounts.kindOf(to.network) != NetworkKind.MATRIX || !input.hasFocus() || !AppSettings(screen).matrixTyping) return
+        if (Accounts.kindOf(to.network)?.tellsTyping != true || !input.hasFocus() || !AppSettings(screen).matrixTyping) return
         Engine.call(screen, { sendSource(it, to).typing(to.id, on) }) {}
     }
 
