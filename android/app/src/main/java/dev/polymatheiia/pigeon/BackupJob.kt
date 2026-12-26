@@ -13,6 +13,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Looper
 import dev.polymatheiia.pigeon.mobile.BackupFolder
+import dev.polymatheiia.pigeon.mobile.Mobile
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -116,6 +117,7 @@ object Backup {
     /** The engines of the run that is going, or empty. */
     @Volatile private var running: List<EngineBackup> = emptyList()
     @Volatile private var stopRequested = false
+    @Volatile private var blobs = false
 
     /**
      * Stops the run that is going: each engine ends its call between two pieces, and the engines not yet started are
@@ -123,9 +125,10 @@ object Backup {
      */
     fun stop() {
         val engines = running
-        if (engines.isEmpty()) return
+        if (engines.isEmpty() && !blobs) return
         stopRequested = true
         engines.forEach { runCatching { it.backupCancel() } }
+        if (blobs) runCatching { Mobile.cancelBlobs() }
     }
 
     private fun runLocked(context: Context): String? = run {
@@ -142,8 +145,10 @@ object Backup {
         }
         val done = CountDownLatch(1)
         val note = java.util.concurrent.atomic.AtomicReference<String?>("did not finish")
+        var profiles = emptyList<SimplexSource>()
         Engine.call(app, { api ->
             val engines = engines(api)
+            profiles = Engine.inbox(api).sources.filterIsInstance<SimplexSource>()
             stopRequested = false
             running = engines.map { it.second }
             try {
@@ -169,7 +174,22 @@ object Backup {
             stop()
             done.await(CANCEL_GRACE_MS, TimeUnit.MILLISECONDS)
         }
-        val finished = note.get()
+        var finished = note.get()
+        // SimpleX profiles keep their own databases, and have no engine: after the engines, on this thread. An engine
+        // that failed does not keep them from being backed up; a stop or a run still going does.
+        if (done.count == 0L) {
+            if (finished != STOPPED) {
+                blobs = true
+                try {
+                    val own = SimplexBackup.all(app, profiles, folder, key, settings.keepDisappearing) { stopRequested }
+                    finished = finished ?: own
+                } finally {
+                    blobs = false
+                }
+            }
+            // Only once no engine holds it.
+            key.fill(0)
+        }
         if (finished == null) settings.succeeded(clock()) else settings.failed(finished)
         finished
     }

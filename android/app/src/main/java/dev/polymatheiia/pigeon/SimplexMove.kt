@@ -1,6 +1,8 @@
 package dev.polymatheiia.pigeon
 
 import android.content.Context
+import dev.polymatheiia.pigeon.mobile.BackupFolder
+import dev.polymatheiia.pigeon.mobile.Mobile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -14,7 +16,7 @@ import java.util.zip.ZipException
 import java.util.zip.ZipFile
 
 /** Why a profile was not moved in, as the screen words it. Only a wrong passphrase leaves anything to go on with. */
-enum class SxMoveFault { WRONG_PASSPHRASE, DAMAGED, NO_SPACE, NEWER, LINK, DOWNLOAD, FAILED }
+enum class SxMoveFault { WRONG_PASSPHRASE, DAMAGED, NO_SPACE, NEWER, LINK, DOWNLOAD, FAILED, BACKUP_PASSPHRASE, HERE }
 
 class SxMoveError(val fault: SxMoveFault) : Exception()
 
@@ -38,6 +40,9 @@ class SimplexMove(context: Context, val slot: String, private val space: (File) 
     /** Set once the database is under this phone's key. */
     var arrived: SxArrived? = null
         private set
+
+    /** Set once the profile here came from the backup, not from the old app: it waits to be started another way. */
+    private var fromBackup = false
 
     /** The owner gave up: a download that is waited for ends. */
     @Volatile private var stopped = false
@@ -110,15 +115,52 @@ class SimplexMove(context: Context, val slot: String, private val space: (File) 
         }
     }
 
+    /**
+     * Brings back the backup [scope] of [folder], which [passphrase] opens, under this phone's key. Nothing is started,
+     * and [install] leaves it [SxPhase.RESTORED].
+     */
+    fun restore(folder: BackupFolder, passphrase: String, scope: String): SxArrived = alone {
+        if (stopped) throw SxMoveError(SxMoveFault.FAILED)
+        holders[slot] = this
+        fromBackup = true
+        orNothing {
+            var theirs = ""
+            var lost = 0
+            var owner = ""
+            val staged = File(temporary, "restored")
+            unpack(restoredFiles = File(staged, "files")) { archive ->
+                val got = Mobile.restoreBlobs(folder, passphrase, scope, staged.path, File(temporary, "stage").path)
+                // The same profile twice on one phone would be two copies of it running.
+                if (Accounts.slots(NetworkKind.SIMPLEX).any { it != slot && SimplexBackup.id(Accounts.dir(app, it)) == got.owner }) {
+                    throw SxMoveError(SxMoveFault.HERE)
+                }
+                val secret = got.secret()
+                theirs = String(secret, Charsets.UTF_8)
+                secret.fill(0)
+                owner = got.owner
+                lost = got.missing.toInt()
+                if (!File(staged, "archive.zip").renameTo(archive)) throw IOException("could not move the archive")
+            }
+            SimplexBackup.identify(dir, owner, scope)
+            missing += lost
+            // The backup's own key does not open it: the backup is damaged, and asking again would not help.
+            try {
+                unlock(theirs)
+            } catch (e: SxMoveError) {
+                throw SxMoveError(if (e.fault == SxMoveFault.WRONG_PASSPHRASE) SxMoveFault.DAMAGED else e.fault)
+            }
+        }
+    }
+
     /** Has [fill] put the export in the incoming folder, and the core unpack it. */
     private fun take(fill: (File) -> Unit) = alone {
         // Given up while another move was still at work here.
         if (stopped) throw SxMoveError(SxMoveFault.FAILED)
         holders[slot] = this
-        orNothing { unpack(fill) }
+        orNothing { unpack(fill = fill) }
     }
 
-    private fun unpack(fill: (File) -> Unit) {
+    private fun unpack(restoredFiles: File? = null, fill: (File) -> Unit) {
         erase()
         val files = File(dir, SimplexSession.FILES)
         val assets = File(dir, "assets")
@@ -135,6 +177,9 @@ class SimplexMove(context: Context, val slot: String, private val space: (File) 
             val asked = JSONObject().put("archivePath", archive.path).put("parentTempDirectory", temporary.path)
             missing = core.send("/_db import $asked").optJSONArray("archiveErrors")?.length() ?: 0
         }
+        // After the import, which may make the folder anew.
+        files.mkdirs()
+        restoredFiles?.listFiles()?.forEach { if (!it.renameTo(File(files, it.name))) throw IOException("could not move a file") }
         tidy()
     }
 
@@ -183,7 +228,7 @@ class SimplexMove(context: Context, val slot: String, private val space: (File) 
         // Last: from here [sweep] finishes what is begun, and the account does not start by itself.
         val words = JSONObject().put("name", what.name).put("chats", what.chats).put("others", JSONArray(what.others))
             .put("missing", what.missing)
-        File(dir, MOVED).writeText(words.toString())
+        File(dir, if (fromBackup) RESTORED else MOVED).writeText(words.toString())
         place(app, slot)
         arrived = null
         Accounts.refresh(app)
@@ -247,6 +292,8 @@ class SimplexMove(context: Context, val slot: String, private val space: (File) 
     private fun faultOf(e: Exception): SxMoveFault {
         val said = (e as? SxError)?.detail ?: e.message.orEmpty()
         return when {
+            said.startsWith(BackupWrongPassphrase) -> SxMoveFault.BACKUP_PASSPHRASE
+            said.startsWith(Mobile.BackupNoBackup) || said.startsWith("damaged piece") -> SxMoveFault.DAMAGED
             FULL.any { said.contains(it, ignoreCase = true) } -> SxMoveFault.NO_SPACE
             e is ZipException -> SxMoveFault.DAMAGED
             e is SxError && e.type == "exception" -> SxMoveFault.DAMAGED
@@ -264,14 +311,20 @@ class SimplexMove(context: Context, val slot: String, private val space: (File) 
 
         /** In the account's folder while the owner has not said that the old app is done with: what arrived. */
         const val MOVED = "moved"
+
+        /** The same, for one that was brought back from the backup. */
+        const val RESTORED = "restored"
         private const val MARGIN = 50L shl 20
         private const val STALL_NS = 120_000_000_000L
         private val LINKS = listOf("simplex:/file", "https://simplex.chat/file")
         private val FULL = listOf("No space left", "ENOSPC", "quota exceeded", "disk is full")
 
         /** What waits to be confirmed in the account folder [dir], null for nothing. */
-        fun arrivedIn(dir: File): SxArrived? {
-            val marker = File(dir, MOVED)
+        fun arrivedIn(dir: File): SxArrived? = marked(File(dir, MOVED))
+
+        fun restoredIn(dir: File): SxArrived? = marked(File(dir, RESTORED))
+
+        private fun marked(marker: File): SxArrived? {
             if (!marker.isFile) return null
             val words = runCatching { JSONObject(marker.readText()) }.getOrDefault(JSONObject())
             val others = words.optJSONArray("others") ?: JSONArray()
@@ -300,7 +353,7 @@ class SimplexMove(context: Context, val slot: String, private val space: (File) 
         fun sweep(context: Context) {
             for (slot in Accounts.slots(NetworkKind.SIMPLEX)) {
                 val dir = File(context.filesDir, slot + INCOMING)
-                if (File(dir, MOVED).isFile) {
+                if (File(dir, MOVED).isFile || File(dir, RESTORED).isFile) {
                     // A failure is left for the next start: this is the only copy that may be left.
                     runCatching { place(context, slot) }
                     continue

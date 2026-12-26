@@ -43,7 +43,7 @@ class SimplexSource(
     }
 
     private val onState: (SxState) -> Unit = { state ->
-        if (state.phase == SxPhase.READY) runCatching { load() }
+        if (state.phase == SxPhase.READY || state.phase == SxPhase.RESTORED) runCatching { load() }
     }
 
     init {
@@ -62,6 +62,7 @@ class SimplexSource(
                 val info = entry.getJSONObject("chatInfo")
                 var chat = sxChat(info, requestAsBefore(info)) ?: continue
                 val last = entry.optJSONArray("chatItems")?.let { if (it.length() > 0) it.getJSONObject(it.length() - 1) else null }
+                    ?.takeUnless(::over)
                 if (last != null) chat = withLast(chat, last) else chat = chat.copy(lastMS = changedAt(info))
                 val stats = entry.optJSONObject("chatStats")
                 chat = chat.copy(unread = (stats?.optInt("unreadCount") ?: 0) > 0 || stats?.optBoolean("unreadChat") == true)
@@ -106,6 +107,13 @@ class SimplexSource(
         MediaKind.VIDEO -> R.string.notify_video
         MediaKind.VOICE -> R.string.notify_voice_message
         else -> R.string.notify_audio
+    }
+
+    /** A disappearing message whose time ran out while it lay in the backup, which a core that only reads keeps. */
+    private fun over(item: JSONObject): Boolean {
+        if (session.state.phase != SxPhase.RESTORED) return false
+        val until = item.optJSONObject("meta")?.optJSONObject("itemTimed")?.optString("deleteAt").orEmpty()
+        return until.isNotEmpty() && sxTime(until) < System.currentTimeMillis()
     }
 
     private fun linkAll() {
@@ -337,7 +345,7 @@ class SimplexSource(
         val name = chatOf(chatID).name
         val from = if (beforeID.isEmpty()) "" else "before=${parts(beforeID).second} "
         val page = session.send("/_get chat $chatID ${from}count=$PAGE").getJSONObject("chat").getJSONArray("chatItems")
-        val read = (0 until page.length()).map(page::getJSONObject)
+        val read = (0 until page.length()).map(page::getJSONObject).filterNot(::over)
         synchronized(lock) { read.forEach { items[messageID(chatID, it)] = it } }
         return read.mapNotNull { sxMessage(chatID, it, name, words, ::keptPath) }
             .filter { beforeID.isNotEmpty() || beforeMS == 0L || it.timestampMS < beforeMS }
@@ -403,6 +411,8 @@ class SimplexSource(
     }
 
     override fun markRead(chatID: String) {
+        // Nothing is written to a restored profile before it is started.
+        if (session.state.phase == SxPhase.RESTORED) return
         val unread = synchronized(lock) {
             val chat = known[chatID]
             // Telling a stranger that the request was seen is not ours to do.
@@ -461,7 +471,7 @@ class SimplexSource(
 
     override fun searchMessages(query: String): List<SearchHit> {
         val text = query.trim().replace('\n', ' ')
-        if (text.isEmpty() || session.state.phase != SxPhase.READY) return emptyList()
+        if (text.isEmpty() || (session.state.phase != SxPhase.READY && session.state.phase != SxPhase.RESTORED)) return emptyList()
         val chats = synchronized(lock) { known.values.filter { !it.card && !it.request } }
         val hits = mutableListOf<SearchHit>()
         for (chat in chats) {
@@ -470,6 +480,7 @@ class SimplexSource(
             }
             val page = session.send("/_get chat ${chat.id} count=$SEARCH_HITS search=$text").getJSONObject("chat").getJSONArray("chatItems")
             for (i in 0 until page.length()) {
+                if (over(page.getJSONObject(i))) continue
                 val message = sxMessage(chat.id, page.getJSONObject(i), chat.name, words) ?: continue
                 if (message.unsent || message.notice.isNotEmpty()) continue
                 hits += SearchHit(

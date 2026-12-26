@@ -136,6 +136,7 @@ object Engine {
             // Before an account can be opened or added.
             runCatching { LoggedOut.sweep(context.applicationContext) }
             runCatching { SimplexMove.sweep(context.applicationContext) }
+            runCatching { SimplexBackup.sweep(context.applicationContext) }
             // Before a label is read.
             Accounts.refresh(context.applicationContext)
             // Without it the engine makes one of its own, so a failure does not stop the app.

@@ -23,6 +23,9 @@ interface SxTransport {
     fun close()
 }
 
+/** The error of what is asked of a restored profile that the owner has not started. Ours, not the core's. */
+const val SX_NOT_STARTED = "sxNotStarted"
+
 /** What the core answered with an error. [type] is its own name for it; the message is what the owner reads. */
 class SxError(val type: String, val detail: String = "") : Exception(sxWords(type, detail))
 
@@ -48,6 +51,7 @@ internal fun sxWords(type: String, detail: String): String = when (type) {
     "invalidChatItemUpdate" -> "That message can no longer be edited."
     "invalidChatItemDelete" -> "That message can no longer be deleted for everyone."
     "noAnswer" -> "SimpleX did not answer."
+    SX_NOT_STARTED -> "This restored profile is not started yet. Open Accounts to start using it."
     else -> "SimpleX refused the request."
 }
 

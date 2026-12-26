@@ -8,8 +8,12 @@ import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 
-/** [MOVED]: a profile was brought from the old app and waits for the owner to say that app is done with. */
-enum class SxPhase { STARTING, NEEDS_PROFILE, MOVED, READY, STOPPED }
+/**
+ * [MOVED]: a profile was brought from the old app and waits for the owner to say that app is done with. [RESTORED]: one
+ * was brought back from the backup; its history can be read and nothing of it goes to a server until the owner says
+ * that the phone it was backed up on is lost or wiped.
+ */
+enum class SxPhase { STARTING, NEEDS_PROFILE, MOVED, RESTORED, READY, STOPPED }
 
 /** Where the account stands. [stopped] is the code of why it does not run (see [Halts]), [error] the last refusal in words. */
 data class SxState(
@@ -64,6 +68,77 @@ class SimplexSession(
     private val conditions get() = File(dir, "conditions")
 
     val tor: Boolean get() = torMarker.exists()
+
+    /** While set, only what reads goes to the core: see [SxPhase.RESTORED]. */
+    @Volatile private var offline = false
+
+    /** Set for a profile that was restored: its contacts may ask for their encryption to be set up again. */
+    private val resync get() = File(dir, RESYNC)
+    private val synced = HashSet<Long>()
+
+    /** What was brought back from the backup and is not started yet. */
+    val restored: SxArrived? get() = SimplexMove.restoredIn(dir)
+
+    /**
+     * The owner says that the phone the backup was made on is lost or wiped. The core that only read is closed and one
+     * is started as on any other start.
+     */
+    fun confirmRestore() = post {
+        if (state.phase != SxPhase.RESTORED) return@post
+        resync.createNewFile()
+        check(File(dir, SimplexMove.RESTORED).delete())
+        drop()
+        offline = false
+        change(SxState(SxPhase.STARTING))
+        boot()
+        // As their own app does on coming to the front, which was seen to bring the requests to set encryption up again.
+        if (state.phase == SxPhase.READY) send("/_app activate restore=on")
+    }
+
+    /**
+     * Writes the core's export of its databases to [archive], without its files. The chat is stopped for that moment
+     * only, and started again whatever happens. Blocks.
+     */
+    fun export(archive: File, work: File) {
+        val task = worker.submit {
+            check(!closed && state.phase == SxPhase.READY) { "SimpleX is not running." }
+            val none = File(work, "none")
+            val temporary = File(work, "export-tmp")
+            val assets = File(work, "no-assets")
+            listOf(none, temporary, File(assets, "wallpapers")).forEach { it.mkdirs() }
+            try {
+                send("/_stop")
+                send("/set file paths " + paths(none, temporary, assets))
+                val asked = JSONObject().put("archivePath", archive.path).put("disableCompression", false)
+                    .put("parentTempDirectory", temporary.path)
+                val answer = send("/_db export $asked")
+                check((answer.optJSONArray("archiveErrors")?.length() ?: 0) == 0 && archive.isFile) { "The export is not whole." }
+            } finally {
+                resume()
+            }
+        }
+        try {
+            task.get()
+        } catch (e: java.util.concurrent.ExecutionException) {
+            throw e.cause ?: e
+        }
+    }
+
+    /** After [export]: the files where they were and the chat started; else the core is opened anew. */
+    private fun resume() {
+        if (closed) return
+        try {
+            send("/set file paths " + paths(File(dir, FILES), File(dir, TEMPORARY), File(dir, "assets")))
+            send("/_start main=on")
+        } catch (e: Exception) {
+            drop()
+            change(SxState(SxPhase.STARTING))
+            boot()
+        }
+    }
+
+    private fun paths(files: File, temporary: File, assets: File) =
+        JSONObject().put("appFilesFolder", files.path).put("appTempFolder", temporary.path).put("appAssetsFolder", assets.path)
 
     /** What was moved in and is not confirmed yet. */
     val moved: SxArrived? get() = SimplexMove.arrivedIn(dir)
@@ -128,7 +203,10 @@ class SimplexSession(
     }
 
     /** A command of the running profile. Blocks; throws [SxError]. */
-    fun send(command: String): JSONObject = (transport ?: throw SxError("chatNotStarted")).send(command)
+    fun send(command: String): JSONObject {
+        if (offline && READS.none { command == it || command.startsWith("$it ") }) throw SxError(SX_NOT_STARTED)
+        return (transport ?: throw SxError("chatNotStarted")).send(command)
+    }
 
     fun transport(): SxTransport = transport ?: throw SxError("chatNotStarted")
 
@@ -214,6 +292,8 @@ class SimplexSession(
         if (reason != null) return change(SxState(SxPhase.STOPPED, reason))
         // Not even opened: nothing may run before the owner's word.
         moved?.let { return change(SxState(SxPhase.MOVED, name = it.name)) }
+        val waiting = restored
+        offline = waiting != null
         try {
             dir.mkdirs()
             val opened = open()
@@ -227,7 +307,11 @@ class SimplexSession(
             }
             val name = user?.optJSONObject("user")?.optString("localDisplayName").orEmpty()
             userID = user?.let(::userOf) ?: 0
-            if (user == null || !conditions.exists()) change(SxState(SxPhase.NEEDS_PROFILE, name = name)) else run(name)
+            when {
+                waiting != null -> read(opened, name)
+                user == null || !conditions.exists() -> change(SxState(SxPhase.NEEDS_PROFILE, name = name))
+                else -> run(name)
+            }
         } catch (e: Exception) {
             drop()
             val code = when {
@@ -237,6 +321,22 @@ class SimplexSession(
             }
             change(SxState(SxPhase.STOPPED, code, e.message.orEmpty()))
         }
+    }
+
+    /**
+     * A restored profile, for reading only: the core is told to go through a proxy that is not there, and then started
+     * without its main part, which it needs to answer for its messages. So nothing reaches a server either way.
+     */
+    private fun read(core: SxTransport, name: String) {
+        val files = File(dir, FILES)
+        val temporary = File(dir, TEMPORARY)
+        val assets = File(dir, "assets")
+        listOf(files, temporary, File(assets, "wallpapers")).forEach { it.mkdirs() }
+        core.send("/set file paths " + paths(files, temporary, assets))
+        core.send("/_files_encrypt on")
+        cutOff(core)
+        core.send("/_start main=off")
+        change(SxState(SxPhase.RESTORED, name = name))
     }
 
     private fun userOf(answer: JSONObject) = answer.getJSONObject("user").getLong("userId")
@@ -249,10 +349,7 @@ class SimplexSession(
         listOf(files, temporary, File(assets, "wallpapers")).forEach { it.mkdirs() }
         // What was being sent when the app stopped, in the clear.
         temporary.listFiles()?.forEach { it.deleteRecursively() }
-        send(
-            "/set file paths " + JSONObject().put("appFilesFolder", files.path).put("appTempFolder", temporary.path)
-                .put("appAssetsFolder", assets.path),
-        )
+        send("/set file paths " + paths(files, temporary, assets))
         send("/_files_encrypt on")
         setNetwork()
         acceptConditions()
@@ -292,7 +389,18 @@ class SimplexSession(
         if (user != null && userID != 0L && user.optLong("userId") != userID) return
         // The same profile runs elsewhere, and took the queues: nothing that happens here would hold.
         if (event.optString("type") == "contactAnotherClient") return stop(SX_ANOTHER_CLIENT)
+        if (event.optString("type") == "contactRatchetSync") sync(event)
         for (l in eventListeners) runCatching { l(event) }
+    }
+
+    /** Only for a restored profile, and once for a contact in a run: the core asks, and is not asked again. */
+    private fun sync(event: JSONObject) {
+        if (offline || !resync.exists()) return
+        val progress = event.optJSONObject("ratchetSyncProgress") ?: return
+        if (progress.optString("ratchetSyncStatus") != "required") return
+        if (progress.optJSONObject("connectionStats")?.optBoolean("ratchetSyncSupported", true) == false) return
+        val contact = event.optJSONObject("contact")?.optLong("contactId") ?: return
+        if (contact > 0 && synced.add(contact)) runCatching { send("/_sync @$contact") }
     }
 
     private fun stop(code: String) {
@@ -338,5 +446,15 @@ class SimplexSession(
         const val TEMPORARY = "tmp"
         /** This phone's own port, which the core takes written without a host, and refuses as "localhost". */
         const val TOR = ":9050"
+        /** A port of this phone that nothing listens on. */
+        private const val NOWHERE = ":1"
+        const val RESYNC = "resync"
+        private val READS = listOf("/u", "/users", "/_get chats", "/_get chat", "/_info")
+
+        /** Leaves the core no way to a server until it is opened anew. */
+        fun cutOff(core: SxTransport) {
+            val config = core.send("/network").getJSONObject("networkConfig")
+            core.send("/_network " + config.put("socksProxy", NOWHERE).put("socksMode", "always"))
+        }
     }
 }

@@ -56,7 +56,7 @@ object Simplex {
     }
 
     /** The core takes the key as text. */
-    private fun key(context: Context, slot: String) =
+    internal fun key(context: Context, slot: String) =
         keyText(File(context.filesDir, "$slot.key"), File(Accounts.dir(context, slot), DATABASE + "_chat.db"))
 
     internal fun keyText(keyFile: File, database: File): String {
@@ -85,6 +85,7 @@ fun simplexSources(context: Context): List<((SourceEvent) -> Unit) -> Source> =
 fun Engine.removeSimplex(context: Context, slot: String) {
     require(Simplex.isSlot(slot)) { "unknown account" }
     removeAccount(context, slot)
+    SimplexBackup.clear(context, slot)
 }
 
 /**
