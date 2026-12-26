@@ -57,6 +57,14 @@ class BackupRunTest {
     }
 
     @Test
+    fun aStopThatComesBeforeTheEnginesStartIsNotLost() {
+        configure()
+        Backup.extras = { Backup.stop(); emptyMap() }
+        assertEquals(Backup.STOPPED, run())
+        assertEquals(emptyList<String>(), fake.backupCalls)
+    }
+
+    @Test
     fun aRunBacksUpTheEngineAndRecordsWhen() {
         configure()
         now += 10

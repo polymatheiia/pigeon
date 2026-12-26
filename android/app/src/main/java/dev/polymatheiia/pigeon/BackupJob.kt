@@ -104,9 +104,13 @@ object Backup {
     fun runNow(context: Context): String? {
         // A second run is refused, not queued behind the first for up to half an hour.
         if (!lock.tryLock()) return ALREADY_RUNNING
+        // Here and nowhere later: a stop may come at any point from now on.
+        stopRequested = false
+        active = true
         try {
             return runLocked(context)
         } finally {
+            active = false
             lock.unlock()
         }
     }
@@ -119,14 +123,17 @@ object Backup {
     @Volatile private var stopRequested = false
     @Volatile private var blobs = false
 
+    /** A run is going, so a [stop] is meant for it, whatever part of it is at work. */
+    @Volatile private var active = false
+
     /**
      * Stops the run that is going: each engine ends its call between two pieces, and the engines not yet started are
      * not started. Does not block, so the system's stop callback can call it. Does nothing when no run is going.
      */
     fun stop() {
-        val engines = running
-        if (engines.isEmpty() && !blobs) return
+        if (!active) return
         stopRequested = true
+        val engines = running
         engines.forEach { runCatching { it.backupCancel() } }
         if (blobs) runCatching { Mobile.cancelBlobs() }
     }
@@ -149,7 +156,6 @@ object Backup {
         Engine.call(app, { api ->
             val engines = engines(api)
             profiles = Engine.inbox(api).sources.filterIsInstance<SimplexSource>()
-            stopRequested = false
             running = engines.map { it.second }
             try {
                 // One engine failing leaves the others backed up; a stop leaves the rest alone.
