@@ -69,7 +69,8 @@ type manifest struct {
 }
 
 func plainName(name string) bool {
-	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, "/\\\x00")
+	// A backslash is an ordinary character in a file name here, and a received file may have one.
+	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, "/\x00")
 }
 
 // openBlobs reads the header and returns a runner for the scope.

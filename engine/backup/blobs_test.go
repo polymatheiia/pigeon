@@ -246,7 +246,7 @@ func TestDamagedAndMissingBlobs(t *testing.T) {
 
 func TestBlobNamesThatLeaveTheDirectoryAreRefused(t *testing.T) {
 	e := newBlobEnv(t)
-	for _, name := range []string{"", ".", "..", "../x", "a/b", `a\b`} {
+	for _, name := range []string{"", ".", "..", "../x", "a/b"} {
 		set := e.set("p1", "A1", Blob{Name: name, Path: e.file("f", "F").Path})
 		if err := e.put(DirFolder{e.dir}, "simplex", set); err == nil {
 			t.Fatalf("%q was taken", name)
@@ -279,5 +279,15 @@ func TestWhetherTorWasOnComesBackAndUnknownStaysUnknown(t *testing.T) {
 		if g.set.Tor != want {
 			t.Fatalf("tor %q came back as %q", want, g.set.Tor)
 		}
+	}
+}
+
+func TestAFileNameWithABackslashIsKept(t *testing.T) {
+	e := newBlobEnv(t)
+	must(t, e.put(DirFolder{e.dir}, "simplex", e.set("p1", "A1", e.file(`odd\name`, "ODD"))))
+	g, err := e.get("simplex")
+	must(t, err)
+	if g.files[`odd\name`] != "ODD" || g.missing != 0 {
+		t.Fatalf("got %+v", g)
 	}
 }
