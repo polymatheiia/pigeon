@@ -186,7 +186,12 @@ object SimplexBackup {
             val quoting = HashMap<Long, Pair<Long, JSONObject>>()
             items { chat, item ->
                 if (timed(item)) gone[sxItemID(item)] = chat
-                item.optJSONObject("quotedItem")?.optLong("itemId")?.takeIf { it > 0 }?.let { quoting[sxItemID(item)] = it to chat }
+                item.optJSONObject("quotedItem")?.let { quote ->
+                    val of = quote.optLong("itemId")
+                    // Without a number the quoted message is gone, and may have been one whose time ran out: the text of
+                    // it that the reply carries cannot be told apart, so the reply stays out too.
+                    if (of > 0) quoting[sxItemID(item)] = of to chat else gone[sxItemID(item)] = chat
+                }
             }
             quoting.filterValues { it.first in gone }.forEach { (id, quote) -> gone[id] = quote.second }
             for ((id, chat) in gone) sx.send("/_delete item ${ref(chat)} $id internal")

@@ -450,6 +450,10 @@ class SimplexSession(
         /** A port of this phone that nothing listens on. */
         private const val NOWHERE = ":1"
         const val RESYNC = "resync"
+        /** How long a backup waits for the core's export. Tests shorten it. */
+        @Volatile var exportWaitMS = 10 * 60 * 1000L
+        /** After a backup that could not start the chat again: when it is tried anew. */
+        @Volatile var retryDelaysMS = listOf(5_000L, 30_000L, 5 * 60_000L, 30 * 60_000L)
         private val READS = listOf("/u", "/users", "/_get chats", "/_get chat", "/_info")
 
         /** Leaves the core no way to a server until it is opened anew. */

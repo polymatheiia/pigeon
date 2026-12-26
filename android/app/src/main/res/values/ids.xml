@@ -165,4 +165,5 @@
     <item name="sx_restore_empty" type="id" />
     <item name="sx_restore_go" type="id" />
     <item name="sx_restore_lost" type="id" />
+    <item name="backup_timed_warning" type="id" />
 </resources>

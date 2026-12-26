@@ -25,6 +25,8 @@ import org.junit.Rule
 import org.junit.Test
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -68,6 +70,10 @@ class SimplexBackupTest {
 
     @After
     fun tearDown() {
+        world.beforeExport = null
+        world.beforeStart = null
+        SimplexSession.exportWaitMS = 10 * 60 * 1000L
+        SimplexSession.retryDelaysMS = listOf(5_000L, 30_000L, 5 * 60_000L, 30 * 60_000L)
         Engine.reset()
         clean()
         BackupSettings(context).clear()
@@ -507,6 +513,23 @@ class SimplexBackupTest {
     }
 
     @Test
+    fun aReplyWhoseQuotedMessageIsGoneIsLeftOut() {
+        profile()
+        // As the core words a quote of a message it no longer has: the text, and no number.
+        val reply = message(10, "answers what is gone").put("quotedItem", JSONObject().put("content", JSONObject().put("type", "text").put("text", "EXPIRED")))
+        val database = File(dir, Simplex.DATABASE + "_chat.db")
+        val state = JSONObject(database.readText())
+        state.getJSONArray("items").put(reply)
+        database.writeText(state.toString())
+        ready()
+        assertNull(backUp())
+        lose()
+        openEngine()
+        restore()
+        for (word in listOf("EXPIRED", "answers what is gone")) assertFalse("restored: $word", word in restoredDatabase())
+    }
+
+    @Test
     fun theBackupScreenSaysThatTheFolderCanTakeOverTheIdentity() {
         ActivityScenario.launch<BackupActivity>(BackupActivity.intent(context)).use {
             onView(withId(R.id.backup_simplex_warning)).perform(scrollTo()).check(matches(isDisplayed()))
@@ -524,6 +547,12 @@ class SxWorld {
 
     /** A command that starts with this is refused, by every core. */
     @Volatile var fail: String? = null
+
+    /** Runs before an export answers. */
+    @Volatile var beforeExport: (() -> Unit)? = null
+
+    /** Runs before a start is answered. */
+    @Volatile var beforeStart: (() -> Unit)? = null
 
     /** The core says it deleted and did not. */
     @Volatile var keepsDeleted = false
@@ -565,6 +594,7 @@ class SxWorld {
             ok()
         }
         on("/_start") {
+            beforeStart?.invoke()
             started = true
             SxFixtures.result("chatStarted")
         }
@@ -609,6 +639,7 @@ class SxWorld {
         on("/_db export") { command ->
             check(!started) { "exported while running" }
             val asked = JSONObject(command.removePrefix("/_db export "))
+            beforeExport?.invoke()
             // Not with the account's own files: they go to the backup one by one.
             check(File(filesFolder).list().isNullOrEmpty())
             ZipOutputStream(File(asked.getString("archivePath")).outputStream()).use { zip ->

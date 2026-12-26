@@ -39,6 +39,11 @@ class BackupSettings(private val prefs: SharedPreferences) {
         get() = prefs.getBoolean(DISAPPEARING, false)
         set(value) = prefs.edit().putBoolean(DISAPPEARING, value).apply()
 
+    /** Why the folder still holds disappearing messages although they are to be left out, or "". */
+    var timedHeld: String
+        get() = prefs.getString(TIMED_HELD, "") ?: ""
+        set(value) = prefs.edit().putString(TIMED_HELD, value).apply()
+
     fun configure(folder: String, nowMS: Long) {
         prefs.edit().putString(FOLDER, folder).putLong(CONFIGURED, nowMS).putString(FAILURE, "").apply()
     }
@@ -65,6 +70,7 @@ class BackupSettings(private val prefs: SharedPreferences) {
         const val CONFIGURED = "configured"
         const val FAILURE = "failure"
         const val OWED = "owed"
+        const val TIMED_HELD = "timedHeld"
         const val DISAPPEARING = "keepDisappearing"
     }
 }
