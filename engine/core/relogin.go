@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -14,6 +15,8 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/metaid"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/database"
+
+	"pigeon/engine/localmatrix"
 )
 
 // ErrOtherAccount means the cookies are of another account than the stored
@@ -22,18 +25,19 @@ var ErrOtherAccount = errors.New("this is another account: log in with the one y
 
 // What has to happen before a login can end a halt.
 const (
-	needsLogin = "login" // only the login
+	NeedsLogin = "login" // only the login
 	needsCheck = "check" // the owner looks at the account first
 )
 
-// logInAgain are the recorded halts that a new login can end. A suspension, a
-// slowdown or a refused message is not about the login.
+// logInAgain are the recorded halts that a new login can end, on any network:
+// what only one network says is in its Profile. A suspension, a slowdown or a
+// refused message is not about the login.
 var logInAgain = map[string]string{
-	"logged-out":                                needsLogin,
-	string(connector.MetaCookieRemoved):         needsLogin,
-	string(connector.MetaRedirectedToLoginPage): needsLogin,
-	string(connector.MetaNotLoggedIn):           needsLogin,
-	loginerrors.TokenInvalidated.ErrCode:        needsLogin,
+	"logged-out":                                NeedsLogin,
+	string(connector.MetaCookieRemoved):         NeedsLogin,
+	string(connector.MetaRedirectedToLoginPage): NeedsLogin,
+	string(connector.MetaNotLoggedIn):           NeedsLogin,
+	loginerrors.TokenInvalidated.ErrCode:        NeedsLogin,
 
 	"checkpoint":                           needsCheck,
 	"challenge":                            needsCheck,
@@ -48,22 +52,18 @@ var logInAgain = map[string]string{
 	"login-failed":                      needsCheck,
 	loginerrors.Unknown.ErrCode:         needsCheck,
 	loginerrors.InboxLoadFailed.ErrCode: needsCheck,
-
-	// WhatsApp unlinked this phone: its connector's codes.
-	"wa-logged-out":       needsLogin,
-	"wa-main-device-gone": needsLogin,
-	"wa-unknown-logout":   needsLogin,
-	"wa-not-logged-in":    needsLogin,
-
-	// Signal unlinked this phone.
-	"signal-logged-out":    needsLogin,
-	"signal-not-logged-in": needsLogin,
 }
 
 // LogInAgainNeeds says what LogInAgain needs after a recorded halt: "login",
 // "check" if the owner has to look at the account first, or "" if a login does
-// not end it.
+// not end it. It knows the codes of every network only; see
+// Profile.LogInAgainNeeds.
 func LogInAgainNeeds(code string) string { return logInAgain[code] }
+
+// LogInAgainNeeds is LogInAgainNeeds with the network's own codes.
+func (p *Profile) LogInAgainNeeds(code string) string {
+	return cmp.Or(LogInAgainNeeds(code), p.LogInAgain[code])
+}
 
 // LogInAgain begins a login that ends a recorded halt, and keeps the stored
 // chats. The old login is not connected. Until the network accepts the cookies
@@ -85,24 +85,25 @@ func (e *Engine) openForLogin() error {
 	e.restarting.Lock()
 	defer e.restarting.Unlock()
 	e.mu.Lock()
-	code, temporary, open, stop := e.haltCode, e.haltInMemory, e.relogin, e.stopBridge
+	code, temporary, open := e.haltCode, e.haltInMemory, e.relogin
 	e.mu.Unlock()
 	switch {
 	case code == "" || open:
 		return nil
 	case temporary:
 		return ErrStopped
-	case LogInAgainNeeds(code) == "":
+	case e.cfg.Profile.LogInAgainNeeds(code) == "":
 		return ErrHalted
 	}
-	stop()
-	br, matrix, err := e.newBridge(context.Background())
+	err := e.replaceBridge(context.Background(), func(br *bridgev2.Bridge, matrix *localmatrix.Connector) error {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		e.br, e.mx, e.relogin = br, matrix, true
+		return nil
+	})
 	if err != nil {
 		return err
 	}
-	e.mu.Lock()
-	e.br, e.mx, e.relogin = br, matrix, true
-	e.mu.Unlock()
 	if err = e.start(); err != nil {
 		e.haltUntilRestart("start-failed")
 	}
@@ -156,7 +157,7 @@ func (e *Engine) checkSameAccount(ctx context.Context, br *bridgev2.Bridge, valu
 	}
 	// None: the login that failed was the first.
 	isAccount := isAccountOf
-	if p := e.cfg.Profile; p != nil && p.IsAccountOf != nil {
+	if p := e.cfg.Profile; p.IsAccountOf != nil {
 		isAccount = p.IsAccountOf
 	}
 	if login := user.GetDefaultLogin(); login != nil && !isAccount(login.UserLogin, values) {

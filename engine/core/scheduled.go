@@ -31,7 +31,7 @@ type scheduler struct {
 var ErrEmpty = errors.New("there is nothing to send")
 
 func (e *Engine) network() string {
-	if e.cfg.Profile != nil && e.cfg.Profile.Source != "" {
+	if e.cfg.Profile.Source != "" {
 		return e.cfg.Profile.Source
 	}
 	return store.NetworkMessenger

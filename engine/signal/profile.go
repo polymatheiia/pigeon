@@ -23,6 +23,11 @@ func Profile(source string) *core.Profile {
 	return &core.Profile{
 		Source:        source,
 		SharedProcess: true,
+		// Signal unlinked this phone.
+		LogInAgain: map[string]string{
+			"signal-logged-out":    core.NeedsLogin,
+			"signal-not-logged-in": core.NeedsLogin,
+		},
 		AccountErrors: []core.AccountError{
 			// Also what a request for a captcha comes as.
 			{Err: signalmeow.ErrRateLimited, Code: "rate-limited"},

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 
+	"maunium.net/go/mautrix/bridgev2"
+
 	"pigeon/engine/localmatrix"
 )
 
@@ -73,15 +75,13 @@ func (e *Engine) RetryHistory() error {
 	if e.HistoryState() != HistoryFailed {
 		return nil
 	}
-	e.mu.Lock()
-	stop := e.stopBridge
-	e.mu.Unlock()
-	stop()
-	br, matrix, err := e.newBridge(context.Background())
-	if err == nil {
+	err := e.replaceBridge(context.Background(), func(br *bridgev2.Bridge, matrix *localmatrix.Connector) error {
 		e.mu.Lock()
+		defer e.mu.Unlock()
 		e.br, e.mx = br, matrix
-		e.mu.Unlock()
+		return nil
+	})
+	if err == nil {
 		err = e.start()
 	}
 	// A warning that came meanwhile stays.

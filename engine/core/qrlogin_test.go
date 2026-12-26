@@ -89,7 +89,8 @@ func openQR(t *testing.T, now func() time.Time) (*Engine, *qrNetwork) {
 	net := &qrNetwork{Network: fakewa.New(), links: make(chan string, 4)}
 	e, err := Open(ctx, Config{
 		DataDir: t.TempDir(), Key: make([]byte, 32), Network: net, Now: now, ConnectWindow: time.Millisecond,
-		Profile: &Profile{Source: "signal", SharedProcess: true, QRLogin: true},
+		Profile: &Profile{Source: "signal", SharedProcess: true, QRLogin: true,
+			LogInAgain: map[string]string{"signal-logged-out": NeedsLogin}},
 	})
 	require.NoError(t, err)
 	t.Cleanup(e.Close)

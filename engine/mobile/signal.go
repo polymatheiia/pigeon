@@ -15,6 +15,8 @@ import (
 // Signal is the source name of the one Signal account.
 const Signal = signal.Source
 
+func init() { ownLogInCodes = append(ownLogInCodes, signal.Profile(Signal)) }
+
 // OpenSignal starts an engine for the Signal account on the data in dataDir, as
 // OpenWhatsApp does. Nothing connects to Signal until the account is linked.
 func OpenSignal(dataDir string, key, fileKey []byte, source string, l Listener) (*Session, error) {

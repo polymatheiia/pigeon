@@ -11,7 +11,7 @@ import (
 
 // A network whose login is a QR code that its own app scans (Profile.QRLogin).
 
-func (e *Engine) qrLogin() bool { return e.cfg.Profile != nil && e.cfg.Profile.QRLogin }
+func (e *Engine) qrLogin() bool { return e.cfg.Profile.QRLogin }
 
 // AccountExpecter is a network that can refuse the scan of another account than
 // the one given, before anything connects. "" expects any.

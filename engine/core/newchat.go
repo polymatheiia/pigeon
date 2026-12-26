@@ -57,7 +57,7 @@ func (e *Engine) Search(ctx context.Context, query string) ([]Person, error) {
 	if err = e.stillUp(br); err != nil {
 		return nil, err
 	}
-	if p := e.cfg.Profile; p == nil || !p.LocalSearch {
+	if p := e.cfg.Profile; !p.LocalSearch {
 		if err = e.reserveSearch(); err != nil {
 			return nil, err
 		}
@@ -89,7 +89,7 @@ func (e *Engine) Search(ctx context.Context, query string) ([]Person, error) {
 		people = append(people, Person{ID: string(result.UserID), Name: name})
 	}
 	if len(people) == 0 {
-		if p := e.cfg.Profile; p != nil && p.Lookup != nil {
+		if p := e.cfg.Profile; p.Lookup != nil {
 			if personID, ok := p.Lookup(query); ok {
 				e.offerNumber(personID)
 				people = append(people, Person{ID: personID, Name: personID})
@@ -254,7 +254,7 @@ func (e *Engine) CreateGroup(ctx context.Context, name string, personIDs []strin
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrGroupMaybeCreated, err)
 	}
-	if p := e.cfg.Profile; p == nil || !p.GroupNamed {
+	if p := e.cfg.Profile; !p.GroupNamed {
 		e.nameGroup(ctx, login, chatID, name)
 	}
 	return chatID, nil

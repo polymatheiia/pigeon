@@ -313,26 +313,38 @@ type runner struct {
 // backup because the store lacks it, only because the store deleted it. Calls
 // must not overlap.
 func Run(ctx context.Context, st *store.Store, f Folder, master []byte, extra map[string]string, tmpRoot, scope string) (Result, error) {
-	return run(ctx, st, f, master, extra, tmpRoot, scope, time.Now, false)
+	return run(ctx, job{st: st, folder: f, master: master, extra: extra, tmpRoot: tmpRoot, scope: scope, now: time.Now})
 }
 
 // RunWithTimed is Run that also keeps the messages that disappear, until their time. Run leaves them out, and takes
 // out what an earlier run kept.
 func RunWithTimed(ctx context.Context, st *store.Store, f Folder, master []byte, extra map[string]string, tmpRoot, scope string) (Result, error) {
-	return run(ctx, st, f, master, extra, tmpRoot, scope, time.Now, true)
+	return run(ctx, job{st: st, folder: f, master: master, extra: extra, tmpRoot: tmpRoot, scope: scope, now: time.Now, keepTimed: true})
 }
 
-func run(ctx context.Context, st *store.Store, f Folder, master []byte, extra map[string]string, tmpRoot, scope string, now func() time.Time, keepTimed bool) (res Result, err error) {
-	if err = os.MkdirAll(tmpRoot, 0o700); err != nil {
+// job is one run's arguments: those of Run, the clock and whether it is
+// RunWithTimed.
+type job struct {
+	st             *store.Store
+	folder         Folder
+	master         []byte
+	extra          map[string]string
+	tmpRoot, scope string
+	now            func() time.Time
+	keepTimed      bool
+}
+
+func run(ctx context.Context, j job) (res Result, err error) {
+	if err = os.MkdirAll(j.tmpRoot, 0o700); err != nil {
 		return res, err
 	}
-	tmp, err := os.MkdirTemp(tmpRoot, "run-")
+	tmp, err := os.MkdirTemp(j.tmpRoot, "run-")
 	if err != nil {
 		return res, err
 	}
 	defer os.RemoveAll(tmp)
-	r := &runner{st: st, files: st.Files(), folder: f, tmp: tmp, scope: scope, now: now, keepTimed: keepTimed}
-	if r.names, err = listNames(f); err != nil {
+	r := &runner{st: j.st, files: j.st.Files(), folder: j.folder, tmp: tmp, scope: j.scope, now: j.now, keepTimed: j.keepTimed}
+	if r.names, err = listNames(j.folder); err != nil {
 		return res, err
 	}
 	if !r.names[HeaderName] {
@@ -341,14 +353,14 @@ func run(ctx context.Context, st *store.Store, f Folder, master []byte, extra ma
 		}
 		return res, ErrNoHeader
 	}
-	raw, err := getBytes(f, HeaderName, tmp)
+	raw, err := getBytes(j.folder, HeaderName, tmp)
 	if err != nil {
 		return res, err
 	}
-	if r.header, r.keys, err = OpenHeaderWithMaster(raw, master); err != nil {
+	if r.header, r.keys, err = OpenHeaderWithMaster(raw, j.master); err != nil {
 		return res, err
 	}
-	return r.run(ctx, extra)
+	return r.run(ctx, j.extra)
 }
 
 // heldHook is for tests: it is told how many messages a run holds at once.

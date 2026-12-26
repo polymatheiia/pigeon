@@ -29,6 +29,13 @@ func Profile(source string) *core.Profile {
 	return &core.Profile{
 		Source:        source,
 		SharedProcess: true,
+		// WhatsApp unlinked this phone: its connector's codes.
+		LogInAgain: map[string]string{
+			"wa-logged-out":       core.NeedsLogin,
+			"wa-main-device-gone": core.NeedsLogin,
+			"wa-unknown-logout":   core.NeedsLogin,
+			"wa-not-logged-in":    core.NeedsLogin,
+		},
 		AccountErrors: []core.AccountError{
 			{Err: whatsmeow.ErrIQRateOverLimit, Code: "rate-limited"},
 			{Err: connector.ErrRateLimitedByWhatsApp, Code: "rate-limited"},

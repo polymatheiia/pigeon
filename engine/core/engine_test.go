@@ -327,5 +327,5 @@ func TestMarkReadOwedAcrossARestartIsTold(t *testing.T) {
 func TestOnlyAProfileThatHidesViewOnceAsksForViewLimitedMedia(t *testing.T) {
 	require.True(t, bridgeConfig(5, &Profile{HideViewOnce: true}).ViewLimitedMedia)
 	require.False(t, bridgeConfig(5, &Profile{}).ViewLimitedMedia)
-	require.False(t, bridgeConfig(5, nil).ViewLimitedMedia)
+	require.False(t, bridgeConfig(5, messenger()).ViewLimitedMedia)
 }
