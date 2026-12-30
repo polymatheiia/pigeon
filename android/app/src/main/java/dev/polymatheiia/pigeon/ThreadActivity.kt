@@ -62,10 +62,10 @@ class ThreadActivity : Screen<ThreadState>() {
         ThreadCallMenu(this, person, { rowMembers.ifEmpty { listOfNotNull(chat) } }, { labels }, ::showError)
     }
     private val composer: ThreadComposer by lazy {
-        ThreadComposer(this, key, person, ::sendSource, ::sourceOf, { canSend }, ::takesScheduled, ::showError, ::refresh, ::targetMoved)
+        ThreadComposer(this, key, person, ::sendSource, ::sourceOf, ::canSend, ::takesScheduled, ::showError, ::refresh, ::targetMoved)
     }
     private val attachments: ThreadAttachments by lazy {
-        ThreadAttachments(this, key, { composer.target ?: key }, ::sendSource, { canSend }, ::voiceFormat, ::showError, ::refresh, ::offersAnotherTarget)
+        ThreadAttachments(this, key, { composer.target ?: key }, ::sendSource, ::canSend, ::voiceFormat, ::showError, ::refresh, ::offersAnotherTarget)
     }
     private val paging: ThreadPaging by lazy {
         ThreadPaging(
@@ -89,8 +89,6 @@ class ThreadActivity : Screen<ThreadState>() {
     /** A message a search found, to open the thread at, until the list has been put there. */
     private var focusID = ""
     private var focusMS = 0L
-
-    private var canSend = false
 
     /** What the last load said; nothing is marked read before the first one. */
     private var chat: Chat? = null
@@ -379,7 +377,6 @@ class ThreadActivity : Screen<ThreadState>() {
         }
         paging.updateOlder(data.mayHaveOlder)
         val request = chat?.request == true
-        updateCanSend()
         attachments.discardIfCannotSend()
         attachments.updateComposer()
         findViewById<View>(R.id.request_box).visibility = if (halted == "" && request) View.VISIBLE else View.GONE
@@ -392,19 +389,18 @@ class ThreadActivity : Screen<ThreadState>() {
      * A person's thread obeys the stop of the network the reply goes to, not of the chat it was opened from. While a
      * voice message is recorded that is the network it was started for.
      */
-    private fun updateCanSend() {
+    private fun canSend(): Boolean {
         val to = attachments.recordingFor ?: composer.target
         val stopped = if (person != 0L) stops[to?.network].orEmpty() else halted
-        canSend = chat != null && stopped == "" && chat?.request != true && (person == 0L || to != null)
+        return chat != null && stopped == "" && chat?.request != true && (person == 0L || to != null)
     }
 
     /** The chip can still be moved where the chosen network has stopped and another of the person's runs. */
     private fun offersAnotherTarget(): Boolean =
-        person != 0L && chat?.request == false && composer.target != null && stops.values.any { it == "" }
+        person != 0L && chat?.request == false && composer.offersOther { stops[it.network].orEmpty() == "" }
 
     /** The chip moved, without a load: what may be sent follows it. */
     private fun targetMoved() {
-        updateCanSend()
         attachments.discardIfCannotSend()
         attachments.updateComposer()
     }

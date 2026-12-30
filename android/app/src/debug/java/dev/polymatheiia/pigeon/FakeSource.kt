@@ -124,9 +124,9 @@ class FakeSource(override val network: String = "fake", override val label: Stri
     }
 
     /** A message that was already there when the app started: it makes no event and no unread mark. */
-    fun addStored(chatID: String, id: String, body: String, timestampMS: Long, fromMe: Boolean = false) {
+    fun addStored(chatID: String, id: String, body: String, timestampMS: Long, fromMe: Boolean = false, mayReply: Boolean = false) {
         synchronized(this) {
-            add(chatID, Message(id, if (fromMe) "" else "Carol", body, "", timestampMS, fromMe))
+            add(chatID, Message(id, if (fromMe) "" else "Carol", body, "", timestampMS, fromMe, actions = Allowed(reply = mayReply)))
             if (!fromMe) change(chatID) { it.copy(lastIncomingMS = maxOf(it.lastIncomingMS, timestampMS)) }
         }
     }

@@ -268,6 +268,9 @@ internal class ThreadComposer(
         showTarget()
     }
 
+    /** Whether the chip offers a chat, other than the one it says, that [takes] accepts. */
+    fun offersOther(takes: (ChatKey) -> Boolean) = choices.size > 1 && choices.any { it.key != target && takes(it.key) }
+
     private fun targetLabel(chat: Chat): String {
         val network = labels[chat.key.network] ?: networkLabel(chat.key.network)
         return if (choices.count { it.key.network == chat.key.network } > 1) "$network, ${chat.name}" else network

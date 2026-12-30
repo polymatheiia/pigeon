@@ -129,4 +129,37 @@ class VoiceTargetTest {
             assertEquals(listOf(VoiceFormat.OGG_OPUS.mime), other.sentFiles.map { file -> file.mime })
         }
     }
+
+    @Test
+    fun theBoxComesBackWhenTheNetworkBeingRecordedForStops() {
+        allowMicrophone()
+        // Fake wrote last, so it is where the chip starts.
+        link()
+        ActivityScenario.launch<ThreadActivity>(personIntent()).use {
+            eventually { chip().check(matches(withText("Fake"))) }
+            onView(withId(R.id.mic)).perform(click())
+            eventually { onView(withId(R.id.recording_box)).check(matches(isDisplayed())) }
+            other.currentState = SourceState(stopped = "checkpoint")
+            other.deliver("f1", "f-m2", "hello?", 9000, notify = false)
+            eventually { chip().check(matches(withText("Messenger"))) }
+            eventually { onView(withId(R.id.recording_box)).check(matches(withEffectiveVisibility(Visibility.GONE))) }
+            eventually { onView(withId(R.id.composer_row)).check(matches(withEffectiveVisibility(Visibility.VISIBLE))) }
+        }
+    }
+
+    @Test
+    fun aStoppedChatPickedByAReplyDuringARecordingTakesNothingOnceItIsCancelled() {
+        allowMicrophone()
+        other.currentState = SourceState(stopped = "checkpoint")
+        other.addStored("f1", "f-m2", "answer this", 4000, mayReply = true)
+        startsOnMessenger().use {
+            onView(withId(R.id.mic)).perform(click())
+            eventually { onView(withId(R.id.recording_box)).check(matches(isDisplayed())) }
+            onView(withText("answer this")).perform(longClick())
+            eventually { onView(withText("Reply")).perform(click()) }
+            onView(withId(R.id.record_cancel)).perform(click())
+            eventually { chip().check(matches(withText("Fake"))) }
+            eventually { onView(withId(R.id.composer_row)).check(matches(withEffectiveVisibility(Visibility.GONE))) }
+        }
+    }
 }
