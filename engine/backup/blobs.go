@@ -24,7 +24,7 @@ import (
 var ErrBlobsOwner = errors.New("the folder holds the backup of another profile")
 
 // ErrBlobsDamaged means the scope's manifest does not open or parse, so whose it is cannot be told.
-var ErrBlobsDamaged = fmt.Errorf("a profile's backup: %w", ErrDamaged)
+var ErrBlobsDamaged = fmt.Errorf("%w: a profile's backup manifest", ErrDamaged) // the app matches the start
 
 const (
 	blobMagic    = "UMB1\n"
