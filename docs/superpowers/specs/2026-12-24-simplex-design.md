@@ -121,7 +121,12 @@ toggle off the run is refused for a database with several profiles, replies that
 and only files the remaining messages refer to are stored. The backup says whether the account used Tor; the restored screen shows it and has the switch, applied before `main=on`. A profile
 turned down on purpose (another profile's backup, several profiles) does not count as a failed run.
 Messages are read with `/_get items` (all chats and group threads;
-`Library/Commands.hs` and `Store/Messages.hs` at v7.1.10, not in the fixtures). Not tried on the real core: any of these commands in this order.
+`Library/Commands.hs` and `Store/Messages.hs` at v7.1.10, not in the fixtures). Tried on the Linux x86_64 build of the same core (2026-12-30,
+`scripts/simplex-core/`, throwaway profiles, public servers): stop, export, start, three times, with messages both ways and
+a message sent during the stop arriving after it; the cleanup (import, `main=off`, delete, export), a restore of its
+result, `main=on` and messages both ways. Not tried: Android or arm64, files and media, groups, a large history, several
+profiles, Tor, a restore of an old backup by these scripts. Deleted text is not left in the database pages: the core sets
+`secure_delete` and full `auto_vacuum` (simplexmq `Store/SQLite.hs`).
 
 ## Merged threads, errors, what the user sees
 - A SimpleX chat can be linked to a person like any other; replies say "via SimpleX"; the encrypted line says end-to-end.
