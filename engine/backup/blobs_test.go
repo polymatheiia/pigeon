@@ -239,7 +239,7 @@ func TestDamagedAndMissingBlobs(t *testing.T) {
 	// A damaged manifest is not written over: whose it is cannot be told.
 	man := filepath.Join(e.dir, r.name(blobManifest))
 	must(t, os.WriteFile(man, []byte("rubbish"), 0o600))
-	if err = e.put(d, "simplex", e.set("p1", "A2")); !errors.Is(err, ErrDamaged) {
+	if err = e.put(d, "simplex", e.set("p1", "A2")); !errors.Is(err, ErrDamaged) || !errors.Is(err, ErrBlobsDamaged) {
 		t.Fatal(err)
 	}
 }

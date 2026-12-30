@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -21,6 +22,9 @@ import (
 
 // ErrBlobsOwner means the scope holds the backup of another owner. Nothing was written.
 var ErrBlobsOwner = errors.New("the folder holds the backup of another profile")
+
+// ErrBlobsDamaged means the scope's manifest does not open or parse, so whose it is cannot be told.
+var ErrBlobsDamaged = fmt.Errorf("a profile's backup: %w", ErrDamaged)
 
 const (
 	blobMagic    = "UMB1\n"
@@ -118,12 +122,15 @@ func (r *runner) getManifest() (m manifest, found bool, err error) {
 		return m, false, err
 	}
 	plain, err := r.keys.openBytes(sealed, name)
+	if errors.Is(err, ErrDamaged) {
+		return m, false, ErrBlobsDamaged
+	}
 	if err != nil {
 		return m, false, err
 	}
 	rest, ok := bytes.CutPrefix(plain, []byte(blobMagic))
 	if !ok || json.Unmarshal(rest, &m) != nil {
-		return manifest{}, false, ErrDamaged
+		return manifest{}, false, ErrBlobsDamaged
 	}
 	return m, true, nil
 }
