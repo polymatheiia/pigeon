@@ -62,8 +62,12 @@ internal class TelegramScheduling(private val host: TelegramHost, private val wi
         return found.sortedBy { it.sendAtMS }
     }
 
-    private fun scheduledMessage(id: String): Pair<Long, Long> =
-        parseTgMessageID(id) ?: throw IllegalArgumentException("Not a Telegram message")
+    /** A stopped session is refused here: TDLib closes a moment after the reason shows, and would still take the call. */
+    private fun scheduledMessage(id: String): Pair<Long, Long> {
+        val reason = host.session.stoppedReason()
+        if (reason.isNotEmpty()) throw IllegalStateException("Telegram stopped: $reason")
+        return parseTgMessageID(id) ?: throw IllegalArgumentException("Not a Telegram message")
+    }
 
     fun editScheduled(id: String, text: String) {
         val (chat, number) = scheduledMessage(id)
