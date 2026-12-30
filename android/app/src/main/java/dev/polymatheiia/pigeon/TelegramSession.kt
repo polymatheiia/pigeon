@@ -168,6 +168,11 @@ class TelegramSession(
 
     private fun gone() = change(auth.copy(gone = true))
 
+    /** What a log out leaves has been cleared away, so a later start does not clear it anew. */
+    fun loggedOutAndCleared() {
+        leaving.delete()
+    }
+
     private fun post(task: () -> Unit) {
         try {
             worker.execute {

@@ -53,4 +53,5 @@ private fun Engine.forgetFirstTelegram(context: Context, source: TelegramSource)
     snapshot.changed(source.network)
     api(context).forgetNetwork(source.network)
     forgetAccount(source.network)
+    source.session.loggedOutAndCleared()
 }

@@ -302,6 +302,7 @@ class TelegramAccountsTest {
         Engine.api(context)
         eventually { assertEquals(listOf("telegram"), engine.forgotten) }
         assertEquals(emptyList<File>(), left.drop(1).filter { it.exists() })
+        eventually { assertEquals(false, left.first().exists()) }
         assertEquals(listOf("telegram"), others())
     }
 

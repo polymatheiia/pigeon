@@ -74,9 +74,14 @@ internal class ChatListSearch(private val screen: ThemedActivity, private val sh
         screen.findViewById<View>(R.id.search_results).visibility = if (on) View.VISIBLE else View.GONE
         // A list that is empty while it is searched is not what the owner is looking at.
         screen.findViewById<ListView>(R.id.chats).apply {
-            visibility = if (on) View.GONE else View.VISIBLE
-            // Last: it hides the list again when there is nothing to list.
-            emptyView = if (on) null else screen.findViewById(R.id.empty)
+            // The order matters: taking the empty view away shows the list, and giving it back hides an empty one.
+            if (on) {
+                emptyView = null
+                visibility = View.GONE
+            } else {
+                visibility = View.VISIBLE
+                emptyView = screen.findViewById(R.id.empty)
+            }
         }
         if (on) screen.findViewById<View>(R.id.empty).visibility = View.GONE
         if (!on) screen.findViewById<TextView>(R.id.search_note).apply {
