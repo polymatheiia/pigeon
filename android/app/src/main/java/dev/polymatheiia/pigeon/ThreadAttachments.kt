@@ -32,6 +32,8 @@ internal class ThreadAttachments(
     private val voice: () -> VoiceFormat,
     private val showError: (Throwable?) -> Unit,
     private val refresh: () -> Unit,
+    /** The chip is kept on screen while the chosen network cannot be sent to, so that it can be moved off it. */
+    private val canRetarget: () -> Boolean,
 ) {
     private val recorder = Recorder(screen)
     private val main = Handler(Looper.getMainLooper())
@@ -51,6 +53,11 @@ internal class ThreadAttachments(
 
     /** What the recording that is going on is made as, whatever the chat says by the time it ends. */
     private var recordingAs = VoiceFormat.M4A
+
+    /** And where it goes, whatever the chip says by then. Null while nothing is recorded. */
+    var recordingFor: ChatKey? = null
+        private set
+        get() = field.takeIf { recorder.recording }
 
     fun bind(state: Bundle?) {
         // What the camera was told to write must be kept before the old copies go.
@@ -102,7 +109,8 @@ internal class ThreadAttachments(
 
     fun updateComposer() {
         val recording = recorder.recording
-        screen.findViewById<View>(R.id.send_box).visibility = if (canSend() && !recording) View.VISIBLE else View.GONE
+        screen.findViewById<View>(R.id.send_box).visibility = if ((canSend() || canRetarget()) && !recording) View.VISIBLE else View.GONE
+        screen.findViewById<View>(R.id.composer_row).visibility = if (canSend()) View.VISIBLE else View.GONE
         screen.findViewById<View>(R.id.recording_box).visibility = if (canSend() && recording) View.VISIBLE else View.GONE
     }
 
@@ -202,8 +210,7 @@ internal class ThreadAttachments(
      * Prepares and sends in the background, then deletes every copy made, whether the send
      * worked or not. Nothing is tried again: a failure is shown and the owner decides.
      */
-    private fun deliver(also: File?, prepared: (Long) -> Prepared) {
-        val to = to()
+    private fun deliver(also: File?, to: ChatKey = to(), prepared: (Long) -> Prepared) {
         Engine.call(screen, { api ->
             val source = sendSource(api, to)
             var made: Prepared? = null
@@ -237,6 +244,7 @@ internal class ThreadAttachments(
         try {
             recorder.start(voice())
             recordingAs = voice()
+            recordingFor = to()
         } catch (e: IllegalStateException) {
             showError(e)
             return
@@ -246,7 +254,8 @@ internal class ThreadAttachments(
     }
 
     private fun finishRecording() {
-        if (!recorder.recording || !claim()) return
+        val destination = recordingFor ?: return
+        if (!claim()) return
         main.removeCallbacks(tick)
         val recorded = recorder.stop()
         updateComposer()
@@ -256,7 +265,7 @@ internal class ThreadAttachments(
             return
         }
         showError(null)
-        deliver(null) {
+        deliver(null, destination) {
             Prepared(recorded.seal(screen.applicationContext).path, MediaKind.VOICE, recordingAs.mime, recordingAs.fileName, durationMS = recorded.durationMS)
         }
     }

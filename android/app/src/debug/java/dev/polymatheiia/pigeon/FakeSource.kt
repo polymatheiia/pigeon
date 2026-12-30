@@ -7,7 +7,9 @@ import java.util.concurrent.TimeUnit
 /** A second network with scripted contents, for tests. Debug builds only. */
 class FakeSource(override val network: String = "fake", override val label: String = "Fake") : Source, Searchable, Schedulable {
     override val searches get() = this
-    override val schedules get() = this
+    /** A network may take no scheduled messages. */
+    var takesSchedules = true
+    override val schedules get() = if (takesSchedules) this else null
 
     var emit: (SourceEvent) -> Unit = {}
 

@@ -204,6 +204,54 @@ class OneThreadTest {
 
     // Where a reply goes
 
+    /** The merged thread with the chip on Messenger by default, Messenger having been written on last. */
+    private fun startsOnMessenger(): ActivityScenario<ThreadActivity> {
+        fake.add("c1", "m2", "still there?", 5000)
+        link()
+        val scenario = ActivityScenario.launch<ThreadActivity>(personIntent())
+        eventually { chip().check(matches(withText("Messenger"))) }
+        eventually { onView(withId(R.id.send_box)).check(matches(withEffectiveVisibility(Visibility.VISIBLE))) }
+        return scenario
+    }
+
+    private fun moveChip(to: String) {
+        chip().perform(click())
+        onView(withText(to)).inRoot(isDialog()).perform(click())
+        eventually { chip().check(matches(withText(to))) }
+    }
+
+    @Test
+    fun aStoppedNetworkTakesNothingWhenChosenAndTheChipCanBeMovedBack() {
+        other.currentState = SourceState(stopped = "checkpoint")
+        startsOnMessenger().use {
+            moveChip("Fake")
+            eventually { onView(withId(R.id.composer_row)).check(matches(withEffectiveVisibility(Visibility.GONE))) }
+            moveChip("Messenger")
+            eventually { onView(withId(R.id.composer_row)).check(matches(withEffectiveVisibility(Visibility.VISIBLE))) }
+        }
+    }
+
+    @Test
+    fun aSendCanBeScheduledWhereTheChosenChatsNetworkTakesThat() {
+        val real = TimePick.picker
+        var asked = 0
+        TimePick.picker = { _, _, _ -> asked++ }
+        try {
+            other.takesSchedules = false
+            // Fake wrote last, so it is where the chip starts.
+            link()
+            ActivityScenario.launch<ThreadActivity>(personIntent()).use {
+                eventually { chip().check(matches(withText("Fake"))) }
+                moveChip("Messenger")
+                onView(withId(R.id.text)).perform(replaceText("later"))
+                onView(withId(R.id.send)).perform(androidx.test.espresso.action.ViewActions.longClick())
+                eventually { assertEquals(1, asked) }
+            }
+        } finally {
+            TimePick.picker = real
+        }
+    }
+
     @Test
     fun theChipNamesTheNetworkTheyWroteOnLastAndASendGoesThere() {
         link()

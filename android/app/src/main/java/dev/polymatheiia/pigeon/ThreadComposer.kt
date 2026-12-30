@@ -221,6 +221,7 @@ internal class ThreadComposer(
                 target = it
                 chosen = true
                 showTarget()
+                updateComposer()
             }
         }
         showAction()

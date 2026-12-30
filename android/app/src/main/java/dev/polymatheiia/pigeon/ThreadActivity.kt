@@ -17,7 +17,7 @@ class ThreadState(
     val label: String,
     val messages: List<Message>,
     val complete: Boolean = false,
-    /** What a voice message is recorded as in this chat. */
+    /** What a voice message is recorded as in this chat. A person's thread has [voices] instead. */
     val voice: VoiceFormat = VoiceFormat.M4A,
     /** What deleting this chat's request does, in the network's own words. */
     val deleteNote: String = "",
@@ -28,6 +28,9 @@ class ThreadState(
     val labels: Map<String, String> = emptyMap(),
     /** Why each network of a person's chats has stopped, "" where it runs. */
     val stops: Map<String, String> = emptyMap(),
+    /** What each network of a person's chats takes a voice message as, and which of them take a scheduled send. */
+    val voices: Map<String, VoiceFormat> = emptyMap(),
+    val schedulers: Set<String> = emptySet(),
     /** Whether there may be messages older than what the screen then shows. */
     val mayHaveOlder: Boolean = true,
     /** Some chat of the person's is not known to be encrypted or not. */
@@ -59,10 +62,10 @@ class ThreadActivity : Screen<ThreadState>() {
         ThreadCallMenu(this, person, { rowMembers.ifEmpty { listOfNotNull(chat) } }, { labels }, ::showError)
     }
     private val composer: ThreadComposer by lazy {
-        ThreadComposer(this, key, person, ::sendSource, ::sourceOf, { canSend }, { scheduling }, ::showError, ::refresh, { attachments.updateComposer() })
+        ThreadComposer(this, key, person, ::sendSource, ::sourceOf, { canSend }, ::takesScheduled, ::showError, ::refresh, ::targetMoved)
     }
     private val attachments: ThreadAttachments by lazy {
-        ThreadAttachments(this, key, { composer.target ?: key }, ::sendSource, { canSend }, { voice }, ::showError, ::refresh)
+        ThreadAttachments(this, key, { composer.target ?: key }, ::sendSource, { canSend }, ::voiceFormat, ::showError, ::refresh, ::offersAnotherTarget)
     }
     private val paging: ThreadPaging by lazy {
         ThreadPaging(
@@ -275,8 +278,6 @@ class ThreadActivity : Screen<ThreadState>() {
         thread.chats = chats
         val newest = thread.newest(inbox).messages
         val labels = inbox.sources.associate { it.network to it.label }
-        val voiceOf = targets.default?.let { runCatching { inbox.source(it.network).voice }.getOrNull() } ?: VoiceFormat.M4A
-        scheduling = targets.default?.let { runCatching { inbox.source(it.network).schedules != null }.getOrNull() } == true
         val oldest = shown.firstOrNull()?.timestampMS
         var all = newest
         var complete = false
@@ -288,7 +289,11 @@ class ThreadActivity : Screen<ThreadState>() {
             }
         }
         val stops = chats.map { it.network }.distinct().associateWith { runCatching { inbox.source(it).state().stopped }.getOrDefault("") }
-        return ThreadState(row.primary, labels[row.primary.key.network].orEmpty(), all, complete, voiceOf, "", row, targets, labels, stops, thread.mayHaveOlder(inbox, shown + all), secrecyUnknown(inbox, row))
+        // For every network the reply may go to: the chip moves without a load.
+        val voices = chats.map { it.network }.distinct().associateWith { runCatching { inbox.source(it).voice }.getOrDefault(VoiceFormat.M4A) }
+        val schedulers = chats.map { it.network }.filter { runCatching { inbox.source(it).schedules != null }.getOrDefault(false) }.toSet()
+        return ThreadState(row.primary, labels[row.primary.key.network].orEmpty(), all, complete, row = row, targets = targets, labels = labels, stops = stops, voices = voices, schedulers = schedulers,
+            mayHaveOlder = thread.mayHaveOlder(inbox, shown + all), secrecyUnknown = secrecyUnknown(inbox, row))
     }
 
     /** The engine's rows do not carry this, so the chats' own source is asked. */
@@ -302,6 +307,14 @@ class ThreadActivity : Screen<ThreadState>() {
 
     /** Whether the network of this chat takes scheduled messages, as of the last load. */
     @Volatile private var scheduling = false
+
+    private var voices = emptyMap<String, VoiceFormat>()
+    private var schedulers = emptySet<String>()
+
+    /** A voice message is recorded as the network the send goes to takes it. */
+    private fun voiceFormat(): VoiceFormat = if (person != 0L) voices[composer.target?.network] ?: VoiceFormat.M4A else voice
+
+    private fun takesScheduled(): Boolean = if (person != 0L) composer.target?.network in schedulers else scheduling
 
     override fun load(inbox: Inbox, halted: String): ThreadState {
         if (person != 0L) return loadPerson(inbox)
@@ -366,15 +379,34 @@ class ThreadActivity : Screen<ThreadState>() {
         }
         paging.updateOlder(data.mayHaveOlder)
         val request = chat?.request == true
-        // A person's thread obeys the stop of the network the reply goes to, not of the chat it was opened from.
-        val stopped = if (person != 0L) stops[composer.target?.network].orEmpty() else halted
-        canSend = stopped == "" && !request && (person == 0L || composer.target != null)
+        updateCanSend()
         attachments.discardIfCannotSend()
         attachments.updateComposer()
         findViewById<View>(R.id.request_box).visibility = if (halted == "" && request) View.VISIBLE else View.GONE
         attachments.updateControls()
         markRead()
         if (media.automatic && !wasAutomatic) list.post { paging.syncVisibleMedia() }
+    }
+
+    /**
+     * A person's thread obeys the stop of the network the reply goes to, not of the chat it was opened from. While a
+     * voice message is recorded that is the network it was started for.
+     */
+    private fun updateCanSend() {
+        val to = attachments.recordingFor ?: composer.target
+        val stopped = if (person != 0L) stops[to?.network].orEmpty() else halted
+        canSend = chat != null && stopped == "" && chat?.request != true && (person == 0L || to != null)
+    }
+
+    /** The chip can still be moved where the chosen network has stopped and another of the person's runs. */
+    private fun offersAnotherTarget(): Boolean =
+        person != 0L && chat?.request == false && composer.target != null && stops.values.any { it == "" }
+
+    /** The chip moved, without a load: what may be sent follows it. */
+    private fun targetMoved() {
+        updateCanSend()
+        attachments.discardIfCannotSend()
+        attachments.updateComposer()
     }
 
     /** Whether the networks can read these chats. Where only some can, the ones that cannot are named. */
@@ -400,6 +432,8 @@ class ThreadActivity : Screen<ThreadState>() {
         if (resumed) Engine.onScreenPerson = members.toSet()
         val targets = data.targets ?: return
         stops = data.stops
+        voices = data.voices
+        schedulers = data.schedulers
         composer.setTargets(targets, stops)
     }
 
