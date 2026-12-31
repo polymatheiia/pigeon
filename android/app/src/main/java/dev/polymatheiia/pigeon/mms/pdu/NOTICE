@@ -1,0 +1,12 @@
+The Java files in this directory come from the Android Open Source Project,
+platform/frameworks/base, telephony/common/com/google/android/mms
+(https://android.googlesource.com/platform/frameworks/base),
+commit 1cdfff555f4a21f71ccc978290e2e212e2f8b168.
+
+Copyright (C) The Android Open Source Project and Esmertec AG.
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Changes: moved to the package dev.polymatheiia.pigeon.mms.pdu, because the
+platform's own com.google.android.mms would be loaded instead; the
+@UnsupportedAppUsage annotations are removed. PduPersister, which uses hidden
+APIs, and the util package are left out.
