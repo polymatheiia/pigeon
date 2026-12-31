@@ -173,3 +173,20 @@ func TestNamesThatDifferOnlyInPolishLettersOrPunctuationAreSuggested(t *testing.
 	require.Len(t, got, 1)
 	require.Equal(t, "name", got[0].Reason)
 }
+
+func TestSmsAndWhatsAppWithOneNumberAreSuggested(t *testing.T) {
+	e, _, _ := loggedIn(t)
+	wa := linkedExternal(t, e, "whatsapp1", "w1", Member{Name: "Anna", Phone: "+12025550100"})
+	sms := linkedExternal(t, e, "sms", "7", Member{Name: "+12025550100", Phone: "+12025550100"})
+	got := suggestions(t, e, wa, sms)
+	require.Len(t, got, 1)
+	require.Equal(t, "phone", got[0].Reason)
+}
+
+// A short code or a sender with a name has no number: it is nobody to link, even under a person's name.
+func TestAnSmsSenderWithoutANumberIsNeverSuggested(t *testing.T) {
+	e, _, _ := loggedIn(t)
+	wa := linkedExternal(t, e, "whatsapp1", "w1", Member{Name: "MyBank"})
+	sms := linkedExternal(t, e, "sms", "8", Member{Name: "MYBANK"})
+	require.Empty(t, suggestions(t, e, wa, sms))
+}

@@ -28,7 +28,7 @@ type Suggestion struct {
 // givesNumbers says whether a network tells the number of a contact. Messenger
 // and Instagram do not, so a number on one of them is never compared.
 func givesNumbers(network string) bool {
-	return strings.HasPrefix(network, "telegram") || strings.HasPrefix(network, "whatsapp")
+	return strings.HasPrefix(network, "telegram") || strings.HasPrefix(network, "whatsapp") || network == "sms"
 }
 
 // digits keeps the digits of a phone number.
@@ -48,6 +48,10 @@ func suggest(members []Member, links map[store.ChatRef]int64, dismissed map[[2]s
 	}
 	var all []candidate
 	for _, m := range members {
+		// A short code or a sender with a name is nobody to link.
+		if m.Network == "sms" && m.Phone == "" {
+			continue
+		}
 		if person, ok := links[m.ref()]; ok && !m.IsGroup && !m.Request {
 			all = append(all, candidate{m, person})
 		}
