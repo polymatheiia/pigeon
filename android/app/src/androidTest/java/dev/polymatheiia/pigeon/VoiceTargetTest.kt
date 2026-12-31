@@ -199,14 +199,14 @@ class VoiceTargetTest {
             addChat("s1", "Anna")
             addStored("s1", "s-m1", "text me", 1000)
         }
-        useFake(fake, sms)
+        useFake(fake, other, sms)
         SmsRole.heldForTest = true
         fake.linkChat("fake", "f1", false)
         fake.linkChat("sms", "s1", false)
         fake.linkChats("fake", "f1", "sms", "s1")
-        fake.networkChanged(sms.network, "[${sms.chats().single().toMemberJSON()}]")
+        for (source in listOf(other, sms)) fake.networkChanged(source.network, "[${source.chats().single().toMemberJSON()}]")
         val row = parsePeopleRows(fake.people()).first { it.members.size > 1 }
-        onMain { Drafts.failed(Slot.Person(row.id), Drafts.Draft("by text", null, null, IllegalStateException("no"), ChatKey("sms", "s1"))) }
+        onMain { Drafts.failed(Slot.Person(row.personID), Drafts.Draft("by text", null, null, IllegalStateException("no"), ChatKey("sms", "s1"))) }
         ActivityScenario.launch<ThreadActivity>(ThreadActivity.personIntent(context, row)).use {
             shows("running late")
             // Not where the chip would go by itself.
