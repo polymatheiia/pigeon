@@ -1,5 +1,6 @@
 package dev.polymatheiia.pigeon
 
+import android.app.NotificationManager
 import android.content.Context
 import android.database.ContentObserver
 import android.net.Uri
@@ -54,6 +55,18 @@ class SmsSource(private val context: Context, private val link: (chatID: String,
     override fun sendFile(chatID: String, path: String, kind: MediaKind, mime: String, name: String, width: Int, height: Int, durationMS: Long): String = notYet()
     override fun retry(messageID: String): String = SmsSend.retry(context, messageID)
     override fun fetch(messageID: String): String = notYet()
+
+    override fun deleteMessage(messageID: String) {
+        SmsSend.forget(context, messageID)
+        SmsStore.delete(context, messageID)
+    }
+
+    override fun deleteChat(chatID: String) {
+        SmsStore.deleteThread(context, chatID).forEach { SmsSend.forget(context, it) }
+        // Its notification would open an empty thread.
+        context.getSystemService(NotificationManager::class.java)
+            .cancel(notificationTag(context, slotUri(Slot.Chat(ChatKey(network, chatID)))), Notifier.CHAT_NOTIFICATION)
+    }
     override fun cancel(messageID: String) {}
     override fun touch(messageIDs: List<String>) {}
     /** A number that was typed can be written to. */

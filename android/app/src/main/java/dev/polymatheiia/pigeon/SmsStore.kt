@@ -100,6 +100,15 @@ object SmsStore {
         context.contentResolver.delete(uriOf(id), null, null)
     }
 
+    /** Removes the thread with everything in it, and returns the IDs its texts had. */
+    fun deleteThread(context: Context, threadID: String): List<String> {
+        val ids = mutableListOf<String>()
+        rows(context, "${Telephony.Sms.THREAD_ID} = ?", arrayOf(threadID)) { ids += it.id; true }
+        context.contentResolver.delete(ContentUris.withAppendedId(Telephony.Threads.CONTENT_URI, threadID.toLong()), null, null)
+        started.remove(threadID)
+        return ids
+    }
+
     /** The SIM of the newest received message of the thread, or -1. */
     fun lastSub(context: Context, threadID: String): Int = context.contentResolver.query(
         Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms.SUBSCRIPTION_ID),
@@ -184,6 +193,7 @@ object SmsStore {
 
     private fun message(row: Row) = Message(
         row.id, if (row.fromMe) "" else row.address, row.body, status(row.type, row.atMS), row.atMS, row.fromMe,
+        actions = Allowed(delete = true),
     )
 
     private fun status(type: Int, atMS: Long) = when (type) {

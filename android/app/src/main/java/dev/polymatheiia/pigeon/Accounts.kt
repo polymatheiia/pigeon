@@ -24,6 +24,8 @@ enum class NetworkKind(
     val sharesPosts: Boolean = false,
     /** Unsending takes a message away for everyone without a word; elsewhere the others see that it was unsent. */
     val unsendsSilently: Boolean = false,
+    /** Its chats are kept on this phone and can be deleted here. */
+    val deletes: Boolean = false,
     /** Its chats are told that the owner is typing, where their switch says so. */
     val tellsTyping: Boolean = false,
     /** A member's identity can change and is then asked about, and whether a chat is encrypted may not be known yet. */
@@ -38,7 +40,7 @@ enum class NetworkKind(
     MATRIX("matrix", "Matrix", "X", { it.networkMatrix }, backedUp = false, tellsTyping = true, hasIdentities = true),
     SIMPLEX("simplex", "SimpleX", "P", { it.networkSimplex }, backedUp = false, logsOut = false, warnsOfMore = false, hasGroupMenu = true),
     SIGNAL("signal", "Signal", "S", { it.networkSignal }, max = 1, links = true),
-    SMS("sms", "SMS", "#", { it.networkSms }, max = 1, backedUp = false, logsOut = false, warnsOfMore = false),
+    SMS("sms", "SMS", "#", { it.networkSms }, deletes = true, max = 1, backedUp = false, logsOut = false, warnsOfMore = false),
     ;
 
     /** False for Signal where the engine was built without it: nothing of it is shown. */

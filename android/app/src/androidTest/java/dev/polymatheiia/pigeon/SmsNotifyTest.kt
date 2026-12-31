@@ -42,7 +42,8 @@ class SmsNotifyTest {
         AppSettings(context).lockedNotificationText = false
         unsaved.deleteRecursively()
         manager.cancelAll()
-        eventually { assertEquals(0, manager.activeNotifications.size) }
+        // The engine's service from an earlier test keeps its own, which cannot be cancelled.
+        eventually { assertEquals(0, manager.activeNotifications.count { it.notification.flags and Notification.FLAG_FOREGROUND_SERVICE == 0 }) }
     }
 
     @After

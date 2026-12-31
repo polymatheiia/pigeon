@@ -73,7 +73,7 @@ class ThreadActivity : Screen<ThreadState>() {
             { rereadLoaded = true; refresh() },
         )
     }
-    private val messageMenu: ThreadMessageMenu by lazy { ThreadMessageMenu(this, key.network, ::sourceOf, ::showError, ::refresh, { composer.startReply(it) }, { composer.startEdit(it) }) }
+    private val messageMenu: ThreadMessageMenu by lazy { ThreadMessageMenu(this, key.network, ::sourceOf, ::showError, ::refresh, { rereadLoaded = true; refresh() }, { composer.startReply(it) }, { composer.startEdit(it) }) }
     private lateinit var threadLook: ThreadLook
     private val background = ThreadBackgroundController(this)
     private lateinit var list: ListView

@@ -15,15 +15,17 @@ internal class ThreadMessageMenu(
     private val source: (EngineApi, Message) -> Source,
     private val showError: (Throwable?) -> Unit,
     private val refresh: () -> Unit,
+    /** Reads again all the thread shows: a message that is gone would otherwise stay as part of an older page. */
+    private val reread: () -> Unit,
     private val reply: (Message) -> Unit,
     private val edit: (Message) -> Unit,
 ) {
     /** An action goes to the network of the message it is on. */
-    private fun act(message: Message, call: (Source) -> Unit) {
+    private fun act(message: Message, then: () -> Unit = refresh, call: (Source) -> Unit) {
         showError(null)
         Engine.call(screen, { call(source(it, message)) }) { result ->
             result.onFailure { showError(it) }
-            refresh()
+            then()
         }
     }
 
@@ -62,6 +64,7 @@ internal class ThreadMessageMenu(
                         MessageActions.Item.COPY -> screen.getString(R.string.thread_copy)
                         MessageActions.Item.EDIT -> screen.getString(R.string.folders_edit)
                         MessageActions.Item.UNSEND -> screen.getString(if (waits(message)) R.string.thread_remove else R.string.thread_unsend)
+                        MessageActions.Item.DELETE -> screen.getString(R.string.sms_delete)
                     }
                     setOnClickListener {
                         dialog.dismiss()
@@ -70,6 +73,7 @@ internal class ThreadMessageMenu(
                             MessageActions.Item.COPY -> copy(message.body)
                             MessageActions.Item.EDIT -> edit(message)
                             MessageActions.Item.UNSEND -> confirmUnsend(message)
+                            MessageActions.Item.DELETE -> confirmDelete(message)
                         }
                     }
                 },
@@ -110,6 +114,14 @@ internal class ThreadMessageMenu(
 
     /** Not at the network yet, so nobody has seen it. */
     private fun waits(message: Message) = message.status == "pending" || message.status == "failed"
+
+    private fun confirmDelete(message: Message) {
+        AlertDialog.Builder(screen)
+            .setMessage(screen.getString(R.string.sms_delete_message_ask))
+            .setNegativeButton(screen.getString(R.string.action_cancel), null)
+            .setPositiveButton(screen.getString(R.string.sms_delete)) { _, _ -> act(message, reread) { it.deleteMessage(message.id) } }
+            .showThemed()
+    }
 
     private fun confirmUnsend(message: Message) {
         val network = message.chat?.network ?: fallbackNetwork

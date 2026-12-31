@@ -8,7 +8,7 @@ object MessageActions {
         "\uD83D\uDC4F", "\uD83D\uDE4C", "\uD83D\uDE2D", "\uD83E\uDD23", "\uD83D\uDE0A", "\uD83D\uDCAF",
     )
 
-    enum class Item { REPLY, COPY, EDIT, UNSEND }
+    enum class Item { REPLY, COPY, EDIT, UNSEND, DELETE }
 
     /** The six quick reactions the chat takes; when it takes only others, those. */
     fun quick(allowed: Allowed): List<String> = when {
@@ -33,6 +33,7 @@ object MessageActions {
             if (message.body.isNotEmpty()) add(Item.COPY)
             if (a.edit) add(Item.EDIT)
             if (a.unsend) add(Item.UNSEND)
+            if (a.delete) add(Item.DELETE)
         }
     }
 

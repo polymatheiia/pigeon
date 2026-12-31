@@ -419,6 +419,10 @@
     <string name="sms_not_default">Pigeon is not the phone\'s SMS app, so it cannot send texts.</string>
     <string name="sms_no_reply">You cannot reply to this sender.</string>
     <string name="sms_not_sent">A text was not sent</string>
+    <string name="sms_delete">Delete</string>
+    <string name="sms_delete_texts">Delete texts</string>
+    <string name="sms_delete_message_ask">Delete this text? It is gone from this phone. The other person keeps theirs.</string>
+    <string name="sms_delete_thread_ask">Delete every text in this conversation? They are gone from this phone. The other person keeps theirs.</string>
 
     <!-- SimpleX -->
     <string name="sx_notice">An app for the SimpleX network. Not made or endorsed by SimpleX Chat.</string>

@@ -119,6 +119,10 @@ interface Source {
     fun edit(messageID: String, text: String): Unit = throw UnsupportedOperationException("Editing is not supported here")
     fun unsend(messageID: String): Unit = throw UnsupportedOperationException("Unsending is not supported here")
 
+    /** Removes a message, or a chat with all of it, from where it is kept. Only a network whose chats are on the phone does. */
+    fun deleteMessage(messageID: String): Unit = throw UnsupportedOperationException("Deleting is not supported here")
+    fun deleteChat(chatID: String): Unit = throw UnsupportedOperationException("Deleting is not supported here")
+
     /**
      * Sends the file at path once and returns the sent message's ID. It returns once the
      * engine has copied the file and queued the message, which is pending: the upload

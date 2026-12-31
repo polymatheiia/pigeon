@@ -116,6 +116,8 @@ data class Allowed(
     val emoji: List<String> = emptyList(),
     /** A call that rings and the network lets the app turn down. */
     val decline: Boolean = false,
+    /** It can be removed from this phone, which is where it is kept. */
+    val delete: Boolean = false,
 )
 
 /** How a call stands. A group call that is on, and a call that rings and is not known to be over, are [ONGOING]. */

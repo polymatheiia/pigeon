@@ -39,13 +39,17 @@ object SmsSend {
         require(SmsStore.isNumber(address)) { context.getString(R.string.sms_no_reply) }
         val subID = subFor(context, SmsStore.threadFor(context, address))
         val id = SmsStore.insertOutgoing(context, address, text, subID)
+        // Nothing left of an earlier message under this ID counts for this one.
+        forget(context, id)
         try {
             val parts = manager(context, subID).divideMessage(text)
-            progress(context).edit().putInt(id, parts.size).commit()
+            // The store gives a deleted row's ID out again: the answer must name this send, not only the row.
+            val token = java.util.UUID.randomUUID().toString()
+            progress(context).edit().putInt(id, parts.size).putString("$id:token", token).commit()
             val done = parts.indices.map { part ->
                 PendingIntent.getBroadcast(
                     context, 0,
-                    Intent(context, SmsSentReceiver::class.java).setData(Uri.parse("um-sms://sent/$id/$part")),
+                    Intent(context, SmsSentReceiver::class.java).setData(Uri.parse("um-sms://sent/$id/$part/$token")),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 )
             }
@@ -75,10 +79,10 @@ object SmsSend {
 
     /** The answer for one part. A message is sent when every part is, and failed while any part has failed. */
     @Synchronized
-    fun result(context: Context, id: String, part: Int, ok: Boolean) {
+    fun result(context: Context, id: String, part: Int, token: String, ok: Boolean) {
         val progress = progress(context)
         val count = progress.getInt(id, 0)
-        if (count == 0) return
+        if (count == 0 || progress.getString("$id:token", null) != token) return
         val failedBefore = (0 until count).any { !progress.getBoolean("$id:$it", true) }
         progress.edit().putBoolean("$id:$part", ok).commit()
         val answers = (0 until count).map { if (progress.contains("$id:$it")) progress.getBoolean("$id:$it", false) else null }
@@ -95,7 +99,9 @@ object SmsSend {
         }
     }
 
-    private fun forget(context: Context, id: String) {
+    /** Stops waiting for the answer on a message. */
+    @Synchronized
+    fun forget(context: Context, id: String) {
         val progress = progress(context)
         val edit = progress.edit()
         progress.all.keys.filter { it == id || it.startsWith("$id:") }.forEach { edit.remove(it) }
@@ -115,7 +121,7 @@ object SmsSend {
 /** The phone's answer for one part of a message. Not exported. */
 class SmsSentReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val (id, part) = intent.data?.pathSegments?.takeIf { it.size == 2 } ?: return
+        val (id, part, token) = intent.data?.pathSegments?.takeIf { it.size == 3 } ?: return
         val number = part.toIntOrNull() ?: return
         val ok = resultCode == Activity.RESULT_OK
         val app = context.applicationContext
@@ -123,7 +129,7 @@ class SmsSentReceiver : BroadcastReceiver() {
         val pending = goAsync()
         thread {
             try {
-                SmsSend.result(app, id, number, ok)
+                SmsSend.result(app, id, number, token, ok)
             } catch (e: Exception) {
                 Log.w("SmsSentReceiver", "an answer was not stored: ${e.javaClass.simpleName}")
             } finally {
