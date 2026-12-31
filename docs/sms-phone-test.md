@@ -7,8 +7,7 @@ normal build offers the switch.
 
 - Build with `-PsmsRole=true`.
 - Keep the old SMS app installed.
-- Two SIMs: the spec asks for a SIM chooser when two are active. It is not built: a reply uses the SIM that
-  received, a new chat the phone's default. Build it, or waive it, before the switch is on by default.
+- Two SIMs: the chooser is tested with faked SIMs only, so the two-SIM section below is its first real run.
 
 ## Turning it on
 
@@ -38,7 +37,10 @@ normal build offers the switch.
 
 ## Two SIMs, if present
 
-- A text to each SIM is answered from that SIM.
+- A text to each SIM is answered from that SIM; the chip beside the box names it.
+- Choose the other SIM in a thread: the next text goes from it. After a new text arrives, the chip follows that one.
+- With "ask every time" set for SMS in Android, a new chat still names a SIM and sends from it.
+- A reply from a notification and a picture message go from the SIM the chip names.
 
 ## Turning it off
 

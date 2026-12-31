@@ -91,6 +91,7 @@ internal class ThreadComposer(
             visibility = if (person != 0L) View.VISIBLE else View.GONE
             setOnClickListener { chooseTarget() }
         }
+        screen.findViewById<View>(R.id.sim).setOnClickListener { chooseSim() }
         screen.findViewById<View>(R.id.action_cancel).setOnClickListener {
             endEdit()
             clearAction()
@@ -305,7 +306,50 @@ internal class ThreadComposer(
                     showAction()
                 }
                 showTarget()
+                showSim()
                 updateComposer()
+            }
+            .showThemed()
+    }
+
+    // The SIM
+
+    private var sims = emptyList<SmsSend.Sim>()
+
+    /** The chip that names the SIM: there only where the message would go as a text and the phone has two. */
+    fun showSim() {
+        val chip = screen.findViewById<TextView>(R.id.sim)
+        val to = target ?: key
+        if (to.network != NetworkKind.SMS.id) {
+            chip.visibility = View.GONE
+            return
+        }
+        val app = screen.applicationContext
+        Engine.read(screen, { _ ->
+            val there = SmsSend.sims(app)
+            there to if (there.size < 2) -1 else SmsSend.subFor(app, to.id)
+        }) { result ->
+            // The chip may have moved to another chat meanwhile.
+            if (screen.isDestroyed || to != (target ?: key)) return@read
+            val (there, sub) = result.getOrNull() ?: return@read
+            sims = there
+            val name = there.firstOrNull { it.id == sub }?.name
+            chip.visibility = if (there.size < 2 || name == null) View.GONE else View.VISIBLE
+            chip.text = name.orEmpty()
+            chip.contentDescription = screen.getString(R.string.sms_send_from_sim, name.orEmpty())
+        }
+    }
+
+    private fun chooseSim() {
+        val to = target ?: key
+        val there = sims
+        AlertDialog.Builder(screen)
+            .setTitle(screen.getString(R.string.sms_send_from))
+            .setItems(there.map { it.name }.toTypedArray()) { _, which ->
+                val app = screen.applicationContext
+                Engine.read(screen, { _ -> SmsSend.pick(app, to.id, there[which].id) }) {
+                    if (!screen.isDestroyed) showSim()
+                }
             }
             .showThemed()
     }

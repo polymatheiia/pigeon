@@ -379,6 +379,7 @@ class ThreadActivity : Screen<ThreadState>() {
         val request = chat?.request == true
         attachments.discardIfCannotSend()
         attachments.updateComposer()
+        composer.showSim()
         findViewById<View>(R.id.request_box).visibility = if (halted == "" && request) View.VISIBLE else View.GONE
         attachments.updateControls()
         markRead()

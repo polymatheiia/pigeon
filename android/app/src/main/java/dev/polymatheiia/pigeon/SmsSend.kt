@@ -26,6 +26,28 @@ object SmsSend {
             .getOrDefault(false)
     }
 
+    class Sim(val id: Int, val name: String)
+
+    /** The SIMs that are active now. Tests put a fake here. */
+    var sims: (context: Context) -> List<Sim> = { context ->
+        // Without the permission to ask, there is nothing to choose among.
+        runCatching {
+            context.getSystemService(SubscriptionManager::class.java).activeSubscriptionInfoList.orEmpty().map {
+                Sim(it.subscriptionId, it.displayName?.toString().orEmpty().ifBlank { "SIM ${it.simSlotIndex + 1}" })
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    /** The SIM the phone itself sends texts with, or -1 when it has none. Tests put a fake here. */
+    var defaultSim: () -> Int = { SubscriptionManager.getDefaultSmsSubscriptionId() }
+
+    /** The owner's choice of SIM for a thread: it holds until a newer message is received there. */
+    fun pick(context: Context, threadID: String, subID: Int) {
+        picks(context).edit().putInt(threadID, subID).putLong("$threadID:at", SmsStore.lastReceived(context, threadID).first).apply()
+    }
+
+    private fun picks(context: Context) = context.getSharedPreferences("sms-sim", Context.MODE_PRIVATE)
+
     /** How many parts of each message are out, and how each has fared. Without address or text. */
     private fun progress(context: Context) = context.getSharedPreferences("sms-sending", Context.MODE_PRIVATE)
 
@@ -73,9 +95,19 @@ object SmsSend {
         return again
     }
 
-    /** The SIM that the last message of the thread came to, or -1 (the phone's own choice) when it is not known or gone. */
-    fun subFor(context: Context, threadID: String): Int =
-        SmsStore.lastSub(context, threadID).takeIf { it >= 0 && active(context, it) } ?: -1
+    /**
+     * The SIM a message of the thread goes from. With two active: the owner's choice while nothing newer was received,
+     * then the SIM of the last received message, the phone's default for texts, the first one. With fewer: the SIM of
+     * the last received message, or -1 (the phone's own choice) when it is not known or gone.
+     */
+    fun subFor(context: Context, threadID: String): Int {
+        val (at, last) = SmsStore.lastReceived(context, threadID)
+        val there = sims(context).map { it.id }
+        if (there.size < 2) return last.takeIf { it >= 0 && active(context, it) } ?: -1
+        val picks = picks(context)
+        val picked = picks.getInt(threadID, -1).takeIf { it in there && at <= picks.getLong("$threadID:at", 0) }
+        return picked ?: last.takeIf { it in there } ?: defaultSim().takeIf { it in there } ?: there.first()
+    }
 
     /** The answer for one part. A message is sent when every part is, and failed while any part has failed. */
     @Synchronized

@@ -424,6 +424,8 @@
     <string name="settings_sms_held">Pigeon is the phone\'s SMS app. To stop, choose another one in Android settings.</string>
     <string name="settings_sms_refused">Android did not make Pigeon the SMS app. You can choose it in Android settings.</string>
     <string name="settings_sms_change">Change in Android settings</string>
+    <string name="sms_send_from">Send from</string>
+    <string name="sms_send_from_sim">Send from %1$s</string>
     <string name="sms_not_sent">A text was not sent</string>
     <string name="mms_downloading">Downloading a picture message\u2026</string>
     <string name="mms_not_downloaded">A picture message was not downloaded</string>

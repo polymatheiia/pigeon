@@ -22,6 +22,8 @@ object TestHooks {
         val waitMS = Backup.waitMS
         val smsTransport = SmsSend.transport
         val smsActive = SmsSend.active
+        val smsSims = SmsSend.sims
+        val smsDefaultSim = SmsSend.defaultSim
         val contactsAllowed = SmsContacts.allowed
     }
 
@@ -58,6 +60,8 @@ object TestHooks {
         SmsStore.failWrites = false
         SmsSend.transport = s.smsTransport
         SmsSend.active = s.smsActive
+        SmsSend.sims = s.smsSims
+        SmsSend.defaultSim = s.smsDefaultSim
         SmsContacts.allowed = s.contactsAllowed
         SmsContacts.forget()
         if (SignalBuild.reset()) dirty += "SignalBuild"

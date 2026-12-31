@@ -151,8 +151,8 @@ object SmsStore {
         return ids
     }
 
-    /** The SIM of the newest received message of the thread, or -1. */
-    fun lastSub(context: Context, threadID: String): Int {
+    /** When the newest received message of the thread came (0 for none), and to which SIM (-1 when not said). */
+    fun lastReceived(context: Context, threadID: String): Pair<Long, Int> {
         var at = 0L
         var sub = -1
         context.contentResolver.query(
@@ -160,16 +160,19 @@ object SmsStore {
             "${Telephony.Sms.THREAD_ID} = ? AND ${Telephony.Sms.TYPE} = ${Telephony.Sms.MESSAGE_TYPE_INBOX}",
             arrayOf(threadID), NEWEST_FIRST,
         )?.use {
-            if (it.moveToFirst() && !it.isNull(0)) {
-                sub = it.getInt(0)
+            if (it.moveToFirst()) {
                 at = it.getLong(1)
+                if (!it.isNull(0)) sub = it.getInt(0)
             }
         }
         MmsStore.rows(context, "${Telephony.Mms.THREAD_ID} = ? AND ${Telephony.Mms.MESSAGE_BOX} = ${Telephony.Mms.MESSAGE_BOX_INBOX}", arrayOf(threadID)) {
-            if (it.atMS > at && it.subID >= 0) sub = it.subID
+            if (it.atMS > at) {
+                at = it.atMS
+                sub = it.subID
+            }
             false
         }
-        return sub
+        return at to sub
     }
 
     /** The thread the store put a message in. */
