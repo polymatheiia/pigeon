@@ -38,8 +38,11 @@ class SmsSource(private val context: Context, private val link: (chatID: String,
             emit(SourceEvent("state", ChatKey(network, "")))
         }
     }.takeIf {
-        runCatching { context.contentResolver.registerContentObserver(ContactsContract.AUTHORITY_URI, true, it) }.isSuccess
+        SmsContacts.allowed(context) && runCatching { context.contentResolver.registerContentObserver(ContactsContract.AUTHORITY_URI, true, it) }.isSuccess
     }
+
+    /** False for a source made before the contacts were allowed: it does not hear them change. */
+    val watchesContacts get() = contacts != null
 
     override fun chats(): List<Chat> = SmsStore.threads(context).onEach {
         if (linked.add(it.key.id)) runCatching { link(it.key.id, it.isGroup) }
@@ -147,23 +150,38 @@ internal fun smsAccount(context: Context, slot: String): ((SourceEvent) -> Unit)
 internal fun Engine.smsSources(context: Context): List<((SourceEvent) -> Unit) -> Source> =
     if (!SmsRole.held(context)) emptyList() else listOf(factoryOf(NetworkKind.SMS)(context, NetworkKind.SMS.id))
 
-/** Adds or removes the SMS network, to match whether the role is held now. Off the main thread. */
+/** Whether the SMS network does not match the role and the contacts as they are now. */
+private fun Engine.smsStale(context: Context): Boolean {
+    val open = others.firstOrNull { it.network == NetworkKind.SMS.id }
+    val held = SmsRole.held(context)
+    if (held != (open != null)) return true
+    return held && (open as? SmsSource)?.watchesContacts == false && SmsContacts.allowed(context)
+}
+
+/** Adds, remakes or removes the SMS network, to match what [smsStale] looks at. Off the main thread. */
 fun Engine.refreshSms(context: Context) {
     val application = context.applicationContext
     api(application)
     val slot = NetworkKind.SMS.id
     synchronized(slotLock(slot)) {
         synchronized(this) {
+            if (!smsStale(application)) return
             val open = others.firstOrNull { it.network == slot }
-            if (open == null) {
-                val source = smsSources(application).firstOrNull()?.invoke(emit) ?: return
-                others = others + source.also(::inForeground)
-            } else {
-                if (SmsRole.held(application)) return
+            if (open != null) {
                 others = others - open
                 runCatching { open.close() }
             }
+            smsSources(application).firstOrNull()?.invoke(emit)?.let { source -> others = others + source.also(::inForeground) }
+            // The engine shows what it was last told: without this the texts stay in the list. Who is who is kept.
+            if (!SmsRole.held(application)) runCatching { api(application).networkChanged(slot, "[]") }
         }
     }
     announce(slot)
+}
+
+/** As a screen starts: the role may have been given or taken in Android's settings. Nothing in a build without it. */
+fun Engine.recheckSms(context: Context) {
+    if (!SmsRole.offered(context)) return
+    val application = context.applicationContext
+    call(application, { if (smsStale(application)) refreshSms(application) }) {}
 }

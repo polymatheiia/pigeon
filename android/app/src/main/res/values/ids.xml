@@ -49,6 +49,7 @@
     <item name="accounts_open" type="id" />
     <item name="allow_background" type="id" />
     <item name="settings_theme" type="id" />
+    <item name="settings_sms" type="id"/>
     <item name="settings_accent_hex" type="id" />
     <item name="settings_accent_apply" type="id" />
     <item name="settings_accent_reset" type="id" />

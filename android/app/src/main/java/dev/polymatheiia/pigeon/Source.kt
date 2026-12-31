@@ -241,7 +241,11 @@ class Inbox(
     private val folderBook: EngineFolders? = registry as? EngineFolders,
 ) {
     fun source(network: String): Source =
-        sources.firstOrNull { it.network == network } ?: throw NoSuchElementException("No account for the network \"$network\".")
+        sources.firstOrNull { it.network == network } ?: throw NoSuchElementException(
+            // The SMS network goes with the role: a thread still open says that, as SmsSend would.
+            if (network == NetworkKind.SMS.id) "Pigeon is not the phone's SMS app, so it cannot send texts."
+            else "No account for the network \"$network\"."
+        )
 
     /** A network's chats, from the snapshot. Throws what the network throws. */
     fun chatsOf(network: String): List<Chat> = read(source(network), null)

@@ -1,5 +1,6 @@
 package dev.polymatheiia.pigeon
 
+import android.app.role.RoleManager
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
@@ -82,6 +83,42 @@ internal class LockScreenSection(private val kit: SettingsKit, private val setti
         kit.text(column, kit.string(R.string.settings_off_while_the_phone_is), R.style.TextAppearance_App_Secondary)
         kit.switch(column, R.id.settings_lock_text, kit.string(R.string.settings_show_message_text_on_the), settings.lockScreenText) { settings.lockScreenText = it }
             .isEnabled = settings.lockedNotificationText
+    }
+}
+
+/**
+ * Making Pigeon the phone's SMS app. A button and not a switch: an app can ask for the role and cannot give it up,
+ * which the owner does in Android's settings. Nothing in a build that cannot hold the role.
+ */
+internal class SmsSection(private val kit: SettingsKit, private val press: () -> Unit) : SettingsSection {
+    private var box: LinearLayout? = null
+
+    /** Android answered a request without giving the role, which it may do without asking the owner. */
+    var refused = false
+
+    override fun build(column: LinearLayout) {
+        val screen = kit.screen
+        if (!SmsRole.offered(screen) || !screen.getSystemService(RoleManager::class.java).isRoleAvailable(RoleManager.ROLE_SMS)) return
+        box = LinearLayout(screen).also {
+            it.orientation = LinearLayout.VERTICAL
+            column.addView(it)
+        }
+        refresh()
+    }
+
+    override fun refresh() {
+        val box = box ?: return
+        val held = SmsRole.held(kit.screen)
+        box.removeAllViews()
+        kit.heading(box, kit.string(R.string.settings_sms))
+        val about = when {
+            held -> R.string.settings_sms_held
+            refused -> R.string.settings_sms_refused
+            else -> R.string.settings_sms_about
+        }
+        kit.text(box, kit.string(about), R.style.TextAppearance_App_Secondary)
+        val label = if (held || refused) R.string.settings_sms_change else R.string.settings_sms_use
+        kit.button(box, kit.string(label), R.id.settings_sms, onClick = press)
     }
 }
 

@@ -46,6 +46,7 @@ abstract class Screen<T> : ThemedActivity() {
     override fun onResume() {
         super.onResume()
         Engine.listen(listener)
+        Engine.recheckSms(this)
         refresh()
     }
 

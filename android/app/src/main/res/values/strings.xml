@@ -418,6 +418,12 @@
     <string name="sms_cannot_send">Pigeon cannot send that by text yet.</string>
     <string name="sms_not_default">Pigeon is not the phone\'s SMS app, so it cannot send texts.</string>
     <string name="sms_no_reply">You cannot reply to this sender.</string>
+    <string name="settings_sms">Text messages</string>
+    <string name="settings_sms_use">Use Pigeon for SMS</string>
+    <string name="settings_sms_about">Pigeon becomes the phone\'s SMS app: texts and picture messages arrive and are sent here. They are not encrypted, your carrier may charge for them, and they stay in Android\'s own message store, so another app can take over with all of them.</string>
+    <string name="settings_sms_held">Pigeon is the phone\'s SMS app. To stop, choose another one in Android settings.</string>
+    <string name="settings_sms_refused">Android did not make Pigeon the SMS app. You can choose it in Android settings.</string>
+    <string name="settings_sms_change">Change in Android settings</string>
     <string name="sms_not_sent">A text was not sent</string>
     <string name="mms_downloading">Downloading a picture message\u2026</string>
     <string name="mms_not_downloaded">A picture message was not downloaded</string>
