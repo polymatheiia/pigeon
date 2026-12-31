@@ -18,6 +18,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import kotlin.concurrent.thread
 
 fun openRealEngine(dir: File, key: ByteArray, fileKey: ByteArray, listener: (String) -> Unit): EngineApi =
     RealEngine(Mobile.open(dir.absolutePath, key, fileKey, Listener { listener(it) }))
@@ -138,7 +139,8 @@ object Engine {
             runCatching { SimplexMove.sweep(context.applicationContext) }
             runCatching { SimplexBackup.sweep(context.applicationContext) }
             runCatching { SmsReceive.retryUnsaved(context.applicationContext) }
-            runCatching { MmsReceive.processWaiting(context.applicationContext) }
+            // Apart: it may tell of a failure, and telling waits for the engine that is being opened here.
+            context.applicationContext.let { app -> thread { runCatching { MmsReceive.processWaiting(app) } } }
             // Before a label is read.
             Accounts.refresh(context.applicationContext)
             // Without it the engine makes one of its own, so a failure does not stop the app.

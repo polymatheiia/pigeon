@@ -90,7 +90,8 @@ object ThreadRows {
 
     /** The line under a bubble: the delivery word, then "edited" where the text was changed. */
     fun statusLine(message: Message): String =
-        listOf(delivery(message.status).word, if (message.edited && !message.unsent) "edited" else "")
+        // An incoming message that is pending is being downloaded, not sent.
+        listOf(if (!message.fromMe && message.status == "pending") "" else delivery(message.status).word, if (message.edited && !message.unsent) "edited" else "")
             .filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
 
     /**

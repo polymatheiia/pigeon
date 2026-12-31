@@ -117,7 +117,7 @@ internal class ThreadMessageMenu(
 
     private fun confirmDelete(message: Message) {
         AlertDialog.Builder(screen)
-            .setMessage(screen.getString(R.string.sms_delete_message_ask))
+            .setMessage(screen.getString(if (MmsStore.isMms(message.id)) R.string.sms_delete_picture_ask else R.string.sms_delete_message_ask))
             .setNegativeButton(screen.getString(R.string.action_cancel), null)
             .setPositiveButton(screen.getString(R.string.sms_delete)) { _, _ -> act(message, reread) { it.deleteMessage(message.id) } }
             .showThemed()

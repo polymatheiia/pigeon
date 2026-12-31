@@ -10,6 +10,10 @@ import android.net.Uri
 import android.provider.Telephony
 import android.view.View
 import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.action.ViewActions.longClick
+import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.polymatheiia.pigeon.mms.pdu.CharacterSets
 import dev.polymatheiia.pigeon.mms.pdu.EncodedStringValue
@@ -30,6 +34,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import kotlin.concurrent.thread
 
 /** Picture messages that arrive. The network is stood in for: what it would fetch is built here. */
 @RunWith(AndroidJUnit4::class)
@@ -90,14 +96,19 @@ class MmsReceiveTest {
     )?.use { c -> generateSequence { if (c.moveToNext()) c.getLong(0) else null }.toList() }.orEmpty()
 
     /** M-Notification.ind, which the composer does not make. */
-    private fun push(transaction: String = tr, from: String = number, url: String = "http://mmsc.invalid/$transaction"): ByteArray {
+    private fun push(transaction: String = tr, from: String? = number, url: String = "http://mmsc.invalid/$transaction"): ByteArray {
         val out = ByteArrayOutputStream()
         fun text(value: String) { out.write(value.toByteArray()); out.write(0) }
         out.write(0x8c); out.write(0x82)
         out.write(0x98); text(transaction)
         out.write(0x8d); out.write(0x92)
-        val sender = "$from/TYPE=PLMN".toByteArray()
-        out.write(0x89); out.write(sender.size + 2); out.write(0x80); out.write(sender); out.write(0)
+        if (from == null) {
+            // The "insert address" token: the sender is withheld.
+            out.write(0x89); out.write(1); out.write(0x81)
+        } else {
+            val sender = "$from/TYPE=PLMN".toByteArray()
+            out.write(0x89); out.write(sender.size + 2); out.write(0x80); out.write(sender); out.write(0)
+        }
         out.write(0x8a); out.write(0x80)
         out.write(0x8e); out.write(2); out.write(4); out.write(0)
         out.write(0x88); out.write(5); out.write(0x81); out.write(3); out.write(1); out.write(0); out.write(0)
@@ -349,6 +360,97 @@ class MmsReceiveTest {
         SmsStore.deleteThread(context, threadOf(again))
         assertEquals(emptyList<Long>(), mine())
         assertTrue(SmsStore.threads(context).none { it.key.id == thread })
+    }
+
+    @Test
+    fun aDownloadCutOffIsAskedForAgainAtStart() {
+        val id = MmsReceive.notice(context, push(), -1)
+        // The phone restarted: no answer is coming, and nothing was said yet.
+        MmsReceive.forgetDownloads()
+        MmsReceive.processWaiting(context)
+        assertEquals(2, asked.size)
+        assertEquals("pending", page(id).single().status)
+    }
+
+    @Test
+    fun aDownloadThatWasSaidToFailWaitsForTheOwner() {
+        val id = MmsReceive.notice(context, push(), -1)
+        MmsReceive.failed(context, id)
+        MmsReceive.forgetDownloads()
+        MmsReceive.processWaiting(context)
+        assertEquals(1, asked.size)
+    }
+
+    @Test
+    fun aRepeatedNoticeAsksAgainForADownloadThatWasCutOff() {
+        val id = MmsReceive.notice(context, push(), -1)
+        MmsReceive.forgetDownloads()
+        assertEquals(id, MmsReceive.notice(context, push(), -1))
+        assertEquals(2, asked.size)
+        assertEquals(1, mine().size)
+    }
+
+    @Test
+    fun aMessageReadWhileItDownloadedIsUnreadWhenItArrives() {
+        val id = MmsReceive.notice(context, push(), -1)
+        SmsStore.markRead(context, threadOf(id))
+        MmsReceive.downloaded(context, id, conf())
+        assertTrue(SmsStore.threads(context).single { it.key.id == threadOf(id) }.unread)
+    }
+
+    @Test
+    fun aMessageTheStoreDidNotTakeIsNotAcknowledged() {
+        var acknowledged = 0
+        MmsReceive.acknowledge = { _, _, _ -> acknowledged++ }
+        val id = MmsReceive.notice(context, push(), -1)
+        // Deleted under the download's feet; this is asked between finding the entry and writing to it.
+        MmsReceive.ownNumbers = { _, _ -> MmsStore.delete(context, MmsStore.rowOf(id)); listOf(own) }
+        runCatching { MmsReceive.downloaded(context, id, conf(to = listOf(own, third))) }
+        assertEquals(0, acknowledged)
+    }
+
+    @Test
+    fun aSlowNotificationDoesNotHoldUpTheNextNotice() {
+        val release = CountDownLatch(1)
+        Engine.open = { _, _ -> release.await(); error("no engine") }
+        val id = MmsReceive.notice(context, push(), -1)
+        val telling = thread { MmsReceive.failed(context, id) }
+        Thread.sleep(500)
+        val from = System.currentTimeMillis()
+        MmsReceive.notice(context, push(transaction = "$tr-2"), -1)
+        val took = System.currentTimeMillis() - from
+        release.countDown()
+        telling.join()
+        assertTrue("waited $took ms", took < 2000)
+    }
+
+    @Test
+    fun aHiddenSenderIsUnknown() {
+        val id = MmsReceive.notice(context, push(from = null), -1)
+        assertEquals(context.getString(R.string.mms_unknown_sender), MmsStore.sender(context, MmsStore.rowOf(id)))
+    }
+
+    @Test
+    fun forgettingAMessageForgetsThatItWasRetried() {
+        val id = MmsReceive.notice(context, push(), -1)
+        MmsReceive.failed(context, id)
+        MmsReceive.retry(context, id)
+        val row = MmsStore.rowOf(id)
+        MmsReceive.forget(context, row)
+        assertFalse(context.getSharedPreferences("mms", Context.MODE_PRIVATE).contains("$row:manual"))
+    }
+
+    @Test
+    fun deletingAPictureMessageSaysTheWholeMessageGoes() {
+        val id = arrive()
+        useFake(FakeEngineApi())
+        Engine.builtIn = { c: Context -> Engine.smsSources(c) }
+        ActivityScenario.launch<ThreadActivity>(ThreadActivity.intent(context, ChatKey("sms", threadOf(id)), number)).use {
+            shows(words)
+            onView(withText(words)).perform(longClick())
+            eventually { onView(withText("Delete")).perform(click()) }
+            shows(context.getString(R.string.sms_delete_picture_ask))
+        }
     }
 
     /** The real download: the system must be able to write to the address it is given, and answer to the app. */

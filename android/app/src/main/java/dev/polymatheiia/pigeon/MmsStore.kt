@@ -130,7 +130,7 @@ internal object MmsStore {
         }
         check(!SmsStore.failWrites) { "not stored" }
         val inserted = context.contentResolver.insert(Telephony.Mms.Inbox.CONTENT_URI, values)
-        val row = checkNotNull(inserted?.lastPathSegment?.toLongOrNull()) { "not stored" }
+        val row = checkNotNull(inserted?.lastPathSegment?.toLongOrNull()?.takeIf { it > 0 }) { "not stored" }
         addAddress(context, row, from, PduHeaders.FROM)
         return row
     }
@@ -171,12 +171,15 @@ internal object MmsStore {
             put(Telephony.Mms.THREAD_ID, threadID.toLong())
             put(Telephony.Mms.MESSAGE_TYPE, PduHeaders.MESSAGE_TYPE_RETRIEVE_CONF)
             put(Telephony.Mms.CONTENT_TYPE, "application/vnd.wap.multipart.related")
+            // What was read, if anything, was the line that said it was downloading.
+            put(Telephony.Mms.READ, 0)
+            put(Telephony.Mms.SEEN, 0)
             conf.subject?.let {
                 put(Telephony.Mms.SUBJECT, String(it.textString, Charsets.ISO_8859_1))
                 put(Telephony.Mms.SUBJECT_CHARSET, it.characterSet)
             }
         }
-        resolver.update(uri(row), values, null, null)
+        check(resolver.update(uri(row), values, null, null) == 1) { "not stored" }
     }
 
     fun markRead(context: Context, threadID: String) {

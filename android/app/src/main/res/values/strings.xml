@@ -427,6 +427,7 @@
     <string name="sms_delete">Delete</string>
     <string name="sms_delete_texts">Delete texts</string>
     <string name="sms_delete_message_ask">Delete this text? It is gone from this phone. The other person keeps theirs.</string>
+    <string name="sms_delete_picture_ask">Delete this picture message? All of it goes from this phone, its text and every file. The other person keeps theirs.</string>
     <string name="sms_delete_thread_ask">Delete every text in this conversation? They are gone from this phone. The other person keeps theirs.</string>
 
     <!-- SimpleX -->

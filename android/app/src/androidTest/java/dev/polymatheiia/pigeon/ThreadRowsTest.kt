@@ -98,6 +98,8 @@ class ThreadRowsTest {
         assertEquals("sent \u00b7 edited", ThreadRows.statusLine(msg("1", "me", 1, true, status = "sent").copy(edited = true)))
         assertEquals("sent", ThreadRows.statusLine(msg("1", "me", 1, true, status = "sent").copy(edited = true, unsent = true)))
         assertEquals("", ThreadRows.statusLine(msg("1", "Ann", 1)))
+        // A message still being downloaded is not being sent.
+        assertEquals("", ThreadRows.statusLine(msg("1", "Ann", 1, status = "pending")))
     }
 
     @Test
