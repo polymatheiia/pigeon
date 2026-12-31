@@ -37,7 +37,7 @@ object SmsStore {
         }
         if (failWrites) return null
         return try {
-            context.contentResolver.insert(Telephony.Sms.Inbox.CONTENT_URI, values)?.lastPathSegment?.let { "s$it" }
+            idOf(context.contentResolver.insert(Telephony.Sms.Inbox.CONTENT_URI, values))
         } catch (e: Exception) {
             // Without the address or the text: they are the owner's.
             Log.w("SmsStore", "a received message was not stored: ${e.javaClass.simpleName}")
@@ -107,8 +107,11 @@ object SmsStore {
             put(Telephony.Sms.SUBSCRIPTION_ID, subID)
         }
         val uri = context.contentResolver.insert(Telephony.Sms.CONTENT_URI, values)
-        return "s" + checkNotNull(uri?.lastPathSegment) { "The message could not be saved." }
+        return checkNotNull(idOf(uri)) { "The message could not be saved." }
     }
+
+    /** The id of an inserted message, or null when the store did not take it. */
+    internal fun idOf(uri: Uri?): String? = uri?.lastPathSegment?.toLongOrNull()?.takeIf { it > 0 }?.let { "s$it" }
 
     private fun uriOf(id: String) = ContentUris.withAppendedId(Telephony.Sms.CONTENT_URI, id.removePrefix("s").toLong())
 

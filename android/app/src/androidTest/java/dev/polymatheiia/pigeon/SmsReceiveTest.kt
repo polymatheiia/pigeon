@@ -56,4 +56,11 @@ class SmsReceiveTest {
         assertTrue(context.getSystemService(RoleManager::class.java).isRoleAvailable(RoleManager.ROLE_SMS))
         assertTrue(SmsRole.held(context))
     }
+
+    @Test
+    fun aRefusedInsertIsNotAStoredMessage() {
+        // What Android answers an app that may not write: nothing was stored.
+        assertEquals(null, SmsStore.idOf(android.net.Uri.parse("content://sms/inbox/0")))
+        assertEquals("s12", SmsStore.idOf(android.net.Uri.parse("content://sms/inbox/12")))
+    }
 }

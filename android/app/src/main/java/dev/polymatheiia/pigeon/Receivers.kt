@@ -126,6 +126,9 @@ class ReplyReceiver : BroadcastReceiver() {
             if (status != "pending" || SystemClock.elapsedRealtime() >= deadline) break
             SystemClock.sleep(100)
         }
+        // A text still pending has been handed to the radio, which may answer after this receiver is gone: the
+        // SMS receivers say so if it fails. Called unsent here, the owner would send it a second time.
+        if (status == "pending" && to.network == NetworkKind.SMS.id) status = "sent"
         // A message that came in meanwhile may not have been seen.
         val unseen = newestIncoming() != before
         // A reply reads the chat, as opening it does.

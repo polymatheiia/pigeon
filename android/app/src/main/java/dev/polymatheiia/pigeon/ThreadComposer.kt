@@ -264,7 +264,10 @@ internal class ThreadComposer(
         val kept = target?.takeIf { current -> choices.any { it.key == current } && (chosen || input.text.isNotEmpty()) }
         // Not a network that has stopped, while another one of the person's takes a reply.
         fun runs(key: ChatKey?) = key != null && stops[key.network].orEmpty() == ""
-        target = kept ?: targets.default?.takeIf(::runs) ?: choices.firstOrNull { runs(it.key) }?.key ?: targets.default
+        // SMS never stands in for an encrypted chat: it is not encrypted and may cost, so only the owner moves there.
+        val encrypted = targets.default?.network != NetworkKind.SMS.id && choices.any { it.key.network != NetworkKind.SMS.id }
+        fun standsIn(key: ChatKey) = runs(key) && !(encrypted && key.network == NetworkKind.SMS.id)
+        target = kept ?: targets.default?.takeIf(::runs) ?: choices.firstOrNull { standsIn(it.key) }?.key ?: targets.default
         showTarget()
     }
 

@@ -13,6 +13,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Telephony
 import android.telephony.SmsManager
+import android.telephony.PhoneNumberUtils
 import android.util.Log
 import dev.polymatheiia.pigeon.mms.pdu.EncodedStringValue
 import dev.polymatheiia.pigeon.mms.pdu.PduBody
@@ -131,7 +132,8 @@ object MmsSend {
         app = context.applicationContext
         try {
             val request = SendReq()
-            to.forEach { request.addTo(EncodedStringValue(it)) }
+            // Plain digits: the composer marks only those as phone numbers, and a carrier refuses the rest.
+            to.forEach { request.addTo(EncodedStringValue(if (SmsStore.isNumber(it)) PhoneNumberUtils.stripSeparators(it) else it)) }
             request.contentType = "application/vnd.wap.multipart.mixed".toByteArray()
             request.date = System.currentTimeMillis() / 1000
             request.body = body

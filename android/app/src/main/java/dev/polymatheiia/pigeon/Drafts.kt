@@ -31,10 +31,12 @@ object Drafts {
         if (screen != null) screen.giveBack(draft) else kept[slot] = draft
     }
 
-    /** Words from outside, such as a link: they never take the place of words the owner is still owed. */
+    /**
+     * Words from outside, such as a link: kept for the screen about to open, not put into one already open, where
+     * they would join what is typed there. They never take the place of words the owner is still owed.
+     */
     fun offer(slot: Slot, draft: Draft) {
-        val screen = live[slot]
-        if (screen != null) screen.giveBack(draft) else kept.getOrPut(slot) { draft }
+        kept.getOrPut(slot) { draft }
     }
 
     /** The network was logged out of: what was typed for its chats goes too. */

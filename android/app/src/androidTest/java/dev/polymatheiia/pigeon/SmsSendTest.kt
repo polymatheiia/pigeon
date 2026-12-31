@@ -240,4 +240,55 @@ class SmsSendTest {
         }
         eventually { assertEquals("sent", status()) }
     }
+
+    @Test
+    fun aReplyStillGoingOutIsNotReportedAsUnsent() {
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        manager.cancelAll()
+        putSms(number, "are you there?", System.currentTimeMillis(), read = false)
+        useFake(FakeEngineApi())
+        Engine.builtIn = { c: Context -> Engine.smsSources(c) }
+        var handed = false
+        // The radio takes it and says nothing yet, as a picture message does for many seconds.
+        SmsSend.transport = { _, _, _, _, _ -> handed = true }
+        val key = Slot.Chat(ChatKey(NetworkKind.SMS.id, thread()))
+        val reply = Intent(context, ReplyReceiver::class.java).setData(slotUri(key))
+        android.app.RemoteInput.addResultsToIntent(
+            arrayOf(android.app.RemoteInput.Builder(Notifier.REPLY).build()), reply,
+            android.os.Bundle().apply { putCharSequence(Notifier.REPLY, "on my way") },
+        )
+        context.sendBroadcast(reply)
+        eventually { assertTrue(handed) }
+        // Longer than a reply waits for its answer.
+        android.os.SystemClock.sleep(6000)
+        val said = manager.activeNotifications.flatMap {
+            it.notification.extras.getParcelableArray(android.app.Notification.EXTRA_MESSAGES).orEmpty().map { line ->
+                (line as android.os.Bundle).getCharSequence("text").toString()
+            }
+        }
+        val unsent = context.getString(R.string.notify_may_not_have_been_sent)
+        assertEquals(emptyList<String>(), said.filter { it.startsWith(unsent) })
+        // A reply reads the chat, one still going out included.
+        val unread = context.contentResolver.query(
+            android.provider.Telephony.Sms.CONTENT_URI, arrayOf("_id"), "thread_id = ? AND read = 0", arrayOf(thread()), null,
+        )!!.use { it.count }
+        assertEquals(0, unread)
+    }
+
+    @Test
+    fun wordsFromALinkGoToTheScreenThatOpensNotOneAlreadyOpen() {
+        val slot = Slot.Chat(ChatKey(NetworkKind.SMS.id, "drafts-test"))
+        val open = mutableListOf<String>()
+        val opened = mutableListOf<String>()
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val old = object : Drafts.Screen { override fun giveBack(draft: Drafts.Draft) { open += draft.text } }
+            Drafts.attach(slot, old)
+            Drafts.offer(slot, Drafts.Draft("from a page", null, null, null))
+            val new = object : Drafts.Screen { override fun giveBack(draft: Drafts.Draft) { opened += draft.text } }
+            Drafts.attach(slot, new)
+            Drafts.detach(slot, new)
+        }
+        assertEquals(emptyList<String>(), open)
+        assertEquals(listOf("from a page"), opened)
+    }
 }

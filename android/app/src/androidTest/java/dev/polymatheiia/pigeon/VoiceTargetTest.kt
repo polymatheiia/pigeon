@@ -162,4 +162,32 @@ class VoiceTargetTest {
             eventually { onView(withId(R.id.composer_row)).check(matches(withEffectiveVisibility(Visibility.GONE))) }
         }
     }
+
+    @Test
+    fun aStoppedNetworkDoesNotMoveTheChipToSms() {
+        val sms = FakeSource("sms", "SMS").apply {
+            addChat("s1", "Anna")
+            addStored("s1", "s-m1", "text me", 1000)
+        }
+        useFake(fake, other, sms)
+        // Without the role the screen takes the SMS network away as it opens.
+        SmsRole.heldForTest = true
+        fake.linkChat("fake", "f1", false)
+        fake.linkChat("sms", "s1", false)
+        fake.linkChats("fake", "f1", "sms", "s1")
+        other.currentState = SourceState(stopped = "checkpoint")
+        for (source in listOf(other, sms)) fake.networkChanged(source.network, "[${source.chats().single().toMemberJSON()}]")
+        val row = parsePeopleRows(fake.people()).first { it.members.size > 1 }
+        ActivityScenario.launch<ThreadActivity>(ThreadActivity.personIntent(context, row)).use {
+            shows("running late")
+            // Sending by SMS is the owner's choice: it is not encrypted and may cost.
+            eventually { chip().check(matches(withText("Fake"))) }
+            // Still there once everything has loaded, with SMS among the choices.
+            SystemClock.sleep(3000)
+            chip().check(matches(withText("Fake")))
+            // The owner can still move it there by hand.
+            chip().perform(click())
+            onView(withText("SMS")).inRoot(isDialog()).check(matches(isDisplayed()))
+        }
+    }
 }

@@ -87,6 +87,19 @@ object MmsReceive {
         return file
     }
 
+    /** A notice as the system delivers it. */
+    internal fun arrived(context: Context, push: ByteArray, subID: Int) {
+        val file = try {
+            keep(context, push, subID)
+        } catch (e: Exception) {
+            // A full disk: the notice is lost, so the owner is told while there is something to do about it.
+            Log.w(TAG, "a notice was not kept: ${e.javaClass.simpleName}")
+            postSmsNotSaved(context)
+            return
+        }
+        take(context, file)
+    }
+
     /** Makes an entry of a kept notice. A notice the store did not take stays for the next start. */
     fun take(context: Context, file: File) {
         val due = synchronized(this) {
@@ -335,7 +348,7 @@ class MmsDeliverReceiver : BroadcastReceiver() {
         val pending = goAsync()
         thread {
             try {
-                MmsReceive.take(app, MmsReceive.keep(app, push, sub))
+                MmsReceive.arrived(app, push, sub)
             } finally {
                 pending.finish()
             }

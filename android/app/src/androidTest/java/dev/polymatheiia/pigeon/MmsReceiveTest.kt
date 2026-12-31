@@ -460,4 +460,20 @@ class MmsReceiveTest {
         // Answered, not merely given up on: the receiver ran.
         assertTrue(MmsReceive.answered(context, id))
     }
+
+    @Test
+    fun aNoticeThatCannotBeKeptIsSaid() {
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        manager.cancelAll()
+        // A file where the directory of waiting notices goes: nothing can be written there, as on a full disk.
+        val dir = java.io.File(context.filesDir, "mms-waiting")
+        dir.deleteRecursively()
+        dir.writeText("in the way")
+        try {
+            MmsReceive.arrived(context, byteArrayOf(1, 2, 3), -1)
+        } finally {
+            dir.delete()
+        }
+        eventually { assertTrue(manager.activeNotifications.any { it.id == Notifier.SMS_NOT_SAVED }) }
+    }
 }

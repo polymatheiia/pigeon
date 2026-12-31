@@ -270,4 +270,15 @@ class MmsSendTest {
         source().send(id, words)
         assertEquals("failed", messages(id).single().status)
     }
+
+    @Test
+    fun aNumberWrittenWithSpacesGoesOutPlain() {
+        val local = number.removePrefix("+1")
+        val spaced = "+1 (${local.take(3)}) ${local.substring(3, 6)}-${local.drop(6)}"
+        val thread = Telephony.Threads.getOrCreateThreadId(context, setOf(spaced, third)).toString()
+        threads += thread
+        MmsSend.send(context, listOf(spaced, third), words, null, null, thread)
+        val pdu = String(handed.single().pdu, Charsets.ISO_8859_1)
+        assertTrue(pdu, pdu.contains("$number/TYPE=PLMN"))
+    }
 }
