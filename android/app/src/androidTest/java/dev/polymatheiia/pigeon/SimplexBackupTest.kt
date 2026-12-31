@@ -143,21 +143,23 @@ class SimplexBackupTest {
     }
 
     private fun session(): SimplexSession {
-        var found: SimplexSession? = null
+        // The result is taken apart here: thrown on the main thread it would end the whole run.
+        var found: Result<SimplexSession>? = null
         Engine.read(context, { api -> Engine.inbox(api).sources.filterIsInstance<SimplexSource>().first { it.network == slot } }) {
-            found = it.getOrThrow().session
+            found = it.map { source -> source.session }
         }
         eventually { checkNotNull(found) }
-        return found!!
+        return found!!.getOrThrow()
     }
 
     private fun source(): SimplexSource {
-        var found: SimplexSource? = null
+        // The result is taken apart here: thrown on the main thread it would end the whole run.
+        var found: Result<SimplexSource>? = null
         Engine.read(context, { api -> Engine.inbox(api).sources.filterIsInstance<SimplexSource>().first { it.network == slot } }) {
-            found = it.getOrThrow()
+            found = it
         }
         eventually { checkNotNull(found) }
-        return found!!
+        return found!!.getOrThrow()
     }
 
     private fun ready(): SimplexSession {
@@ -176,9 +178,12 @@ class SimplexBackupTest {
 
     /** Takes the profile off the phone, as a lost one would be. */
     private fun lose() {
-        Engine.reset()
-        wipeAccounts(NetworkKind.SIMPLEX)
-        Accounts.mark(context, slot)
+        // In one hold, so that late work cannot open a session while the account is not marked.
+        synchronized(Engine) {
+            Engine.reset()
+            wipeAccounts(NetworkKind.SIMPLEX)
+            Accounts.mark(context, slot)
+        }
         world.cores.clear()
     }
 
@@ -346,10 +351,12 @@ class SimplexBackupTest {
 
     /** The account is emptied and given a profile of its own. */
     private fun another() {
-        Engine.reset()
-        wipeAccounts(NetworkKind.SIMPLEX)
-        Accounts.mark(context, slot)
-        profile()
+        synchronized(Engine) {
+            Engine.reset()
+            wipeAccounts(NetworkKind.SIMPLEX)
+            Accounts.mark(context, slot)
+            profile()
+        }
         ready()
     }
 

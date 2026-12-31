@@ -40,6 +40,7 @@ class SmsContactsTest {
 
     @After
     fun stop() {
+        if (!SmsRole.offered(context)) return
         source.close()
         deleteSms(written)
         asShell { for (id in contacts) context.contentResolver.delete(ContentUris.withAppendedId(RawContacts.CONTENT_URI, id), null, null) }
