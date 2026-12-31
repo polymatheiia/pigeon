@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"go.mau.fi/util/dbutil"
@@ -139,6 +140,16 @@ func (s *Store) ExportApp(ctx context.Context) (AppRows, error) {
 	if app.Folders, err = s.exportFolders(ctx); err != nil {
 		return AppRows{}, err
 	}
+	app.Links = slices.DeleteFunc(app.Links, func(l LinkRow) bool { return l.Network == NetworkSMS })
+	for i, l := range app.Links {
+		if l.PicNetwork == NetworkSMS {
+			app.Links[i].PicNetwork, app.Links[i].PicChat = "", ""
+		}
+	}
+	app.Pins = refsWithoutSMS(app.Pins)
+	app.Snoozes = slices.DeleteFunc(app.Snoozes, func(n SnoozeRow) bool { return n.Network == NetworkSMS })
+	app.Scheduled = slices.DeleteFunc(app.Scheduled, func(m Scheduled) bool { return m.Network == NetworkSMS })
+	app.Folders = foldersWithoutSMS(app.Folders)
 	return app, nil
 }
 

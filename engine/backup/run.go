@@ -667,7 +667,7 @@ func (r *runner) finish(ctx context.Context, res Result, f finishing) (Result, e
 	app.Links = links
 	for _, l := range prior.Links {
 		k := linkKey(l.Network, l.ChatID)
-		if haveLink[k] || haveLink[l.Group] || deletedLink[k] || deletedChat[l.ChatID] {
+		if l.Network == store.NetworkSMS || haveLink[k] || haveLink[l.Group] || deletedLink[k] || deletedChat[l.ChatID] {
 			continue
 		}
 		app.Links = append(app.Links, l)

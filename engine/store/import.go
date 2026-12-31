@@ -47,6 +47,19 @@ type ImportResult struct {
 // store does not have, in one transaction. A scheduled message that was being
 // sent is added as unknown: it may have gone, so it is never sent again.
 func (s *Store) ImportApp(ctx context.Context, app ImportApp) (res ImportResult, err error) {
+	// Backups made before SMS was left out hold such entries.
+	groups := slices.Clone(app.Groups)
+	for i, g := range groups {
+		groups[i].Chats = refsWithoutSMS(g.Chats)
+		if g.PicNetwork == NetworkSMS {
+			groups[i].PicNetwork, groups[i].PicChat = "", ""
+		}
+	}
+	app.Groups = groups
+	app.Pins = refsWithoutSMS(app.Pins)
+	app.Snoozes = slices.DeleteFunc(slices.Clone(app.Snoozes), func(n SnoozeRow) bool { return n.Network == NetworkSMS })
+	app.Scheduled = slices.DeleteFunc(slices.Clone(app.Scheduled), func(m Scheduled) bool { return m.Network == NetworkSMS })
+	app.Folders = foldersWithoutSMS(app.Folders)
 	err = s.db.DoTxn(ctx, nil, func(ctx context.Context) error {
 		res = ImportResult{}
 		for _, c := range app.Chats {
