@@ -162,7 +162,11 @@ object SimplexBackup {
                 // Whose it is, and under which key, before anything can change it.
                 val secret = Simplex.key(app, slot)
                 val profile = id(session.dir).ifEmpty { UUID.randomUUID().toString() }
-                val scope = scope(session)
+                // A backup that is damaged, or another profile's, is left as it is and another scope is taken.
+                val scope = Mobile.pickBlobScope(
+                    folder, key, profile, scope(session), JSONArray(Accounts.slots(NetworkKind.SIMPLEX)).toString(),
+                    File(work, "pick").path,
+                )
                 val title = session.state.name
                 val tor = session.tor
                 val live = File(work, "live.zip")

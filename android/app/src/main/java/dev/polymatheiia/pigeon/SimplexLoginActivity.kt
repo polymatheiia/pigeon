@@ -220,8 +220,9 @@ class SimplexLoginActivity : ThemedActivity() {
             Engine.call(app, { backups(app, Uri.parse(folder), passphrase) }) { result ->
                 if (isDestroyed) return@call
                 find.isEnabled = true
-                result.fold({ list ->
-                    if (list.isEmpty()) kit.text(found, getString(R.string.sx_restore_none)).id = R.id.sx_restore_empty
+                result.fold({ (list, damaged) ->
+                    if (damaged) kit.text(found, getString(R.string.sx_restore_damaged)).id = R.id.sx_restore_damaged
+                    if (list.isEmpty() && !damaged) kit.text(found, getString(R.string.sx_restore_none)).id = R.id.sx_restore_empty
                     for ((scope, title, at) in list) {
                         val words = getString(
                             R.string.sx_restore_this, title,
@@ -245,17 +246,28 @@ class SimplexLoginActivity : ThemedActivity() {
         }
     }
 
-    /** The profiles the folder holds: the scope, the name and when. Blocks. */
-    private fun backups(app: Context, folder: Uri, passphrase: String): List<Triple<String, String, Long>> {
+    /**
+     * The profiles the folder holds: the scope, the name and when. The second value says that a backup was passed
+     * over because it is damaged. Blocks.
+     */
+    private fun backups(app: Context, folder: Uri, passphrase: String): Pair<List<Triple<String, String, Long>>, Boolean> {
         val handle = Backup.folderFactory(app, folder)
         val staging = java.io.File(app.cacheDir, "sx-backups")
         return try {
+            var damaged = false
             Accounts.slots(NetworkKind.SIMPLEX).mapNotNull { scope ->
-                val said = Mobile.blobsInfo(handle, passphrase, scope, staging.path)
+                val said = try {
+                    Mobile.blobsInfo(handle, passphrase, scope, staging.path)
+                } catch (e: Exception) {
+                    // Only this one is passed over: a wrong passphrase or an unreadable folder fails them all.
+                    if (e.message?.startsWith(Mobile.BackupDamaged) != true) throw e
+                    damaged = true
+                    ""
+                }
                 if (said.isEmpty()) return@mapNotNull null
                 val info = JSONObject(said)
                 Triple(scope, info.optString("title"), info.optLong("doneMS"))
-            }
+            } to damaged
         } finally {
             staging.deleteRecursively()
         }

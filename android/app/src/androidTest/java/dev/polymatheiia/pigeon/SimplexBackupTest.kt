@@ -1,5 +1,7 @@
 package dev.polymatheiia.pigeon
 
+import androidx.test.espresso.assertion.ViewAssertions.doesNotExist
+import dev.polymatheiia.pigeon.mobile.Mobile
 import android.net.Uri
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
@@ -342,20 +344,109 @@ class SimplexBackupTest {
         assertNothingStaged()
     }
 
-    @Test
-    fun anotherProfileInTheAccountDoesNotReplaceTheBackup() {
-        profile()
-        ready()
-        assertNull(backUp())
+    /** The account is emptied and given a profile of its own. */
+    private fun another() {
         Engine.reset()
         wipeAccounts(NetworkKind.SIMPLEX)
         Accounts.mark(context, slot)
         profile()
         ready()
-        val before = docs.files.values.map { it.toList() }.toSet()
-        assertTrue(backUp()!!.contains("another profile"))
-        assertEquals(before, docs.files.values.map { it.toList() }.toSet())
+    }
+
+    private fun stored() = docs.files.mapValues { it.value.toList() }
+
+    /** Cuts short whatever was added to the folder since [before]. */
+    private fun damageSince(before: Set<String>) {
+        for (id in docs.files.keys - before) docs.files[id] = docs.files.getValue(id).copyOf(3)
+    }
+
+    private fun backedUpScopes(): List<String> {
+        val staging = File(context.cacheDir, "sx-test")
+        return Accounts.slots(NetworkKind.SIMPLEX)
+            .filter { runCatching { Mobile.blobsInfo(SafFolder(docs), PASS, it, staging.path) }.getOrDefault("").isNotEmpty() }
+    }
+
+    @Test
+    fun anotherProfileInTheAccountDoesNotReplaceTheBackup() {
+        profile()
+        ready()
+        assertNull(backUp())
+        val before = stored()
+        another()
+        assertNull(backUp())
+        for ((id, content) in before) assertEquals(id, content, stored()[id])
+        assertEquals(listOf("simplex", "simplex2"), backedUpScopes())
         assertNothingStaged()
+    }
+
+    @Test
+    fun withNoScopeLeftAProfileIsNotBackedUpOverAnother() {
+        profile()
+        ready()
+        assertNull(backUp())
+        repeat(Accounts.slots(NetworkKind.SIMPLEX).size - 1) {
+            another()
+            assertNull(backUp())
+        }
+        another()
+        val before = stored()
+        assertTrue(backUp()!!.contains("another profile"))
+        assertEquals(before, stored())
+        assertNothingStaged()
+    }
+
+    @Test
+    fun aDamagedBackupIsLeftAsItIsAndANewOneMade() {
+        profile()
+        ready()
+        val empty = docs.files.keys.toSet()
+        assertNull(backUp())
+        damageSince(empty)
+        val damaged = stored()
+        assertNull(backUp())
+        for ((id, content) in damaged) assertEquals(id, content, stored()[id])
+        assertEquals(listOf("simplex2"), backedUpScopes())
+    }
+
+    /** Opens the restore screen of an account with no profile and looks in the folder. */
+    private fun look(then: () -> Unit) {
+        lose()
+        openEngine()
+        ActivityScenario.launch<SimplexLoginActivity>(SimplexLoginActivity.intent(context, slot)).use {
+            onView(withId(R.id.sx_accept)).perform(scrollTo(), click())
+            onView(withId(R.id.sx_restore_pass)).perform(scrollTo(), replaceText(PASS))
+            onView(withId(R.id.sx_restore_find)).perform(scrollTo(), click())
+            then()
+        }
+    }
+
+    @Test
+    fun aDamagedBackupDoesNotHideTheOthers() {
+        profile()
+        ready()
+        assertNull(backUp())
+        val first = docs.files.keys.toSet()
+        another()
+        assertNull(backUp())
+        damageSince(first)
+        look {
+            eventually { onView(withId(R.id.sx_restore_damaged)).perform(scrollTo()).check(matches(isDisplayed())) }
+            onView(withId(R.id.sx_restore_go)).perform(scrollTo()).check(matches(isDisplayed()))
+        }
+    }
+
+    @Test
+    fun withOnlyADamagedBackupTheFolderIsNotSaidToHoldNone() {
+        profile()
+        ready()
+        val empty = docs.files.keys.toSet()
+        assertNull(backUp())
+        damageSince(empty)
+        look {
+            eventually { onView(withId(R.id.sx_restore_damaged)).perform(scrollTo()).check(matches(isDisplayed())) }
+            onView(withId(R.id.sx_restore_empty)).check(doesNotExist())
+            onView(withId(R.id.sx_restore_go)).check(doesNotExist())
+        }
     }
 
     @Test

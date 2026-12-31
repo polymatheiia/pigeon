@@ -504,6 +504,7 @@
     <string name="sx_restore_note">Only for a phone that replaces a lost or wiped one. Enter the passphrase of the backup.</string>
     <string name="sx_restore_find">Look in the backup</string>
     <string name="sx_restore_none">The backup folder holds no SimpleX profile.</string>
+    <string name="sx_restore_damaged">A backup in the folder is damaged and cannot be restored.</string>
     <string name="sx_restore_this">Restore %1$s, as of %2$s</string>
     <string name="sx_restore_wrong">That passphrase does not open the backup folder.</string>
     <string name="sx_restore_failed">The backup folder could not be read.</string>
