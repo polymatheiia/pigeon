@@ -30,6 +30,7 @@ internal object MmsStore {
 
     private const val SIM = "sub_id"
     private const val CACHE = "sms-parts"
+    private const val NAME_BYTES = 200
 
     /** Messages, not delivery or read reports, and no drafts. */
     private val MESSAGES = "${Telephony.Mms.MESSAGE_TYPE} IN (${PduHeaders.MESSAGE_TYPE_SEND_REQ}, " +
@@ -96,9 +97,27 @@ internal object MmsStore {
             arrayOf(Telephony.Mms.Part._ID, Telephony.Mms.Part.CONTENT_TYPE, Telephony.Mms.Part.CONTENT_LOCATION, Telephony.Mms.Part.TEXT),
             null, null, "${Telephony.Mms.Part.SEQ}, ${Telephony.Mms.Part._ID}",
         )?.use {
-            while (it.moveToNext()) found += Part(it.getLong(0), it.getString(1).orEmpty(), it.getString(2).orEmpty(), it.getString(3).orEmpty())
+            while (it.moveToNext()) found += Part(it.getLong(0), it.getString(1).orEmpty(), shortName(it.getString(2).orEmpty()), it.getString(3).orEmpty())
         }
         return found
+    }
+
+    /** A sender may give a file a name longer than the phone takes. Cut between characters, the ending kept. */
+    private fun shortName(name: String): String {
+        if (name.toByteArray().size <= NAME_BYTES) return name
+        val dot = name.lastIndexOf('.')
+        val ending = if (dot >= 0 && name.length - dot <= 16) name.substring(dot) else ""
+        val stem = StringBuilder()
+        var left = NAME_BYTES - ending.toByteArray().size
+        var at = 0
+        while (at < name.length - ending.length) {
+            val character = String(Character.toChars(name.codePointAt(at)))
+            left -= character.toByteArray().size
+            if (left < 0) break
+            stem.append(character)
+            at += character.length
+        }
+        return "$stem$ending"
     }
 
     /** The files of a message: everything but its words and the layout that goes with them. */
@@ -176,7 +195,8 @@ internal object MmsStore {
         for (i in 0 until (body?.partsNum ?: 0)) {
             val part = body!!.getPart(i)
             val type = part.contentType?.let { String(it, Charsets.ISO_8859_1) }?.lowercase() ?: "application/octet-stream"
-            val name = (part.contentLocation ?: part.name ?: part.filename)?.let { String(it, Charsets.UTF_8) }.orEmpty()
+            // The store names its file after this one.
+            val name = shortName((part.contentLocation ?: part.name ?: part.filename)?.let { String(it, Charsets.UTF_8) }.orEmpty())
             val data = part.data ?: ByteArray(0)
             val inline = type == "text/plain" || type == "application/smil"
             val charset = part.charset.takeIf { it != 0 } ?: CharacterSets.UTF_8

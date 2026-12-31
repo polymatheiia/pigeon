@@ -825,6 +825,8 @@ public class PduParser {
         return headers;
     }
 
+    private static final int MAX_PARTS = 100;
+
     /**
      * Parse pdu parts.
      *
@@ -838,6 +840,10 @@ public class PduParser {
 
         int count = parseUnsignedInt(pduDataStream); // get the number of parts
         PduBody body = new PduBody();
+        // Each part becomes rows and a file in the phone's store.
+        if (count > MAX_PARTS) {
+            return null;
+        }
 
         for (int i = 0 ; i < count ; i++) {
             int headerLength = parseUnsignedInt(pduDataStream);
@@ -895,6 +901,10 @@ public class PduParser {
             }
 
             /* get part's data */
+            // The length is the sender's word: more than is there means a message cut short or made up.
+            if (dataLength < 0 || dataLength > pduDataStream.available()) {
+                return null;
+            }
             if (dataLength > 0) {
                 byte[] partData = new byte[dataLength];
                 String partContentType = new String(part.getContentType());

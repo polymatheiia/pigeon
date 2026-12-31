@@ -31,6 +31,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import dev.polymatheiia.pigeon.mms.pdu.Base64
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -77,6 +78,7 @@ class MmsReceiveTest {
 
     @After
     fun stop() {
+        if (!SmsRole.offered(context)) return
         Engine.reset()
         Engine.open = openWas
         Engine.builtIn = { emptyList() }
@@ -291,7 +293,10 @@ class MmsReceiveTest {
     fun aBrokenPduIsKeptAndSaidNotCrashed() {
         val rubbish = byteArrayOf(1, 2, 3, 4)
         assertEquals("", MmsReceive.notice(context, rubbish, -1))
-        assertArrayEquals(rubbish, broken.listFiles()!!.single().readBytes())
+        val kept = broken.listFiles()!!.single()
+        assertTrue(kept.name.endsWith(Vault.SUFFIX))
+        assertFalse(kept.readBytes().contentEquals(rubbish))
+        assertArrayEquals(rubbish, Vault.open(context, kept).use { it.stream().readBytes() })
         assertEquals(emptyList<String>(), waiting.list().orEmpty().toList())
         eventually { assertTrue(manager.activeNotifications.isNotEmpty()) }
 
@@ -299,6 +304,43 @@ class MmsReceiveTest {
         MmsReceive.downloaded(context, id, rubbish)
         assertEquals("failed", page(id).single().status)
         assertEquals(2, broken.listFiles()!!.size)
+    }
+
+    @Test
+    fun onlyTheNewestBrokenPdusAreKept() {
+        repeat(25) { MmsReceive.notice(context, byteArrayOf(1, 2, 3, it.toByte()), -1) }
+        assertEquals(20, broken.listFiles()!!.size)
+    }
+
+    @Test
+    fun aMessageCutOffInsideItsLastPartIsNotTakenForWhole() {
+        val whole = conf()
+        val id = arrive(whole.copyOf(whole.size - 5))
+        assertEquals("failed", page(id).single().status)
+    }
+
+    @Test
+    fun aMessageWithTooManyPartsIsRefused() {
+        val id = arrive(conf(parts = List(101) { part("image/png", "p$it.png", byteArrayOf(1)) }))
+        assertEquals("failed", page(id).single().status)
+    }
+
+    @Test
+    fun aMessageToTooManyPeopleIsRefusedRatherThanCutShort() {
+        val id = arrive(conf(to = listOf(own) + List(100) { "+1202552" + (1000 + it) }))
+        assertEquals("failed", page(id).single().status)
+    }
+
+    @Test
+    fun aVeryLongFileNameIsShortenedAndKeepsItsEnding() {
+        val id = arrive(conf(parts = listOf(part("image/png", "é".repeat(300) + ".png", picture))))
+        val name = page(id).single().media!!.name
+        assertTrue(name, name.toByteArray().size <= 200 && name.endsWith("é.png"))
+    }
+
+    @Test
+    fun aStrayHighByteInBase64IsSkipped() {
+        assertArrayEquals("abc".toByteArray(), Base64.decodeBase64("YWJj".toByteArray() + 0x80.toByte()))
     }
 
     @Test

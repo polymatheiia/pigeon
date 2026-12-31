@@ -132,7 +132,9 @@ public class Base64 {
      * @return ture if it is base64 encoding, false otherwise.
      */
     private static boolean isBase64(byte octect) {
-        if (octect == PAD) {
+        if (octect < 0) {
+            return false;
+        } else if (octect == PAD) {
             return true;
         } else if (base64Alphabet[octect] == -1) {
             return false;

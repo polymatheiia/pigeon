@@ -39,6 +39,8 @@ object MmsReceive {
     private const val WAITING = "mms-waiting"
     private const val BROKEN = "mms-broken"
     private const val PDUS = "mms-pdu"
+    private const val KEPT_BROKEN = 20
+    private const val MAX_RECEIVERS = 100
     private const val STALE_MS = 24 * 60 * 60_000L
     private const val TAG = "MmsReceive"
 
@@ -137,9 +139,14 @@ object MmsReceive {
 
     private fun parse(pdu: ByteArray): GenericPdu? = runCatching { PduParser(pdu, true).parse() }.getOrNull()
 
+    /** Kept sealed, as it holds the words and pictures of a message; the newest [KEPT_BROKEN] only. */
     private fun keepBroken(context: Context, pdu: ByteArray) {
         val dir = File(context.filesDir, BROKEN).apply { mkdirs() }
-        File.createTempFile("mms", ".pdu", dir).writeBytes(pdu)
+        runCatching {
+            val file = File(dir, "${System.currentTimeMillis()}-${UUID.randomUUID()}.pdu${Vault.SUFFIX}")
+            Vault.write(context, file) { it.write(pdu) }
+        }.onFailure { Log.w(TAG, "an unreadable message was not kept: ${it.javaClass.simpleName}") }
+        dir.listFiles().orEmpty().sortedByDescending { it.name }.drop(KEPT_BROKEN).forEach { it.delete() }
     }
 
     private fun number(value: EncodedStringValue?) = value?.string.orEmpty().substringBefore("/TYPE=")
@@ -255,6 +262,11 @@ object MmsReceive {
         val from = number(conf.from).ifEmpty { MmsStore.sender(context, row.row) }
         val to = conf.to.orEmpty().map(::number)
         val cc = conf.cc.orEmpty().map(::number)
+        // Refused whole: a list cut short would be another group, and a reply would miss people.
+        if (to.size + cc.size > MAX_RECEIVERS) {
+            keepBroken(context, pdu)
+            return fail(context, id)
+        }
         val thread = threadFor(context, from, to + cc, row.subID)
         MmsStore.complete(context, row.row, conf, thread, from, to, cc)
         inFlight.remove(row.row)
