@@ -25,6 +25,7 @@ import dev.polymatheiia.pigeon.mms.pdu.SendConf
 import dev.polymatheiia.pigeon.mms.pdu.SendReq
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.ByteBuffer
 import java.util.UUID
 import kotlin.concurrent.thread
 
@@ -91,18 +92,19 @@ object MmsSend {
     private fun attach(context: Context, file: File, mime: String, room: Int, limit: Int): Attachment {
         val type = mime.lowercase().ifEmpty { "application/octet-stream" }
         val extension = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(type) ?: "bin"
-        if (file.length() <= room) return Attachment(type, "file.$extension", file.readBytes())
+        // What the app's screens hand over is sealed: it goes out as what it holds.
+        Vault.open(context, file).use { if (it.size <= room) return Attachment(type, "file.$extension", it.stream().readBytes()) }
         // A moving picture made still would not be what was chosen.
         if (!type.startsWith("image/") || type == "image/gif") refuse(context, limit)
-        val smaller = runCatching { scaled(file, room) }.getOrNull() ?: refuse(context, limit)
+        val smaller = runCatching { scaled(Vault.open(context, file).stream().use { it.readBytes() }, room) }.getOrNull() ?: refuse(context, limit)
         return Attachment("image/jpeg", "file.jpg", smaller)
     }
 
     /** A JPEG of the picture that is at most [room] bytes, or null. */
-    private fun scaled(file: File, room: Int): ByteArray? {
+    private fun scaled(picture: ByteArray, room: Int): ByteArray? {
         var side = 1600
         while (side >= 80) {
-            val decoded = ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+            val decoded = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(picture))) { decoder, info, _ ->
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 val longest = maxOf(info.size.width, info.size.height)
                 if (longest > side) {

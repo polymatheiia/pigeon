@@ -103,6 +103,26 @@ class MmsSendTest {
         }
     }
 
+    /** As the app's screens hand a file over: sealed. */
+    private fun sealed(plain: File): File = File(context.cacheDir, plain.name + Vault.SUFFIX).also { to ->
+        Vault.write(context, to) { it.write(plain.readBytes()) }
+    }
+
+    @Test
+    fun aSealedFileGoesOutAsWhatItHolds() {
+        val plain = picture(16, noise = false)
+        sendPicture(sealed(plain))
+        assertTrue(sent().parts().single { it.type() == "image/png" }.data.contentEquals(plain.readBytes()))
+    }
+
+    @Test
+    fun aSealedPictureOverTheLimitIsMadeSmaller() {
+        MmsSend.carrierLimit = { _, _ -> 30_000 }
+        sendPicture(sealed(picture(400, noise = true)))
+        val data = sent().parts().single { it.type() == "image/jpeg" }.data
+        assertTrue(BitmapFactory.decodeByteArray(data, 0, data.size) != null)
+    }
+
     private fun blob(size: Int) = File(context.cacheDir, "send-$now.bin").apply { writeBytes(Random.nextBytes(size)) }
 
     private fun sendPicture(file: File) =
