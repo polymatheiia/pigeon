@@ -1,5 +1,6 @@
 package dev.polymatheiia.pigeon
 
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
@@ -8,6 +9,7 @@ import android.telephony.PhoneNumberUtils
 import android.telephony.TelephonyManager
 import android.util.Log
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /** A received text, or one part of a long one. [subID] is the SIM it came to, -1 when not said. */
 data class Incoming(
@@ -42,6 +44,69 @@ object SmsStore {
         }
     }
 
+    /** A sender with a name, as a bank may write under, is no number: nothing can be sent to it. */
+    fun isNumber(address: String) = NUMBER.matches(address) && address.any { it.isDigit() }
+
+    /** The store's thread with this number, made if there is none. */
+    fun threadFor(context: Context, address: String) = Telephony.Threads.getOrCreateThreadId(context, address).toString()
+
+    /** Threads the owner opened and has not yet written to: the store lists none without a message. */
+    private val started = ConcurrentHashMap<String, Pair<String, Long>>()
+
+    fun start(context: Context, address: String): String {
+        require(isNumber(address)) { context.getString(R.string.sms_no_reply) }
+        return threadFor(context, address).also { started[it] = address to System.currentTimeMillis() }
+    }
+
+    /** Who a thread is with, or "" when nobody is known. */
+    fun addressOf(context: Context, threadID: String): String {
+        var address = ""
+        rows(context, "${Telephony.Sms.THREAD_ID} = ?", arrayOf(threadID)) { address = it.address; address.isEmpty() }
+        return address.ifEmpty { started[threadID]?.first.orEmpty() }
+    }
+
+    fun insertOutgoing(context: Context, address: String, body: String, subID: Int): String {
+        val values = ContentValues().apply {
+            put(Telephony.Sms.ADDRESS, address)
+            put(Telephony.Sms.BODY, body)
+            put(Telephony.Sms.DATE, System.currentTimeMillis())
+            put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_OUTBOX)
+            put(Telephony.Sms.READ, 1)
+            put(Telephony.Sms.SEEN, 1)
+            put(Telephony.Sms.SUBSCRIPTION_ID, subID)
+        }
+        val uri = context.contentResolver.insert(Telephony.Sms.CONTENT_URI, values)
+        return "s" + checkNotNull(uri?.lastPathSegment) { "The message could not be saved." }
+    }
+
+    private fun uriOf(id: String) = ContentUris.withAppendedId(Telephony.Sms.CONTENT_URI, id.removePrefix("s").toLong())
+
+    fun setSent(context: Context, id: String, sent: Boolean) {
+        val type = if (sent) Telephony.Sms.MESSAGE_TYPE_SENT else Telephony.Sms.MESSAGE_TYPE_FAILED
+        context.contentResolver.update(uriOf(id), ContentValues().apply { put(Telephony.Sms.TYPE, type) }, null, null)
+    }
+
+    /** The address and text of a message that reads as failed, or null. */
+    fun failed(context: Context, id: String): Pair<String, String>? {
+        var found: Pair<String, String>? = null
+        rows(context, "${Telephony.Sms._ID} = ?", arrayOf(id.removePrefix("s"))) {
+            if (status(it.type, it.atMS) == "failed") found = it.address to it.body
+            false
+        }
+        return found
+    }
+
+    fun delete(context: Context, id: String) {
+        context.contentResolver.delete(uriOf(id), null, null)
+    }
+
+    /** The SIM of the newest received message of the thread, or -1. */
+    fun lastSub(context: Context, threadID: String): Int = context.contentResolver.query(
+        Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms.SUBSCRIPTION_ID),
+        "${Telephony.Sms.THREAD_ID} = ? AND ${Telephony.Sms.TYPE} = ${Telephony.Sms.MESSAGE_TYPE_INBOX}",
+        arrayOf(threadID), NEWEST_FIRST,
+    )?.use { if (it.moveToFirst() && !it.isNull(0)) it.getInt(0) else -1 } ?: -1
+
     /** The thread the store put a message in. */
     fun threadOf(context: Context, id: String): String? = context.contentResolver.query(
         Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms.THREAD_ID), "${Telephony.Sms._ID} = ?", arrayOf(id.removePrefix("s")), null,
@@ -56,6 +121,8 @@ object SmsStore {
     private const val NO_DRAFTS = "${Telephony.Sms.TYPE} != ${Telephony.Sms.MESSAGE_TYPE_DRAFT}"
     private const val NEWEST_FIRST = "${Telephony.Sms.DATE} DESC, ${Telephony.Sms._ID} DESC"
     private const val FOUND = 50
+    /** A message still on its way after this long reads as failed: the app may have died before the answer. */
+    private const val SEND_WAIT_MS = 10 * 60_000L
 
     /** What a number is made of. A sender with a name is not turned into one by the letters on a keypad. */
     private val NUMBER = Regex("\\+?[0-9 ().-]+")
@@ -82,7 +149,10 @@ object SmsStore {
         val threads = LinkedHashMap<String, MutableList<Row>>()
         rows(context, "1", emptyArray()) { threads.getOrPut(it.thread) { mutableListOf() }.add(it) }
         val country = country(context)
-        return threads.map { (id, rows) ->
+        val unwritten = started.filterKeys { it !in threads }.map { (id, it) ->
+            Chat(ChatKey(NETWORK, id), it.first, "", it.second, unread = false, phone = phone(it.first, country))
+        }
+        return unwritten + threads.map { (id, rows) ->
             val address = rows.firstOrNull { it.address.isNotEmpty() }?.address.orEmpty()
             Chat(
                 ChatKey(NETWORK, id), address, rows.first().body, rows.first().atMS,
@@ -113,14 +183,14 @@ object SmsStore {
     }
 
     private fun message(row: Row) = Message(
-        row.id, if (row.fromMe) "" else row.address, row.body, status(row.type), row.atMS, row.fromMe,
+        row.id, if (row.fromMe) "" else row.address, row.body, status(row.type, row.atMS), row.atMS, row.fromMe,
     )
 
-    private fun status(type: Int) = when (type) {
+    private fun status(type: Int, atMS: Long) = when (type) {
         Telephony.Sms.MESSAGE_TYPE_INBOX -> ""
         Telephony.Sms.MESSAGE_TYPE_SENT -> "sent"
         Telephony.Sms.MESSAGE_TYPE_FAILED -> "failed"
-        else -> "pending"
+        else -> if (System.currentTimeMillis() - atMS > SEND_WAIT_MS) "failed" else "pending"
     }
 
     /** Chats by sender and messages by text. */

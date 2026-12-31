@@ -112,6 +112,20 @@ internal fun postSmsNotSaved(context: Context) {
     manager.notify(Notifier.SMS_NOT_SAVED, notification)
 }
 
+/** A text the phone would not send: the thread has it, with a retry. */
+internal fun postSmsNotSent(context: Context) {
+    val manager = context.getSystemService(NotificationManager::class.java)
+    val channel = LockScreen.channel(context, manager, MESSAGES_SPEC)
+    val title = context.getString(R.string.sms_not_sent)
+    val notification = LockScreen.protect(context, Notification.Builder(context, channel), channel, title)
+        .setSmallIcon(R.drawable.ic_stat_pigeon)
+        .setContentTitle(title)
+        .setContentIntent(openList(context))
+        .setAutoCancel(true)
+        .build()
+    manager.notify(Notifier.SMS_NOT_SENT, notification)
+}
+
 private fun openList(context: Context) =
     PendingIntent.getActivity(context, 0, Intent(context, ChatListActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
 
@@ -809,6 +823,7 @@ class Notifier(context: Context) {
         const val STATE_NOTIFICATION = 4
         const val CALL_NOTIFICATION = 5
         const val SMS_NOT_SAVED = 7
+        const val SMS_NOT_SENT = 8
         const val REPLY = "reply"
 
         /** What was typed into this chat's notification and did not go out; asked for once. */

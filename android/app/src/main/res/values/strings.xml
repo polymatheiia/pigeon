@@ -415,7 +415,10 @@
     <string name="notify_new_message">New message</string>
 
     <string name="sms_not_saved">A text could not be saved</string>
-    <string name="sms_cannot_send">Pigeon cannot send texts yet.</string>
+    <string name="sms_cannot_send">Pigeon cannot send that by text yet.</string>
+    <string name="sms_not_default">Pigeon is not the phone\'s SMS app, so it cannot send texts.</string>
+    <string name="sms_no_reply">You cannot reply to this sender.</string>
+    <string name="sms_not_sent">A text was not sent</string>
 
     <!-- SimpleX -->
     <string name="sx_notice">An app for the SimpleX network. Not made or endorsed by SimpleX Chat.</string>

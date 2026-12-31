@@ -43,20 +43,23 @@ class SmsSource(private val context: Context, private val link: (chatID: String,
     override fun searchMessages(query: String) = SmsStore.search(context, query)
 
     override fun state() = SourceState()
-    override fun canStartChat() = false
+    override fun canStartChat() = SmsRole.held(context)
     override fun reconnect() {}
     override fun close() = context.contentResolver.unregisterContentObserver(observer)
 
     private fun notYet(): Nothing = throw UnsupportedOperationException(context.getString(R.string.sms_cannot_send))
 
-    override fun send(chatID: String, text: String): String = notYet()
+    override fun send(chatID: String, text: String): String =
+        SmsSend.send(context, SmsStore.addressOf(context, chatID), text)
     override fun sendFile(chatID: String, path: String, kind: MediaKind, mime: String, name: String, width: Int, height: Int, durationMS: Long): String = notYet()
-    override fun retry(messageID: String): String = notYet()
+    override fun retry(messageID: String): String = SmsSend.retry(context, messageID)
     override fun fetch(messageID: String): String = notYet()
     override fun cancel(messageID: String) {}
     override fun touch(messageIDs: List<String>) {}
-    override fun search(query: String): List<Person> = emptyList()
-    override fun startChat(personID: String): String = notYet()
+    /** A number that was typed can be written to. */
+    override fun search(query: String): List<Person> =
+        query.trim().let { if (SmsStore.isNumber(it) && it.count(Char::isDigit) >= 3) listOf(Person(it, it)) else emptyList() }
+    override fun startChat(personID: String): String = SmsStore.start(context, personID)
     override fun createGroup(name: String, personIDs: List<String>): String = notYet()
     override fun acceptRequest(chatID: String) {}
     override fun deleteRequest(chatID: String) {}

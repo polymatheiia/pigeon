@@ -1,0 +1,109 @@
+package dev.polymatheiia.pigeon
+
+import android.app.Activity
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.telephony.SmsManager
+
+/** Texts going out. Nothing here sends without the owner asking, and nothing is sent twice. */
+object SmsSend {
+    /** Hands the parts to the phone. Tests put a fake here. */
+    var transport: (context: Context, address: String, parts: List<String>, subID: Int, done: List<PendingIntent>) -> Unit =
+        { context, address, parts, subID, done ->
+            manager(context, subID).sendMultipartTextMessage(address, null, ArrayList(parts), ArrayList(done), null)
+        }
+
+    /** How many parts of each message are out, and how each has fared. Without address or text. */
+    private fun progress(context: Context) = context.getSharedPreferences("sms-sending", Context.MODE_PRIVATE)
+
+    /**
+     * Writes the message to the store as pending and hands it over. Returns its id; how it ends is in its status.
+     * Never on the main thread.
+     */
+    @Synchronized
+    fun send(context: Context, address: String, text: String): String {
+        check(SmsRole.held(context)) { context.getString(R.string.sms_not_default) }
+        require(SmsStore.isNumber(address)) { context.getString(R.string.sms_no_reply) }
+        val subID = subFor(context, SmsStore.threadFor(context, address))
+        val id = SmsStore.insertOutgoing(context, address, text, subID)
+        try {
+            val parts = manager(context, subID).divideMessage(text)
+            progress(context).edit().putInt(id, parts.size).commit()
+            val done = parts.indices.map { part ->
+                PendingIntent.getBroadcast(
+                    context, 0,
+                    Intent(context, SmsSentReceiver::class.java).setData(Uri.parse("um-sms://sent/$id/$part")),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                )
+            }
+            transport(context, address, parts, subID, done)
+        } catch (e: Exception) {
+            // The row stays, as failed: the owner sees it and may send it again.
+            SmsStore.setSent(context, id, sent = false)
+            progress(context).edit().remove(id).commit()
+        }
+        return id
+    }
+
+    /** Sends a failed message again, in place of the old one. */
+    @Synchronized
+    fun retry(context: Context, id: String): String {
+        val failed = checkNotNull(SmsStore.failed(context, id)) { "There is no failed message to send again." }
+        val again = send(context, failed.first, failed.second)
+        SmsStore.delete(context, id)
+        forget(context, id)
+        return again
+    }
+
+    /** The SIM that the last message of the thread came to, or -1 for the phone's own choice. */
+    fun subFor(context: Context, threadID: String): Int = SmsStore.lastSub(context, threadID)
+
+    /** The answer for one part. A message is sent when every part is, and failed while any part has failed. */
+    @Synchronized
+    fun result(context: Context, id: String, part: Int, ok: Boolean) {
+        val progress = progress(context)
+        val count = progress.getInt(id, 0)
+        if (count == 0) return
+        val failedBefore = (0 until count).any { !progress.getBoolean("$id:$it", true) }
+        progress.edit().putBoolean("$id:$part", ok).commit()
+        val answers = (0 until count).map { if (progress.contains("$id:$it")) progress.getBoolean("$id:$it", false) else null }
+        when {
+            answers.all { it == true } -> {
+                SmsStore.setSent(context, id, sent = true)
+                forget(context, id)
+            }
+            answers.any { it == false } -> {
+                SmsStore.setSent(context, id, sent = false)
+                // It may have gone from a call screen, with no thread open to show it.
+                if (!failedBefore) postSmsNotSent(context)
+            }
+        }
+    }
+
+    private fun forget(context: Context, id: String) {
+        val progress = progress(context)
+        val edit = progress.edit()
+        progress.all.keys.filter { it == id || it.startsWith("$id:") }.forEach { edit.remove(it) }
+        edit.commit()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun manager(context: Context, subID: Int): SmsManager {
+        if (android.os.Build.VERSION.SDK_INT < 31) {
+            return if (subID < 0) SmsManager.getDefault() else SmsManager.getSmsManagerForSubscriptionId(subID)
+        }
+        val manager = context.getSystemService(SmsManager::class.java)
+        return if (subID < 0) manager else manager.createForSubscriptionId(subID)
+    }
+}
+
+/** The phone's answer for one part of a message. Not exported. */
+class SmsSentReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val (id, part) = intent.data?.pathSegments?.takeIf { it.size == 2 } ?: return
+        SmsSend.result(context.applicationContext, id, part.toIntOrNull() ?: return, resultCode == Activity.RESULT_OK)
+    }
+}

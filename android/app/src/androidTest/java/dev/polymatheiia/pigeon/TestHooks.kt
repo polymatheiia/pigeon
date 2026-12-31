@@ -20,6 +20,7 @@ object TestHooks {
         val totalBytes = Share.totalBytes
         val giveUpMs = ReceiverWork.giveUpMs
         val waitMS = Backup.waitMS
+        val smsTransport = SmsSend.transport
     }
 
     private var saved: Saved? = null
@@ -53,6 +54,7 @@ object TestHooks {
         // The emulator may hold the SMS role: without this every test's inbox would have its texts.
         SmsRole.heldForTest = false
         SmsStore.failWrites = false
+        SmsSend.transport = s.smsTransport
         if (SignalBuild.reset()) dirty += "SignalBuild"
         Backup.folderFactory = s.folderFactory
         Backup.clock = s.clock
