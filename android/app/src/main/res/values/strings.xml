@@ -423,10 +423,12 @@
     <string name="mms_not_downloaded">A picture message was not downloaded</string>
     <string name="mms_picture">Picture message</string>
     <string name="mms_unknown_sender">Unknown sender</string>
-    <string name="sms_group_send">Pigeon cannot send to a group by text yet.</string>
     <string name="sms_delete">Delete</string>
     <string name="sms_delete_texts">Delete texts</string>
     <string name="sms_delete_message_ask">Delete this text? It is gone from this phone. The other person keeps theirs.</string>
+    <string name="mms_too_large">This file is too large for a picture message: your carrier takes about %1$d KB.</string>
+    <string name="mms_group_own_unknown">The SIM does not tell Pigeon your number, so a reply to this group could also go to you. Pigeon does not send it.</string>
+    <string name="sms_group_notice">not encrypted: each message is a picture message, which your carrier may charge for</string>
     <string name="sms_delete_picture_ask">Delete this picture message? All of it goes from this phone, its text and every file. The other person keeps theirs.</string>
     <string name="sms_delete_thread_ask">Delete every text in this conversation? They are gone from this phone. The other person keeps theirs.</string>
 

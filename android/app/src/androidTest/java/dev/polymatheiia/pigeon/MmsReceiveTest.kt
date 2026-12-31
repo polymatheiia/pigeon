@@ -26,7 +26,6 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -256,9 +255,6 @@ class MmsReceiveTest {
         assertEquals("", chat.phone)
         assertTrue(chat.name, chat.name.contains(number) && chat.name.contains(third) && !chat.name.contains(own))
         assertEquals(number, page(id).single().senderName)
-        // Until a group can be written to, nothing goes to one of its members alone.
-        val refused = assertThrows(Exception::class.java) { source().send(group, "to you all") }
-        assertEquals(context.getString(R.string.sms_group_send), refused.message)
     }
 
     @Test

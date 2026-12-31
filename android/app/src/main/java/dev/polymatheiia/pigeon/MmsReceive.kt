@@ -261,7 +261,7 @@ object MmsReceive {
     }
 
     @Suppress("DEPRECATION")
-    private fun same(a: String, b: String) = PhoneNumberUtils.compare(a, b)
+    internal fun same(a: String, b: String) = PhoneNumberUtils.compare(a, b)
 
     /** Tells the carrier that it arrived, or it may announce it again. Failure costs no more than that. */
     private fun confirm(context: Context, row: MmsStore.Row) {

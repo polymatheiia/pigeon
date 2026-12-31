@@ -38,6 +38,9 @@
         <receiver
             android:name=".MmsDownloadedReceiver"
             android:exported="false" />
+        <receiver
+            android:name=".MmsSentReceiver"
+            android:exported="false" />
         <provider
             android:name=".MmsFileProvider"
             android:authorities="${applicationId}.mms"

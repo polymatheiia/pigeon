@@ -7,14 +7,17 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.ContactsContract
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 /** The phone's texts, as the store has them: nothing is copied. [link] tells the engine of a chat, for merged threads. */
 class SmsSource(private val context: Context, private val link: (chatID: String, isGroup: Boolean) -> Unit) : Source, Searchable {
     override val network = NetworkKind.SMS.id
     override val label: String get() = Accounts.label(network)
-    override val groupNotice = ""
-    override val maxFileBytes = 300L * 1024
+    override val groupNotice: String get() = context.getString(R.string.sms_group_notice)
+
+    /** Pictures are made small enough when sent; what else is too large for the carrier is refused then. */
+    override val maxFileBytes = 50L * 1024 * 1024
 
     /** Where this source's events go. */
     var emit: (SourceEvent) -> Unit = {}
@@ -67,25 +70,49 @@ class SmsSource(private val context: Context, private val link: (chatID: String,
 
     private fun notYet(): Nothing = throw UnsupportedOperationException(context.getString(R.string.sms_cannot_send))
 
-    override fun send(chatID: String, text: String): String {
-        // A text to one member would not be what was written to the group.
-        check(!SmsStore.isGroup(context, chatID)) { context.getString(R.string.sms_group_send) }
-        return SmsSend.send(context, SmsStore.addressOf(context, chatID), text)
+    override fun send(chatID: String, text: String): String =
+        if (SmsStore.isGroup(context, chatID)) MmsSend.send(context, groupOf(chatID), text, null, null, chatID)
+        else SmsSend.send(context, SmsStore.addressOf(context, chatID), text)
+
+    override fun sendFile(chatID: String, path: String, kind: MediaKind, mime: String, name: String, width: Int, height: Int, durationMS: Long): String {
+        val to = if (SmsStore.isGroup(context, chatID)) groupOf(chatID) else listOf(SmsStore.addressOf(context, chatID))
+        return MmsSend.send(context, to, "", File(path), mime, chatID)
     }
-    override fun sendFile(chatID: String, path: String, kind: MediaKind, mime: String, name: String, width: Int, height: Int, durationMS: Long): String = notYet()
-    override fun retry(messageID: String): String =
-        if (MmsStore.isMms(messageID)) MmsReceive.retry(context, messageID) else SmsSend.retry(context, messageID)
+
+    /** Whom a message to the group goes to: everyone in it but the owner. */
+    private fun groupOf(chatID: String): List<String> {
+        val members = SmsStore.membersOf(context, chatID)
+        val own = MmsReceive.ownNumbers(context, SmsSend.subFor(context, chatID))
+        // A message that came to the group counts its receivers, the owner too where the own number was unknown.
+        check(own.isNotEmpty() || !MmsStore.hasIncoming(context, chatID)) { context.getString(R.string.mms_group_own_unknown) }
+        return members.filter { member -> own.none { MmsReceive.same(it, member) } }
+    }
+
+    override fun retry(messageID: String): String = when {
+        !MmsStore.isMms(messageID) -> SmsSend.retry(context, messageID)
+        MmsStore.find(context, MmsStore.rowOf(messageID))?.fromMe == true -> MmsSend.retry(context, messageID)
+        else -> MmsReceive.retry(context, messageID)
+    }
+
     override fun fetch(messageID: String): String = if (MmsStore.isMms(messageID)) MmsStore.fetch(context, messageID) else notYet()
 
     override fun deleteMessage(messageID: String) {
-        if (MmsStore.isMms(messageID)) return MmsReceive.delete(context, messageID)
+        if (MmsStore.isMms(messageID)) {
+            MmsSend.forget(context, MmsStore.rowOf(messageID))
+            return MmsReceive.delete(context, messageID)
+        }
         SmsSend.forget(context, messageID)
         SmsStore.delete(context, messageID)
     }
 
     override fun deleteChat(chatID: String) {
         SmsStore.deleteThread(context, chatID).forEach {
-            if (MmsStore.isMms(it)) MmsReceive.forget(context, MmsStore.rowOf(it)) else SmsSend.forget(context, it)
+            if (MmsStore.isMms(it)) {
+                MmsReceive.forget(context, MmsStore.rowOf(it))
+                MmsSend.forget(context, MmsStore.rowOf(it))
+            } else {
+                SmsSend.forget(context, it)
+            }
         }
         // Its notification would open an empty thread.
         context.getSystemService(NotificationManager::class.java)
@@ -101,7 +128,8 @@ class SmsSource(private val context: Context, private val link: (chatID: String,
         return if (found.any { it.id.filter(Char::isDigit) == typed.filter(Char::isDigit) }) found else listOf(Person(typed, typed)) + found
     }
     override fun startChat(personID: String): String = SmsStore.start(context, personID)
-    override fun createGroup(name: String, personIDs: List<String>): String = notYet()
+    /** A group of numbers has no name of its own. */
+    override fun createGroup(name: String, personIDs: List<String>): String = SmsStore.startGroup(context, personIDs)
     override fun acceptRequest(chatID: String) {}
     override fun deleteRequest(chatID: String) {}
 

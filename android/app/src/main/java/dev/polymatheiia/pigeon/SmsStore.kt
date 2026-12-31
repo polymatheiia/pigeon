@@ -54,6 +54,15 @@ object SmsStore {
     /** Threads the owner opened and has not yet written to: the store lists none without a message. */
     private val started = ConcurrentHashMap<String, Pair<String, Long>>()
 
+    /** The same for a group the owner made; who is in it is in the store. */
+    private val startedGroups = ConcurrentHashMap<String, Long>()
+
+    fun startGroup(context: Context, addresses: List<String>): String {
+        require(addresses.all(::isNumber)) { context.getString(R.string.sms_no_reply) }
+        return Telephony.Threads.getOrCreateThreadId(context, addresses.toSet()).toString()
+            .also { startedGroups[it] = System.currentTimeMillis() }
+    }
+
     fun start(context: Context, address: String): String {
         require(isNumber(address)) { context.getString(R.string.sms_no_reply) }
         return threadFor(context, address).also { started[it] = address to System.currentTimeMillis() }
@@ -67,6 +76,8 @@ object SmsStore {
     }
 
     fun isGroup(context: Context, threadID: String) = (members(context)[threadID]?.size ?: 0) > 1
+
+    fun membersOf(context: Context, threadID: String) = members(context)[threadID].orEmpty()
 
     /** Who is in each thread, as the store has it. A group is known from this alone. */
     private fun members(context: Context): Map<String, List<String>> {
@@ -133,6 +144,7 @@ object SmsStore {
             ids += "m$it"
         }
         started.remove(threadID)
+        startedGroups.remove(threadID)
         return ids
     }
 
@@ -172,7 +184,7 @@ object SmsStore {
     private const val NEWEST_FIRST = "${Telephony.Sms.DATE} DESC, ${Telephony.Sms._ID} DESC"
     private const val FOUND = 50
     /** A message still on its way after this long reads as failed: the app may have died before the answer. */
-    private const val SEND_WAIT_MS = 10 * 60_000L
+    internal const val SEND_WAIT_MS = 10 * 60_000L
 
     /** What a number is made of. A sender with a name is not turned into one by the letters on a keypad. */
     private val NUMBER = Regex("\\+?[0-9 ().-]+")
@@ -234,7 +246,11 @@ object SmsStore {
         val unwritten = started.filterKeys { it !in threads }.map { (id, it) ->
             Chat(ChatKey(NETWORK, id), named(it.first), "", it.second, unread = false, phone = phone(it.first, country))
         }
-        return unwritten + threads.entries.sortedByDescending { it.value.atMS }.map { (id, of) ->
+        val groups = startedGroups.filterKeys { it !in threads }.mapNotNull { (id, at) ->
+            val of = members[id] ?: return@mapNotNull null
+            Chat(ChatKey(NETWORK, id), of.joinToString(", ", transform = ::named), "", at, isGroup = true, unread = false)
+        }
+        return groups + unwritten + threads.entries.sortedByDescending { it.value.atMS }.map { (id, of) ->
             val group = members[id].orEmpty().takeIf { it.size > 1 }
             val address = of.address.ifEmpty { members[id]?.singleOrNull().orEmpty() }
             Chat(

@@ -8,6 +8,7 @@ import android.net.Uri
 import android.provider.Telephony
 import dev.polymatheiia.pigeon.mms.pdu.CharacterSets
 import dev.polymatheiia.pigeon.mms.pdu.EncodedStringValue
+import dev.polymatheiia.pigeon.mms.pdu.PduBody
 import dev.polymatheiia.pigeon.mms.pdu.PduHeaders
 import dev.polymatheiia.pigeon.mms.pdu.RetrieveConf
 import java.io.File
@@ -65,6 +66,13 @@ internal object MmsStore {
     fun find(context: Context, row: Long): Row? {
         var found: Row? = null
         rows(context, "${Telephony.Mms._ID} = ?", arrayOf(row.toString())) { found = it; false }
+        return found
+    }
+
+    fun hasIncoming(context: Context, threadID: String): Boolean {
+        var found = false
+        val selection = "${Telephony.Mms.THREAD_ID} = ? AND ${Telephony.Mms.MESSAGE_BOX} = ${Telephony.Mms.MESSAGE_BOX_INBOX}"
+        rows(context, selection, arrayOf(threadID)) { found = true; false }
         return found
     }
 
@@ -146,9 +154,27 @@ internal object MmsStore {
         addAddress(context, row, from, PduHeaders.FROM)
         to.forEach { addAddress(context, row, it, PduHeaders.TO) }
         cc.forEach { addAddress(context, row, it, PduHeaders.CC) }
-        val body = conf.body
+        addParts(context, row, conf.body)
+        val values = ContentValues().apply {
+            put(Telephony.Mms.THREAD_ID, threadID.toLong())
+            put(Telephony.Mms.MESSAGE_TYPE, PduHeaders.MESSAGE_TYPE_RETRIEVE_CONF)
+            put(Telephony.Mms.CONTENT_TYPE, "application/vnd.wap.multipart.related")
+            // What was read, if anything, was the line that said it was downloading.
+            put(Telephony.Mms.READ, 0)
+            put(Telephony.Mms.SEEN, 0)
+            conf.subject?.let {
+                put(Telephony.Mms.SUBJECT, String(it.textString, Charsets.ISO_8859_1))
+                put(Telephony.Mms.SUBJECT_CHARSET, it.characterSet)
+            }
+        }
+        check(resolver.update(uri(row), values, null, null) == 1) { "not stored" }
+    }
+
+    private fun addParts(context: Context, row: Long, body: PduBody?) {
+        val resolver = context.contentResolver
+        val parts = Uri.parse("content://mms/$row/part")
         for (i in 0 until (body?.partsNum ?: 0)) {
-            val part = body.getPart(i)
+            val part = body!!.getPart(i)
             val type = part.contentType?.let { String(it, Charsets.ISO_8859_1) }?.lowercase() ?: "application/octet-stream"
             val name = (part.contentLocation ?: part.name ?: part.filename)?.let { String(it, Charsets.UTF_8) }.orEmpty()
             val data = part.data ?: ByteArray(0)
@@ -167,20 +193,56 @@ internal object MmsStore {
             val stored = checkNotNull(resolver.insert(parts, values)) { "not stored" }
             if (!inline) resolver.openOutputStream(stored)!!.use { it.write(data) }
         }
+    }
+
+    /** A message going out, waiting for the system's answer. */
+    fun insertOutgoing(context: Context, to: List<String>, subID: Int, threadID: String, body: PduBody): Long {
         val values = ContentValues().apply {
             put(Telephony.Mms.THREAD_ID, threadID.toLong())
-            put(Telephony.Mms.MESSAGE_TYPE, PduHeaders.MESSAGE_TYPE_RETRIEVE_CONF)
-            put(Telephony.Mms.CONTENT_TYPE, "application/vnd.wap.multipart.related")
-            // What was read, if anything, was the line that said it was downloading.
-            put(Telephony.Mms.READ, 0)
-            put(Telephony.Mms.SEEN, 0)
-            conf.subject?.let {
-                put(Telephony.Mms.SUBJECT, String(it.textString, Charsets.ISO_8859_1))
-                put(Telephony.Mms.SUBJECT_CHARSET, it.characterSet)
-            }
+            put(Telephony.Mms.DATE, System.currentTimeMillis() / 1000)
+            put(Telephony.Mms.MESSAGE_BOX, Telephony.Mms.MESSAGE_BOX_OUTBOX)
+            put(Telephony.Mms.MESSAGE_TYPE, PduHeaders.MESSAGE_TYPE_SEND_REQ)
+            put(Telephony.Mms.MMS_VERSION, PduHeaders.CURRENT_MMS_VERSION)
+            put(Telephony.Mms.CONTENT_TYPE, "application/vnd.wap.multipart.mixed")
+            put(Telephony.Mms.READ, 1)
+            put(Telephony.Mms.SEEN, 1)
+            put(SIM, subID)
         }
-        check(resolver.update(uri(row), values, null, null) == 1) { "not stored" }
+        check(!SmsStore.failWrites) { "The message could not be saved." }
+        val inserted = context.contentResolver.insert(Telephony.Mms.Outbox.CONTENT_URI, values)
+        val row = checkNotNull(inserted?.lastPathSegment?.toLongOrNull()?.takeIf { it > 0 }) { "The message could not be saved." }
+        try {
+            to.forEach { addAddress(context, row, it, PduHeaders.TO) }
+            addParts(context, row, body)
+        } catch (e: Exception) {
+            // Half a message would be shown as one that waits to go.
+            delete(context, row)
+            throw e
+        }
+        return row
     }
+
+    fun setSent(context: Context, row: Long, sent: Boolean) {
+        val box = if (sent) Telephony.Mms.MESSAGE_BOX_SENT else Telephony.Mms.MESSAGE_BOX_FAILED
+        context.contentResolver.update(uri(row), ContentValues().apply { put(Telephony.Mms.MESSAGE_BOX, box) }, null, null)
+    }
+
+    /** The entry of an outgoing message that reads as failed, or null. */
+    fun failed(context: Context, row: Long): Row? = find(context, row)?.takeIf {
+        it.fromMe && !it.waiting && (it.box == Telephony.Mms.MESSAGE_BOX_FAILED || System.currentTimeMillis() - it.atMS > SmsStore.SEND_WAIT_MS)
+    }
+
+    fun receivers(context: Context, row: Long): List<String> {
+        val found = mutableListOf<String>()
+        context.contentResolver.query(
+            Uri.parse("content://mms/$row/addr"), arrayOf(Telephony.Mms.Addr.ADDRESS, Telephony.Mms.Addr.CHARSET),
+            "${Telephony.Mms.Addr.TYPE} = ${PduHeaders.TO}", null, null,
+        )?.use { while (it.moveToNext()) found += decoded(it.getString(0).orEmpty(), it.getInt(1)) }
+        return found
+    }
+
+    fun bytes(context: Context, part: Long): ByteArray =
+        context.contentResolver.openInputStream(Uri.parse("content://mms/part/$part"))!!.use { it.readBytes() }
 
     fun markRead(context: Context, threadID: String) {
         val selection = "${Telephony.Mms.THREAD_ID} = ? AND ${Telephony.Mms.READ} = 0"
