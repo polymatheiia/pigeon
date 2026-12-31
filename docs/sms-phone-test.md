@@ -5,7 +5,12 @@ normal build offers the switch.
 
 ## Before
 
-- Build with `-PsmsRole=true`.
+- Build `./gradlew assembleRelease -PsmsRole=true`. A debug build has another signer and cannot go over the
+  installed app.
+- Compare the signer with the APK now on the phone: `apksigner verify --print-certs <apk>` for both.
+- Install with `adb install -r <apk>`. **Never uninstall** to get past an error: that deletes every account, key
+  and message.
+- Every later build for this phone needs `-PsmsRole=true` as well, or Android takes the SMS role away.
 - Keep the old SMS app installed.
 - Two SIMs: the chooser is tested with faked SIMs only, so the two-SIM section below is its first real run.
 
@@ -34,6 +39,11 @@ normal build offers the switch.
   a group that came in is refused for replies, with a reason.
 - Pigeon sends without a SMIL part: the receiving phone shows the words and the picture.
 - Pigeon acknowledges downloads: the carrier does not announce the same message again.
+
+## Merged threads
+
+- A person with SMS and another network: a reply goes to the other network until SMS is picked on the chip, also
+  from a notification of a text.
 
 ## Two SIMs, if present
 

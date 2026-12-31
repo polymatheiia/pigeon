@@ -51,7 +51,8 @@ android {
         minSdk = 29
         targetSdk = 37
         versionCode = 1
-        versionName = "0.1"
+        // A build that can be the SMS app says so: without the flag a later build would give the role up.
+        versionName = if (smsRole) "0.1-sms" else "0.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Every test starts from a fresh install's look settings and system scales; what it found dirty is logged.
         testInstrumentationRunnerArguments["listener"] = "dev.polymatheiia.pigeon.CleanSlate"
