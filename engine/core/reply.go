@@ -31,11 +31,14 @@ func replyTargets(members []Member) ReplyTargets {
 			choices = append(choices, m)
 		}
 	}
-	// Chats that are not archived first, then the one they wrote in last, then
+	// Chats that are not archived first. SMS comes after every other network: it
+	// is not encrypted, may cost and its sender can be forged, so a text that
+	// comes in does not move a reply there. Then the one they wrote in last, then
 	// the most recent chat; the network and ID make the order the same every time.
 	slices.SortFunc(choices, func(a, b Member) int {
 		return cmp.Or(
 			cmp.Compare(boolInt(a.Archived), boolInt(b.Archived)),
+			cmp.Compare(boolInt(a.Network == store.NetworkSMS), boolInt(b.Network == store.NetworkSMS)),
 			cmp.Compare(b.LastIncomingMS, a.LastIncomingMS),
 			cmp.Compare(b.LastActivityMS, a.LastActivityMS),
 			cmp.Compare(a.Network, b.Network),

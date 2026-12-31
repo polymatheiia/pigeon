@@ -91,7 +91,6 @@ internal fun postSmsArrived(context: Context, key: ChatKey) {
         .setStyle(style)
         .setSubText(label)
         .setCategory(Notification.CATEGORY_MESSAGE)
-        .setOnlyAlertOnce(true)
         .setContentIntent(openList(context))
         .build()
     notification.extras.putCharSequence(NETWORKS, label)
@@ -627,7 +626,7 @@ class Notifier(context: Context) {
         val event = reacted.event
         // Under the person's notification when the chat has one, as messages are.
         val slot = seen.slot(chat.key)
-        if (slot is Slot.Person) { if (shown(slot) == null) replyTo.remove(slot); replyTo.putIfAbsent(slot, chat.key) }
+        if (slot is Slot.Person) { if (shown(slot) == null) replyTo.remove(slot); replyTo.putIfAbsent(slot, replyChat(seen.people[slot], chat.key)) }
         val who = event.name.ifEmpty { chat.name.ifEmpty { context.getString(R.string.notify_someone) } }
         val text = reactionText(who, event.emoji, reacted.message)
         val line = Line(
@@ -714,13 +713,23 @@ class Notifier(context: Context) {
         if (read.isNotEmpty() && read.size == shown.size) take(null, SUMMARY)
     }
 
+    /**
+     * Where a person's notification replies to news from [chat]. Not to SMS while another chat of theirs takes a
+     * reply: the owner has not chosen it, it is not encrypted and may cost.
+     */
+    private fun replyChat(row: PersonRow?, chat: ChatKey): ChatKey {
+        if (chat.network != NetworkKind.SMS.id) return chat
+        return row?.members.orEmpty().filter { it.key.network != NetworkKind.SMS.id && !it.archived && !it.request }
+            .maxByOrNull { it.lastIncomingMS }?.key ?: chat
+    }
+
     private fun post(chat: Chat, message: Message, seen: Seen) {
         val slot = seen.slot(chat.key)
         val row = seen.people[slot]
         names[slot] = row?.name ?: chat.name
         // Fixed by the first message of a notification, until it goes.
         if (row != null && shown(slot) == null) replyTo.remove(slot)
-        if (row != null) replyTo.putIfAbsent(slot, chat.key)
+        if (row != null) replyTo.putIfAbsent(slot, replyChat(row, chat.key))
         val shown = lines.getOrPut(slot) { mutableListOf() }
         // A new message makes the chat unread, and it is read as any other.
         reactionOnly.remove(slot)

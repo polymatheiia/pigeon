@@ -11,6 +11,7 @@ import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.action.ViewActions.closeSoftKeyboard
 import androidx.test.espresso.action.ViewActions.replaceText
+import androidx.test.espresso.matcher.RootMatchers.isDialog
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.espresso.assertion.ViewAssertions.doesNotExist
@@ -144,6 +145,9 @@ class SmsRoleTest {
         val row = merged(fake)
         ActivityScenario.launch<ThreadActivity>(ThreadActivity.personIntent(context, row)).use {
             shows("hello $now")
+            // A text is never where a reply goes by itself: the owner picks it.
+            onView(withId(R.id.target)).perform(click())
+            onView(withText("SMS")).inRoot(isDialog()).perform(click())
             typeAndLoseRoleThenSend(it)
         }
         assertEquals(emptyList<String>(), sent)

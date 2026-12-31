@@ -6,7 +6,8 @@ package dev.polymatheiia.pigeon
  * for the next one. Main thread only.
  */
 object Drafts {
-    class Draft(val text: String, val replyTo: Message?, val editing: Message?, val error: Throwable?)
+    /** [target] is the chat it was to go to, so that it does not come back under another network's chip. */
+    class Draft(val text: String, val replyTo: Message?, val editing: Message?, val error: Throwable?, val target: ChatKey? = null)
 
     interface Screen {
         fun giveBack(draft: Draft)

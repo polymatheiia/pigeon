@@ -149,7 +149,7 @@ internal class ThreadComposer(
             }
         }) { result ->
             // The answer may come after this screen is gone: the draft goes to whichever shows the chat now.
-            result.onFailure { Drafts.failed(slot, Drafts.Draft(text, replying, editing, it)) }
+            result.onFailure { Drafts.failed(slot, Drafts.Draft(text, replying, editing, it, replying?.chat ?: to)) }
             // Sent, the draft is gone: the next message may move the chip again.
             if (result.isSuccess && input.text.isEmpty()) chosen = false
             if (!screen.isDestroyed) refresh()
@@ -169,7 +169,7 @@ internal class ThreadComposer(
             Engine.call(screen, { api -> sendSource(api, to).scheduler().schedule(to.id, text, at) }) { result ->
                 result.fold({
                     android.widget.Toast.makeText(screen, screen.getString(R.string.filter_scheduled), android.widget.Toast.LENGTH_SHORT).show()
-                }, { Drafts.failed(slot, Drafts.Draft(text, null, null, it)) })
+                }, { Drafts.failed(slot, Drafts.Draft(text, null, null, it, to)) })
             }
         }
     }
@@ -182,13 +182,28 @@ internal class ThreadComposer(
             input.setText(draft.text)
             replyTo = draft.replyTo
             editing = draft.editing
+            draft.target?.let(::moveTo)
         } else {
             // Something new is typed. It stays what it is, not the old edit or reply, and the unsent text stands before it.
             input.setText("${draft.text}\n$typed")
+            // The two go out together, so they move off SMS with the unsent words, and never onto it.
+            if (target?.network == NetworkKind.SMS.id) draft.target?.takeIf { it.network != NetworkKind.SMS.id }?.let(::moveTo)
         }
         input.setSelection(input.text.length)
         showAction()
         showError(draft.error)
+    }
+
+    /** A person's chip goes back to the chat that unsent words were for. */
+    private fun moveTo(to: ChatKey) {
+        if (person == 0L) return
+        target = to
+        chosen = true
+        if (choices.isNotEmpty()) {
+            showTarget()
+            showSim()
+            updateComposer()
+        }
     }
 
     // The reply or edit bar

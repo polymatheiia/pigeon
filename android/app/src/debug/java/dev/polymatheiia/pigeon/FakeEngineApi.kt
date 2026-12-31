@@ -1137,7 +1137,7 @@ class FakeEngineApi : EngineApi {
     override fun replyTargets(personID: Long): String {
         val own = members(personID).filter { !it.request }
             .sortedWith(
-                compareBy<Chat> { it.archived }.thenByDescending { it.lastIncomingMS }.thenByDescending { it.lastActivityMS }
+                compareBy<Chat> { it.archived }.thenBy { it.key.network == "sms" }.thenByDescending { it.lastIncomingMS }.thenByDescending { it.lastActivityMS }
                     .thenBy { it.key.network }.thenBy { it.key.id },
             )
         val default = own.firstOrNull()?.takeIf { !it.archived }?.key

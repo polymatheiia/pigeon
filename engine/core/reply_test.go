@@ -104,3 +104,16 @@ func TestSendToPersonCannotSendOnANetworkTheEngineDoesNotRun(t *testing.T) {
 	require.ErrorIs(t, err, ErrNotHere)
 	require.Empty(t, net.Sent())
 }
+
+func TestReplyDoesNotGoToSMSByItself(t *testing.T) {
+	members := []Member{
+		{Network: "sms", ChatID: "1", LastIncomingMS: 100, LastActivityMS: 100},
+		{Network: "telegram", ChatID: "2", LastIncomingMS: 1},
+	}
+	got := replyTargets(members)
+	require.Equal(t, store.ChatRef{Network: "telegram", ChatID: "2"}, got.Default)
+	require.Len(t, got.Choices, 2, "SMS is still there to be chosen")
+
+	members[1].Archived = true
+	require.Equal(t, store.ChatRef{Network: "sms", ChatID: "1"}, replyTargets(members).Default)
+}
