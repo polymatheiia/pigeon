@@ -13,8 +13,9 @@ import android.widget.Toast
 class SmsComposeActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val link = intent.data?.schemeSpecificPart.orEmpty()
-        val address = link.substringBefore('?')
+        // Split while still encoded, then decoded once: a "&" or "%" in the words is theirs.
+        val link = intent.data?.encodedSchemeSpecificPart.orEmpty()
+        val address = Uri.decode(link.substringBefore('?'))
         val body = intent.getStringExtra("sms_body") ?: intent.getStringExtra(Intent.EXTRA_TEXT)
             ?: link.substringAfter('?', "").split('&').firstOrNull { it.startsWith("body=") }?.let { Uri.decode(it.removePrefix("body=")) }
         if (address.isEmpty()) {
@@ -30,7 +31,7 @@ class SmsComposeActivity : Activity() {
             if (isDestroyed) return@call
             result.fold({
                 val key = ChatKey(NetworkKind.SMS.id, it)
-                if (!body.isNullOrEmpty()) Drafts.failed(Slot.Chat(key), Drafts.Draft(body, null, null, null))
+                if (!body.isNullOrEmpty()) Drafts.offer(Slot.Chat(key), Drafts.Draft(body, null, null, null))
                 startActivity(ThreadActivity.intent(this, key, address))
                 finish()
             }, { refuse(getString(R.string.sms_not_default)) })

@@ -36,6 +36,8 @@ class SmsSendTest {
     private val number = "+1202557" + (now % 900 + 100) + "1"
     private val long = "word ".repeat(80) + now
 
+    private val wasActive = SmsSend.active
+
     @Before
     fun start() {
         assumeSmsEmulator()
@@ -48,6 +50,8 @@ class SmsSendTest {
     fun stop() {
         Engine.reset()
         Engine.builtIn = { emptyList() }
+        SmsSend.active = wasActive
+        Drafts.reset()
         context.contentResolver.delete(Telephony.Sms.CONTENT_URI, "${Telephony.Sms.ADDRESS} = ?", arrayOf(number))
     }
 
@@ -171,5 +175,69 @@ class SmsSendTest {
             .putExtra(Intent.EXTRA_TEXT, "call you back")
         context.startService(reply)
         eventually { assertEquals(listOf("call you back"), handed.single().parts) }
+    }
+
+    private fun open(link: String, check: () -> Unit) {
+        useFake(FakeEngineApi())
+        Engine.builtIn = { c: Context -> Engine.smsSources(c) }
+        val intent = Intent(Intent.ACTION_SENDTO, Uri.parse(link))
+            .setClass(context, SmsComposeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        androidx.test.core.app.ActivityScenario.launchActivityForResult<SmsComposeActivity>(intent).use {
+            shows(number)
+            check()
+        }
+    }
+
+    @Test
+    fun aLinksBodyIsDecodedOnce() {
+        open("sms:$number?body=a%26b%20100%2525%3F&x=1") {
+            eventually { onView(withId(R.id.text)).check(matches(withText("a&b 100%25?"))) }
+        }
+    }
+
+    @Test
+    fun aLinkDoesNotReplaceUnsentWords() {
+        Drafts.failed(Slot.Chat(ChatKey(NetworkKind.SMS.id, thread())), Drafts.Draft("my own words", null, null, null))
+        open("sms:$number?body=from%20a%20page") {
+            eventually { onView(withId(R.id.text)).check(matches(withText("my own words"))) }
+        }
+    }
+
+    @Test
+    fun aTextThePhoneWillNotTakeIsSaid() {
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        manager.cancelAll()
+        SmsSend.transport = { _, _, _, _, _ -> throw IllegalStateException("no radio") }
+        SmsSend.send(context, number, "hello")
+        assertEquals("failed", status())
+        eventually { assertTrue(manager.activeNotifications.any { it.id == Notifier.SMS_NOT_SENT }) }
+    }
+
+    @Test
+    fun aReplyToASimThatIsGoneUsesThePhonesChoice() {
+        val sim = context.getSystemService(android.telephony.SubscriptionManager::class.java).activeSubscriptionInfoList!!.first().subscriptionId
+        val values = ContentValues().apply {
+            put(Telephony.Sms.ADDRESS, number)
+            put(Telephony.Sms.BODY, "old sim")
+            put(Telephony.Sms.SUBSCRIPTION_ID, sim)
+        }
+        context.contentResolver.insert(Telephony.Sms.Inbox.CONTENT_URI, values)
+        SmsSend.active = { _, _ -> false }
+        SmsSend.send(context, number, "hello")
+        assertEquals(-1, handed.single().subID)
+    }
+
+    @Test
+    fun theAnswerForAPartDoesNotHoldTheMainThread() {
+        SmsSend.send(context, number, "hello")
+        val free = java.util.concurrent.CountDownLatch(1)
+        // Held as a send holds it while it writes to the store.
+        synchronized(SmsSend) {
+            handed.single().done.single().sent()
+            android.os.SystemClock.sleep(2000)
+            android.os.Handler(android.os.Looper.getMainLooper()).post { free.countDown() }
+            assertTrue("the main thread waits", free.await(3, java.util.concurrent.TimeUnit.SECONDS))
+        }
+        eventually { assertEquals("sent", status()) }
     }
 }

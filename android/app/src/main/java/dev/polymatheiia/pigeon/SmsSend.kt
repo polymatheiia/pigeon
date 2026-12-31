@@ -7,6 +7,9 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.telephony.SmsManager
+import android.telephony.SubscriptionManager
+import android.util.Log
+import kotlin.concurrent.thread
 
 /** Texts going out. Nothing here sends without the owner asking, and nothing is sent twice. */
 object SmsSend {
@@ -15,6 +18,13 @@ object SmsSend {
         { context, address, parts, subID, done ->
             manager(context, subID).sendMultipartTextMessage(address, null, ArrayList(parts), ArrayList(done), null)
         }
+
+    /** Whether the phone still has this SIM. Tests put a fake here. */
+    var active: (context: Context, subID: Int) -> Boolean = { context, subID ->
+        // Without the permission to ask, the phone's own choice is the safe one.
+        runCatching { context.getSystemService(SubscriptionManager::class.java).getActiveSubscriptionInfo(subID) != null }
+            .getOrDefault(false)
+    }
 
     /** How many parts of each message are out, and how each has fared. Without address or text. */
     private fun progress(context: Context) = context.getSharedPreferences("sms-sending", Context.MODE_PRIVATE)
@@ -44,6 +54,7 @@ object SmsSend {
             // The row stays, as failed: the owner sees it and may send it again.
             SmsStore.setSent(context, id, sent = false)
             progress(context).edit().remove(id).commit()
+            postSmsNotSent(context)
         }
         return id
     }
@@ -58,8 +69,9 @@ object SmsSend {
         return again
     }
 
-    /** The SIM that the last message of the thread came to, or -1 for the phone's own choice. */
-    fun subFor(context: Context, threadID: String): Int = SmsStore.lastSub(context, threadID)
+    /** The SIM that the last message of the thread came to, or -1 (the phone's own choice) when it is not known or gone. */
+    fun subFor(context: Context, threadID: String): Int =
+        SmsStore.lastSub(context, threadID).takeIf { it >= 0 && active(context, it) } ?: -1
 
     /** The answer for one part. A message is sent when every part is, and failed while any part has failed. */
     @Synchronized
@@ -104,6 +116,19 @@ object SmsSend {
 class SmsSentReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val (id, part) = intent.data?.pathSegments?.takeIf { it.size == 2 } ?: return
-        SmsSend.result(context.applicationContext, id, part.toIntOrNull() ?: return, resultCode == Activity.RESULT_OK)
+        val number = part.toIntOrNull() ?: return
+        val ok = resultCode == Activity.RESULT_OK
+        val app = context.applicationContext
+        // It writes to the store, and waits for a send that is writing to it.
+        val pending = goAsync()
+        thread {
+            try {
+                SmsSend.result(app, id, number, ok)
+            } catch (e: Exception) {
+                Log.w("SmsSentReceiver", "an answer was not stored: ${e.javaClass.simpleName}")
+            } finally {
+                pending.finish()
+            }
+        }
     }
 }
