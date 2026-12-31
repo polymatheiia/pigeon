@@ -6,6 +6,7 @@ import android.database.ContentObserver
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.provider.ContactsContract
 import java.util.concurrent.ConcurrentHashMap
 
 /** The phone's texts, as the store has them: nothing is copied. [link] tells the engine of a chat, for merged threads. */
@@ -27,6 +28,16 @@ class SmsSource(private val context: Context, private val link: (chatID: String,
         override fun onChange(selfChange: Boolean) = emit(SourceEvent("state", ChatKey(network, "")))
     }.also { context.contentResolver.registerContentObserver(Uri.parse("content://mms-sms/"), true, it) }
 
+    /** A contact saved or renamed shows. Null without the permission to see the contacts, which this needs too. */
+    private val contacts = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            SmsContacts.forget()
+            emit(SourceEvent("state", ChatKey(network, "")))
+        }
+    }.takeIf {
+        runCatching { context.contentResolver.registerContentObserver(ContactsContract.AUTHORITY_URI, true, it) }.isSuccess
+    }
+
     override fun chats(): List<Chat> = SmsStore.threads(context).onEach {
         if (linked.add(it.key.id)) runCatching { link(it.key.id, it.isGroup) }
     }
@@ -46,7 +57,12 @@ class SmsSource(private val context: Context, private val link: (chatID: String,
     override fun state() = SourceState()
     override fun canStartChat() = SmsRole.held(context)
     override fun reconnect() {}
-    override fun close() = context.contentResolver.unregisterContentObserver(observer)
+    override fun close() {
+        context.contentResolver.unregisterContentObserver(observer)
+        contacts?.let(context.contentResolver::unregisterContentObserver)
+    }
+
+    override fun profilePicture(chatID: String): String = SmsContacts.picture(context, SmsStore.addressOf(context, chatID))
 
     private fun notYet(): Nothing = throw UnsupportedOperationException(context.getString(R.string.sms_cannot_send))
 
@@ -69,9 +85,13 @@ class SmsSource(private val context: Context, private val link: (chatID: String,
     }
     override fun cancel(messageID: String) {}
     override fun touch(messageIDs: List<String>) {}
-    /** A number that was typed can be written to. */
-    override fun search(query: String): List<Person> =
-        query.trim().let { if (SmsStore.isNumber(it) && it.count(Char::isDigit) >= 3) listOf(Person(it, it)) else emptyList() }
+    /** Contacts, and a number that was typed: it can be written to whether it is anybody's or not. */
+    override fun search(query: String): List<Person> {
+        val found = SmsContacts.find(context, query)
+        val typed = query.trim()
+        if (!SmsStore.isNumber(typed) || typed.count(Char::isDigit) < 3) return found
+        return if (found.any { it.id.filter(Char::isDigit) == typed.filter(Char::isDigit) }) found else listOf(Person(typed, typed)) + found
+    }
     override fun startChat(personID: String): String = SmsStore.start(context, personID)
     override fun createGroup(name: String, personIDs: List<String>): String = notYet()
     override fun acceptRequest(chatID: String) {}

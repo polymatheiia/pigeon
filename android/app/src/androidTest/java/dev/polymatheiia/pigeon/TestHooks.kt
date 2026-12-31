@@ -21,6 +21,8 @@ object TestHooks {
         val giveUpMs = ReceiverWork.giveUpMs
         val waitMS = Backup.waitMS
         val smsTransport = SmsSend.transport
+        val smsActive = SmsSend.active
+        val contactsAllowed = SmsContacts.allowed
     }
 
     private var saved: Saved? = null
@@ -55,6 +57,9 @@ object TestHooks {
         SmsRole.heldForTest = false
         SmsStore.failWrites = false
         SmsSend.transport = s.smsTransport
+        SmsSend.active = s.smsActive
+        SmsContacts.allowed = s.contactsAllowed
+        SmsContacts.forget()
         if (SignalBuild.reset()) dirty += "SignalBuild"
         Backup.folderFactory = s.folderFactory
         Backup.clock = s.clock

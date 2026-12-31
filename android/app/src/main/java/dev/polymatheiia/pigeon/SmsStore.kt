@@ -159,12 +159,12 @@ object SmsStore {
         rows(context, "1", emptyArray()) { threads.getOrPut(it.thread) { mutableListOf() }.add(it) }
         val country = country(context)
         val unwritten = started.filterKeys { it !in threads }.map { (id, it) ->
-            Chat(ChatKey(NETWORK, id), it.first, "", it.second, unread = false, phone = phone(it.first, country))
+            Chat(ChatKey(NETWORK, id), SmsContacts.name(context, it.first) ?: it.first, "", it.second, unread = false, phone = phone(it.first, country))
         }
         return unwritten + threads.map { (id, rows) ->
             val address = rows.firstOrNull { it.address.isNotEmpty() }?.address.orEmpty()
             Chat(
-                ChatKey(NETWORK, id), address, rows.first().body, rows.first().atMS,
+                ChatKey(NETWORK, id), SmsContacts.name(context, address) ?: address, rows.first().body, rows.first().atMS,
                 unread = rows.any { !it.read && !it.fromMe },
                 phone = phone(address, country),
                 lastIncomingMS = rows.firstOrNull { !it.fromMe }?.atMS ?: 0,
