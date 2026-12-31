@@ -390,6 +390,10 @@ func (r *runner) run(ctx context.Context, extra map[string]string) (res Result, 
 
 	var old index
 	haveIndex, err := r.getPiece("index", &old)
+	// A read that failed says nothing about what is in the file: only real damage is written over.
+	if err != nil && !errors.Is(err, ErrDamaged) {
+		return res, err
+	}
 	indexDamaged := err != nil || (!haveIndex && len(r.names) > 1)
 	if indexDamaged {
 		old = index{}
