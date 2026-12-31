@@ -14,6 +14,9 @@ import (
 // BackupOtherProfile starts the message of the error for a scope that holds another profile's backup.
 const BackupOtherProfile = "the folder holds the backup of another profile"
 
+// BackupDamaged starts the message of the error for a scope whose manifest does not open or parse.
+const BackupDamaged = "damaged piece: a profile's backup manifest"
+
 var (
 	blobsMu     sync.Mutex // one blob call at a time
 	blobsStopMu sync.Mutex
@@ -67,6 +70,18 @@ func BackupBlobs(folder BackupFolder, key []byte, scope, tmpDir, setJSON string,
 		Secret: secret, Tor: spec.Tor,
 	})
 	return err
+}
+
+// PickBlobScope is the scope that owner's backup is to go to, given the one it went to before (or would by its
+// account) and, as a JSON list, every scope a backup can be in. See [backup.PickScope].
+func PickBlobScope(folder BackupFolder, key []byte, owner, preferred, scopesJSON, tmpDir string) (string, error) {
+	var all []string
+	if err := json.Unmarshal([]byte(scopesJSON), &all); err != nil {
+		return "", errors.New("the scopes are not a JSON list")
+	}
+	_, done := blobsContext()
+	defer done()
+	return backup.PickScope(folder, key, owner, preferred, all, tmpDir)
 }
 
 // BlobsInfo returns, as JSON, whose backup the scope holds, or "" for none.

@@ -50,3 +50,21 @@ func TestBlobsThroughTheBinding(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "ARCHIVE", string(raw))
 }
+
+// The app tells a damaged manifest from other damage, and picks another scope for it, by these.
+func TestTheDamagedMessageAndTheScopePickedThroughTheBinding(t *testing.T) {
+	require.Equal(t, BackupDamaged, backup.ErrBlobsDamaged.Error())
+	s, _, _, _ := loggedInWithChat(t)
+	f := folder{backup.DirFolder{Dir: t.TempDir()}}
+	key, err := s.BackupSetup(f, "a long passphrase")
+	require.NoError(t, err)
+	tmp := t.TempDir()
+	archive := filepath.Join(t.TempDir(), "a.zip")
+	require.NoError(t, os.WriteFile(archive, []byte("A"), 0o600))
+	require.NoError(t, BackupBlobs(f, key, "simplex", tmp, `{"owner":"p1","archive":"`+archive+`"}`, []byte("x")))
+	scope, err := PickBlobScope(f, key, "p2", "simplex", `["simplex","simplex2"]`, tmp)
+	require.NoError(t, err)
+	require.Equal(t, "simplex2", scope)
+	_, err = PickBlobScope(f, key, "p2", "simplex", `simplex2`, tmp)
+	require.Error(t, err)
+}

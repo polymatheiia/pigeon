@@ -244,6 +244,108 @@ func TestDamagedAndMissingBlobs(t *testing.T) {
 	}
 }
 
+func TestAManifestCutEmptiedOrFlippedIsSaidToBeDamaged(t *testing.T) {
+	harm := map[string]func([]byte) []byte{
+		"empty":     func([]byte) []byte { return nil },
+		"truncated": func(b []byte) []byte { return b[:len(b)/2] },
+		"one byte":  func(b []byte) []byte { return b[:1] },
+		"flipped":   func(b []byte) []byte { b[len(b)-1] ^= 1; return b },
+	}
+	for what, harmed := range harm {
+		e := newBlobEnv(t)
+		must(t, e.put(DirFolder{e.dir}, "simplex", e.set("p1", "A1")))
+		e.damage("simplex", harmed)
+		if err := e.put(DirFolder{e.dir}, "simplex", e.set("p1", "A2")); !errors.Is(err, ErrBlobsDamaged) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+}
+
+// damage changes the manifest of the scope.
+func (e *blobEnv) damage(scope string, harmed func([]byte) []byte) {
+	e.t.Helper()
+	keys, err := KeysFromMaster(e.master)
+	must(e.t, err)
+	man := filepath.Join(e.dir, (&runner{keys: keys, scope: scope}).name(blobManifest))
+	raw, err := os.ReadFile(man)
+	must(e.t, err)
+	must(e.t, os.WriteFile(man, harmed(raw), 0o600))
+}
+
+type failGet struct {
+	DirFolder
+	name string
+}
+
+func (f failGet) Get(name, dst string) error {
+	if name == f.name {
+		return errors.New("cannot read")
+	}
+	return f.DirFolder.Get(name, dst)
+}
+
+func TestTheScopeABackupGoesTo(t *testing.T) {
+	all := []string{"a", "b", "c"}
+	rubbish := func([]byte) []byte { return []byte("rubbish") }
+	for _, c := range []struct {
+		what    string
+		held    map[string]string // scope to owner
+		damaged []string
+		want    string
+	}{
+		{"an empty folder", nil, nil, "a"},
+		{"its own", map[string]string{"a": "me", "b": "me"}, nil, "a"},
+		{"preferred is free, its own is elsewhere", map[string]string{"b": "me"}, nil, "a"},
+		{"another's, the next is free", map[string]string{"a": "x"}, nil, "b"},
+		{"another's, its own comes later", map[string]string{"a": "x", "c": "me"}, nil, "c"},
+		{"damaged, the next is free", map[string]string{"a": "me"}, []string{"a"}, "b"},
+		{"damaged, its own comes later", map[string]string{"a": "me", "c": "me"}, []string{"a"}, "c"},
+		{"a damaged one is not taken for free", map[string]string{"a": "x", "b": "y"}, []string{"b"}, "c"},
+		{"all taken", map[string]string{"a": "x", "b": "y", "c": "z"}, nil, "a"},
+		{"all taken or damaged", map[string]string{"a": "x", "b": "y", "c": "z"}, []string{"a"}, "a"},
+	} {
+		e := newBlobEnv(t)
+		d := DirFolder{e.dir}
+		for scope, owner := range c.held {
+			must(t, e.put(d, scope, e.set(owner, "A-"+scope)))
+		}
+		for _, scope := range c.damaged {
+			e.damage(scope, rubbish)
+		}
+		got, err := PickScope(d, e.master, "me", "a", all, e.tmp)
+		if err != nil || got != c.want {
+			t.Errorf("%s: %q, %v; want %q", c.what, got, err, c.want)
+		}
+	}
+}
+
+func TestAScopeWithAnUploadThatWasCutIsTaken(t *testing.T) {
+	e := newBlobEnv(t)
+	d := DirFolder{e.dir}
+	if err := e.put(&failAfter{d, 1}, "a", e.set("x", "A1")); err == nil {
+		t.Fatal("the upload was not cut")
+	}
+	got, err := PickScope(d, e.master, "me", "a", []string{"a", "b"}, e.tmp)
+	if err != nil || got != "b" {
+		t.Fatal(got, err)
+	}
+}
+
+func TestAScopeThatCannotBeReadIsNotTakenForFree(t *testing.T) {
+	e := newBlobEnv(t)
+	d := DirFolder{e.dir}
+	must(t, e.put(d, "a", e.set("x", "A1")))
+	must(t, e.put(d, "b", e.set("me", "B1")))
+	keys, err := KeysFromMaster(e.master)
+	must(t, err)
+	for _, scope := range []string{"a", "b"} {
+		f := failGet{d, (&runner{keys: keys, scope: scope}).name(blobManifest)}
+		if got, err := PickScope(f, e.master, "me", "a", []string{"a", "b", "c"}, e.tmp); err == nil {
+			t.Fatalf("%s cannot be read, picked %q", scope, got)
+		}
+	}
+}
+
 func TestBlobNamesThatLeaveTheDirectoryAreRefused(t *testing.T) {
 	e := newBlobEnv(t)
 	for _, name := range []string{"", ".", "..", "../x", "a/b"} {

@@ -336,6 +336,51 @@ func blobsInfo(f Folder, open func(raw []byte) (*Keys, error), scope, tmpRoot st
 	return info, found, err
 }
 
+// PickScope returns the scope that owner's set is to go to: preferred while it has no manifest or holds owner's set.
+// Where preferred holds another's set, or a manifest that does not open, it is the first of all that holds owner's,
+// else the first without a manifest, else preferred, which [PutBlobs] then refuses. Nothing is written.
+func PickScope(f Folder, master []byte, owner, preferred string, all []string, tmpRoot string) (scope string, err error) {
+	scope = preferred
+	err = withStaging(tmpRoot, "pick-", func(tmp string) error {
+		r, err := openBlobs(f, func(raw []byte) (*Keys, error) {
+			_, keys, err := OpenHeaderWithMaster(raw, master)
+			return keys, err
+		}, preferred, tmp)
+		if err != nil {
+			return err
+		}
+		m, found, err := r.getManifest()
+		if err != nil && !errors.Is(err, ErrBlobsDamaged) {
+			return err
+		}
+		if err == nil && (!found || m.Owner == owner) {
+			return nil
+		}
+		free := ""
+		for _, other := range all {
+			r.scope = other
+			m, found, err := r.getManifest()
+			switch {
+			case errors.Is(err, ErrBlobsDamaged):
+			case err != nil:
+				return err
+			case !found:
+				if free == "" {
+					free = other
+				}
+			case m.Owner == owner:
+				scope = other
+				return nil
+			}
+		}
+		if free != "" {
+			scope = free
+		}
+		return nil
+	})
+	return scope, err
+}
+
 // getBlob writes the plain content of a blob to dst, which must not be there yet. Nothing is left at dst unless
 // all of it opened and it is what the manifest says.
 func (r *runner) getBlob(hash, dst string) (err error) {
