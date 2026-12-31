@@ -3,6 +3,7 @@ package dev.polymatheiia.pigeon
 import android.app.Activity
 import android.app.PendingIntent
 import android.content.ContentUris
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.provider.Telephony
@@ -249,6 +250,17 @@ class MmsSendTest {
         MmsReceive.ownNumbers = { _, _ -> emptyList() }
         source().send(group(), words)
         assertEquals(setOf(number, third), sent().numbers())
+    }
+
+    @Test
+    fun aMessageTheCarrierRefusedReadsAsFailed() {
+        val id = group()
+        source().send(id, words)
+        // m-send-conf, transaction "t", version 1.2, response status "unspecified error".
+        val refusal = byteArrayOf(0x8C.toByte(), 0x81.toByte(), 0x98.toByte(), 't'.code.toByte(), 0, 0x8D.toByte(), 0x92.toByte(), 0x92.toByte(), 0x81.toByte())
+        // The system took the request and hands back what the carrier answered.
+        handed.single().done.send(context, Activity.RESULT_OK, Intent().putExtra(SmsManager.EXTRA_MMS_DATA, refusal))
+        eventually { assertEquals("failed", messages(id).single().status) }
     }
 
     @Test

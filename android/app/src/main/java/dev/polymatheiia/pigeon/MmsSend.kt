@@ -141,7 +141,8 @@ object MmsSend {
             val done = PendingIntent.getBroadcast(
                 context, 0,
                 Intent(context, MmsSentReceiver::class.java).setData(Uri.parse("pigeon-mms-sent:$row/$token")),
-                PendingIntent.FLAG_IMMUTABLE,
+                // The system fills the carrier's answer into it. Explicit, so only the extras can be filled in.
+                if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0,
             )
             transport(MmsFileProvider.uri(context, name), done, subID)
         } catch (e: Exception) {
