@@ -419,6 +419,11 @@
     <string name="sms_not_default">Pigeon is not the phone\'s SMS app, so it cannot send texts.</string>
     <string name="sms_no_reply">You cannot reply to this sender.</string>
     <string name="sms_not_sent">A text was not sent</string>
+    <string name="mms_downloading">Downloading a picture message\u2026</string>
+    <string name="mms_not_downloaded">A picture message was not downloaded</string>
+    <string name="mms_picture">Picture message</string>
+    <string name="mms_unknown_sender">Unknown sender</string>
+    <string name="sms_group_send">Pigeon cannot send to a group by text yet.</string>
     <string name="sms_delete">Delete</string>
     <string name="sms_delete_texts">Delete texts</string>
     <string name="sms_delete_message_ask">Delete this text? It is gone from this phone. The other person keeps theirs.</string>

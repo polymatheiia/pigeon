@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.RECEIVE_MMS" />
     <uses-permission android:name="android.permission.RECEIVE_WAP_PUSH" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <!-- The own number, to tell a group from a message to the owner. -->
+    <uses-permission android:name="android.permission.READ_PHONE_NUMBERS" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
 
     <application>
@@ -33,6 +35,14 @@
                 <data android:mimeType="application/vnd.wap.mms-message" />
             </intent-filter>
         </receiver>
+        <receiver
+            android:name=".MmsDownloadedReceiver"
+            android:exported="false" />
+        <provider
+            android:name=".MmsFileProvider"
+            android:authorities="${applicationId}.mms"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <activity
             android:name=".SmsComposeActivity"
             android:exported="true">

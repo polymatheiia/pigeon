@@ -484,8 +484,10 @@ internal class MediaView(row: View, private val rows: MediaRows) {
 
     fun render() {
         val message = message ?: return
-        retry.visibility = if (message.fromMe && message.status == "failed") View.VISIBLE else View.GONE
         val of = rows.ref(message)
+        // A picture message that could not be downloaded is asked for again.
+        val again = message.fromMe || of.network == NetworkKind.SMS.id
+        retry.visibility = if (again && message.status == "failed") View.VISIBLE else View.GONE
         retry.isEnabled = !rows.retrying(of)
         retry.setOnClickListener { rows.retry(of) }
 

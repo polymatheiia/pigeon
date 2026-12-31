@@ -62,23 +62,31 @@ class SmsSource(private val context: Context, private val link: (chatID: String,
         contacts?.let(context.contentResolver::unregisterContentObserver)
     }
 
-    override fun profilePicture(chatID: String): String = SmsContacts.picture(context, SmsStore.addressOf(context, chatID))
+    override fun profilePicture(chatID: String): String =
+        if (SmsStore.isGroup(context, chatID)) "" else SmsContacts.picture(context, SmsStore.addressOf(context, chatID))
 
     private fun notYet(): Nothing = throw UnsupportedOperationException(context.getString(R.string.sms_cannot_send))
 
-    override fun send(chatID: String, text: String): String =
-        SmsSend.send(context, SmsStore.addressOf(context, chatID), text)
+    override fun send(chatID: String, text: String): String {
+        // A text to one member would not be what was written to the group.
+        check(!SmsStore.isGroup(context, chatID)) { context.getString(R.string.sms_group_send) }
+        return SmsSend.send(context, SmsStore.addressOf(context, chatID), text)
+    }
     override fun sendFile(chatID: String, path: String, kind: MediaKind, mime: String, name: String, width: Int, height: Int, durationMS: Long): String = notYet()
-    override fun retry(messageID: String): String = SmsSend.retry(context, messageID)
-    override fun fetch(messageID: String): String = notYet()
+    override fun retry(messageID: String): String =
+        if (MmsStore.isMms(messageID)) MmsReceive.retry(context, messageID) else SmsSend.retry(context, messageID)
+    override fun fetch(messageID: String): String = if (MmsStore.isMms(messageID)) MmsStore.fetch(context, messageID) else notYet()
 
     override fun deleteMessage(messageID: String) {
+        if (MmsStore.isMms(messageID)) return MmsReceive.delete(context, messageID)
         SmsSend.forget(context, messageID)
         SmsStore.delete(context, messageID)
     }
 
     override fun deleteChat(chatID: String) {
-        SmsStore.deleteThread(context, chatID).forEach { SmsSend.forget(context, it) }
+        SmsStore.deleteThread(context, chatID).forEach {
+            if (MmsStore.isMms(it)) MmsReceive.forget(context, MmsStore.rowOf(it)) else SmsSend.forget(context, it)
+        }
         // Its notification would open an empty thread.
         context.getSystemService(NotificationManager::class.java)
             .cancel(notificationTag(context, slotUri(Slot.Chat(ChatKey(network, chatID)))), Notifier.CHAT_NOTIFICATION)

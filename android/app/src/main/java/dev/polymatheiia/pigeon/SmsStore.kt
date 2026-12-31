@@ -4,6 +4,7 @@ import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
+import android.net.Uri
 import android.provider.Telephony
 import android.telephony.PhoneNumberUtils
 import android.telephony.TelephonyManager
@@ -62,7 +63,26 @@ object SmsStore {
     fun addressOf(context: Context, threadID: String): String {
         var address = ""
         rows(context, "${Telephony.Sms.THREAD_ID} = ?", arrayOf(threadID)) { address = it.address; address.isEmpty() }
-        return address.ifEmpty { started[threadID]?.first.orEmpty() }
+        return address.ifEmpty { started[threadID]?.first.orEmpty() }.ifEmpty { members(context)[threadID]?.singleOrNull().orEmpty() }
+    }
+
+    fun isGroup(context: Context, threadID: String) = (members(context)[threadID]?.size ?: 0) > 1
+
+    /** Who is in each thread, as the store has it. A group is known from this alone. */
+    private fun members(context: Context): Map<String, List<String>> {
+        val resolver = context.contentResolver
+        val addresses = HashMap<String, String>()
+        resolver.query(Uri.parse("content://mms-sms/canonical-addresses"), arrayOf("_id", "address"), null, null, null)?.use {
+            while (it.moveToNext()) addresses[it.getString(0)] = it.getString(1).orEmpty()
+        }
+        val threads = HashMap<String, List<String>>()
+        val simple = Telephony.Threads.CONTENT_URI.buildUpon().appendQueryParameter("simple", "true").build()
+        resolver.query(simple, arrayOf("_id", "recipient_ids"), null, null, null)?.use {
+            while (it.moveToNext()) {
+                threads[it.getString(0)] = it.getString(1).orEmpty().split(' ').mapNotNull(addresses::get)
+            }
+        }
+        return threads
     }
 
     fun insertOutgoing(context: Context, address: String, body: String, subID: Int): String {
@@ -97,27 +117,48 @@ object SmsStore {
     }
 
     fun delete(context: Context, id: String) {
+        if (MmsStore.isMms(id)) return MmsStore.delete(context, MmsStore.rowOf(id))
         context.contentResolver.delete(uriOf(id), null, null)
     }
 
-    /** Removes the thread with everything in it, and returns the IDs its texts had. */
+    /** Removes the thread with everything in it, and returns the IDs its messages had. */
     fun deleteThread(context: Context, threadID: String): List<String> {
         val ids = mutableListOf<String>()
         rows(context, "${Telephony.Sms.THREAD_ID} = ?", arrayOf(threadID)) { ids += it.id; true }
+        val pictures = mutableListOf<Long>()
+        MmsStore.rows(context, "${Telephony.Mms.THREAD_ID} = ?", arrayOf(threadID)) { pictures += it.row; true }
         context.contentResolver.delete(ContentUris.withAppendedId(Telephony.Threads.CONTENT_URI, threadID.toLong()), null, null)
+        pictures.forEach {
+            MmsStore.forgetFiles(context, it)
+            ids += "m$it"
+        }
         started.remove(threadID)
         return ids
     }
 
     /** The SIM of the newest received message of the thread, or -1. */
-    fun lastSub(context: Context, threadID: String): Int = context.contentResolver.query(
-        Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms.SUBSCRIPTION_ID),
-        "${Telephony.Sms.THREAD_ID} = ? AND ${Telephony.Sms.TYPE} = ${Telephony.Sms.MESSAGE_TYPE_INBOX}",
-        arrayOf(threadID), NEWEST_FIRST,
-    )?.use { if (it.moveToFirst() && !it.isNull(0)) it.getInt(0) else -1 } ?: -1
+    fun lastSub(context: Context, threadID: String): Int {
+        var at = 0L
+        var sub = -1
+        context.contentResolver.query(
+            Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms.SUBSCRIPTION_ID, Telephony.Sms.DATE),
+            "${Telephony.Sms.THREAD_ID} = ? AND ${Telephony.Sms.TYPE} = ${Telephony.Sms.MESSAGE_TYPE_INBOX}",
+            arrayOf(threadID), NEWEST_FIRST,
+        )?.use {
+            if (it.moveToFirst() && !it.isNull(0)) {
+                sub = it.getInt(0)
+                at = it.getLong(1)
+            }
+        }
+        MmsStore.rows(context, "${Telephony.Mms.THREAD_ID} = ? AND ${Telephony.Mms.MESSAGE_BOX} = ${Telephony.Mms.MESSAGE_BOX_INBOX}", arrayOf(threadID)) {
+            if (it.atMS > at && it.subID >= 0) sub = it.subID
+            false
+        }
+        return sub
+    }
 
     /** The thread the store put a message in. */
-    fun threadOf(context: Context, id: String): String? = context.contentResolver.query(
+    fun threadOf(context: Context, id: String): String? = if (MmsStore.isMms(id)) MmsStore.find(context, MmsStore.rowOf(id))?.thread else context.contentResolver.query(
         Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms.THREAD_ID), "${Telephony.Sms._ID} = ?", arrayOf(id.removePrefix("s")), null,
     )?.use { if (it.moveToFirst()) it.getString(0) else null }
 
@@ -153,42 +194,114 @@ object SmsStore {
         c.getLong(4), c.getInt(5), c.getInt(6) != 0,
     )
 
+    /** What the list shows of a thread, gathered from both tables. */
+    private class Summary {
+        var address = ""
+        var atMS = 0L
+        var preview = ""
+        var unread = false
+        var lastIncomingMS = 0L
+    }
+
     /** One chat for each thread of the store, newest first. */
     fun threads(context: Context): List<Chat> {
-        val threads = LinkedHashMap<String, MutableList<Row>>()
-        rows(context, "1", emptyArray()) { threads.getOrPut(it.thread) { mutableListOf() }.add(it) }
-        val country = country(context)
-        val unwritten = started.filterKeys { it !in threads }.map { (id, it) ->
-            Chat(ChatKey(NETWORK, id), SmsContacts.name(context, it.first) ?: it.first, "", it.second, unread = false, phone = phone(it.first, country))
+        val threads = LinkedHashMap<String, Summary>()
+        rows(context, "1", emptyArray()) {
+            val of = threads.getOrPut(it.thread) { Summary().apply { atMS = it.atMS; preview = it.body } }
+            if (of.address.isEmpty()) of.address = it.address
+            if (!it.read && !it.fromMe) of.unread = true
+            if (!it.fromMe) of.lastIncomingMS = maxOf(of.lastIncomingMS, it.atMS)
+            true
         }
-        return unwritten + threads.map { (id, rows) ->
-            val address = rows.firstOrNull { it.address.isNotEmpty() }?.address.orEmpty()
+        // The newest picture message of a thread, read further only where it is newer than every text.
+        val newest = HashMap<String, MmsStore.Row>()
+        MmsStore.rows(context, "1", emptyArray()) {
+            val of = threads.getOrPut(it.thread) { Summary() }
+            newest.putIfAbsent(it.thread, it)
+            if (!it.read && !it.fromMe) of.unread = true
+            if (!it.fromMe) of.lastIncomingMS = maxOf(of.lastIncomingMS, it.atMS)
+            true
+        }
+        for ((id, row) in newest) {
+            val of = threads.getValue(id)
+            if (row.atMS < of.atMS) continue
+            of.atMS = row.atMS
+            of.preview = mmsMessages(context, row).first().body.ifEmpty { context.getString(R.string.mms_picture) }
+        }
+        val members = members(context)
+        val country = country(context)
+        fun named(address: String) = SmsContacts.name(context, address) ?: address
+        val unwritten = started.filterKeys { it !in threads }.map { (id, it) ->
+            Chat(ChatKey(NETWORK, id), named(it.first), "", it.second, unread = false, phone = phone(it.first, country))
+        }
+        return unwritten + threads.entries.sortedByDescending { it.value.atMS }.map { (id, of) ->
+            val group = members[id].orEmpty().takeIf { it.size > 1 }
+            val address = of.address.ifEmpty { members[id]?.singleOrNull().orEmpty() }
             Chat(
-                ChatKey(NETWORK, id), SmsContacts.name(context, address) ?: address, rows.first().body, rows.first().atMS,
-                unread = rows.any { !it.read && !it.fromMe },
-                phone = phone(address, country),
-                lastIncomingMS = rows.firstOrNull { !it.fromMe }?.atMS ?: 0,
+                ChatKey(NETWORK, id), group?.joinToString(", ", transform = ::named) ?: named(address), of.preview, of.atMS,
+                isGroup = group != null,
+                unread = of.unread,
+                phone = if (group != null) "" else phone(address, country),
+                lastIncomingMS = of.lastIncomingMS,
             )
         }
     }
 
-    /** The messages of a thread before the one with time [beforeMS] and ID [beforeID], oldest first. */
+    /**
+     * The messages of a thread before the one with time [beforeMS] and ID [beforeID], oldest first. The order is
+     * time, then texts before picture messages, then the row. [limit] counts rows of the store.
+     */
     fun page(context: Context, threadID: String, beforeMS: Long, beforeID: String, limit: Int = 50): List<Message> {
+        val older = mutableListOf<Pair<Long, List<Message>>>()
+        val beforeMms = MmsStore.isMms(beforeID)
+
         var selection = "${Telephony.Sms.THREAD_ID} = ?"
         val args = mutableListOf(threadID)
-        if (beforeID.isNotEmpty()) {
+        if (beforeMms) {
+            selection += " AND ${Telephony.Sms.DATE} <= ?"
+            args += beforeMS.toString()
+        } else if (beforeID.isNotEmpty()) {
             selection += " AND (${Telephony.Sms.DATE} < ? OR (${Telephony.Sms.DATE} = ? AND ${Telephony.Sms._ID} < ?))"
             args += listOf(beforeMS.toString(), beforeMS.toString(), beforeID.removePrefix("s"))
         } else if (beforeMS != 0L) {
             selection += " AND ${Telephony.Sms.DATE} < ?"
             args += beforeMS.toString()
         }
-        val page = mutableListOf<Message>()
+        var taken = 0
         rows(context, selection, args.toTypedArray()) {
-            page += message(it)
-            page.size < limit
+            older += it.atMS to listOf(message(it))
+            ++taken < limit
         }
-        return page.asReversed()
+
+        // Numbers are written into the text: a bound one is compared as a string.
+        var pictures = "${Telephony.Mms.THREAD_ID} = ?"
+        if (beforeMms) {
+            val seconds = beforeMS / 1000
+            pictures += " AND (date < $seconds OR (date = $seconds AND _id < ${MmsStore.rowOf(beforeID)}))"
+        } else if (beforeMS != 0L) {
+            pictures += " AND date <= ${(beforeMS - 1) / 1000}"
+        }
+        taken = 0
+        val rows = mutableListOf<MmsStore.Row>()
+        MmsStore.rows(context, pictures, arrayOf(threadID)) {
+            rows += it
+            ++taken < limit
+        }
+        rows.forEach { older += it.atMS to mmsMessages(context, it) }
+
+        val inOrder = compareBy<Pair<Long, List<Message>>>({ it.first }, { MmsStore.isMms(it.second.first().id) })
+            .thenBy { it.second.first().id.drop(1).toLong() }
+        return older.sortedWith(inOrder).takeLast(limit).flatMap { it.second }
+    }
+
+    private fun mmsMessages(context: Context, row: MmsStore.Row) = MmsStore.messages(context, row) {
+        when {
+            it.waiting -> if (MmsReceive.downloading(it.row)) "pending" else "failed"
+            !it.fromMe -> ""
+            it.box == Telephony.Mms.MESSAGE_BOX_SENT -> "sent"
+            it.box == Telephony.Mms.MESSAGE_BOX_FAILED -> "failed"
+            else -> if (System.currentTimeMillis() - it.atMS > SEND_WAIT_MS) "failed" else "pending"
+        }
     }
 
     private fun message(row: Row) = Message(
@@ -216,13 +329,24 @@ object SmsStore {
             found += SearchHit(ChatKey(NETWORK, it.thread), names[it.thread].orEmpty(), false, it.id, it.body, it.atMS, it.fromMe)
             found.size < FOUND
         }
-        return named + found
+        val words = LinkedHashMap<Long, String>()
+        context.contentResolver.query(
+            Uri.parse("content://mms/part"), arrayOf(Telephony.Mms.Part.MSG_ID, Telephony.Mms.Part.TEXT),
+            "${Telephony.Mms.Part.CONTENT_TYPE} = 'text/plain' AND ${Telephony.Mms.Part.TEXT} LIKE ? ESCAPE '\\'",
+            arrayOf(like), "${Telephony.Mms.Part.MSG_ID} DESC",
+        )?.use { while (words.size < FOUND && it.moveToNext()) words.putIfAbsent(it.getLong(0), it.getString(1).orEmpty()) }
+        for ((row, body) in words) {
+            val of = MmsStore.find(context, row) ?: continue
+            found += SearchHit(ChatKey(NETWORK, of.thread), names[of.thread].orEmpty(), false, of.id, body, of.atMS, of.fromMe)
+        }
+        return named + found.sortedByDescending { it.timestampMS }.take(FOUND)
     }
 
     fun markRead(context: Context, threadID: String) {
         val selection = "${Telephony.Sms.THREAD_ID} = ? AND ${Telephony.Sms.READ} = 0"
         // An update that changes nothing still tells the observers, and they would ask again.
         var unread = false
+        MmsStore.markRead(context, threadID)
         rows(context, selection, arrayOf(threadID)) { unread = true; false }
         if (!unread) return
         val values = ContentValues().apply {

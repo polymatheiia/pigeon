@@ -37,7 +37,7 @@ object SmsReceive {
     }
 
     /** Through the engine, which knows mutes, snoozes and the owner's choices; without it, only that something came. */
-    private fun announce(context: Context, id: String) {
+    internal fun announce(context: Context, id: String) {
         val key = ChatKey(NetworkKind.SMS.id, runCatching { SmsStore.threadOf(context, id) }.getOrNull().orEmpty())
         val tried = CountDownLatch(1)
         val opened = AtomicBoolean()

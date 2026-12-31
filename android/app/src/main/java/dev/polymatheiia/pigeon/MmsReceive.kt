@@ -1,28 +1,348 @@
 package dev.polymatheiia.pigeon
 
+import android.app.Activity
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
+import android.content.ContentProvider
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.database.Cursor
+import android.net.Uri
+import android.os.Build
+import android.os.ParcelFileDescriptor
 import android.provider.Telephony
+import android.telephony.PhoneNumberUtils
+import android.telephony.SmsManager
+import android.telephony.SubscriptionManager
+import android.telephony.TelephonyManager
+import android.util.Log
+import dev.polymatheiia.pigeon.mms.pdu.AcknowledgeInd
+import dev.polymatheiia.pigeon.mms.pdu.EncodedStringValue
+import dev.polymatheiia.pigeon.mms.pdu.GenericPdu
+import dev.polymatheiia.pigeon.mms.pdu.NotificationInd
+import dev.polymatheiia.pigeon.mms.pdu.NotifyRespInd
+import dev.polymatheiia.pigeon.mms.pdu.PduComposer
+import dev.polymatheiia.pigeon.mms.pdu.PduHeaders
+import dev.polymatheiia.pigeon.mms.pdu.PduParser
+import dev.polymatheiia.pigeon.mms.pdu.RetrieveConf
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
 
-/** A picture message's notice. Until it can be downloaded, the notice is kept as it came. */
+/**
+ * A picture message comes as a short notice; the message itself is downloaded through the system. The notice is
+ * kept as a file until the store has an entry for it. It needs no engine, vault or app lock.
+ */
+object MmsReceive {
+    private const val WAITING = "mms-waiting"
+    private const val BROKEN = "mms-broken"
+    private const val PDUS = "mms-pdu"
+    private const val STALE_MS = 24 * 60 * 60_000L
+    private const val TAG = "MmsReceive"
+
+    /** The application's, for the download, set before one is asked for. */
+    private lateinit var app: Context
+
+    /** Tests replace these three: there is no carrier on an emulator. */
+    var download: (url: String, into: Uri, done: PendingIntent, subID: Int) -> Unit = { url, into, done, subID ->
+        manager(app, subID).downloadMultimediaMessage(app, url, into, null, done)
+    }
+    var acknowledge: (context: Context, pdu: Uri, subID: Int) -> Unit = { context, pdu, subID ->
+        manager(context, subID).sendMultimediaMessage(context, pdu, null, null, null)
+    }
+    var ownNumbers: (context: Context, subID: Int) -> List<String> = ::simNumbers
+
+    /** The downloads this process waits for. A row that waits and is not here has no answer coming. */
+    private val inFlight = ConcurrentHashMap.newKeySet<Long>()
+
+    fun downloading(row: Long) = row in inFlight
+
+    fun forgetDownloads() = inFlight.clear()
+
+    private fun state(context: Context) = context.getSharedPreferences("mms", Context.MODE_PRIVATE)
+
+    fun forget(context: Context, row: Long) {
+        inFlight.remove(row)
+        state(context).edit().remove("$row:token").remove("$row:told").remove("$row:answered").commit()
+    }
+
+    fun delete(context: Context, id: String) {
+        val row = MmsStore.rowOf(id)
+        forget(context, row)
+        MmsStore.delete(context, row)
+    }
+
+    /** True once the system has answered the newest download of the message. */
+    fun answered(context: Context, id: String) = state(context).getBoolean("${MmsStore.rowOf(id)}:answered", false)
+
+    /** The notice as it came, on disk before anything is made of it. */
+    fun keep(context: Context, push: ByteArray, subID: Int): File {
+        val dir = File(context.filesDir, WAITING).apply { mkdirs() }
+        val half = File.createTempFile("mms", ".tmp", dir)
+        half.writeBytes(push)
+        val file = File(dir, "${UUID.randomUUID()}_$subID.pdu")
+        check(half.renameTo(file)) { "not renamed" }
+        return file
+    }
+
+    /** Makes an entry of a kept notice. A notice the store did not take stays for the next start. */
+    @Synchronized
+    fun take(context: Context, file: File) {
+        if (!file.isFile) return
+        val subID = file.name.removeSuffix(".pdu").substringAfter('_', "-1").toIntOrNull() ?: -1
+        runCatching { notice(context, file.readBytes(), subID) }
+            .onSuccess { file.delete() }
+            .onFailure {
+                Log.w(TAG, "a notice was not stored: ${it.javaClass.simpleName}")
+                postSmsNotSaved(context)
+            }
+    }
+
+    /** What was kept and never made an entry, at start. */
+    fun processWaiting(context: Context) {
+        if (!SmsRole.held(context)) return
+        File(context.filesDir, WAITING).listFiles { f -> f.name.endsWith(".pdu") }.orEmpty().forEach { take(context, it) }
+        File(context.cacheDir, PDUS).listFiles { f -> f.lastModified() < System.currentTimeMillis() - STALE_MS }
+            .orEmpty().forEach { it.delete() }
+    }
+
+    private fun parse(pdu: ByteArray): GenericPdu? = runCatching { PduParser(pdu, true).parse() }.getOrNull()
+
+    private fun keepBroken(context: Context, pdu: ByteArray) {
+        val dir = File(context.filesDir, BROKEN).apply { mkdirs() }
+        File.createTempFile("mms", ".pdu", dir).writeBytes(pdu)
+    }
+
+    private fun number(value: EncodedStringValue?) = value?.string.orEmpty().substringBefore("/TYPE=")
+
+    /**
+     * Stores the entry of a new notice and asks for the message. Returns its ID, the same for a repeated notice,
+     * or "" for what is no notice. Never on the main thread.
+     */
+    @Synchronized
+    fun notice(context: Context, push: ByteArray, subID: Int): String {
+        val pdu = parse(push)
+        if (pdu !is NotificationInd) {
+            // A delivery or read report is nothing to keep.
+            if (pdu == null) {
+                keepBroken(context, push)
+                postSmsNotSaved(context)
+            }
+            return ""
+        }
+        val transaction = String(pdu.transactionId, Charsets.ISO_8859_1)
+        val url = String(pdu.contentLocation, Charsets.ISO_8859_1)
+        MmsStore.findNotice(context, transaction, url)?.let { return it.id }
+        val from = number(pdu.from).ifEmpty { context.getString(R.string.mms_unknown_sender) }
+        val row = MmsStore.insertWaiting(context, from, transaction, url, subID, SmsStore.threadFor(context, from))
+        forget(context, row)
+        start(context, "m$row")
+        return "m$row"
+    }
+
+    /** Asks the system for the message of a waiting entry. */
+    private fun start(context: Context, id: String) {
+        val row = MmsStore.find(context, MmsStore.rowOf(id))?.takeIf { it.waiting } ?: return
+        val token = UUID.randomUUID().toString()
+        state(context).edit().putString("${row.row}:token", token).remove("${row.row}:answered").commit()
+        inFlight.add(row.row)
+        app = context.applicationContext
+        try {
+            File(context.cacheDir, PDUS).mkdirs()
+            val done = PendingIntent.getBroadcast(
+                context, 0,
+                Intent(context, MmsDownloadedReceiver::class.java).setData(Uri.parse("pigeon-mms:${row.row}/$token")),
+                PendingIntent.FLAG_IMMUTABLE,
+            )
+            // Some carriers want the transaction on the end of the address.
+            val url = if (row.url.endsWith("=") && appendsTransaction(context, row.subID)) row.url + row.transaction else row.url
+            download(url, MmsFileProvider.uri(context, "${row.row}-$token.pdu"), done, row.subID)
+        } catch (e: Exception) {
+            Log.w(TAG, "a download did not start: ${e.javaClass.simpleName}")
+            failed(context, id)
+        }
+    }
+
+    fun retry(context: Context, id: String): String {
+        val row = checkNotNull(MmsStore.find(context, MmsStore.rowOf(id))?.takeIf { it.waiting }) { "There is nothing to download." }
+        if (!downloading(row.row)) {
+            state(context).edit().putBoolean("${row.row}:manual", true).commit()
+            start(context, row.id)
+            changed(row.thread, row.id)
+        }
+        return id
+    }
+
+    /** The system's answer to a download. [token] tells it from one for an earlier message under the same ID. */
+    internal fun result(context: Context, row: Long, token: String, ok: Boolean) {
+        if (state(context).getString("$row:token", null) != token) return
+        state(context).edit().putBoolean("$row:answered", true).commit()
+        val file = File(File(context.cacheDir, PDUS), "$row-$token.pdu")
+        if (ok && file.length() > 0) {
+            runCatching { downloaded(context, "m$row", file.readBytes()) }.onFailure {
+                Log.w(TAG, "a downloaded message was not stored: ${it.javaClass.simpleName}")
+                failed(context, "m$row")
+            }
+        } else {
+            failed(context, "m$row")
+        }
+        file.delete()
+    }
+
+    @Synchronized
+    fun failed(context: Context, id: String) {
+        val row = MmsStore.find(context, MmsStore.rowOf(id)) ?: return
+        inFlight.remove(row.row)
+        if (row.waiting) tell(context, row.row, row.thread)
+    }
+
+    /** Writes a downloaded message into its entry. Never on the main thread. */
+    @Synchronized
+    fun downloaded(context: Context, id: String, pdu: ByteArray) {
+        val row = MmsStore.find(context, MmsStore.rowOf(id))?.takeIf { it.waiting } ?: return
+        val conf = parse(pdu) as? RetrieveConf
+        if (conf == null) {
+            keepBroken(context, pdu)
+            return failed(context, id)
+        }
+        // An answer without a status is the message.
+        if (conf.retrieveStatus != 0 && conf.retrieveStatus != PduHeaders.RETRIEVE_STATUS_OK) return failed(context, id)
+        val from = number(conf.from).ifEmpty { MmsStore.sender(context, row.row) }
+        val to = conf.to.orEmpty().map(::number)
+        val cc = conf.cc.orEmpty().map(::number)
+        val thread = threadFor(context, from, to + cc, row.subID)
+        MmsStore.complete(context, row.row, conf, thread, from, to, cc)
+        inFlight.remove(row.row)
+        confirm(context, row)
+        tell(context, row.row, thread)
+    }
+
+    /** One other receiver is the owner; with more it is a group, of everyone but the owner. */
+    private fun threadFor(context: Context, from: String, receivers: List<String>, subID: Int): String {
+        if (receivers.size <= 1) return SmsStore.threadFor(context, from)
+        val own = ownNumbers(context, subID)
+        val members = linkedSetOf(from)
+        for (address in receivers) {
+            if (own.none { same(it, address) } && members.none { same(it, address) }) members += address
+        }
+        return Telephony.Threads.getOrCreateThreadId(context, members).toString()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun same(a: String, b: String) = PhoneNumberUtils.compare(a, b)
+
+    /** Tells the carrier that it arrived, or it may announce it again. Failure costs no more than that. */
+    private fun confirm(context: Context, row: MmsStore.Row) {
+        runCatching {
+            val transaction = row.transaction.toByteArray(Charsets.ISO_8859_1)
+            val pdu = if (state(context).getBoolean("${row.row}:manual", false)) {
+                AcknowledgeInd(PduHeaders.CURRENT_MMS_VERSION, transaction)
+            } else {
+                NotifyRespInd(PduHeaders.CURRENT_MMS_VERSION, transaction, PduHeaders.STATUS_RETRIEVED)
+            }
+            val name = "ack-${row.row}.pdu"
+            File(File(context.cacheDir, PDUS).apply { mkdirs() }, name).writeBytes(PduComposer(context, pdu).make()!!)
+            acknowledge(context, MmsFileProvider.uri(context, name), row.subID)
+        }.onFailure { Log.w(TAG, "a download was not acknowledged: ${it.javaClass.simpleName}") }
+        state(context).edit().remove("${row.row}:manual").commit()
+    }
+
+    /** A notification, once for each message; after that only the screens are told. */
+    private fun tell(context: Context, row: Long, thread: String) {
+        if (state(context).getBoolean("$row:told", false)) return changed(thread, "m$row")
+        state(context).edit().putBoolean("$row:told", true).commit()
+        SmsReceive.announce(context, "m$row")
+    }
+
+    private fun changed(thread: String, id: String) {
+        Engine.emit(SourceEvent("message", ChatKey(NetworkKind.SMS.id, thread), id))
+    }
+
+    private fun manager(context: Context, subID: Int): SmsManager {
+        if (Build.VERSION.SDK_INT < 31) {
+            @Suppress("DEPRECATION")
+            return if (subID < 0) SmsManager.getDefault() else SmsManager.getSmsManagerForSubscriptionId(subID)
+        }
+        val manager = context.getSystemService(SmsManager::class.java)
+        return if (subID < 0) manager else manager.createForSubscriptionId(subID)
+    }
+
+    private fun appendsTransaction(context: Context, subID: Int) = runCatching {
+        manager(context, subID).carrierConfigValues.getBoolean(SmsManager.MMS_CONFIG_APPEND_TRANSACTION_ID)
+    }.getOrDefault(false)
+
+    /** The SIM's own number, where it says it. */
+    private fun simNumbers(context: Context, subID: Int): List<String> = runCatching {
+        val number = if (Build.VERSION.SDK_INT >= 33) {
+            val sims = context.getSystemService(SubscriptionManager::class.java)
+            sims.getPhoneNumber(if (subID < 0) SubscriptionManager.getDefaultSmsSubscriptionId() else subID)
+        } else {
+            val phone = context.getSystemService(TelephonyManager::class.java)
+            @Suppress("DEPRECATION")
+            (if (subID < 0) phone else phone.createForSubscriptionId(subID)).line1Number
+        }
+        listOfNotNull(number?.takeIf { it.isNotBlank() })
+    }.getOrDefault(emptyList())
+}
+
+/** The system delivers a picture message's notice here while Pigeon is the SMS app. */
 class MmsDeliverReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Telephony.Sms.Intents.WAP_PUSH_DELIVER_ACTION) return
         val push = intent.getByteArrayExtra("data") ?: return
+        val sub = intent.getIntExtra("subscription", -1)
         val app = context.applicationContext
         val pending = goAsync()
         thread {
             try {
-                val dir = File(app.filesDir, "mms-waiting")
-                dir.mkdirs()
-                File(dir, "${UUID.randomUUID()}.pdu").writeBytes(push)
+                MmsReceive.take(app, MmsReceive.keep(app, push, sub))
             } finally {
                 pending.finish()
             }
         }
+    }
+}
+
+/** The system's answer to a download. */
+class MmsDownloadedReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val (row, token) = intent.data?.schemeSpecificPart?.split('/')?.takeIf { it.size == 2 } ?: return
+        val id = row.toLongOrNull() ?: return
+        val ok = resultCode == Activity.RESULT_OK
+        val app = context.applicationContext
+        val pending = goAsync()
+        thread {
+            try {
+                MmsReceive.result(app, id, token, ok)
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+}
+
+/** The files the system's messaging service reads and writes, by a grant for one of them at a time. */
+class MmsFileProvider : ContentProvider() {
+    override fun onCreate() = true
+
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        val name = uri.lastPathSegment.orEmpty()
+        require(NAME.matches(name)) { "no such file" }
+        val dir = File(context!!.cacheDir, "mms-pdu").apply { mkdirs() }
+        return ParcelFileDescriptor.open(File(dir, name), ParcelFileDescriptor.parseMode(mode))
+    }
+
+    override fun getType(uri: Uri): String? = null
+    override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, order: String?): Cursor? = null
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<out String>?) = 0
+    override fun delete(uri: Uri, selection: String?, args: Array<out String>?) = 0
+
+    companion object {
+        private val NAME = Regex("[A-Za-z0-9-]+\\.pdu")
+
+        fun uri(context: Context, name: String): Uri = Uri.parse("content://${context.packageName}.mms/$name")
     }
 }
