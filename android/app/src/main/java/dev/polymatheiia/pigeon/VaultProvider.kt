@@ -94,7 +94,9 @@ class VaultProvider : ContentProvider() {
 
         private fun roots(context: Context): Map<String, File> =
             (listOf("engine") + (NetworkKind.entries.flatMap(Accounts::slots) - Accounts.HOME))
-                .associateWith { File(context.filesDir, "$it/media").canonicalFile }
+                .associateWith { File(context.filesDir, "$it/media").canonicalFile } +
+                // The sealed copies of the files of picture messages, which are only a cache.
+                ("sms-parts" to File(context.cacheDir, "sms-parts").canonicalFile)
 
         /**
          * The address of a file, for an intent that grants it. The receiving app sees the name and the type given here,

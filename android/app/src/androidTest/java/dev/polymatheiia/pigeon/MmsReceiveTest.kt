@@ -188,6 +188,9 @@ class MmsReceiveTest {
         assertEquals("image/png", message.media!!.mime)
         val path = source().fetch(message.id)
         assertArrayEquals(picture, Vault.open(context, File(path)).use { it.stream().readBytes() })
+        // Open and Share hand the file out through the provider.
+        val handed = VaultProvider.uri(context, File(path), "a.png", "image/png")
+        assertArrayEquals(picture, context.contentResolver.openInputStream(handed)!!.use { it.readBytes() })
         val chat = SmsStore.threads(context).single { it.key.id == threadOf(id) }
         assertEquals(words, chat.preview)
         assertTrue(chat.unread)
