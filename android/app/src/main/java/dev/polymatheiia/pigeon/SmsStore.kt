@@ -37,6 +37,12 @@ object SmsStore {
         }
         if (failWrites) return null
         return try {
+            // Without an address the store gives it no thread, and nothing could show it.
+            if (message.address.isBlank()) {
+                val unknown = context.getString(R.string.mms_unknown_sender)
+                values.put(Telephony.Sms.ADDRESS, unknown)
+                values.put(Telephony.Sms.THREAD_ID, threadFor(context, unknown).toLong())
+            }
             idOf(context.contentResolver.insert(Telephony.Sms.Inbox.CONTENT_URI, values))
         } catch (e: Exception) {
             // Without the address or the text: they are the owner's.

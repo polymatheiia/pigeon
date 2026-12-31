@@ -30,6 +30,7 @@ class SmsSourceTest {
 
     @After
     fun remove() {
+        if (!SmsRole.offered(context)) return
         source.close()
         deleteSms(written)
         Engine.reset()
@@ -53,6 +54,15 @@ class SmsSourceTest {
         assertFalse(mine[0].unread)
         assertTrue(mine[1].unread)
         assertEquals("sms", mine[0].key.network)
+    }
+
+    @Test
+    fun aTextFromNobodyCanStillBeOpened() {
+        val id = SmsStore.insertIncoming(context, Incoming("", "from nobody $now", now, -1, now))!!
+        written += id
+        val thread = SmsStore.threadOf(context, id).orEmpty()
+        assertTrue(source.messages(thread, 0).any { it.id == id })
+        assertEquals(context.getString(R.string.mms_unknown_sender), source.chats().single { it.key.id == thread }.name)
     }
 
     @Test
