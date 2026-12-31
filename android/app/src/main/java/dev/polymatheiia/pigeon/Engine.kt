@@ -89,6 +89,7 @@ object Engine {
     // older one. Calls that wait for the network must not hold it up.
     private val reads = Executors.newSingleThreadExecutor()
     internal val calls = Executors.newCachedThreadPool()
+    private val links = Executors.newSingleThreadExecutor()
 
     internal fun onMain(work: () -> Unit) { main.post(work) }
 
@@ -198,6 +199,9 @@ object Engine {
     /** The same for a call that may wait for the network. */
     fun <T> call(context: Context, work: (EngineApi) -> T, done: (Result<T>) -> Unit) =
         run(calls, context, work, done)
+
+    /** For the many small writes of a first load: one at a time, where [call] would start a thread for each. */
+    fun inTurn(context: Context, work: (EngineApi) -> Unit) = run(links, context, work) {}
 
     /** Closes and forgets the session. For tests. */
     @Synchronized

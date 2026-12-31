@@ -144,7 +144,7 @@ class SmsSource(private val context: Context, private val link: (chatID: String,
 
 internal fun smsAccount(context: Context, slot: String): ((SourceEvent) -> Unit) -> Source = { emit ->
     val app = context.applicationContext
-    SmsSource(app) { chatID, isGroup -> Engine.call(app, { api -> api.linkChat(slot, chatID, isGroup) }) {} }.also { it.emit = emit }
+    SmsSource(app) { chatID, isGroup -> Engine.inTurn(app) { api -> api.linkChat(slot, chatID, isGroup) } }.also { it.emit = emit }
 }
 
 /** The texts while Pigeon is the phone's SMS app; no network otherwise. */
