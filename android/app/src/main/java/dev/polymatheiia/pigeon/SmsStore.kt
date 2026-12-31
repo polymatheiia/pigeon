@@ -10,21 +10,29 @@ import android.util.Log
 import java.util.Locale
 
 /** A received text, or one part of a long one. [subID] is the SIM it came to, -1 when not said. */
-data class Incoming(val address: String, val body: String, val sentMS: Long, val subID: Int)
+data class Incoming(
+    val address: String, val body: String, val sentMS: Long, val subID: Int,
+    /** Kept with a message that is stored later than it came. */
+    val receivedMS: Long = System.currentTimeMillis(),
+)
 
 /** Every read and write of the phone's message store. Blocks: never on the main thread. */
 object SmsStore {
+    /** Tests set it: the store takes nothing. */
+    var failWrites = false
+
     /** The id ("s<row>") the message was stored under, or null when the store did not take it. */
     fun insertIncoming(context: Context, message: Incoming): String? {
         val values = ContentValues().apply {
             put(Telephony.Sms.ADDRESS, message.address)
             put(Telephony.Sms.BODY, message.body)
-            put(Telephony.Sms.DATE, System.currentTimeMillis())
+            put(Telephony.Sms.DATE, message.receivedMS)
             put(Telephony.Sms.DATE_SENT, message.sentMS)
             put(Telephony.Sms.READ, 0)
             put(Telephony.Sms.SEEN, 0)
             put(Telephony.Sms.SUBSCRIPTION_ID, message.subID)
         }
+        if (failWrites) return null
         return try {
             context.contentResolver.insert(Telephony.Sms.Inbox.CONTENT_URI, values)?.lastPathSegment?.let { "s$it" }
         } catch (e: Exception) {
@@ -33,6 +41,11 @@ object SmsStore {
             null
         }
     }
+
+    /** The thread the store put a message in. */
+    fun threadOf(context: Context, id: String): String? = context.contentResolver.query(
+        Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms.THREAD_ID), "${Telephony.Sms._ID} = ?", arrayOf(id.removePrefix("s")), null,
+    )?.use { if (it.moveToFirst()) it.getString(0) else null }
 
     private const val NETWORK = "sms"
 

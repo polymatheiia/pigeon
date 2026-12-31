@@ -137,6 +137,7 @@ object Engine {
             runCatching { LoggedOut.sweep(context.applicationContext) }
             runCatching { SimplexMove.sweep(context.applicationContext) }
             runCatching { SimplexBackup.sweep(context.applicationContext) }
+            runCatching { SmsReceive.retryUnsaved(context.applicationContext) }
             // Before a label is read.
             Accounts.refresh(context.applicationContext)
             // Without it the engine makes one of its own, so a failure does not stop the app.

@@ -414,6 +414,7 @@
     <string name="lock_open_settings">Open phone settings</string>
     <string name="notify_new_message">New message</string>
 
+    <string name="sms_not_saved">A text could not be saved</string>
     <string name="sms_cannot_send">Pigeon cannot send texts yet.</string>
 
     <!-- SimpleX -->

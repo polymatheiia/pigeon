@@ -52,6 +52,7 @@ object TestHooks {
         Backup.waitMS = s.waitMS
         // The emulator may hold the SMS role: without this every test's inbox would have its texts.
         SmsRole.heldForTest = false
+        SmsStore.failWrites = false
         if (SignalBuild.reset()) dirty += "SignalBuild"
         Backup.folderFactory = s.folderFactory
         Backup.clock = s.clock

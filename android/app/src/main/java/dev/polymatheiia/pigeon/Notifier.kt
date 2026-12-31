@@ -72,6 +72,49 @@ fun chatKey(uri: Uri?): ChatKey? {
     return ChatKey(network, id)
 }
 
+/**
+ * That a text came, posted without the engine: no words and no sender. It has the tag of the thread's own
+ * notification, so that there is only one.
+ */
+internal fun postSmsArrived(context: Context, key: ChatKey) {
+    val manager = context.getSystemService(NotificationManager::class.java)
+    val channel = LockScreen.channel(context, manager, MESSAGES_SPEC)
+    val title = context.getString(R.string.notify_new_message)
+    val address = slotUri(Slot.Chat(key))
+    // A style of messages, as the engine's quiet ones: what is added to a notification later counts on it.
+    val style = Notification.MessagingStyle(Person.Builder().setName(context.getString(R.string.notify_you)).build())
+        .addMessage(title, System.currentTimeMillis(), Person.Builder().setName(title).build())
+    val label = quietNetworkLabel(key.network, NetworkKind.SMS.label)
+    val notification = LockScreen.protect(context, Notification.Builder(context, channel), channel, title)
+        .setSmallIcon(R.drawable.ic_stat_pigeon)
+        .setGroup(GROUP)
+        .setStyle(style)
+        .setSubText(label)
+        .setCategory(Notification.CATEGORY_MESSAGE)
+        .setOnlyAlertOnce(true)
+        .setContentIntent(openList(context))
+        .build()
+    notification.extras.putCharSequence(NETWORKS, label)
+    manager.notify(notificationTag(context, address), Notifier.CHAT_NOTIFICATION, notification)
+}
+
+/** A text the phone's store refused: it is kept, and the owner is told without its words. */
+internal fun postSmsNotSaved(context: Context) {
+    val manager = context.getSystemService(NotificationManager::class.java)
+    val channel = LockScreen.channel(context, manager, MESSAGES_SPEC)
+    val title = context.getString(R.string.sms_not_saved)
+    val notification = LockScreen.protect(context, Notification.Builder(context, channel), channel, title)
+        .setSmallIcon(R.drawable.ic_stat_pigeon)
+        .setContentTitle(title)
+        .setContentIntent(openList(context))
+        .setAutoCancel(true)
+        .build()
+    manager.notify(Notifier.SMS_NOT_SAVED, notification)
+}
+
+private fun openList(context: Context) =
+    PendingIntent.getActivity(context, 0, Intent(context, ChatListActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+
 /** Says that messages arrived, and takes that back once they are read. Used on the main thread. */
 class Notifier(context: Context) {
     private val context = context.applicationContext
@@ -765,6 +808,7 @@ class Notifier(context: Context) {
         const val SUMMARY = 3
         const val STATE_NOTIFICATION = 4
         const val CALL_NOTIFICATION = 5
+        const val SMS_NOT_SAVED = 7
         const val REPLY = "reply"
 
         /** What was typed into this chat's notification and did not go out; asked for once. */
