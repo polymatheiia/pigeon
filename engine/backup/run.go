@@ -487,6 +487,9 @@ func (r *runner) run(ctx context.Context, extra map[string]string) (res Result, 
 		if !deletedChat[chat] && !slices.Contains(old.Pending, r.name(l)) {
 			var err error
 			if priorFound, err = r.getPiece(l, &prior); err != nil {
+				if !errors.Is(err, ErrDamaged) {
+					return res, err
+				}
 				prior = monthPiece{} // a damaged piece cannot be merged: what the store has replaces it
 			}
 		}
@@ -649,6 +652,9 @@ func (r *runner) finish(ctx context.Context, res Result, f finishing) (Result, e
 	// The app piece: what the store has, over what the backup had for chats the store lacks.
 	var prior appPiece
 	priorFound, err := r.getPiece("app", &prior)
+	if err != nil && !errors.Is(err, ErrDamaged) {
+		return res, err
+	}
 	if err != nil {
 		prior, priorFound = appPiece{}, false
 	}
