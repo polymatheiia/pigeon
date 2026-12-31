@@ -40,6 +40,9 @@ class Snapshot(private val maxAgeMS: Long = REFRESH_MS, private val clock: () ->
 
     fun reset() = networks.clear()
 
+    /** Runs [work] once no read of the network is under way, so that what such a read tells comes before it. */
+    fun afterReading(network: String, work: () -> Unit) = synchronized(of(network).reading) { work() }
+
     /**
      * The source's chats, from the copy when it is current. Throws what the source throws.
      *

@@ -44,7 +44,8 @@ class SmsSource(private val context: Context, private val link: (chatID: String,
     /** False for a source made before the contacts were allowed: it does not hear them change. */
     val watchesContacts get() = contacts != null
 
-    override fun chats(): List<Chat> = SmsStore.threads(context).onEach {
+    /** None without the role: a load that still holds this source must not tell the engine of texts again. */
+    override fun chats(): List<Chat> = if (!SmsRole.held(context)) emptyList() else SmsStore.threads(context).onEach {
         if (linked.add(it.key.id)) runCatching { link(it.key.id, it.isGroup) }
     }
 
@@ -161,7 +162,7 @@ private fun Engine.smsStale(context: Context): Boolean {
 /** Adds, remakes or removes the SMS network, to match what [smsStale] looks at. Off the main thread. */
 fun Engine.refreshSms(context: Context) {
     val application = context.applicationContext
-    api(application)
+    val engine = api(application)
     val slot = NetworkKind.SMS.id
     synchronized(slotLock(slot)) {
         synchronized(this) {
@@ -172,9 +173,10 @@ fun Engine.refreshSms(context: Context) {
                 runCatching { open.close() }
             }
             smsSources(application).firstOrNull()?.invoke(emit)?.let { source -> others = others + source.also(::inForeground) }
-            // The engine shows what it was last told: without this the texts stay in the list. Who is who is kept.
-            if (!SmsRole.held(application)) runCatching { api(application).networkChanged(slot, "[]") }
         }
+        // The engine shows what it was last told: without this the texts stay in the list. Who is who is kept.
+        // After any read under way, which may have the texts still and tells the engine of them.
+        if (!SmsRole.held(application)) snapshot.afterReading(slot) { runCatching { engine.networkChanged(slot, "[]") } }
     }
     announce(slot)
 }

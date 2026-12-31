@@ -26,6 +26,9 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 /** The switch is offered only by a build that can be the SMS app. Runs in both builds. */
 @RunWith(AndroidJUnit4::class)
@@ -182,6 +185,50 @@ class SmsRoleTest {
         assertEquals(emptyList<String>(), sent)
         assertEquals(emptyList<Uri>(), pictures)
         assertEquals(listOf("hello $now"), bodies())
+    }
+
+    private fun smsRows(api: EngineApi) =
+        Engine.inbox(api).rows(api).first.filter { row -> row.members.any { it.key.network == "sms" } }
+
+    @Test
+    fun aLoadThatBeganBeforeTheRoleWentLeavesNoSms() {
+        putSms(number, "hello $now", now)
+        withSms()
+        val api = Engine.api(context)
+        Engine.refreshSms(context)
+        val old = Engine.inbox(api)
+        loseRole()
+        old.rows(api)
+        assertEquals(emptyList<PersonRow>(), smsRows(api))
+    }
+
+    @Test
+    fun aReadUnderWayWhenTheRoleGoesLeavesNoSms() {
+        putSms(number, "hello $now", now)
+        val fake = withSms()
+        val api = Engine.api(context)
+        Engine.refreshSms(context)
+        val telling = CountDownLatch(1)
+        val goOn = CountDownLatch(1)
+        // Holds the load between reading the texts and telling the engine of them.
+        val slow = object : EngineApi by fake {
+            override fun networkChanged(network: String, chats: String) {
+                if (network == "sms" && chats != "[]") {
+                    telling.countDown()
+                    goOn.await(10, TimeUnit.SECONDS)
+                }
+                fake.networkChanged(network, chats)
+            }
+        }
+        val load = thread { Engine.inbox(slow).rows(slow) }
+        assertTrue(telling.await(10, TimeUnit.SECONDS))
+        val lose = thread { loseRole() }
+        // Long enough to finish, if it does not wait for the load.
+        lose.join(2000)
+        goOn.countDown()
+        load.join()
+        lose.join()
+        assertEquals(emptyList<PersonRow>(), smsRows(api))
     }
 
     @Test
