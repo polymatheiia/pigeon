@@ -78,6 +78,7 @@ internal class NetworkColoursSection(
         "hex:instagram" -> R.id.settings_net_hex_instagram
         "hex:signal" -> R.id.settings_net_hex_signal
         "hex:simplex" -> R.id.settings_net_hex_simplex
+        "hex:sms" -> R.id.settings_net_hex_sms
         "hex:whatsapp" -> R.id.settings_net_hex_whatsapp
         "hex:matrix" -> R.id.settings_net_hex_matrix
         "set:messenger" -> R.id.settings_net_set_messenger
@@ -85,6 +86,7 @@ internal class NetworkColoursSection(
         "set:instagram" -> R.id.settings_net_set_instagram
         "set:signal" -> R.id.settings_net_set_signal
         "set:simplex" -> R.id.settings_net_set_simplex
+        "set:sms" -> R.id.settings_net_set_sms
         "set:whatsapp" -> R.id.settings_net_set_whatsapp
         "set:matrix" -> R.id.settings_net_set_matrix
         "reset:messenger" -> R.id.settings_net_reset_messenger
@@ -92,6 +94,7 @@ internal class NetworkColoursSection(
         "reset:instagram" -> R.id.settings_net_reset_instagram
         "reset:signal" -> R.id.settings_net_reset_signal
         "reset:simplex" -> R.id.settings_net_reset_simplex
+        "reset:sms" -> R.id.settings_net_reset_sms
         "reset:whatsapp" -> R.id.settings_net_reset_whatsapp
         "reset:matrix" -> R.id.settings_net_reset_matrix
         "note:messenger" -> R.id.settings_net_note_messenger
@@ -100,6 +103,7 @@ internal class NetworkColoursSection(
         "note:matrix" -> R.id.settings_net_note_matrix
         "note:signal" -> R.id.settings_net_note_signal
         "note:simplex" -> R.id.settings_net_note_simplex
+        "note:sms" -> R.id.settings_net_note_sms
         else -> R.id.settings_net_note_whatsapp
     }
 }

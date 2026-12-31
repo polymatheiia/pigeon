@@ -26,4 +26,5 @@
     <color name="network_matrix">#FFE4B381</color>
     <color name="network_signal">#FF90A1E7</color>
     <color name="network_simplex">#FFBBE481</color>
+    <color name="network_sms">#FF81E4DC</color>
 </resources>

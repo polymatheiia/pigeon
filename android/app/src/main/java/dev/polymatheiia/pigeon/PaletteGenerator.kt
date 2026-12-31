@@ -33,6 +33,7 @@ data class Palette(
     val networkMatrix: Int,
     val networkSignal: Int,
     val networkSimplex: Int,
+    val networkSms: Int,
 ) {
     /** Resource name to colour, in the order colors.xml lists them. */
     fun tokens(): Map<String, Int> = linkedMapOf(
@@ -61,6 +62,7 @@ data class Palette(
         "network_matrix" to networkMatrix,
         "network_signal" to networkSignal,
         "network_simplex" to networkSimplex,
+        "network_sms" to networkSms,
     )
 }
 
@@ -131,7 +133,7 @@ object PaletteGenerator {
         val danger = solve(0.0, 0.7, if (dark) 0.70 else 0.40, toward, surfaces + dangerContainer, TEXT_AIM)?.first
             ?: return fail("danger")
 
-        val marks = listOf(265.0, 200.0, 330.0, 140.0, 30.0, 228.0, 85.0).map {
+        val marks = listOf(265.0, 200.0, 330.0, 140.0, 30.0, 228.0, 85.0, 175.0).map {
             solve(it, 0.65, if (dark) 0.70 else 0.40, toward, surfaces + accentContainer, TEXT_AIM)?.first ?: return fail("network mark")
         }
 
@@ -143,6 +145,7 @@ object PaletteGenerator {
                 bubbleIn = high, onBubbleIn = onSurface, bubbleOut = accentContainer, onBubbleOut = onAccentContainer,
                 networkMessenger = marks[0], networkTelegram = marks[1], networkInstagram = marks[2], networkWhatsapp = marks[3],
                 networkMatrix = marks[4], networkSignal = marks[5], networkSimplex = marks[6],
+                networkSms = marks[7],
             ),
             adjusted = (accentColour and 0xFFFFFF) != (accent and 0xFFFFFF),
         )

@@ -38,6 +38,7 @@ enum class NetworkKind(
     MATRIX("matrix", "Matrix", "X", { it.networkMatrix }, backedUp = false, tellsTyping = true, hasIdentities = true),
     SIMPLEX("simplex", "SimpleX", "P", { it.networkSimplex }, backedUp = false, logsOut = false, warnsOfMore = false, hasGroupMenu = true),
     SIGNAL("signal", "Signal", "S", { it.networkSignal }, max = 1, links = true),
+    SMS("sms", "SMS", "#", { it.networkSms }, max = 1, backedUp = false, logsOut = false, warnsOfMore = false),
     ;
 
     /** False for Signal where the engine was built without it: nothing of it is shown. */

@@ -63,6 +63,7 @@ internal fun standardFactory(kind: NetworkKind): Factory = when (kind) {
     NetworkKind.MATRIX -> ::matrixAccount
     NetworkKind.SIMPLEX -> ::simplexAccount
     NetworkKind.SIGNAL -> ::signalAccount
+    NetworkKind.SMS -> ::smsAccount
 }
 
 internal fun Engine.factoryOf(kind: NetworkKind): Factory = factories[kind] ?: standardFactory(kind)
@@ -73,7 +74,8 @@ internal fun Engine.accountSources(context: Context): List<((SourceEvent) -> Uni
         Accounts.added(context, kind).filter { it != Accounts.HOME }.map { factoryOf(kind)(context, it) }
     } +
         // None where there is no core.
-        simplexSources(context)
+        simplexSources(context) +
+        smsSources(context)
 
 internal fun matrixAccount(context: Context, slot: String): ((SourceEvent) -> Unit) -> Source = { emit ->
     MatrixAccounts.source(context, slot, emit)

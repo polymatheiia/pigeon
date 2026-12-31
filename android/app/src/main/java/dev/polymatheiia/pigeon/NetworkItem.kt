@@ -38,8 +38,8 @@ data class NetworkItem(
 
     private val links get() = kind?.links == true
 
-    /** The first Messenger and Telegram accounts are there in every build; any other is here because the owner added it. */
-    private val addedByOwner get() = kind != null && !Accounts.builtIn(network)
+    /** The first Messenger and Telegram accounts are there in every build, and SMS with the role; any other is here because the owner added it. */
+    private val addedByOwner get() = kind != null && !Accounts.builtIn(network) && kind != NetworkKind.SMS
 
     /** An account the owner added and never logged in to, or logged out of where that keeps it. */
     val removable get() = addedByOwner && !canLogOut && !profileKept
@@ -135,8 +135,9 @@ data class NetworksState(
             val items = networkItems(context, inbox, askHistory = true)
             // Telegram's first account is there in every build that has Telegram at all.
             // SimpleX is offered only where its core is, Signal only where the engine has it.
+            // SMS is never added here: it comes with the phone's role.
             val kinds = NetworkKind.entries.filter { kind ->
-                kind.available && (kind != NetworkKind.TELEGRAM || items.any { it.kind == kind }) && (kind != NetworkKind.SIMPLEX || Simplex.available)
+                kind != NetworkKind.SMS && kind.available && (kind != NetworkKind.TELEGRAM || items.any { it.kind == kind }) && (kind != NetworkKind.SIMPLEX || Simplex.available)
             }
             return NetworksState(
                 items,

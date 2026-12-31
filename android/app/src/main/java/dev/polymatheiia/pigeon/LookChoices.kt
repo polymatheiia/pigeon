@@ -85,6 +85,7 @@ object LookChoices {
             networkMatrix = mine("matrix", base.networkMatrix),
             networkSimplex = mine("simplex", base.networkSimplex),
             networkSignal = mine("signal", base.networkSignal),
+            networkSms = mine("sms", base.networkSms),
         )
     }
 }

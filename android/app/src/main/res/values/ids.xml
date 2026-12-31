@@ -36,12 +36,16 @@
     <item name="signal_qr" type="id" />
     <item name="settings_net_hex_signal" type="id" />
     <item name="settings_net_hex_simplex" type="id" />
+    <item name="settings_net_hex_sms" type="id" />
     <item name="settings_net_set_signal" type="id" />
     <item name="settings_net_set_simplex" type="id" />
+    <item name="settings_net_set_sms" type="id" />
     <item name="settings_net_reset_signal" type="id" />
     <item name="settings_net_reset_simplex" type="id" />
+    <item name="settings_net_reset_sms" type="id" />
     <item name="settings_net_note_signal" type="id" />
     <item name="settings_net_note_simplex" type="id" />
+    <item name="settings_net_note_sms" type="id" />
     <item name="accounts_open" type="id" />
     <item name="allow_background" type="id" />
     <item name="settings_theme" type="id" />

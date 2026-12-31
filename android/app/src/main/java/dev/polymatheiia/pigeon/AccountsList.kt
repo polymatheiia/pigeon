@@ -163,6 +163,7 @@ internal class AccountsList(
             NetworkKind.MATRIX -> R.string.add_matrix to R.id.add_matrix
             NetworkKind.SIMPLEX -> R.string.sx_add to R.id.sx_add
             NetworkKind.SIGNAL -> R.string.add_signal to R.id.add_signal
+            NetworkKind.SMS -> error("SMS is not added here")
         }
         lateinit var button: Button
         fun add() = run(button, { AccountSteps.add(screen.applicationContext, slot) }) { openLogin(slot) }

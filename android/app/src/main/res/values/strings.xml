@@ -414,6 +414,8 @@
     <string name="lock_open_settings">Open phone settings</string>
     <string name="notify_new_message">New message</string>
 
+    <string name="sms_cannot_send">Pigeon cannot send texts yet.</string>
+
     <!-- SimpleX -->
     <string name="sx_notice">An app for the SimpleX network. Not made or endorsed by SimpleX Chat.</string>
     <string name="sx_starting">Starting SimpleX.</string>

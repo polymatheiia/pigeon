@@ -1,0 +1,97 @@
+package dev.polymatheiia.pigeon
+
+import android.content.Context
+import android.database.ContentObserver
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import java.util.concurrent.ConcurrentHashMap
+
+/** The phone's texts, as the store has them: nothing is copied. [link] tells the engine of a chat, for merged threads. */
+class SmsSource(private val context: Context, private val link: (chatID: String, isGroup: Boolean) -> Unit) : Source, Searchable {
+    override val network = NetworkKind.SMS.id
+    override val label: String get() = Accounts.label(network)
+    override val groupNotice = ""
+    override val maxFileBytes = 300L * 1024
+
+    /** Where this source's events go. */
+    var emit: (SourceEvent) -> Unit = {}
+
+    private val linked = ConcurrentHashMap.newKeySet<String>()
+
+    /** The threads whose oldest message was in a page. */
+    private val read = ConcurrentHashMap.newKeySet<String>()
+
+    private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) = emit(SourceEvent("state", ChatKey(network, "")))
+    }.also { context.contentResolver.registerContentObserver(Uri.parse("content://mms-sms/"), true, it) }
+
+    override fun chats(): List<Chat> = SmsStore.threads(context).onEach {
+        if (linked.add(it.key.id)) runCatching { link(it.key.id, it.isGroup) }
+    }
+
+    override fun messages(chatID: String, beforeMS: Long, beforeID: String): List<Message> =
+        SmsStore.page(context, chatID, beforeMS, beforeID, PAGE).also { if (it.size < PAGE) read += chatID }
+
+    /** The store is all there is. */
+    override fun loadOlder(chatID: String) = true
+    override fun nothingOlder(chatID: String) = chatID in read
+
+    override fun markRead(chatID: String) = SmsStore.markRead(context, chatID)
+
+    override val searches get() = this
+    override fun searchMessages(query: String) = SmsStore.search(context, query)
+
+    override fun state() = SourceState()
+    override fun canStartChat() = false
+    override fun reconnect() {}
+    override fun close() = context.contentResolver.unregisterContentObserver(observer)
+
+    private fun notYet(): Nothing = throw UnsupportedOperationException(context.getString(R.string.sms_cannot_send))
+
+    override fun send(chatID: String, text: String): String = notYet()
+    override fun sendFile(chatID: String, path: String, kind: MediaKind, mime: String, name: String, width: Int, height: Int, durationMS: Long): String = notYet()
+    override fun retry(messageID: String): String = notYet()
+    override fun fetch(messageID: String): String = notYet()
+    override fun cancel(messageID: String) {}
+    override fun touch(messageIDs: List<String>) {}
+    override fun search(query: String): List<Person> = emptyList()
+    override fun startChat(personID: String): String = notYet()
+    override fun createGroup(name: String, personIDs: List<String>): String = notYet()
+    override fun acceptRequest(chatID: String) {}
+    override fun deleteRequest(chatID: String) {}
+
+    private companion object {
+        const val PAGE = 50
+    }
+}
+
+internal fun smsAccount(context: Context, slot: String): ((SourceEvent) -> Unit) -> Source = { emit ->
+    val app = context.applicationContext
+    SmsSource(app) { chatID, isGroup -> Engine.call(app, { api -> api.linkChat(slot, chatID, isGroup) }) {} }.also { it.emit = emit }
+}
+
+/** The texts while Pigeon is the phone's SMS app; no network otherwise. */
+internal fun Engine.smsSources(context: Context): List<((SourceEvent) -> Unit) -> Source> =
+    if (!SmsRole.held(context)) emptyList() else listOf(factoryOf(NetworkKind.SMS)(context, NetworkKind.SMS.id))
+
+/** Adds or removes the SMS network, to match whether the role is held now. Off the main thread. */
+fun Engine.refreshSms(context: Context) {
+    val application = context.applicationContext
+    api(application)
+    val slot = NetworkKind.SMS.id
+    synchronized(slotLock(slot)) {
+        synchronized(this) {
+            val open = others.firstOrNull { it.network == slot }
+            if (open == null) {
+                val source = smsSources(application).firstOrNull()?.invoke(emit) ?: return
+                others = others + source.also(::inForeground)
+            } else {
+                if (SmsRole.held(application)) return
+                others = others - open
+                runCatching { open.close() }
+            }
+        }
+    }
+    announce(slot)
+}
