@@ -34,6 +34,14 @@ tasks.named("preBuild") { dependsOn(verifyMatrixSdk) }
 // Built by scripts/fetch-simplex.sh (git-ignored). The app builds without it.
 val simplex = file("simplex/libs/arm64-v8a/libsimplex.so").exists()
 
+// -PsmsRole=true makes a build that can be the phone's SMS app. Without it nothing of that is in the manifest, so
+// the phone does not offer Pigeon for it.
+val smsRole = providers.gradleProperty("smsRole").orNull == "true"
+
+androidComponents {
+    onVariants { variant -> if (smsRole) variant.sources.manifests.addStaticManifestFile("src/sms/AndroidManifest.xml") }
+}
+
 android {
     namespace = "dev.polymatheiia.pigeon"
     compileSdk = 37
@@ -52,6 +60,7 @@ android {
         buildConfigField("int", "TELEGRAM_API_ID", (local.getProperty("telegramApiId")?.trim()?.toIntOrNull() ?: 0).toString())
         buildConfigField("String", "TELEGRAM_API_HASH", "\"" + (local.getProperty("telegramApiHash")?.trim() ?: "").replace("\\", "\\\\").replace("\"", "\\\"") + "\"")
         buildConfigField("boolean", "SIMPLEX", simplex.toString())
+        buildConfigField("boolean", "SMS_ROLE", smsRole.toString())
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
