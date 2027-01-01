@@ -67,7 +67,12 @@ class SimplexBackupTest {
             made.deleteRecursively()
         }
         Backup.keyStore(context).save(key)
-        Accounts.mark(context, slot)
+        // Late work of the test before may have opened a session since [clean], one without the account: the reset
+        // drops it, and the hold keeps another from opening before the account is marked.
+        synchronized(Engine) {
+            Engine.reset()
+            Accounts.mark(context, slot)
+        }
     }
 
     @After

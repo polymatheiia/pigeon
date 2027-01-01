@@ -160,6 +160,21 @@ class BackupScreenTest {
     }
 
     @Test
+    fun anAccountTheOwnerDoesNotRestoreIsBackedUpFromThenOn() {
+        settings.configure(folder, 1)
+        Backup.keyStore(context).save(ByteArray(32) { 5 })
+        settings.owe(setOf("messenger"))
+        open().use {
+            eventually { onView(withText("Don't restore into Messenger")).perform(click()) }
+            onView(withText("Don't restore")).perform(click())
+            eventually { assertTrue(settings.owed.isEmpty()) }
+            assertEquals(emptyList<String>(), fake.backupCalls)
+            onView(withId(R.id.backup_now)).perform(click())
+            eventually { assertEquals(listOf("run:messenger"), fake.backupCalls) }
+        }
+    }
+
+    @Test
     fun restoreOnAWipedPhoneNeedsNoConfirmation() {
         open().use {
             type(R.id.backup_pass, "a long passphrase")

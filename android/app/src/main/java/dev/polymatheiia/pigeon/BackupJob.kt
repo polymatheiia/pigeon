@@ -159,7 +159,7 @@ object Backup {
         val note = java.util.concurrent.atomic.AtomicReference<String?>("did not finish")
         var profiles = emptyList<SimplexSource>()
         Engine.call(app, { api ->
-            // An owed scope holds what the owner has not yet chosen about: a run would write over it.
+            // A run would merge this account into an owed scope before the owner has said the two belong together.
             val owed = settings.owed
             val engines = engines(api).filter { it.first !in owed }
             profiles = Engine.inbox(api).sources.filterIsInstance<SimplexSource>()
