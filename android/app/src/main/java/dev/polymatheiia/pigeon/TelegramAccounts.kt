@@ -15,7 +15,7 @@ internal fun telegramExtraSources(context: Context): List<((SourceEvent) -> Unit
     for (slot in TelegramAccounts.extra) {
         if (!Accounts.isAdded(context, slot)) runCatching { LoggedOut.discard(context, slot) }
     }
-    return TelegramAccounts.extra.filter { Accounts.isAdded(context, it) }.map { Engine.factoryOf(NetworkKind.TELEGRAM)(context, it) }
+    return TelegramAccounts.extra.filter { Accounts.isAdded(context, it) }.map { recorded(context, it, Engine.factoryOf(NetworkKind.TELEGRAM)(context, it)) }
 }
 
 /** [addAccount] for a Telegram account beside the first. Opens TDLib: not on the main thread. */

@@ -4,7 +4,9 @@ import android.content.Context
 import dev.polymatheiia.pigeon.mobile.Listener
 import dev.polymatheiia.pigeon.mobile.Mobile
 import dev.polymatheiia.pigeon.mobile.Session
+import org.json.JSONObject
 import java.io.File
+import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 
 private val slotLocks = ConcurrentHashMap<String, Any>()
@@ -71,11 +73,29 @@ internal fun Engine.factoryOf(kind: NetworkKind): Factory = factories[kind] ?: s
 /** A source for each account that was added, Telegram's apart. Nothing opens for a slot that was not. */
 internal fun Engine.accountSources(context: Context): List<((SourceEvent) -> Unit) -> Source> =
     NetworkKind.entries.filter { it != NetworkKind.TELEGRAM && it != NetworkKind.SIMPLEX && it.available }.flatMap { kind ->
-        Accounts.added(context, kind).filter { it != Accounts.HOME }.map { factoryOf(kind)(context, it) }
+        Accounts.added(context, kind).filter { it != Accounts.HOME }.map { recorded(context, it, factoryOf(kind)(context, it)) }
     } +
         // None where there is no core.
-        simplexSources(context) +
+        simplexSources(context).mapIndexed { i, make -> recorded(context, Accounts.added(context, NetworkKind.SIMPLEX)[i], make) } +
         smsSources(context)
+
+/**
+ * [make], which writes to the log which account did not open and as what kind of error. The error's own text is left
+ * out: it may name a person or quote a message. The account still counts as added, so Accounts shows it as not opened.
+ */
+internal fun recorded(
+    context: Context,
+    slot: String,
+    make: ((SourceEvent) -> Unit) -> Source,
+): ((SourceEvent) -> Unit) -> Source = { emit ->
+    runCatching { make(emit) }.onFailure { error ->
+        runCatching {
+            val line = JSONObject().put("level", "error").put("time", Instant.now().toString()).put("component", "app")
+                .put("action", "open account").put("code", "$slot: ${error.javaClass.name}")
+            File(Engine.dataDir(context).apply { mkdirs() }, "masked.log").appendText("$line\n")
+        }
+    }.getOrThrow()
+}
 
 internal fun matrixAccount(context: Context, slot: String): ((SourceEvent) -> Unit) -> Source = { emit ->
     MatrixAccounts.source(context, slot, emit)

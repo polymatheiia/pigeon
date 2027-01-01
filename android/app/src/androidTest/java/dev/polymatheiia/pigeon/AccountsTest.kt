@@ -53,10 +53,14 @@ class AccountsTest {
     fun everyAddedAccountOpensAtStartAndOneThatFailsLeavesTheRest() {
         others.forEach { Accounts.mark(context, it) }
         val make = Engine.factories[NetworkKind.WHATSAPP]!!
-        Engine.factories[NetworkKind.WHATSAPP] = { c, slot -> if (slot == "whatsapp1") { _ -> error("no engine") } else make(c, slot) }
+        Engine.factories[NetworkKind.WHATSAPP] = { c, slot -> if (slot == "whatsapp1") { _ -> error("SECRET words") } else make(c, slot) }
+        val log = File(Engine.dataDir(context), "masked.log").apply { delete() }
         openEngine()
 
         assertEquals((listOf("messenger") + others - "whatsapp1").toSet(), networks().toSet())
+        val said = log.readText()
+        assertTrue(said, "whatsapp1: java.lang.IllegalStateException" in said)
+        assertFalse(said, "SECRET" in said)
     }
 
     @Test
