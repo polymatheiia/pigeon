@@ -23,7 +23,7 @@ class BackupSettings(private val prefs: SharedPreferences) {
 
     /**
      * The networks whose scopes of the backup were not restored, because no engine was there to take them (an account
-     * added after the restore). Each is restored when its engine is made.
+     * added after the restore). The owner is asked about each on the Backup screen.
      */
     val owed: Set<String> get() = prefs.getStringSet(OWED, emptySet())?.toSet() ?: emptySet()
 

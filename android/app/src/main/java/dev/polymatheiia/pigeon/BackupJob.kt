@@ -64,33 +64,38 @@ object Backup {
     val accountScopes: List<String> =
         NetworkKind.entries.filter { it.backedUp }.flatMap(Accounts::slots) - Accounts.HOME
 
-    /** After a restore: the scopes it did not reach for want of an engine are owed, and restored when theirs is made. */
+    /**
+     * After a restore: the scopes it did not reach for want of an engine are owed. The owner is asked about each once
+     * its account is there ([restoreOwed]), and until then no run writes to it.
+     */
     fun oweScopesWithoutEngine(context: Context, restored: Collection<String>) {
         BackupSettings(context).owe(accountScopes.filter { it !in restored }.toSet())
     }
 
     /**
-     * Restores an account's scope if it is owed, with the key this phone holds. Blocks; for a thread of the engine.
-     * Returns true when the restore ran. It asks the engine without confirm: an account that already holds chats is
-     * not overwritten (the engine refuses), and the debt is paid after this one attempt either way, so a failed
-     * restore is not repeated at every start over live data; the owner is told on the Backup screen instead.
+     * Restores an account's owed scope with the key this phone holds, on the owner's word only: a scope is named by the
+     * account's slot, so it may hold another account's chats. It carries the confirmation, as a logged-in account
+     * already holds chats; a restore only adds. Blocks. Returns null when nothing is owed or there is no backup, and
+     * throws when the restore did not work: the scope then stays owed.
      */
-    fun restoreOwed(context: Context, network: String, engine: EngineBackup): Boolean {
+    fun restoreOwed(context: Context, network: String, engine: EngineBackup): JSONObject? {
         val app = context.applicationContext
         val settings = BackupSettings(app)
-        if (network !in settings.owed) return false
-        val uri = settings.folder ?: return false
-        val key = keyStore(app).load() ?: return false
-        val result = runCatching {
-            JSONObject(engine.backupRestoreWithKey(folderFactory(app, Uri.parse(uri)), key, network, false))
+        if (network !in settings.owed) return null
+        val uri = settings.folder ?: return null
+        check(lock.tryLock()) { ALREADY_RUNNING }
+        try {
+            val key = keyStore(app).load() ?: return null
+            try {
+                val result = JSONObject(engine.backupRestoreWithKey(folderFactory(app, Uri.parse(uri)), key, network, true))
+                settings.paid(network)
+                return result
+            } finally {
+                key.fill(0)
+            }
+        } finally {
+            lock.unlock()
         }
-        key.fill(0)
-        settings.paid(network)
-        if (result.isFailure) {
-            settings.failed("The $network backup was not restored: open Backup and restore again")
-            return false
-        }
-        return true
     }
 
     private val lock = java.util.concurrent.locks.ReentrantLock()
@@ -154,7 +159,9 @@ object Backup {
         val note = java.util.concurrent.atomic.AtomicReference<String?>("did not finish")
         var profiles = emptyList<SimplexSource>()
         Engine.call(app, { api ->
-            val engines = engines(api)
+            // An owed scope holds what the owner has not yet chosen about: a run would write over it.
+            val owed = settings.owed
+            val engines = engines(api).filter { it.first !in owed }
             profiles = Engine.inbox(api).sources.filterIsInstance<SimplexSource>()
             running = engines.map { it.second }
             try {

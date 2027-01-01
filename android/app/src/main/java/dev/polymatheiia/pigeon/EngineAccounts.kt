@@ -38,7 +38,7 @@ fun Engine.addAccount(context: Context, slot: String) {
                 if (!markFirst && !Accounts.isAdded(application, slot)) LoggedOut.discard(application, slot)
                 val source = factoryOf(kind)(application, slot)(emit)
                 if (!markFirst) Accounts.mark(application, slot)
-                others = others + source.also { inForeground(it); restoreOwed(application, it) }
+                others = others + source.also { inForeground(it) }
             }
         }
     }
@@ -133,20 +133,6 @@ private fun openAccountEngine(
     } finally {
         key.fill(0)
         fileKey.fill(0)
-    }
-}
-
-/**
- * A source's backup scope belongs to its account: when its engine is made, what a restore owed it is restored, off
- * the caller's thread, and the screens are told the account's chats changed.
- */
-internal fun Engine.restoreOwed(application: Context, source: Source) {
-    val engine = source.engine ?: return
-    if (source.network !in BackupSettings(application).owed) return
-    calls.execute {
-        if (runCatching { Backup.restoreOwed(application, source.network, engine) }.getOrDefault(false)) {
-            announce(source.network)
-        }
     }
 }
 

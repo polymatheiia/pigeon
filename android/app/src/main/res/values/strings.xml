@@ -214,6 +214,17 @@
     <string name="backup_stop">Stop</string>
     <string name="backup_enter_the_passphrase_of_the">Enter the passphrase of the backup.</string>
     <string name="backup_restoring">Restoring...</string>
+    <string name="backup_owed">%1$s is not backed up yet. The backup may hold earlier chats of this account: choose whether to restore them.</string>
+    <string name="backup_owed_open">Open Backup</string>
+    <string name="backup_owed_restore">Restore earlier chats of %1$s</string>
+    <string name="backup_owed_skip">Don\'t restore into %1$s</string>
+    <string name="backup_owed_restore_ask">The backup holds what was kept for the account that had this place. Check that %1$s is the same account: if it is another one, its chats get mixed with the other account\'s. Nothing already here is changed.</string>
+    <string name="backup_owed_skip_ask">%1$s is then backed up into the same place as the earlier chats, and they are not offered again.</string>
+    <string name="backup_owed_yes">Restore</string>
+    <string name="backup_owed_no">Don\'t restore</string>
+    <string name="backup_owed_nothing">The backup holds nothing for %1$s.</string>
+    <string name="backup_owed_failed">%1$s was not restored. %2$s</string>
+    <string name="backup_owed_busy">A backup is running. Try again when it has finished.</string>
     <string name="backup_this_phone_already_has_chats">This phone already has chats. Open Backup and restore again to merge the backup in.</string>
     <string name="backup_merge_the_backup_into_this">Merge the backup into this phone\'s chats?</string>
     <string name="backup_this_phone_already_has_chats2">This phone already has chats. The backup only adds what is missing: nothing here is changed or deleted, logins stay as they are, and nothing is sent.</string>

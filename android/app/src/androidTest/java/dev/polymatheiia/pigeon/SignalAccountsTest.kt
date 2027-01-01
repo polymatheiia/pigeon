@@ -181,7 +181,7 @@ class SignalAccountsTest {
     }
 
     @Test
-    fun itsScopeIsOwedAfterARestoreAndPaidWhenItIsAdded() {
+    fun itsScopeStaysOwedAfterARestoreWhenItIsAdded() {
         useSignal(messenger, signal, added = false)
         val folders = Backup.folderFactory
         val settings = BackupSettings(context)
@@ -194,8 +194,9 @@ class SignalAccountsTest {
 
             openEngine()
             Engine.addAccount(context, "signal")
-            eventually { assertEquals(listOf("restoreKey:signal:false"), signal.backupCalls) }
-            eventually { assertTrue("signal" !in settings.owed) }
+            engineIdle()
+            assertEquals(emptyList<String>(), signal.backupCalls)
+            assertTrue("signal" in settings.owed)
         } finally {
             Backup.folderFactory = folders
             settings.clear()

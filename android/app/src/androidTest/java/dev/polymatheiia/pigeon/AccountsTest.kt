@@ -157,7 +157,7 @@ class AccountsTest {
     }
 
     @Test
-    fun aRestoredScopeIsOwedUntilItsAccountIsAdded() {
+    fun aRestoredScopeStaysOwedWhenItsAccountIsAdded() {
         val settings = BackupSettings(context)
         Backup.keyStore(context).save(ByteArray(32) { 5 })
         Backup.folderFactory = { _, _ -> SafFolder(MemoryDocuments()) }
@@ -169,8 +169,9 @@ class AccountsTest {
         openEngine()
         assertTrue("messenger2" in settings.owed)
         Engine.addAccount(context, "messenger2")
-        eventually { assertEquals(listOf("restoreKey:messenger2:false"), fake("messenger2").backupCalls) }
-        eventually { assertFalse("messenger2" in settings.owed) }
+        engineIdle()
+        assertEquals(emptyList<String>(), fake("messenger2").backupCalls)
+        assertTrue("messenger2" in settings.owed)
     }
 
     @Test

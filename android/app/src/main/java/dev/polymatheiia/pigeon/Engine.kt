@@ -152,7 +152,6 @@ object Engine {
                     (accountSources(context.applicationContext) + telegramExtraSources(context.applicationContext))
                         .mapNotNull { runCatching { it(emit) }.getOrNull() }
                 others = made
-                made.forEach { restoreOwed(context.applicationContext, it) }
                 // A screen may have been shown before the networks were made.
                 if (synchronized(shown) { foreground }) made.forEach { source -> runCatching { source.foreground(true) } }
             }

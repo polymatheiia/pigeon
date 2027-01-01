@@ -71,6 +71,11 @@ internal class AccountsList(
                 ask(item.network, button) { (it as EngineSource).api.retryHistory() }
             }
         }
+        // A restore left this account's earlier chats in the backup, and it is not backed up until the owner chooses.
+        if (item.loggedIn && BackupSettings(screen).let { it.configured && item.network in it.owed }) {
+            kit.text(list, screen.getString(R.string.backup_owed, item.label))
+            kit.button(list, kit.string(R.string.backup_owed_open)) { screen.startActivity(BackupActivity.intent(screen)) }
+        }
         if (item.noHistory) kit.text(list, kit.string(R.string.notice), R.style.TextAppearance_App_Secondary)
         item.step?.let { addStep(item, it) }
         if (item.kind == NetworkKind.MATRIX && item.opened && item.loggedIn && item.state.stopped == "") {

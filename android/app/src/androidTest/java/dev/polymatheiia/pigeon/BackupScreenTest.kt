@@ -145,6 +145,21 @@ class BackupScreenTest {
     }
 
     @Test
+    fun anOwedAccountIsRestoredOnlyAfterTheOwnerSaysSo() {
+        settings.configure(folder, 1)
+        Backup.keyStore(context).save(ByteArray(32) { 5 })
+        settings.owe(setOf("messenger"))
+        open().use {
+            eventually { onView(withText("Restore earlier chats of Messenger")).perform(click()) }
+            assertEquals(emptyList<String>(), fake.backupCalls)
+            onView(withText("Restore")).perform(click())
+            shows("Restored 1 chats and 2 messages.")
+            assertEquals(listOf("restoreKey:messenger:true"), fake.backupCalls)
+            assertTrue(settings.owed.isEmpty())
+        }
+    }
+
+    @Test
     fun restoreOnAWipedPhoneNeedsNoConfirmation() {
         open().use {
             type(R.id.backup_pass, "a long passphrase")

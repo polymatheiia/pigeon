@@ -78,6 +78,7 @@ class BackupActivity : ThemedActivity() {
     private lateinit var pass2: EditText
     private lateinit var setupGroup: View
     private lateinit var doneGroup: View
+    private lateinit var owedGroup: LinearLayout
     private lateinit var setup: Button
     private lateinit var restore: Button
     private lateinit var now: Button
@@ -158,6 +159,8 @@ class BackupActivity : ThemedActivity() {
                 setOnClickListener { backUpNow() }
             }
             group.addView(now)
+            owedGroup = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            group.addView(owedGroup)
             val kit = SettingsKit(this)
             kit.switch(group, R.id.backup_disappearing, getString(R.string.backup_keep_disappearing), settings.keepDisappearing) {
                 settings.keepDisappearing = it
@@ -248,6 +251,70 @@ class BackupActivity : ThemedActivity() {
         setup.isEnabled = enabled
         restore.isEnabled = enabled
         now.isEnabled = enabled
+        showOwed()
+    }
+
+    /** Asks about each account whose earlier chats the last restore could not take, once it is logged in. */
+    private fun showOwed() {
+        val owed = if (settings.configured) settings.owed else emptySet()
+        if (owed.isEmpty()) return owedGroup.removeAllViews()
+        val app = applicationContext
+        Engine.read(app, { api -> networkItems(app, Engine.inbox(api)).filter { it.network in owed && it.opened && it.loggedIn } }) { result ->
+            if (isDestroyed) return@read
+            owedGroup.removeAllViews()
+            result.getOrDefault(emptyList()).forEach { item ->
+                owedGroup.addView(TextView(this).apply {
+                    setTextAppearance(R.style.TextAppearance_App_Body)
+                    text = getString(R.string.backup_owed, item.label)
+                })
+                owedGroup.addView(look.button(Look.Kind.TONAL).apply {
+                    text = getString(R.string.backup_owed_restore, item.label)
+                    isEnabled = !BackupWork.busy
+                    setOnClickListener { askOwed(item, restore = true) }
+                })
+                owedGroup.addView(look.button(Look.Kind.TEXT).apply {
+                    text = getString(R.string.backup_owed_skip, item.label)
+                    isEnabled = !BackupWork.busy
+                    setOnClickListener { askOwed(item, restore = false) }
+                })
+            }
+        }
+    }
+
+    private fun askOwed(item: NetworkItem, restore: Boolean) {
+        confirming?.dismiss()
+        confirming = AlertDialog.Builder(this)
+            .setTitle(getString(if (restore) R.string.backup_owed_restore else R.string.backup_owed_skip, item.label))
+            .setMessage(getString(if (restore) R.string.backup_owed_restore_ask else R.string.backup_owed_skip_ask, item.label))
+            .setPositiveButton(getString(if (restore) R.string.backup_owed_yes else R.string.backup_owed_no)) { _, _ ->
+                if (restore) {
+                    restoreOwed(item)
+                } else {
+                    settings.paid(item.network)
+                    show()
+                }
+            }
+            .setNegativeButton(getString(R.string.action_cancel), null)
+            .showThemed()
+    }
+
+    private fun restoreOwed(item: NetworkItem) {
+        val app = applicationContext
+        val network = item.network
+        BackupWork.begin(getString(R.string.backup_restoring))
+        Engine.call(app, { api -> Backup.restoreOwed(app, network, Backup.engines(api).first { it.first == network }.second) }) { result ->
+            result.fold({ restored ->
+                if (restored != null) Engine.announce(network)
+                val nothing = restored != null && restored.optInt("chats") == 0 && restored.optInt("messages") == 0
+                BackupWork.end(
+                    when {
+                        restored == null -> null
+                        nothing -> getString(R.string.backup_owed_nothing, item.label)
+                        else -> summary(listOf(restored))
+                    },
+                )
+            }, { BackupWork.end(getString(R.string.backup_owed_failed, item.label, explain(it))) })
+        }
     }
 
     private fun format(ms: Long) = Times.dayClock(ms, java.util.TimeZone.getDefault(), java.util.Locale.getDefault(), Times.hour24(this), year = true)
@@ -255,6 +322,7 @@ class BackupActivity : ThemedActivity() {
     private fun fail(message: String) = BackupWork.end(message)
 
     private fun explain(e: Throwable): String = when {
+        e.message == Backup.ALREADY_RUNNING -> getString(R.string.backup_owed_busy)
         e.message?.startsWith(BackupWrongPassphrase) == true -> "That passphrase does not open this folder."
         e.message?.startsWith(BackupWeakPassphrase) == true -> getString(R.string.backup_that_passphrase_is_easy_to_guess)
         e.message?.startsWith("folder is not a backup folder") == true ->

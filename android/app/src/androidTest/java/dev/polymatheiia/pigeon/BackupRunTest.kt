@@ -204,28 +204,6 @@ class BackupRunTest {
     }
 
     @Test
-    fun anOwedScopeIsRestoredWithTheKeyOncePaidAndNeverOverAnAccountThatHasChats() {
-        configure()
-        settings.owe(setOf("whatsapp1", "instagram"))
-        val calls = mutableListOf<String>()
-        val engine = object : EngineBackup {
-            override fun backupRestoreWithKey(folder: dev.polymatheiia.pigeon.mobile.BackupFolder, key: ByteArray, scope: String, confirm: Boolean): String {
-                calls += "$scope:$confirm:${key.size}"
-                if (scope == "instagram") throw IllegalStateException(BackupNeedsConfirm)
-                return "{}"
-            }
-        }
-        assertTrue(Backup.restoreOwed(context, "whatsapp1", engine))
-        assertFalse("not owed any more", Backup.restoreOwed(context, "whatsapp1", engine))
-        assertFalse("the engine refused: not restored, and the owner is told", Backup.restoreOwed(context, "instagram", engine))
-        assertFalse("paid after the one attempt", Backup.restoreOwed(context, "instagram", engine))
-        assertFalse("a scope not owed is left alone", Backup.restoreOwed(context, "whatsapp2", engine))
-        assertEquals(listOf("whatsapp1:false:32", "instagram:false:32"), calls)
-        assertEquals(emptySet<String>(), settings.owed)
-        assertTrue(settings.lastFailure.contains("instagram"))
-    }
-
-    @Test
     fun threeDaysWithoutABackupPostsAnAnnouncementAndABackupTakesItBack() {
         configure()
         val manager = context.getSystemService(NotificationManager::class.java)
